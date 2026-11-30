@@ -189,6 +189,70 @@ export class CanvasManager {
     ctx.restore();
   }
 
+  drawBodyEmblem(x, y, radius, angle = 0, emblem = null, strokeWidth = 3.2) {
+    if (!emblem || emblem.type !== 'cross') return;
+    const ctx = this.ctx;
+    const outer = radius * (emblem.sizeRatio ?? 0.62);
+    const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle + (emblem.angleOffset || 0));
+
+    ctx.beginPath();
+    ctx.moveTo(outer, -halfArm);
+    ctx.lineTo(outer, halfArm);
+    ctx.lineTo(halfArm, halfArm);
+    ctx.lineTo(halfArm, outer);
+    ctx.lineTo(-halfArm, outer);
+    ctx.lineTo(-halfArm, halfArm);
+    ctx.lineTo(-outer, halfArm);
+    ctx.lineTo(-outer, -halfArm);
+    ctx.lineTo(-halfArm, -halfArm);
+    ctx.lineTo(-halfArm, -outer);
+    ctx.lineTo(halfArm, -outer);
+    ctx.lineTo(halfArm, -halfArm);
+    ctx.closePath();
+
+    ctx.fillStyle = emblem.color || '#f14e54';
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = emblem.stroke || '#8f3134';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  drawOrbitShieldRing(x, y, radius, shield = null) {
+    if (!shield) return;
+    const ctx = this.ctx;
+    const ringRadius = radius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(2, radius * (shield.ringThicknessMultiplier ?? 0.22));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = shield.ringColor || '#343444';
+    ctx.lineWidth = ringThickness;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawOrbitShieldNodes(nodes = [], strokeWidth = 3.2) {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      this.drawPolygon(
+        n.x, n.y, n.radius,
+        n.sides ?? 6,
+        n.angle || 0,
+        n.color || '#5c5c64',
+        n.stroke || '#343444',
+        strokeWidth
+      );
+    }
+  }
+
   drawTurretBarrel(x, y, width, length, angle, offsetX = 0, offsetY = 0, frontWidth = width, fillColor = '#999999', strokeColor = '#727272', strokeWidth = 3.5, options = null) {
     const ctx = this.ctx;
     ctx.save();

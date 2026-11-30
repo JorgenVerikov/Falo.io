@@ -5,7 +5,7 @@ import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { WaveManager } from '../systems/waveManager.js';
 import { StorageManager, normalizeRefreshRate } from './storage.js';
 import { UIManager } from '../ui/ui.js';
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
@@ -125,6 +125,7 @@ const player = {
   radius: CONFIG.PLAYER.radius,
   accel: CONFIG.PLAYER.acceleration,
   angle: 0,
+  outerArmorTime: 0,
   fillColor: '#00b2e1',
   strokeColor: '#0083a8',
   isDying: false,
@@ -327,6 +328,8 @@ function unloadGame() {
   player.isDying = false;
   player.deathTimer = 0;
   player.dashTimer = 0;
+  player.outerArmorTime = 0;
+  state.outerArmorTime = 0;
   player.isSpawning = false;
   player.spawnTimer = 0;
   player.spawnScale = 1.0;
@@ -450,6 +453,8 @@ function loadAndStartGame() {
   player.hp = CONFIG.PLAYER.baseMaxHp;
   player.maxHp = CONFIG.PLAYER.baseMaxHp;
   player.dashTimer = 0;
+  player.outerArmorTime = 0;
+  state.outerArmorTime = 0;
   player.isDying = false;
   player.deathTimer = 0;
   player.deathScale = 1.0;
@@ -1050,9 +1055,10 @@ function updatePlayer(dt) {
   }
 
   const armorLayers = getOuterArmorLayers(chassisConfig);
-  if (armorLayers.length > 0) {
+  if (armorLayers.length > 0 || chassisConfig.orbitShield) {
     state.outerArmorTime += dt;
-    if (armorLayers[0].spinSpeed) {
+    player.outerArmorTime = state.outerArmorTime;
+    if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
       state.outerArmorAngle += armorLayers[0].spinSpeed * dt;
     }
   }
@@ -1333,6 +1339,11 @@ function renderPlayerChassis(showOverlays = true) {
     const rMult = armorLayers[i].radiusMultiplier || 1.5;
     if (radius * rMult > maxReach) maxReach = radius * rMult;
   }
+  if (chassis.orbitShield) {
+    const s = chassis.orbitShield;
+    const shieldReach = radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
+    if (shieldReach > maxReach) maxReach = shieldReach;
+  }
   for (let i = 0; i < turrets.length; i++) {
     const t = turrets[i];
     const reach = ((Math.abs(t.xOffset || 0) + (t.length || 48) + Math.abs(t.yOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5) * sizeScale);
@@ -1347,6 +1358,10 @@ function renderPlayerChassis(showOverlays = true) {
   } else {
     ctx.save();
     ctx.globalAlpha = unitAlpha;
+  }
+
+  if (chassis.orbitShield) {
+    canvasMgr.drawOrbitShieldRing(x, y, radius, chassis.orbitShield);
   }
 
   for (let i = 0; i < armorLayers.length; i++) {
@@ -1416,9 +1431,17 @@ function renderPlayerChassis(showOverlays = true) {
         player.strokeColor,
         CONFIG.PLAYER.strokeWidth
       );
+      if (chassis.bodyEmblem) {
+        canvasMgr.drawBodyEmblem(x, y, radius, angle, chassis.bodyEmblem, CONFIG.PLAYER.strokeWidth * 0.9);
+      }
     } else {
       drawSingleTurret(part.turret, part.index);
     }
+  }
+
+  if (chassis.orbitShield) {
+    const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, state.outerArmorTime);
+    canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
   }
 
   if (useOffscreen) {

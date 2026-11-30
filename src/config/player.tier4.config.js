@@ -255,6 +255,52 @@ export const TIER4_CHASSIS_CONFIG = {
     }
   },
 
+  pion: {
+    name: 'Pion',
+    desc: 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields that deflect most incoming projectiles, with an upgrade cap of 12.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['smasher'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    bodyDamageMultiplier: 3.5,
+    speedMultiplier: 1.25,
+    damageResistance: 0.5,
+    statRules: {
+      maxStatLevel: 12,
+      blockBulletStats: true
+    },
+    outerArmor: {
+      sides: 6,
+      radiusMultiplier: 1.55,
+      color: '#343444',
+      stroke: '#20202c',
+      spinSpeed: 2.2
+    },
+    orbitShield: {
+      count: 2,
+      ringRadiusMultiplier: 1.88,
+      ringThicknessMultiplier: 0.22,
+      ringColor: '#343444',
+      ringStroke: '#20202c',
+      nodeSides: 6,
+      nodeRadiusMultiplier: 0.50,
+      nodeColor: '#5c5c64',
+      nodeStroke: '#343444',
+      spinSpeed: 0.65,
+      initialAngle: -Math.PI * 0.75,
+      deflectPenetrationDrain: 1.6
+    },
+    turrets: [],
+    weapon: {
+      type: 'COOLDOWN',
+      baseReloadTicks: 50,
+      cooldownSec: 4
+    }
+  },
+
   triplet: {
     name: 'Triplet',
     desc: 'Three parallel front cannons firing a concentrated high-speed bullet stream.',
@@ -1559,8 +1605,8 @@ export const TIER4_CHASSIS_CONFIG = {
   },
 
   tripletwin: {
-    name: 'Triple Twin',
-    desc: 'Three pairs of twin cannons spaced 120 degrees apart with nullified recoil.',
+    name: 'Triple Flank',
+    desc: 'Three pairs of twin cannons spaced 120 degrees apart firing alternating left-right volleys simultaneously with nullified recoil.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['twinflank'],
@@ -1778,6 +1824,256 @@ export const TIER4_CHASSIS_CONFIG = {
           reload: 1,
           spread: 1,
           recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      )
+    ]
+  },
+
+  hewndouble: {
+    name: 'Hewn Double',
+    desc: 'Twin Flank evolution adding two rear cannons angled at ±25 degrees for forward recoil thrust; fires Front Right + Rear Angled Right + Rear Left, alternating with the opposite trio.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['twinflank'],
+    shopCost: 1500,
+    cameraZoom: 0.85,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      // Phase 0: Front Right (0 deg, yOffset +13)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 13
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.4,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Phase 1: Front Left (0 deg, yOffset -13)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -13
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.4,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Phase 0: Rear Left (180 deg, yOffset +13 -> tank left side)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 13
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.4,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Phase 1: Rear Right (180 deg, yOffset -13 -> tank right side)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: -13
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.4,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Phase 0: Rear Angled Right (155 deg, underneath Twin Flank barrels)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 155,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.9,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Phase 1: Rear Angled Left (-155 deg, underneath Twin Flank barrels)
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: -155,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1
+        },
+
+        {
+          damage: 0.60,
+          penetration: 0.90,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1,
+          spread: 1,
+          recoil: 0.9,
           knockback: 1,
           launchSpeed: 1,
           bulletsPerShot: 1,

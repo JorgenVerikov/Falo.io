@@ -1,5 +1,5 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
-import { drawPreviewPolygon } from './uiPreviews.js';
+import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
@@ -149,6 +149,10 @@ export class MainMenuController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
+    if (chassis.orbitShield) {
+      const s = chassis.orbitShield;
+      maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
@@ -194,6 +198,10 @@ export class MainMenuController {
     const strokeWidth = Math.max(3.5, Math.round(radius * 0.085));
 
     ctx.translate(cx, cy);
+
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    }
 
     const armorLayers = getOuterArmorLayers(chassis);
     for (let i = 0; i < armorLayers.length; i++) {
@@ -272,10 +280,18 @@ export class MainMenuController {
           strokeColor,
           strokeWidth
         );
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9);
+        }
       } else {
         drawTurret(part.turret);
       }
     });
+
+    if (chassis.orbitShield) {
+      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    }
 
     ctx.restore();
   }
@@ -310,8 +326,9 @@ export class MainMenuController {
     this.swayTime += dt;
 
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.65) * 0.1;
-      const swayNy = Math.cos(this.swayTime * 0.5) * 0.08;
+      const swayCfg = CONFIG.CAMERA?.menuSway || {};
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
       const isDesktop = window.innerWidth > 820;
@@ -345,7 +362,7 @@ export class MainMenuController {
 
       if (this.tankWrap) {
         const tankTx = -effNx * 22;
-        const tankTy = -effNy * 14 + Math.sin(this.swayTime * 1.05) * 3.0;
+        const tankTy = -effNy * 14 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
         const tankTz = isPortraitNarrow ? 0 : (-effNx * 10);
         const tankRy = isPortraitNarrow ? (-effNx * 2.0) : (3.5 - effNx * 2.5);
         const tankRx = effNy * 2.8;

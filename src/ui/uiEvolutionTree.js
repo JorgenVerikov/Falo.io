@@ -1,5 +1,5 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
-import { generateTankPreviewDataUrl, drawPreviewPolygon } from './uiPreviews.js';
+import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 const WORLD_WIDTH = 4120;
 const WORLD_HEIGHT = 1060;
@@ -15,7 +15,8 @@ const ROW_Y = {
 
 const TIER_5_SLOTS = [
   { key: 'gustav', col: 25 },
-  { key: 'tesla', col: 32.2 }
+  { key: 'tesla', col: 32.2 },
+  { key: 'revolutioner', col: 37.4 }
 ];
 
 const TIER_4_SLOTS = [
@@ -27,12 +28,13 @@ const TIER_4_SLOTS = [
   { key: 'booster', col: 5 },
   { key: 'fighter', col: 6 },
   { key: 'tripletwin', col: 7 },
-  { key: 'battleship', col: 8 },
-  { key: 'overlord', col: 9 },
-  { key: 'necromancer', col: 10 },
-  { key: 'manager', col: 11 },
-  { key: 'factory', col: 12 },
-  { key: 'overtrapper', col: 13 },
+  { key: 'hewndouble', col: 8 },
+  { key: 'battleship', col: 9 },
+  { key: 'overlord', col: 10 },
+  { key: 'necromancer', col: 11 },
+  { key: 'manager', col: 12 },
+  { key: 'factory', col: 13 },
+  { key: 'overtrapper', col: 14 },
   { key: 'megatrapper', col: 15 },
   { key: 'autotrapper', col: 16 },
   { key: 'ranger', col: 17 },
@@ -52,7 +54,8 @@ const TIER_4_SLOTS = [
   { key: 'autotank', col: 33.2 },
   { key: 'landmine', col: 34.4 },
   { key: 'autosmasher', col: 35.4 },
-  { key: 'spike', col: 36.4 }
+  { key: 'spike', col: 36.4 },
+  { key: 'pion', col: 37.4 }
 ];
 
 const TIER_3_SLOTS = [
@@ -78,6 +81,7 @@ const TIER_3_SLOTS = [
   { key: 'builder', col: 29.1 },
   { key: 'shotgun', col: 30.5 },
   { key: 'helix', col: 32.5 },
+  { key: 'healer', col: 34.0 },
   { key: 'smasher', col: 35.4 }
 ];
 
@@ -783,6 +787,10 @@ export class EvolutionTreeController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
+    if (chassis.orbitShield) {
+      const s = chassis.orbitShield;
+      maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
@@ -825,6 +833,10 @@ export class EvolutionTreeController {
     const strokeWidth = Math.max(3.2, Math.round(radius * 0.088));
 
     ctx.translate(cx, cy);
+
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    }
 
     const armorLayers = getOuterArmorLayers(chassis);
     for (let i = 0; i < armorLayers.length; i++) {
@@ -903,10 +915,18 @@ export class EvolutionTreeController {
           strokeColor,
           strokeWidth
         );
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9);
+        }
       } else {
         drawTurret(part.turret);
       }
     });
+
+    if (chassis.orbitShield) {
+      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    }
 
     ctx.restore();
   }
@@ -922,10 +942,11 @@ export class EvolutionTreeController {
     this.curNy += (this.targetNy - this.curNy) * lerp;
 
     const isDesktop = window.innerWidth > 820;
+    const swayCfg = CONFIG.CAMERA?.menuSway || {};
 
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.65) * 0.1;
-      const swayNy = Math.cos(this.swayTime * 0.5) * 0.08;
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
 
@@ -944,7 +965,7 @@ export class EvolutionTreeController {
       if (this.selectedKey) {
         if (this.previewStage) {
           const tx = -effNx * 5;
-          const ty = effNy * 4 + Math.sin(this.swayTime * 1.05) * 3.0;
+          const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
           this.previewStage.style.transform =
             `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
         }
@@ -981,7 +1002,7 @@ export class EvolutionTreeController {
         const rect = this.previewCanvas.getBoundingClientRect();
         const cx = rect.left + rect.width * 0.52;
         const cy = rect.top + rect.height * 0.5;
-        const idleAngle = 2.35 + Math.sin(this.swayTime * 0.7) * 0.14;
+        const idleAngle = 2.35 + Math.sin(this.swayTime * (swayCfg.idleAimSpeed ?? 0.75)) * (swayCfg.idleAimAmplitude ?? 0.18);
         const targetAngle = this.hasPointer
           ? Math.atan2(this.mouseY - cy, this.mouseX - cx)
           : idleAngle;

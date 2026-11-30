@@ -68,43 +68,13 @@ export const TIER5_CHASSIS_CONFIG = {
       distanceMultiplier: 1.55,
       maxDistance: 1250
     },
-    sides: 4,
-    bodyAngleOffset: Math.PI / 4,
-    radiusMultiplier: 1.85,
+    sides: 6,
+    bodyAngleOffset: 0,
+    radiusMultiplier: 2.5,
     speedMultiplier: 0.5,
     turnSpeed: 0.75,
     damageResistance: 0.5,
     turrets: [
-      // Rear railway loading & crane stern deck
-      createBarrelTurret(
-        {
-          width: 44,
-          length: 58,
-          frontWidth: 42,
-          angleOffset: 180,
-          xOffset: 0,
-          yOffset: 0,
-          shootsBullet: false,
-          playsRecoil: false,
-          layer: -2
-        },
-        { reload: 1.65 }
-      ),
-      // Front railway buffer carriage deck
-      createBarrelTurret(
-        {
-          width: 44,
-          length: 40,
-          frontWidth: 38,
-          angleOffset: 0,
-          xOffset: 0,
-          yOffset: 0,
-          shootsBullet: false,
-          playsRecoil: false,
-          layer: -2
-        },
-        { reload: 1.65 }
-      ),
       // Rear breech block & ammunition hoist superstructure
       createBarrelTurret(
         {
@@ -116,7 +86,7 @@ export const TIER5_CHASSIS_CONFIG = {
           yOffset: 0,
           shootsBullet: false,
           playsRecoil: false,
-          layer: 1
+          layer: -2
         },
         { reload: 1.65 }
       ),
@@ -132,7 +102,7 @@ export const TIER5_CHASSIS_CONFIG = {
           playsRecoil: true,
           barrelRecoilAmount: 20,
           barrelRecoilDecay: 40,
-          layer: 1
+          layer: -2
         },
         {
           damage: 50,
@@ -189,7 +159,7 @@ export const TIER5_CHASSIS_CONFIG = {
           playsRecoil: true,
           barrelRecoilAmount: 20,
           barrelRecoilDecay: 40,
-          layer: 1
+          layer: -1
         },
         { reload: 1.65 }
       ),
@@ -204,7 +174,7 @@ export const TIER5_CHASSIS_CONFIG = {
           yOffset: 0,
           shootsBullet: false,
           playsRecoil: false,
-          layer: 1
+          layer: -1
         },
         { reload: 1.65 }
       ),
@@ -219,7 +189,7 @@ export const TIER5_CHASSIS_CONFIG = {
           yOffset: -14,
           shootsBullet: false,
           playsRecoil: false,
-          layer: 1
+          layer: -1
         },
         { reload: 1.65 }
       ),
@@ -233,9 +203,95 @@ export const TIER5_CHASSIS_CONFIG = {
           yOffset: 14,
           shootsBullet: false,
           playsRecoil: false,
-          layer: 1
+          layer: -1
         },
         { reload: 1.65 }
+      )
+    ]
+  },
+
+  revolutioner: {
+    name: 'Revolutioner',
+    desc: 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['pion'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    bodyDamageMultiplier: 3.8,
+    speedMultiplier: 1.25,
+    damageResistance: 0.5,
+    hasDashAbility: true,
+    dashCooldownSec: 4,
+    statRules: {
+      maxStatLevel: 12,
+      blockBulletStats: false
+    },
+    outerArmor: {
+      sides: 6,
+      radiusMultiplier: 1.55,
+      color: '#343444',
+      stroke: '#20202c',
+      spinSpeed: 2.2
+    },
+    orbitShield: {
+      count: 4,
+      ringRadiusMultiplier: 1.88,
+      ringThicknessMultiplier: 0.22,
+      ringColor: '#343444',
+      ringStroke: '#20202c',
+      nodeSides: 6,
+      nodeRadiusMultiplier: 0.50,
+      nodeColor: '#5c5c64',
+      nodeStroke: '#343444',
+      spinSpeed: 1.05,
+      initialAngle: -Math.PI * 0.75,
+      deflectPenetrationDrain: 1.8
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 16,
+          length: 28,
+          frontWidth: 16,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: false,
+          mountRadius: 12
+        },
+
+        {
+          damage: 0.55,
+          penetration: 1.15,
+          bulletSpeed: 1.25,
+          bulletSize: 1.0,
+          reload: 1.05,
+          spread: 0.4,
+          recoil: 0.08,
+          knockback: 0.85,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.6,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          autoFov: 360,
+          autoRange: 900
+        }
       )
     ]
   }

@@ -291,6 +291,7 @@ export class Projectile {
     this.owner = options.owner || null;
     this.isTrap = Boolean(options.isTrap);
     this.isSetTrap = Boolean(options.isSetTrap);
+    this.isHealing = Boolean(options.isHealing);
     this.applyDrag = Boolean(options.applyDrag || (this.isTrap && !this.isSetTrap));
     this.drag = options.drag ?? (CONFIG.WEAPONS.trapDrag || 4.6);
     this.stopSpeed = options.stopSpeed ?? (CONFIG.WEAPONS.trapStopSpeed || 3.0);
@@ -1402,6 +1403,7 @@ export class WeaponSystem {
         fireDelay: t.fireDelay || 0,
         isTrap: Boolean(w.isTrap || t.isTrap),
         isSetTrap: Boolean(w.isSetTrap || t.isSetTrap),
+        isHealing: Boolean(w.isHealing || t.isHealing || chassis.isHealing),
         setTrapClingDuration: w.setTrapClingDuration ?? t.setTrapClingDuration ?? 2.4,
         setTrapMaxRange: w.setTrapMaxRange ?? t.setTrapMaxRange ?? 760,
         trapDrag: w.trapDrag ?? t.trapDrag,
@@ -2465,6 +2467,9 @@ export class WeaponSystem {
           baseProjOpts.isTrap = true;
           baseProjOpts.drag = turret.trapDrag ?? baseProjOpts.drag ?? CONFIG.WEAPONS.trapDrag;
           baseProjOpts.trapAngle = shotAngle + (baseProjOpts.angleOffset || 0);
+        }
+        if (turret.isHealing) {
+          baseProjOpts.isHealing = true;
         }
         if (turret.isSetTrap) {
           baseProjOpts.isSetTrap = true;

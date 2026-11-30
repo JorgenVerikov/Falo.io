@@ -79,6 +79,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const fireDelay = weaponExtra.fireDelay ?? multipliers.fireDelay ?? 0;
 
   const isTrap = Boolean(weaponExtra.isTrap ?? multipliers.isTrap ?? mergedBullet?.isTrap);
+  const isHealing = Boolean(weaponExtra.isHealing ?? multipliers.isHealing ?? geom.isHealing ?? mergedBullet?.isHealing);
   const trapDrag = weaponExtra.trapDrag ?? multipliers.trapDrag;
   const isAutoTurret = Boolean(geom.isAutoTurret ?? weaponExtra.isAutoTurret ?? multipliers.isAutoTurret);
   const uncontrolled = Boolean(geom.uncontrolled ?? weaponExtra.uncontrolled ?? multipliers.uncontrolled);
@@ -164,6 +165,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     bulletsPerShot,
     lifetime,
     isTrap,
+    isHealing,
     isAutoTurret,
     uncontrolled,
     isAutoDrone,
@@ -210,6 +212,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     lifetime,
     fireDelay,
     isTrap,
+    isHealing,
     ...(trapDrag !== undefined ? { trapDrag } : {}),
     ...(autoRange !== undefined ? { autoRange } : {}),
     ...(autoFov !== undefined ? { autoFov } : {}),
@@ -244,6 +247,8 @@ export const WEAPONS_CONFIG = {
   bulletVsBulletDrain: 3.0,
   bulletVsBulletDamageScale: 0.15,
   bulletVsBodyDamageScale: 0.15,
+  healTankPenetrationCost: 2.0,
+  healObjectPenetrationCost: 1.2,
   barrelRecoilDecay: 24,
   recoilForceMultiplier: 1.35,
   smasherDashDuration: 0.45,
@@ -324,3 +329,33 @@ export function getOuterArmorLayers(chassis = {}) {
   return Array.isArray(chassis.outerArmor) ? chassis.outerArmor : [chassis.outerArmor];
 }
 
+/**
+ * Computes world-space positions and angles for orbiting shield nodes (e.g. Pion's clockwise hexagon ring).
+ */
+export function getOrbitShieldNodes(chassis = {}, cx = 0, cy = 0, bodyRadius = 25, timeSec = 0) {
+  const shield = chassis?.orbitShield;
+  if (!shield) return [];
+
+  const count = Math.max(1, shield.count || 2);
+  const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+  const nodeRadius = bodyRadius * (shield.nodeRadiusMultiplier ?? 0.50);
+  const baseAngle = (shield.initialAngle ?? (-Math.PI * 0.75)) + timeSec * (shield.spinSpeed ?? 0.65);
+  const sides = shield.nodeSides ?? 6;
+  const angleOffset = shield.nodeAngleOffset || 0;
+
+  const nodes = [];
+  for (let i = 0; i < count; i++) {
+    const orbitAngle = baseAngle + (i * 2 * Math.PI) / count;
+    nodes.push({
+      x: cx + Math.cos(orbitAngle) * ringRadius,
+      y: cy + Math.sin(orbitAngle) * ringRadius,
+      radius: nodeRadius,
+      angle: orbitAngle + angleOffset,
+      orbitAngle,
+      sides,
+      color: shield.nodeColor || '#5c5c64',
+      stroke: shield.nodeStroke || '#343444'
+    });
+  }
+  return nodes;
+}

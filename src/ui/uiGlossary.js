@@ -1008,9 +1008,11 @@ export class EnemyGlossaryController {
     this.curNx += (this.targetNx - this.curNx) * lerp;
     this.curNy += (this.targetNy - this.curNy) * lerp;
 
+    const swayCfg = CONFIG.CAMERA?.menuSway || {};
+
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.65) * 0.1;
-      const swayNy = Math.cos(this.swayTime * 0.5) * 0.08;
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
       const isDesktop = window.innerWidth > 820;
@@ -1042,7 +1044,7 @@ export class EnemyGlossaryController {
 
       if (this.previewStage) {
         const tx = -effNx * 5;
-        const ty = effNy * 4 + Math.sin(this.swayTime * 1.05) * 3.0;
+        const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
         this.previewStage.style.transform =
           `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
       }
@@ -1078,7 +1080,7 @@ export class EnemyGlossaryController {
         const rect = this.previewCanvas.getBoundingClientRect();
         const cx = rect.left + rect.width * 0.52;
         const cy = rect.top + rect.height * 0.5;
-        const idleAngle = 2.35 + Math.sin(this.swayTime * 0.7) * 0.14;
+        const idleAngle = 2.35 + Math.sin(this.swayTime * (swayCfg.idleAimSpeed ?? 0.75)) * (swayCfg.idleAimAmplitude ?? 0.18);
         const targetAngle = this.hasPointer
           ? Math.atan2(this.mouseY - cy, this.mouseX - cx)
           : idleAngle;

@@ -16,7 +16,19 @@ export const CAMERA_CONFIG = {
   smoothness: 0.06,
   zoomLerpSpeed: 0.05,
   globalLeanFactor: 0.04,
-  sniperLeanFactor: 0.10
+  sniperLeanFactor: 0.10,
+
+  // Idle camera sway ("breathing" parallax effect across Main Menu, Shop, Evolution Tree, Glossary & Settings)
+  menuSway: {
+    amplitudeX: 0.28,      // Horizontal camera sway strength (normalized, previously 0.10)
+    amplitudeY: 0.22,      // Vertical camera sway strength (normalized, previously 0.08)
+    speedX: 0.72,          // Horizontal sway speed (rad/sec, previously 0.65)
+    speedY: 0.56,          // Vertical sway speed (rad/sec, previously 0.50)
+    bobAmplitude: 6.0,     // Vertical floating/breathing bob on preview tank in pixels (previously 3.0)
+    bobSpeed: 1.15,        // Vertical floating/breathing bob speed (rad/sec, previously 1.05)
+    idleAimAmplitude: 0.18,// Idle turret aim oscillation in radians (previously 0.14)
+    idleAimSpeed: 0.75     // Idle turret aim oscillation speed (rad/sec, previously 0.70)
+  }
 };
 
 export const WAVE_CONFIG = {

@@ -471,6 +471,8 @@ export class HUDUpdater {
       } else if (a.currentTask === 'REVIVE') {
         stateLabel = 'REVIVING';
         stateClass = 'is-reviving';
+      } else if (a.currentTask === 'HEAL') {
+        stateLabel = 'HEALING';
       } else if (a.currentTask === 'COMBAT') {
         stateLabel = 'COMBAT';
       } else if (a.currentTask === 'FARM') {

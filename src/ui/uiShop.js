@@ -1,5 +1,5 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
-import { generateTankSvg, generateCrewSvg, drawPreviewPolygon } from './uiPreviews.js';
+import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -336,6 +336,10 @@ export class ShopPreviewController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
+    if (chassis.orbitShield) {
+      const s = chassis.orbitShield;
+      maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
@@ -379,6 +383,10 @@ export class ShopPreviewController {
     const strokeWidth = Math.max(3.5, Math.round(radius * 0.088));
 
     ctx.translate(cx, cy);
+
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    }
 
     const armorLayers = getOuterArmorLayers(chassis);
     for (let i = 0; i < armorLayers.length; i++) {
@@ -457,10 +465,18 @@ export class ShopPreviewController {
           strokeColor,
           strokeWidth
         );
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9);
+        }
       } else {
         drawTurret(part.turret);
       }
     });
+
+    if (chassis.orbitShield) {
+      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    }
 
     ctx.restore();
   }
@@ -475,9 +491,11 @@ export class ShopPreviewController {
     this.curNx += (this.targetNx - this.curNx) * lerp;
     this.curNy += (this.targetNy - this.curNy) * lerp;
 
+    const swayCfg = CONFIG.CAMERA?.menuSway || {};
+
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.65) * 0.1;
-      const swayNy = Math.cos(this.swayTime * 0.5) * 0.08;
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
       const isDesktop = window.innerWidth > 820;
@@ -510,7 +528,7 @@ export class ShopPreviewController {
 
       if (this.previewStage) {
         const tx = -effNx * 5;
-        const ty = effNy * 4 + Math.sin(this.swayTime * 1.05) * 3.0;
+        const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
         this.previewStage.style.transform =
           `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
       }
@@ -546,7 +564,7 @@ export class ShopPreviewController {
         const rect = this.previewCanvas.getBoundingClientRect();
         const cx = rect.left + rect.width * 0.52;
         const cy = rect.top + rect.height * 0.5;
-        const idleAngle = 2.35 + Math.sin(this.swayTime * 0.7) * 0.14;
+        const idleAngle = 2.35 + Math.sin(this.swayTime * (swayCfg.idleAimSpeed ?? 0.75)) * (swayCfg.idleAimAmplitude ?? 0.18);
         const targetAngle = this.hasPointer
           ? Math.atan2(this.mouseY - cy, this.mouseX - cx)
           : idleAngle;
@@ -783,7 +801,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'spreadshot', name: 'Spread Shot', cost: CONFIG.CHASSIS.spreadshot?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.spreadshot?.reqLevel ?? 45, desc: CONFIG.CHASSIS.spreadshot?.desc || 'Eleven-barrel fan firing a massive wide-angle spread with high penetration and near-zero recoil.' },
     { key: 'octotank', name: 'Octo Tank', cost: CONFIG.CHASSIS.octotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.octotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.octotank?.desc || 'Eight equidistant cannons firing alternating 4-way cross volleys with nullified recoil.' },
     { key: 'auto5', name: 'Auto 5', cost: CONFIG.CHASSIS.auto5?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.auto5?.reqLevel ?? 45, desc: CONFIG.CHASSIS.auto5?.desc || 'Five evenly spaced automatic turrets that track targets independently or steer manually.' },
-    { key: 'tripletwin', name: 'Triple Twin', cost: CONFIG.CHASSIS.tripletwin?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tripletwin?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tripletwin?.desc || 'Three pairs of twin cannons spaced 120 degrees apart with nullified recoil.' },
+    { key: 'tripletwin', name: 'Triple Flank', cost: CONFIG.CHASSIS.tripletwin?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tripletwin?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tripletwin?.desc || 'Three pairs of twin cannons spaced 120 degrees apart firing alternating left-right volleys simultaneously with nullified recoil.' },
+    { key: 'hewndouble', name: 'Hewn Double', cost: CONFIG.CHASSIS.hewndouble?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hewndouble?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hewndouble?.desc || 'Twin Flank evolution adding two rear cannons angled at ±25 degrees for forward recoil thrust; fires Front Right + Rear Angled Right + Rear Left, alternating with the opposite trio.' },
     { key: 'battleship', name: 'Battleship', cost: CONFIG.CHASSIS.battleship?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.battleship?.reqLevel ?? 45, desc: CONFIG.CHASSIS.battleship?.desc || 'Four rapid mini-spawners streaming short-lived drones: half manual and half auto-guided.' },
     { key: 'ranger', name: 'Ranger', cost: CONFIG.CHASSIS.ranger?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.ranger?.reqLevel ?? 45, desc: CONFIG.CHASSIS.ranger?.desc || 'Extended Assassin rifle with a reinforced trapezoid base and the widest field of view.' },
     { key: 'stalker', name: 'Stalker', cost: CONFIG.CHASSIS.stalker?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.stalker?.reqLevel ?? 45, desc: CONFIG.CHASSIS.stalker?.desc || 'Long tapered stealth sniper that fades to invisibility even while moving; firing or taking damage reveals it.' },
@@ -810,10 +829,12 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'landmine', name: 'Landmine', cost: CONFIG.CHASSIS.landmine?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.landmine?.reqLevel ?? 45, desc: CONFIG.CHASSIS.landmine?.desc || 'Stealth rammer with two counter-rotating hexagonal shells that fades to invisibility after standing still without taking damage for 13 seconds.' },
     { key: 'autosmasher', name: 'Auto Smasher', cost: CONFIG.CHASSIS.autosmasher?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autosmasher?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autosmasher?.desc || 'Smasher mounted with a mouse-steerable top Auto Turret and a 10-point upgrade cap across all 8 stats.' },
     { key: 'spike', name: 'Spike', cost: CONFIG.CHASSIS.spike?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.spike?.reqLevel ?? 45, desc: CONFIG.CHASSIS.spike?.desc || 'Heavy rammer surrounded by 12 fast-spinning spikes dealing amplified body damage to overpower rival rammers.' },
+    { key: 'pion', name: 'Pion', cost: CONFIG.CHASSIS.pion?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.pion?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pion?.desc || 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields that deflect most incoming projectiles, with an upgrade cap of 12.' },
     { key: 'autotank', name: 'Auto Tank', cost: CONFIG.CHASSIS.autotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotank?.desc || 'Basic Tank fitted with an auxiliary uncontrolled Auto Turret mounted on top for secondary defense (requires staying Basic Tank until Level 45).' },
     { key: 'factory', name: 'Factory', cost: CONFIG.CHASSIS.factory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.factory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.factory?.desc || 'Square chassis with a single front spawner deploying up to 6 armed Minions.' },
     { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 60, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
+    { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
     { key: 'twinflank', name: 'Twin Flank', cost: CONFIG.CHASSIS.twinflank?.shopCost ?? 1000, reqLvl: 30, desc: 'Dual front and rear cannons providing balanced coverage with nullified recoil.' },
@@ -836,6 +857,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing fixed opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil.' },
     { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 1000, reqLvl: 30, desc: 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },
     { key: 'auto3', name: 'Auto 3', cost: CONFIG.CHASSIS.auto3?.shopCost ?? 1000, reqLvl: 30, desc: 'Three side-mounted automatic turrets that track nearby targets and steer manually on command.' },
+    { key: 'healer', name: 'Healer', cost: CONFIG.CHASSIS.healer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.healer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.healer?.desc || 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil.' },
     { key: 'smasher', name: 'Smasher', cost: CONFIG.CHASSIS.smasher?.shopCost ?? 1000, reqLvl: 30, desc: 'Heavy ramming chassis with spinning hexagonal armor.' },
     { key: 'director', name: 'Director', cost: CONFIG.CHASSIS.director?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.director?.desc || 'Single shorter front spawner deploying up to 6 controllable drones with higher durability, slower reload, reduced movement speed, and slightly wider vision.' },
     { key: 'trapper', name: 'Trapper', cost: CONFIG.CHASSIS.trapper?.shopCost ?? 500, reqLvl: CONFIG.CHASSIS.trapper?.reqLevel ?? 15, desc: CONFIG.CHASSIS.trapper?.desc || 'Launches high-penetration traps that stop in place to form a protective wall; 5-ammo Ready-Rack.' },

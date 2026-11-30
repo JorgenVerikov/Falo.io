@@ -1,4 +1,4 @@
-import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses } from '../core/config.js';
+import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, getOrbitShieldNodes } from '../core/config.js';
 import { EnemyCommunicationSystem } from '../entities/enemy.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 
@@ -354,6 +354,78 @@ export class PhysicsSystem {
     return _overlapOut;
   }
 
+  static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, dt) {
+    if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
+    const shieldNodes = getOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
+    if (shieldNodes.length === 0) return false;
+
+    const drainBase = unitCfg.orbitShield.deflectPenetrationDrain ?? 1.6;
+
+    for (let i = 0; i < shieldNodes.length; i++) {
+      const node = shieldNodes[i];
+      const dx = bullet.x - node.x;
+      const dy = bullet.y - node.y;
+      const minDist = node.radius + (bullet.radius || 0);
+      if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+
+      const distSq = dx * dx + dy * dy;
+      if (distSq >= minDist * minDist) continue;
+
+      const dist = Math.sqrt(distSq) || 0.001;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      // Push projectile clear of the shield node along the outward normal
+      bullet.x = node.x + nx * (minDist + 0.5);
+      bullet.y = node.y + ny * (minDist + 0.5);
+
+      const isOversizedHeavy = (bullet.radius || 0) >= node.radius * 1.45;
+      if (isOversizedHeavy) {
+        const heavyDrain = drainBase * 2.0;
+        if (typeof bullet.takePenetrationDamage === 'function') {
+          bullet.takePenetrationDamage(heavyDrain);
+        } else {
+          bullet.penetration = (bullet.penetration ?? 0) - heavyDrain;
+          if (bullet.penetration <= 0 && typeof bullet.kill === 'function') bullet.kill();
+        }
+        bullet.vx = (bullet.vx || 0) + nx * 160 * Math.max(dt || 0.016, 0.016);
+        bullet.vy = (bullet.vy || 0) + ny * 160 * Math.max(dt || 0.016, 0.016);
+        waveMgr?.spawnShatterParticles?.(node.x + nx * node.radius, node.y + ny * node.radius, '#cbd5e1', 3);
+        return Boolean(bullet.dead);
+      }
+
+      // Reflect inward velocity outward along shield contact normal
+      const vx = bullet.vx || 0;
+      const vy = bullet.vy || 0;
+      const vn = vx * nx + vy * ny;
+      if (vn < 0) {
+        bullet.vx = vx - 2 * vn * nx;
+        bullet.vy = vy - 2 * vn * ny;
+      } else {
+        const spd = Math.hypot(vx, vy) || 180;
+        bullet.vx = nx * spd;
+        bullet.vy = ny * spd;
+      }
+
+      const deflectedAngle = Math.atan2(bullet.vy, bullet.vx);
+      if (bullet.currentAngle !== undefined) bullet.currentAngle = deflectedAngle;
+      if (bullet.targetAngle !== undefined) bullet.targetAngle = deflectedAngle;
+      if (bullet.renderAngle !== undefined && !bullet.spinSpeed) bullet.renderAngle = deflectedAngle;
+
+      if (typeof bullet.takePenetrationDamage === 'function') {
+        bullet.takePenetrationDamage(drainBase);
+      } else {
+        bullet.penetration = (bullet.penetration ?? 0) - drainBase;
+        if (bullet.penetration <= 0 && typeof bullet.kill === 'function') bullet.kill();
+      }
+
+      waveMgr?.spawnShatterParticles?.(node.x + nx * node.radius, node.y + ny * node.radius, '#cbd5e1', 3);
+      return true;
+    }
+
+    return false;
+  }
+
   static resolvePhysicalCollisions(waveMgr, dt, player, playerWeapon, activeChassisKey, playerStats = {}) {
     const chassisConfig = CONFIG.CHASSIS[activeChassisKey];
     const bodyDmgStat = playerStats.bodyDamage || 0;
@@ -577,12 +649,31 @@ export class PhysicsSystem {
       }
     }
 
-    // 5. PLAYER PROJECTILES & DRONES vs SHAPES & ENEMIES
+    // 5. PLAYER PROJECTILES & DRONES vs SHAPES, ENEMIES & FRIENDLY HEALING
+    const allies = waveMgr.allies || [];
     const preCollisionProjLen = playerProjectiles.length;
     const offensiveUnits = playerDrones.length > 0 ? playerProjectiles.concat(playerDrones) : playerProjectiles;
     for (let i = 0; i < offensiveUnits.length; i++) {
       const proj = offensiveUnits[i];
       if (proj.dead) continue;
+
+      if (proj.isHealing) {
+        const allyObjects = [];
+        for (let aIdx = 0; aIdx < allies.length; aIdx++) {
+          const ally = allies[aIdx];
+          if (!ally || ally.dead || ally.destroyed || ally.isDying) continue;
+          const ap = ally.weaponSys?.projectiles;
+          const ad = ally.weaponSys?.drones;
+          if (ap && ap.length > 0) {
+            for (let k = 0; k < ap.length; k++) allyObjects.push(ap[k]);
+          }
+          if (ad && ad.length > 0) {
+            for (let k = 0; k < ad.length; k++) allyObjects.push(ad[k]);
+          }
+        }
+        this.applyHealingBulletContacts(waveMgr, proj, allies, allyObjects, 1.0);
+        continue;
+      }
 
       for (let j = 0; j < shapes.length; j++) {
         const shape = shapes[j];
@@ -661,7 +752,7 @@ export class PhysicsSystem {
     // 6. PLAYER BULLETS & DRONES vs ENEMY BULLETS
     for (let i = 0; i < offensiveUnits.length; i++) {
       const playerProj = offensiveUnits[i];
-      if (playerProj.dead) continue;
+      if (playerProj.dead || playerProj.isHealing) continue;
 
       for (let j = 0; j < enemyBullets.length; j++) {
         const enemyProj = enemyBullets[j];
@@ -692,12 +783,14 @@ export class PhysicsSystem {
     }
 
     // 7. ENEMY PROJECTILES vs PLAYER, ALLIES & SHAPES
-    const allies = waveMgr.allies || [];
     for (let i = 0; i < enemyBullets.length; i++) {
       const bullet = enemyBullets[i];
       if (bullet.dead || bullet.damage <= 0) continue;
 
       if (isPlayerStanding) {
+        if (chassisConfig?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, player, chassisConfig, bullet, dt)) {
+          continue;
+        }
         const pdx = player.x - bullet.x;
         const pdy = player.y - bullet.y;
         const pMinDist = player.radius + bullet.radius;
@@ -727,6 +820,11 @@ export class PhysicsSystem {
       for (let aIdx = 0; aIdx < allies.length; aIdx++) {
         const ally = allies[aIdx];
         if (!ally || ally.dead || ally.destroyed || ally.isDying || ally.isDowned) continue;
+        const allyCfg = CONFIG.CHASSIS[ally.activeChassis];
+        if (allyCfg?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, ally, allyCfg, bullet, dt)) {
+          hitAlly = true;
+          break;
+        }
         const adx = ally.x - bullet.x;
         const ady = ally.y - bullet.y;
         const aMinDist = ally.radius + bullet.radius;
@@ -896,6 +994,35 @@ export class PhysicsSystem {
         const proj = aOffensive[i];
         if (proj.dead) continue;
 
+        if (proj.isHealing) {
+          const healUnits = [];
+          if (isPlayerStanding) healUnits.push(player);
+          const healObjects = [];
+          const pProjs = playerWeapon?.projectiles;
+          const pDrns = playerWeapon?.drones;
+          if (pProjs && pProjs.length > 0) {
+            for (let k = 0; k < pProjs.length; k++) healObjects.push(pProjs[k]);
+          }
+          if (pDrns && pDrns.length > 0) {
+            for (let k = 0; k < pDrns.length; k++) healObjects.push(pDrns[k]);
+          }
+          for (let bIdx = 0; bIdx < allies.length; bIdx++) {
+            const allyB = allies[bIdx];
+            if (!allyB || allyB === ally || allyB.dead || allyB.destroyed || allyB.isDying) continue;
+            if (!allyB.isDowned) healUnits.push(allyB);
+            const bp = allyB.weaponSys?.projectiles;
+            const bd = allyB.weaponSys?.drones;
+            if (bp && bp.length > 0) {
+              for (let k = 0; k < bp.length; k++) healObjects.push(bp[k]);
+            }
+            if (bd && bd.length > 0) {
+              for (let k = 0; k < bd.length; k++) healObjects.push(bd[k]);
+            }
+          }
+          this.applyHealingBulletContacts(waveMgr, proj, healUnits, healObjects, 0.42);
+          continue;
+        }
+
         for (let j = 0; j < shapes.length; j++) {
           const shape = shapes[j];
           if (shape.dead || proj.dead) continue;
@@ -982,6 +1109,72 @@ export class PhysicsSystem {
         if (p && p.dead && !p.hasDetonated && p.detonateConfig?.onDestroy) {
           p.detonate(aProjs, { allowDead: true });
         }
+      }
+    }
+  }
+
+  static applyHealingBulletContacts(waveMgr, proj, targetUnits, targetObjects, scoreScale = 1.0) {
+    if (!proj || proj.dead) return;
+    const healedSet = proj._healedEntities || (proj._healedEntities = new Set());
+    const wCfg = CONFIG.WEAPONS || {};
+    const healTankPenCost = wCfg.healTankPenetrationCost ?? 2.0;
+    const healObjPenCost = wCfg.healObjectPenetrationCost ?? 1.2;
+
+    if (targetUnits && targetUnits.length > 0) {
+      for (let i = 0; i < targetUnits.length; i++) {
+        const unit = targetUnits[i];
+        if (!unit || unit.dead || unit.destroyed || unit.isDying || unit.isDowned || proj.dead) continue;
+        if (!Number.isFinite(unit.maxHp) || unit.hp >= unit.maxHp - 0.01) continue;
+        if (healedSet.has(unit)) continue;
+
+        const dx = proj.x - unit.x;
+        const dy = proj.y - unit.y;
+        const minDist = proj.radius + (unit.radius || 25);
+        if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+        if (dx * dx + dy * dy >= minDist * minDist) continue;
+
+        healedSet.add(unit);
+        const potentialHeal = Math.max(2, (proj.damage || 7) * 1.6 + (proj.penetration || 2) * 1.8);
+        const missingHp = unit.maxHp - unit.hp;
+        const actualHealed = Math.min(missingHp, potentialHeal);
+        unit.hp = Math.min(unit.maxHp, unit.hp + actualHealed);
+
+        const costRatio = Math.max(0.25, Math.min(1.0, actualHealed / potentialHeal));
+        proj.takePenetrationDamage(healTankPenCost * costRatio);
+
+        if (scoreScale > 0 && actualHealed > 0) {
+          waveMgr.score += Math.max(1, Math.round(actualHealed * 1.2 * scoreScale));
+        }
+        waveMgr.spawnShatterParticles(unit.x, unit.y, '#4ade80', 4);
+      }
+    }
+
+    if (targetObjects && targetObjects.length > 0 && !proj.dead) {
+      for (let i = 0; i < targetObjects.length; i++) {
+        const obj = targetObjects[i];
+        if (!obj || obj.dead || proj.dead || obj.isHealing) continue;
+        if (!Number.isFinite(obj.maxPenetration) || obj.penetration >= obj.maxPenetration - 0.01) continue;
+        if (healedSet.has(obj)) continue;
+
+        const dx = proj.x - obj.x;
+        const dy = proj.y - obj.y;
+        const minDist = proj.radius + (obj.radius || 9);
+        if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+        if (dx * dx + dy * dy >= minDist * minDist) continue;
+
+        healedSet.add(obj);
+        const potentialPenHeal = Math.max(0.5, (proj.damage || 7) * 0.35 + (proj.penetration || 2) * 0.45);
+        const missingPen = obj.maxPenetration - obj.penetration;
+        const actualPenHeal = Math.min(missingPen, potentialPenHeal);
+        obj.penetration = Math.min(obj.maxPenetration, obj.penetration + actualPenHeal);
+
+        const costRatio = Math.max(0.25, Math.min(1.0, actualPenHeal / potentialPenHeal));
+        proj.takePenetrationDamage(healObjPenCost * costRatio);
+
+        if (scoreScale > 0 && actualPenHeal > 0) {
+          waveMgr.score += Math.max(1, Math.round(actualPenHeal * 3.0 * scoreScale));
+        }
+        waveMgr.spawnShatterParticles(obj.x, obj.y, '#4ade80', 2);
       }
     }
   }

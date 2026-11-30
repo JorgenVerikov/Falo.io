@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from '../core/config.js';
 
 export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0) {
   ctx.save();
@@ -41,6 +41,75 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
   ctx.restore();
 }
 
+export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8) {
+  if (!emblem || emblem.type !== 'cross') return;
+  const outer = radius * (emblem.sizeRatio ?? 0.62);
+  const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle + (emblem.angleOffset || 0));
+
+  ctx.beginPath();
+  ctx.moveTo(outer, -halfArm);
+  ctx.lineTo(outer, halfArm);
+  ctx.lineTo(halfArm, halfArm);
+  ctx.lineTo(halfArm, outer);
+  ctx.lineTo(-halfArm, outer);
+  ctx.lineTo(-halfArm, halfArm);
+  ctx.lineTo(-outer, halfArm);
+  ctx.lineTo(-outer, -halfArm);
+  ctx.lineTo(-halfArm, -halfArm);
+  ctx.lineTo(-halfArm, -outer);
+  ctx.lineTo(halfArm, -outer);
+  ctx.lineTo(halfArm, -halfArm);
+  ctx.closePath();
+
+  ctx.fillStyle = emblem.color || '#f14e54';
+  ctx.fill();
+  ctx.lineWidth = strokeWidth;
+  ctx.strokeStyle = emblem.stroke || '#8f3134';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export function drawPreviewOrbitShieldRing(ctx, bodyRadius, shield) {
+  if (!shield) return;
+  const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+  const ringThickness = Math.max(2, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = shield.ringColor || '#343444';
+  ctx.lineWidth = ringThickness;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawPreviewOrbitShieldNodes(ctx, bodyRadius, orbitAngleOffset, shield, strokeWidth = 2.8) {
+  if (!shield) return;
+  const nodes = getOrbitShieldNodes(
+    { orbitShield: { ...shield, initialAngle: (shield.initialAngle ?? -Math.PI * 0.75) + orbitAngleOffset } },
+    0,
+    0,
+    bodyRadius,
+    0
+  );
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    drawPreviewPolygon(
+      ctx, n.x, n.y, n.radius,
+      n.sides ?? 6,
+      n.angle || 0,
+      n.color || '#5c5c64',
+      n.stroke || '#343444',
+      strokeWidth
+    );
+  }
+}
+
 export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#00b2e1', playerStrokeColor = '#0083a8') {
   const chassis = CONFIG.CHASSIS[chassisKey];
   if (!chassis) return;
@@ -57,6 +126,10 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   let maxUnitExtent = radius;
   for (let i = 0; i < armorLayers.length; i++) {
     maxUnitExtent = Math.max(maxUnitExtent, radius * (armorLayers[i].radiusMultiplier || 1.55));
+  }
+  if (chassis.orbitShield) {
+    const s = chassis.orbitShield;
+    maxUnitExtent = Math.max(maxUnitExtent, radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
   }
   if (chassis.turrets && chassis.turrets.length > 0) {
     for (let i = 0; i < chassis.turrets.length; i++) {
@@ -75,6 +148,10 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   ctx.translate(width / 2, height / 2);
   ctx.scale(fitScale, fitScale);
   ctx.rotate(spinAngle);
+
+  if (chassis.orbitShield) {
+    drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+  }
 
   for (let i = 0; i < armorLayers.length; i++) {
     const layer = armorLayers[i];
@@ -146,10 +223,18 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   getTankRenderParts(chassis).forEach(part => {
     if (part.type === 'body') {
       drawPreviewPolygon(ctx, 0, 0, radius, sides, chassis.bodyAngleOffset || 0, playerFillColor, playerStrokeColor, 3.5);
+      if (chassis.bodyEmblem) {
+        drawPreviewBodyEmblem(ctx, 0, 0, radius, 0, chassis.bodyEmblem, 3.0);
+      }
     } else {
       drawTurret(part.turret);
     }
   });
+
+  if (chassis.orbitShield) {
+    const nodeOffset = spinAngle * (((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2) - 1);
+    drawPreviewOrbitShieldNodes(ctx, radius, nodeOffset, chassis.orbitShield, 2.8);
+  }
 
   ctx.restore();
 }
@@ -201,13 +286,22 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     }
   }
 
-  const maxExtent = Math.max(bodyRadius, armorRadius, maxTurretExtent) + 5 * dpr;
+  const maxExtent = Math.max(
+    bodyRadius,
+    armorRadius,
+    maxTurretExtent,
+    cfg.orbitShield ? bodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50)) : 0
+  ) + 5 * dpr;
   const fitScale = maxExtent > (center - 2) ? (center - 2) / maxExtent : 1;
 
   ctx.save();
   ctx.translate(center, center);
   ctx.scale(fitScale, fitScale);
   ctx.rotate(-Math.PI / 2);
+
+  if (cfg.orbitShield) {
+    drawPreviewOrbitShieldRing(ctx, bodyRadius, cfg.orbitShield);
+  }
 
   for (let i = 0; i < armorLayers.length; i++) {
     const layer = armorLayers[i];
@@ -284,10 +378,17 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
         strokeColor,
         3 * dpr
       );
+      if (cfg.bodyEmblem) {
+        drawPreviewBodyEmblem(ctx, 0, 0, bodyRadius, 0, cfg.bodyEmblem, 2.6 * dpr);
+      }
     } else {
       drawPreviewTurret(part.turret);
     }
   });
+
+  if (cfg.orbitShield) {
+    drawPreviewOrbitShieldNodes(ctx, bodyRadius, Math.PI / 2, cfg.orbitShield, 2.8 * dpr);
+  }
 
   ctx.restore();
 
@@ -307,6 +408,10 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   let maxExtent = rawBodyRadius;
   for (let i = 0; i < armorLayers.length; i++) {
     maxExtent = Math.max(maxExtent, rawBodyRadius * (armorLayers[i].radiusMultiplier || 1.6));
+  }
+  if (cfg.orbitShield) {
+    const s = cfg.orbitShield;
+    maxExtent = Math.max(maxExtent, rawBodyRadius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
   }
   if (cfg.turrets && cfg.turrets.length > 0) {
     for (let i = 0; i < cfg.turrets.length; i++) {
@@ -371,6 +476,28 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}"/>`;
   }
 
+  if (cfg.bodyEmblem && cfg.bodyEmblem.type === 'cross') {
+    const emb = cfg.bodyEmblem;
+    const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
+    const halfArm = outer * (emb.armWidthRatio ?? 0.36);
+    const embAngle = baseAngle + (((emb.angleOffset || 0) * 180) / Math.PI);
+    const crossPts = [
+      `${outer},${-halfArm}`,
+      `${outer},${halfArm}`,
+      `${halfArm},${halfArm}`,
+      `${halfArm},${outer}`,
+      `${-halfArm},${outer}`,
+      `${-halfArm},${halfArm}`,
+      `${-outer},${halfArm}`,
+      `${-outer},${-halfArm}`,
+      `${-halfArm},${-halfArm}`,
+      `${-halfArm},${-outer}`,
+      `${halfArm},${-outer}`,
+      `${halfArm},${-halfArm}`
+    ].join(' ');
+    bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${Math.max(1.2, svgStroke * 0.85)}" stroke-linejoin="round"/></g>`;
+  }
+
   const orderedSvg = getTankRenderParts(cfg).map(part => {
     if (part.type === 'body') return bodySvg;
     const t = part.turret;
@@ -398,7 +525,33 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     </g>`;
   }).join('');
 
+  let orbitRingSvg = '';
+  let orbitNodesSvg = '';
+  if (cfg.orbitShield) {
+    const shield = cfg.orbitShield;
+    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${shield.ringColor || '#343444'}" stroke-width="${ringThickness}"/>`;
+
+    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+    const nodePolys = nodes.map(n => {
+      const nSides = n.sides ?? 6;
+      const nPts = [];
+      for (let i = 0; i < nSides; i++) {
+        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+      }
+      return `<polygon points="${nPts.join(' ')}" fill="${n.color || '#5c5c64'}" stroke="${n.stroke || '#343444'}" stroke-width="${Math.max(1.2, svgStroke * 0.9)}" stroke-linejoin="round"/>`;
+    }).join('');
+    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+    orbitNodesSvg = `<g>
+      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+      ${nodePolys}
+    </g>`;
+  }
+
   return `<svg class="falo-preview-tank-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 3px 5px rgba(0,0,0,0.3)); display: block; margin: auto; overflow: visible;">
+    ${orbitRingSvg}
     <g class="falo-tank-spin-slow">
       <animateTransform
         attributeName="transform"
@@ -411,6 +564,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
       ${armorSvg}
       ${orderedSvg}
     </g>
+    ${orbitNodesSvg}
   </svg>`;
 }
 

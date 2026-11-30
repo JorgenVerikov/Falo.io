@@ -488,9 +488,9 @@ export const TIER2_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 30,
+          width: 26,
           length: 41,
-          frontWidth: 30,
+          frontWidth: 26,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -500,7 +500,7 @@ export const TIER2_CHASSIS_CONFIG = {
           lineJoin: 'round',
           vertices: [
             [16, -13],
-            [41, -14.5],
+            [41, -13],
             [23.5, -0.4]
           ]
         }
@@ -508,9 +508,9 @@ export const TIER2_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 30,
+          width: 26,
           length: 41,
-          frontWidth: 30,
+          frontWidth: 26,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -520,7 +520,7 @@ export const TIER2_CHASSIS_CONFIG = {
           lineJoin: 'round',
           vertices: [
             [16, 13],
-            [41, 14.5],
+            [41, 13],
             [23.5, 0.4]
           ]
         }

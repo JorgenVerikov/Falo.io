@@ -1,4 +1,4 @@
-import { CONFIG, getTankRenderParts, getOuterArmorLayers, computeStrokeColor } from '../core/config.js';
+import { CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor } from '../core/config.js';
 import { WeaponSystem, WEAPON_TYPE } from './weapons.js';
 import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
@@ -63,6 +63,10 @@ const ROLE_STAT_PROFILES = {
     stats: [0, 2, 2, 4, 6, 6, 6, 7],
     priority: ['moveSpeed', 'reloadSpeed', 'shellPenetration', 'shellDamage', 'shellSpeed', 'maxHp', 'bodyDamage', 'regenRate']
   },
+  healer: {
+    stats: [1, 3, 0, 5, 7, 7, 7, 3],
+    priority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'regenRate']
+  },
   bullet: {
     stats: [0, 0, 0, 7, 7, 7, 7, 5],
     priority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'bodyDamage', 'regenRate']
@@ -71,18 +75,20 @@ const ROLE_STAT_PROFILES = {
 
 export function inferChassisRole(chassisKey) {
   if (!chassisKey || chassisKey === 'basic') return 'bullet';
-  if (chassisKey === 'autosmasher') return 'autosmasher';
-  if (['smasher', 'landmine', 'spike'].includes(chassisKey)) return 'smasher';
+  if (chassisKey === 'healer') return 'healer';
+  if (chassisKey === 'autosmasher' || chassisKey === 'revolutioner') return 'autosmasher';
+  if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';
   if (chassisKey === 'necromancer') return 'necromancer';
   if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'battleship', 'factory', 'overtrapper'].includes(chassisKey)) return 'drone';
   if (['sniper', 'marksman', 'rifle', 'assassin', 'ranger', 'stalker', 'hunter', 'predator', 'minigun', 'streamliner'].includes(chassisKey)) return 'sniper';
   if (['pounder', 'artillery', 'destroyer', 'launcher', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
   if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'builder'].includes(chassisKey)) return 'trapper';
-  if (['triangle', 'fighter', 'shotgun', 'pelletshot', 'dualbarrel'].includes(chassisKey)) return 'skirmisher';
+  if (['triangle', 'fighter', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
 
   const cfg = CONFIG.CHASSIS[chassisKey];
   if (!cfg) return 'bullet';
+  if (cfg.isHealing) return 'healer';
   if (cfg.statRules?.blockBulletStats || cfg.outerArmor) return 'smasher';
   if (cfg.baseMaxDrones) return 'drone';
   return 'bullet';
@@ -1189,9 +1195,9 @@ export class AllyTank {
 
     const chassisConfig = CONFIG.CHASSIS[this.activeChassis] || CONFIG.CHASSIS.basic;
     const armorLayers = getOuterArmorLayers(chassisConfig);
-    if (armorLayers.length > 0) {
+    if (armorLayers.length > 0 || chassisConfig.orbitShield) {
       this.outerArmorTime += dt;
-      if (armorLayers[0].spinSpeed) {
+      if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
         this.outerArmorAngle += armorLayers[0].spinSpeed * dt;
       }
     }
@@ -1478,15 +1484,70 @@ export class AllyTank {
       waveNumber: waveMgr?.waveNumber || 1
     };
 
+    // Active Healer support flag
+    const isHealer = Boolean(this.currentRole === 'healer' || chassisConfig.isHealing);
+    let healTarget = null;
+    if (isHealer && !reviveTarget) {
+      let bestHealScore = -Infinity;
+      const candidates = [];
+      if (player && !player.dead && !player.destroyed && !player.isDying && !player.isDowned && Number.isFinite(player.maxHp)) {
+        candidates.push(player);
+      }
+      for (let i = 0; i < allies.length; i++) {
+        const a = allies[i];
+        if (a && a !== this && !a.dead && !a.destroyed && !a.isDying && !a.isDowned && Number.isFinite(a.maxHp)) {
+          candidates.push(a);
+        }
+      }
+      for (let i = 0; i < candidates.length; i++) {
+        const mate = candidates[i];
+        const missing = mate.maxHp - mate.hp;
+        if (missing <= 0.5) continue;
+        const missingRatio = missing / Math.max(1, mate.maxHp);
+        const dMate = Math.hypot(mate.x - this.x, mate.y - this.y);
+        const hScore = missingRatio * 600 - dMate * 0.35 + (mate === player ? 45 : 0);
+        if (hScore > bestHealScore) {
+          bestHealScore = hScore;
+          healTarget = mate;
+        }
+      }
+      if (!healTarget) {
+        const dronePools = [player?.weaponSys?.drones];
+        for (let i = 0; i < allies.length; i++) {
+          if (allies[i] && allies[i] !== this && !allies[i].dead && !allies[i].destroyed) {
+            dronePools.push(allies[i].weaponSys?.drones);
+          }
+        }
+        let bestDroneScore = -Infinity;
+        for (let pIdx = 0; pIdx < dronePools.length; pIdx++) {
+          const dList = dronePools[pIdx];
+          if (!dList) continue;
+          for (let k = 0; k < dList.length; k++) {
+            const dr = dList[k];
+            if (!dr || dr.dead || !Number.isFinite(dr.maxPenetration) || dr.penetration >= dr.maxPenetration - 0.15) continue;
+            const dDist = Math.hypot(dr.x - this.x, dr.y - this.y);
+            if (dDist > 680) continue;
+            const dScore = ((dr.maxPenetration - dr.penetration) / Math.max(1, dr.maxPenetration)) * 300 - dDist * 0.4;
+            if (dScore > bestDroneScore) {
+              bestDroneScore = dScore;
+              healTarget = dr;
+            }
+          }
+        }
+      }
+    }
+
     if (reviveTarget) {
       this.currentTask = 'REVIVE';
       const distToRevive = Math.hypot(reviveTarget.x - this.x, reviveTarget.y - this.y);
       moveGoalX = reviveTarget.x;
       moveGoalY = reviveTarget.y;
-      if (bestEnemy && bestEnemyDist < 540) {
-        combatTarget = bestEnemy;
-      } else if (searchTarget && searchTarget.distToMe < 540) {
-        activeSearchTarget = searchTarget;
+      if (!isHealer) {
+        if (bestEnemy && bestEnemyDist < 540) {
+          combatTarget = bestEnemy;
+        } else if (searchTarget && searchTarget.distToMe < 540) {
+          activeSearchTarget = searchTarget;
+        }
       }
       if (distToRevive < (CONFIG.ALLIES.reviveRadius || 105)) {
         if (Math.random() < dt * 0.45) {
@@ -1505,6 +1566,26 @@ export class AllyTank {
             mateUnit: reviveTarget !== player ? reviveTarget : null
           }
         );
+      }
+    } else if (isHealer) {
+      if (healTarget) {
+        this.currentTask = 'HEAL';
+        combatTarget = healTarget;
+        const safeRef = bestEnemy
+          ? Math.atan2(healTarget.y - bestEnemy.y, healTarget.x - bestEnemy.x)
+          : this.roamAngle;
+        const supportDist = 230;
+        moveGoalX = healTarget.x + Math.cos(safeRef) * supportDist;
+        moveGoalY = healTarget.y + Math.sin(safeRef) * supportDist;
+      } else {
+        this.currentTask = 'ESCORT';
+        moveGoalX = escortX;
+        moveGoalY = escortY;
+      }
+      if (bestEnemy && Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < 380) {
+        const awayFromThreat = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
+        moveGoalX = bestEnemy.x + Math.cos(awayFromThreat) * 400;
+        moveGoalY = bestEnemy.y + Math.sin(awayFromThreat) * 400;
       }
     } else if (squadStance === 'FOLLOW') {
       this.currentTask = 'FOLLOW';
@@ -1907,9 +1988,9 @@ export class AllyTank {
         projSpeed
       );
 
-      // Add subtle natural human tracking drift around the predicted point
+      // Add subtle natural human tracking drift around the predicted point (zero drift when healing teammates)
       const dist = Math.hypot(combatTarget.x - this.x, combatTarget.y - this.y);
-      const driftAmp = Math.min(20, 4 + dist * 0.022);
+      const driftAmp = isHealer ? 0 : Math.min(20, 4 + dist * 0.022);
       const targetAimX = intercept.x + Math.sin(this.aimNoisePhase) * driftAmp;
       const targetAimY = intercept.y + Math.cos(this.aimNoisePhase * 0.77) * driftAmp;
 
@@ -2320,6 +2401,10 @@ export class AllyTank {
       for (let i = 0; i < armorLayers.length; i++) {
         maxReach = Math.max(maxReach, radius * (armorLayers[i].radiusMultiplier || 1.5));
       }
+      if (chassis.orbitShield) {
+        const s = chassis.orbitShield;
+        maxReach = Math.max(maxReach, radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+      }
       for (let i = 0; i < turrets.length; i++) {
         const t = turrets[i];
         const reach = ((Math.abs(t.xOffset || 0) + (t.length || 48) + Math.abs(t.yOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5) * sizeScale);
@@ -2332,6 +2417,10 @@ export class AllyTank {
       } else {
         ctx.save();
         ctx.globalAlpha = unitAlpha;
+      }
+
+      if (chassis.orbitShield) {
+        canvasMgr.drawOrbitShieldRing(x, y, radius, chassis.orbitShield);
       }
 
       for (let i = 0; i < armorLayers.length; i++) {
@@ -2399,9 +2488,17 @@ export class AllyTank {
             this.strokeColor,
             CONFIG.PLAYER.strokeWidth
           );
+          if (chassis.bodyEmblem) {
+            canvasMgr.drawBodyEmblem(x, y, radius, angle, chassis.bodyEmblem, CONFIG.PLAYER.strokeWidth * 0.9);
+          }
         } else {
           drawSingleTurret(part.turret, part.index);
         }
+      }
+
+      if (chassis.orbitShield) {
+        const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, this.outerArmorTime);
+        canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
       }
 
       if (useOffscreen) {

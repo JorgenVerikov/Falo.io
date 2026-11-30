@@ -191,7 +191,7 @@ export const ALLY_BUILDS = {
     buildCode: '3/10/10/0/0/0/0/10',
     desc: 'Armored close-quarters Vanguard using Smasher surge dashes.',
     targetPath: ['smasher', 'spike'],
-    fallbackTargets: ['landmine', 'autosmasher', 'smasher'],
+    fallbackTargets: ['landmine', 'autosmasher', 'pion', 'revolutioner', 'smasher'],
     stats: [3, 10, 10, 0, 0, 0, 0, 10],
     statPriority: ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
   },
@@ -227,6 +227,17 @@ export const ALLY_BUILDS = {
     fallbackTargets: ['booster', 'triangle', 'autotank'],
     stats: [0, 2, 3, 0, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed', 'bodyDamage', 'maxHp']
+  },
+  healer_support: {
+    key: 'healer_support',
+    name: 'Field Medic',
+    role: 'healer',
+    buildCode: '1/3/0/5/7/7/7/3',
+    desc: 'Supportive Healer that escorts injured squadmates and restores allied tanks and drones.',
+    targetPath: ['healer'],
+    fallbackTargets: ['healer'],
+    stats: [1, 3, 0, 5, 7, 7, 7, 3],
+    statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'regenRate']
   }
 };
 
