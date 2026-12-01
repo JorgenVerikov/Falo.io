@@ -46,6 +46,7 @@ const state = {
   allyGodMode: false,
   autoFire: false,
   autoSpin: false,
+  overrideAuto: false,
   squadStance: 'AUTO',
   squadHudMinimized: false,
 
@@ -253,6 +254,7 @@ async function initGame() {
   mobileControls = new MobileControls({
     onToggleAutoFire: toggleAutoFire,
     onToggleAutoSpin: toggleAutoSpin,
+    onToggleOverride: toggleOverride,
     onConfirmSelfDestruct: selfDestructPlayer
   });
 
@@ -437,6 +439,7 @@ function loadAndStartGame() {
   state.isGameOver = false;
   state.autoFire = false;
   state.autoSpin = false;
+  state.overrideAuto = false;
   state.level = 1;
   state.xp = 0;
   state.xpToNext = getXPRequiredForLevel(1);
@@ -510,7 +513,7 @@ function loadAndStartGame() {
   waveMgr.spawnAlliesForRun(player, storageMgr.data, state.level, state.activeChassis, state.allyGodMode);
   if (mobileControls) {
     mobileControls.setInGameVisible(true);
-    mobileControls.syncToggleStates(state.autoFire, state.autoSpin);
+    mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   }
   if (hudUpdater) {
     hudUpdater.resetMotion();
@@ -549,6 +552,7 @@ function triggerGameOver() {
   state.isPlaying = false;
   state.autoFire = false;
   state.autoSpin = false;
+  state.overrideAuto = false;
   player.isDying = false;
   player.vx = 0;
   player.vy = 0;
@@ -556,7 +560,7 @@ function triggerGameOver() {
 
   if (mobileControls) {
     mobileControls.setInGameVisible(false);
-    mobileControls.syncToggleStates(false, false);
+    mobileControls.syncToggleStates(false, false, false);
   }
 
   const finalScore = Math.max(0, Math.floor(waveMgr.score || 0));
@@ -684,7 +688,7 @@ function applyCrewAndStatModifiers() {
 function toggleAutoFire() {
   if (state.isGameOver || state.inMenu) return;
   state.autoFire = !state.autoFire;
-  if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin);
+  if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   if (uiMgr) {
     uiMgr.showToast(`AUTO-FIRE: ${state.autoFire ? 'ON' : 'OFF'}`);
   }
@@ -693,9 +697,18 @@ function toggleAutoFire() {
 function toggleAutoSpin() {
   if (state.isGameOver || state.inMenu) return;
   state.autoSpin = !state.autoSpin;
-  if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin);
+  if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   if (uiMgr) {
     uiMgr.showToast(`AUTO-SPIN: ${state.autoSpin ? 'ON' : 'OFF'}`);
+  }
+}
+
+function toggleOverride() {
+  if (state.isGameOver || state.inMenu) return;
+  state.overrideAuto = !state.overrideAuto;
+  if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
+  if (uiMgr) {
+    uiMgr.showToast(`OVERRIDE: ${state.overrideAuto ? 'ON' : 'OFF'}`);
   }
 }
 
@@ -720,8 +733,9 @@ function selfDestructPlayer() {
   triggerSquadWipe();
   state.autoFire = false;
   state.autoSpin = false;
+  state.overrideAuto = false;
   if (mobileControls) {
-    mobileControls.syncToggleStates(false, false);
+    mobileControls.syncToggleStates(false, false, false);
     mobileControls.setInGameVisible(false);
   }
   if (uiMgr) {
@@ -830,6 +844,7 @@ function setupInputs() {
 
     if (lower === 'e') toggleAutoFire();
     if (lower === 'c') toggleAutoSpin();
+    if (lower === 'r' && !e.repeat) toggleOverride();
     if (lower === 'g' && !e.repeat) cycleSquadStance();
     if (lower === 'o') selfDestructPlayer();
     if (lower === 'n') uiMgr.toggleEvolutionPanel();
@@ -1122,6 +1137,9 @@ function updatePlayer(dt) {
       droneMode = 'ATTRACT';
       droneTargetX = player.x + Math.cos(mobileControls.aimState.angle) * 300;
       droneTargetY = player.y + Math.sin(mobileControls.aimState.angle) * 300;
+    } else if (state.overrideAuto && mobileControls && mobileControls.aimState.hasAimed) {
+      droneTargetX = player.x + Math.cos(mobileControls.aimState.angle) * 300;
+      droneTargetY = player.y + Math.sin(mobileControls.aimState.angle) * 300;
     }
   } else {
     const attractPressed = input.mouse.isDown || Boolean(input.keys && input.keys[' ']);
@@ -1145,6 +1163,7 @@ function updatePlayer(dt) {
       targetY: droneTargetY,
       spinReverse: Boolean(!isMobileMode && input.mouse.isRightDown),
       waveInvert: Boolean(!isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))),
+      overrideAuto: Boolean(state.overrideAuto),
       detonatePressed
     },
     waveMgr.enemies,

@@ -212,7 +212,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   revolutioner: {
     name: 'Revolutioner',
-    desc: 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.',
+    desc: 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that parry incoming projectiles faster toward the nearest enemy, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['pion'],

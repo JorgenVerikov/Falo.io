@@ -1656,6 +1656,7 @@ export class WeaponSystem {
     const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const autoSizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
+    const isAutoOverride = Boolean(controlState && controlState.overrideAuto);
     shootingTurrets.forEach(turret => {
       if (!turret.isAutoTurret) return;
       const state = this.turretStates[turret.index];
@@ -1683,7 +1684,22 @@ export class WeaponSystem {
       let shouldFire = false;
       let manualControlled = false;
 
-      if (!turret.uncontrolled && controlState && (controlState.mode === 'ATTRACT' || controlState.mode === 'REPEL')) {
+      if (isAutoOverride) {
+        manualControlled = true;
+        if (controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
+          const cursorAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
+          const relCursor = normalizeAngle(cursorAngle - mountAngle);
+          desiredRelAngle = isFullRotation ? relCursor : clampVal(relCursor, -fovHalf, fovHalf);
+          desiredWorldAngle = normalizeAngle(mountAngle + desiredRelAngle);
+          const inFov = isFullRotation || Math.abs(relCursor) <= fovHalf + 0.14;
+          const aimErr = Math.abs(normalizeAngle(desiredWorldAngle - state.worldAngle));
+          shouldFire = isTurretManualFiring(turret) && inFov && aimErr < 0.45;
+        } else {
+          desiredRelAngle = 0;
+          desiredWorldAngle = mountAngle;
+          shouldFire = false;
+        }
+      } else if (!turret.uncontrolled && controlState && (controlState.mode === 'ATTRACT' || controlState.mode === 'REPEL')) {
         const cursorAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
         const relCursor = normalizeAngle(cursorAngle - mountAngle);
         if (isFullRotation || Math.abs(relCursor) <= fovHalf + 0.14) {

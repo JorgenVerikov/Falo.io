@@ -1,6 +1,7 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, getOrbitShieldNodes } from '../core/config.js';
 import { EnemyCommunicationSystem } from '../entities/enemy.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
+import { Projectile, WEAPON_TYPE } from '../entities/weapons.js';
 
 const _overlapOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
 const _colOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
@@ -18,6 +19,14 @@ function isPolygonBoss(entity) {
 
 function getBossPolygonAngle(boss) {
   return (boss.angle || 0) + (boss.bodyAngleOffset ?? boss.config?.bodyAngleOffset ?? 0);
+}
+
+function isSmasherDashUnit(chassisKey, chassisCfg) {
+  if (!chassisCfg) return false;
+  if (chassisCfg.hasDashAbility || chassisKey === 'smasher') return true;
+  const turrets = chassisCfg.turrets || [];
+  const wType = chassisCfg.weapon?.type;
+  return turrets.length === 0 && (wType === WEAPON_TYPE.COOLDOWN || wType === WEAPON_TYPE.ENERGY);
 }
 
 function fillWorldPolygonVertices(boss, outVerts) {
@@ -354,12 +363,112 @@ export class PhysicsSystem {
     return _overlapOut;
   }
 
-  static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, dt) {
+  static findNearestLivingEnemy(enemies, x, y) {
+    if (!Array.isArray(enemies) || enemies.length === 0) return null;
+    let nearest = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy || enemy.dead || enemy.destroyed || enemy.isDying) continue;
+      const dx = enemy.x - x;
+      const dy = enemy.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        nearest = enemy;
+      }
+    }
+    return nearest;
+  }
+
+  static parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, fallbackNx, fallbackNy) {
+    if (!bullet || bullet.dead) return false;
+
+    const enemies = waveMgr?.enemies || [];
+    const nearestEnemy = this.findNearestLivingEnemy(enemies, spawnX, spawnY);
+
+    let dirX;
+    let dirY;
+    let targetDist = 600;
+    if (nearestEnemy) {
+      const tdx = nearestEnemy.x - spawnX;
+      const tdy = nearestEnemy.y - spawnY;
+      const dist = Math.hypot(tdx, tdy);
+      if (dist > 0.001) {
+        dirX = tdx / dist;
+        dirY = tdy / dist;
+        targetDist = dist;
+      }
+    }
+
+    if (dirX === undefined || dirY === undefined) {
+      const nLen = Math.hypot(fallbackNx || 0, fallbackNy || 0);
+      if (nLen > 0.001) {
+        dirX = fallbackNx / nLen;
+        dirY = fallbackNy / nLen;
+      } else {
+        const fallbackAngle = unit?.angle || 0;
+        dirX = Math.cos(fallbackAngle);
+        dirY = Math.sin(fallbackAngle);
+      }
+    }
+
+    const origSpeed = Math.max(bullet.speed || 0, Math.hypot(bullet.vx || 0, bullet.vy || 0));
+    const parrySpeed = Math.max(320, origSpeed * 1.75);
+    const radius = bullet.baseRadius || bullet.radius || 7;
+    const minTravelTime = (targetDist / parrySpeed) + 0.85;
+    const lifetime = Math.max(bullet.lifetime || 0, Math.min(4.5, Math.max(2.4, minTravelTime)));
+    const damage = Math.max(8, (bullet.damage || 10) * 1.35);
+    const penetration = Math.max(2.5, (bullet.penetration || 1.5) * 1.25);
+
+    const fillColor = unit?.fillColor || '#00b2e1';
+    const strokeColor = unit?.strokeColor || '#0083a8';
+
+    if (Array.isArray(targetProjectiles)) {
+      const parried = new Projectile(
+        spawnX,
+        spawnY,
+        dirX * parrySpeed,
+        dirY * parrySpeed,
+        radius,
+        lifetime,
+        damage,
+        penetration,
+        fillColor,
+        strokeColor,
+        {
+          owner: unit || null,
+          isTrap: false,
+          isSetTrap: false,
+          isHealing: false,
+          applyDrag: false,
+          shape: bullet.shape || (bullet.sides > 0 ? 'polygon' : 'circle'),
+          sides: bullet.sides ?? 0,
+          innerRadiusRatio: bullet.innerRadiusRatio ?? 0.45,
+          vertices: Array.isArray(bullet.vertices) ? bullet.vertices : null,
+          angleOffset: bullet.angleOffset ?? 0,
+          spinSpeed: bullet.spinSpeed ?? 0,
+          strokeWidth: bullet.strokeWidth ?? 3,
+          lineJoin: bullet.lineJoin || 'round'
+        }
+      );
+      parried.isParried = true;
+      targetProjectiles.push(parried);
+    }
+
+    bullet.hasDetonated = true;
+    bullet.dead = true;
+    bullet.isDying = false;
+    bullet.destroyed = true;
+
+    waveMgr?.spawnShatterParticles?.(spawnX, spawnY, fillColor, 4);
+    return true;
+  }
+
+  static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, targetProjectiles) {
     if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
     const shieldNodes = getOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
     if (shieldNodes.length === 0) return false;
-
-    const drainBase = unitCfg.orbitShield.deflectPenetrationDrain ?? 1.6;
 
     for (let i = 0; i < shieldNodes.length; i++) {
       const node = shieldNodes[i];
@@ -374,53 +483,10 @@ export class PhysicsSystem {
       const dist = Math.sqrt(distSq) || 0.001;
       const nx = dx / dist;
       const ny = dy / dist;
+      const spawnX = node.x + nx * (minDist + 1.5);
+      const spawnY = node.y + ny * (minDist + 1.5);
 
-      // Push projectile clear of the shield node along the outward normal
-      bullet.x = node.x + nx * (minDist + 0.5);
-      bullet.y = node.y + ny * (minDist + 0.5);
-
-      const isOversizedHeavy = (bullet.radius || 0) >= node.radius * 1.45;
-      if (isOversizedHeavy) {
-        const heavyDrain = drainBase * 2.0;
-        if (typeof bullet.takePenetrationDamage === 'function') {
-          bullet.takePenetrationDamage(heavyDrain);
-        } else {
-          bullet.penetration = (bullet.penetration ?? 0) - heavyDrain;
-          if (bullet.penetration <= 0 && typeof bullet.kill === 'function') bullet.kill();
-        }
-        bullet.vx = (bullet.vx || 0) + nx * 160 * Math.max(dt || 0.016, 0.016);
-        bullet.vy = (bullet.vy || 0) + ny * 160 * Math.max(dt || 0.016, 0.016);
-        waveMgr?.spawnShatterParticles?.(node.x + nx * node.radius, node.y + ny * node.radius, '#cbd5e1', 3);
-        return Boolean(bullet.dead);
-      }
-
-      // Reflect inward velocity outward along shield contact normal
-      const vx = bullet.vx || 0;
-      const vy = bullet.vy || 0;
-      const vn = vx * nx + vy * ny;
-      if (vn < 0) {
-        bullet.vx = vx - 2 * vn * nx;
-        bullet.vy = vy - 2 * vn * ny;
-      } else {
-        const spd = Math.hypot(vx, vy) || 180;
-        bullet.vx = nx * spd;
-        bullet.vy = ny * spd;
-      }
-
-      const deflectedAngle = Math.atan2(bullet.vy, bullet.vx);
-      if (bullet.currentAngle !== undefined) bullet.currentAngle = deflectedAngle;
-      if (bullet.targetAngle !== undefined) bullet.targetAngle = deflectedAngle;
-      if (bullet.renderAngle !== undefined && !bullet.spinSpeed) bullet.renderAngle = deflectedAngle;
-
-      if (typeof bullet.takePenetrationDamage === 'function') {
-        bullet.takePenetrationDamage(drainBase);
-      } else {
-        bullet.penetration = (bullet.penetration ?? 0) - drainBase;
-        if (bullet.penetration <= 0 && typeof bullet.kill === 'function') bullet.kill();
-      }
-
-      waveMgr?.spawnShatterParticles?.(node.x + nx * node.radius, node.y + ny * node.radius, '#cbd5e1', 3);
-      return true;
+      return this.parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, nx, ny);
     }
 
     return false;
@@ -788,7 +854,7 @@ export class PhysicsSystem {
       if (bullet.dead || bullet.damage <= 0) continue;
 
       if (isPlayerStanding) {
-        if (chassisConfig?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, player, chassisConfig, bullet, dt)) {
+        if (chassisConfig?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, player, chassisConfig, bullet, playerProjectiles)) {
           continue;
         }
         const pdx = player.x - bullet.x;
@@ -796,6 +862,15 @@ export class PhysicsSystem {
         const pMinDist = player.radius + bullet.radius;
 
         if (Math.abs(pdx) < pMinDist && Math.abs(pdy) < pMinDist && (pdx * pdx + pdy * pdy < pMinDist * pMinDist)) {
+          if ((player.dashTimer || 0) > 0 && isSmasherDashUnit(activeChassisKey, chassisConfig)) {
+            const dist = Math.hypot(pdx, pdy) || 0.001;
+            const nx = -pdx / dist;
+            const ny = -pdy / dist;
+            const spawnX = player.x + nx * (pMinDist + 1.5);
+            const spawnY = player.y + ny * (pMinDist + 1.5);
+            this.parryEnemyBullet(waveMgr, player, bullet, playerProjectiles, spawnX, spawnY, nx, ny);
+            continue;
+          }
           if (bullet.isTrap) {
             bullet.applyCenterRepulsion(player.x, player.y, dt, repelStrength + 10);
             if ((player.iFrameTimer || 0) <= 0 && (player.dashTimer || 0) <= 0) {
@@ -821,7 +896,8 @@ export class PhysicsSystem {
         const ally = allies[aIdx];
         if (!ally || ally.dead || ally.destroyed || ally.isDying || ally.isDowned) continue;
         const allyCfg = CONFIG.CHASSIS[ally.activeChassis];
-        if (allyCfg?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, ally, allyCfg, bullet, dt)) {
+        const allyProjectiles = ally.weaponSys?.projectiles || playerProjectiles;
+        if (allyCfg?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, ally, allyCfg, bullet, allyProjectiles)) {
           hitAlly = true;
           break;
         }
@@ -829,6 +905,16 @@ export class PhysicsSystem {
         const ady = ally.y - bullet.y;
         const aMinDist = ally.radius + bullet.radius;
         if (Math.abs(adx) < aMinDist && Math.abs(ady) < aMinDist && (adx * adx + ady * ady < aMinDist * aMinDist)) {
+          if ((ally.dashTimer || 0) > 0 && isSmasherDashUnit(ally.activeChassis, allyCfg)) {
+            const dist = Math.hypot(adx, ady) || 0.001;
+            const nx = -adx / dist;
+            const ny = -ady / dist;
+            const spawnX = ally.x + nx * (aMinDist + 1.5);
+            const spawnY = ally.y + ny * (aMinDist + 1.5);
+            this.parryEnemyBullet(waveMgr, ally, bullet, allyProjectiles, spawnX, spawnY, nx, ny);
+            hitAlly = true;
+            break;
+          }
           if (bullet.isTrap) {
             bullet.applyCenterRepulsion(ally.x, ally.y, dt, repelStrength + 10);
             if ((ally.iFrameTimer || 0) <= 0 && (ally.dashTimer || 0) <= 0) {

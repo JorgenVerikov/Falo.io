@@ -33,6 +33,13 @@ const CONTROL_ITEMS = {
     meta: 'Automation · PC & Mobile',
     desc: 'Continuously rotate your tank turret 360 degrees for omnidirectional suppression. Press C on desktop or tap Auto Spin on mobile.'
   },
+  override: {
+    key: 'override',
+    name: 'Override',
+    badge: 'R',
+    meta: 'Auto Turrets · PC & Mobile',
+    desc: 'Take manual control of all Auto Turrets with your cursor and fire trigger, or deactivate their automatic firing. Press R on desktop or tap Override on mobile.'
+  },
   stats: {
     key: 'stats',
     name: 'Stat Point Upgrades',
@@ -103,6 +110,13 @@ function generateControlSvg(key) {
         <path d="M 56 -32 L 54 -8 L 30 -16 Z" fill="#00b2e1"/>
         <rect x="-30" y="-30" width="60" height="60" rx="12" fill="#1e2430" stroke="#64748b" stroke-width="4"/>
         <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="34">C</text>
+      </g>`,
+    override: `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="-2" r="56" fill="none" stroke="#00b2e1" stroke-width="4" stroke-dasharray="12 8"/>
+        <rect x="-32" y="-34" width="64" height="64" rx="13" fill="#1e2430" stroke="#00b2e1" stroke-width="4.5"/>
+        <text x="0" y="10" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="36">R</text>
+        <circle cx="0" cy="-58" r="7" fill="#f59e0b" stroke="#92400e" stroke-width="2.5"/>
       </g>`,
     stats: `
       <g transform="translate(88,88)">

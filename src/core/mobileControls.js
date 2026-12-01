@@ -22,6 +22,7 @@ export class MobileControls {
   constructor(callbacks = {}) {
     this.onToggleAutoFire = callbacks.onToggleAutoFire || (() => {});
     this.onToggleAutoSpin = callbacks.onToggleAutoSpin || (() => {});
+    this.onToggleOverride = callbacks.onToggleOverride || (() => {});
     this.onConfirmSelfDestruct = callbacks.onConfirmSelfDestruct || (() => {});
 
     this.isMobile = detectIsMobileDevice();
@@ -44,6 +45,7 @@ export class MobileControls {
     this.aimKnobEl = document.getElementById('mobile-aim-knob');
     this.autoFireBtn = document.getElementById('mobile-autofire-btn');
     this.autoSpinBtn = document.getElementById('mobile-autospin-btn');
+    this.overrideBtn = document.getElementById('mobile-override-btn');
     this.selfDestructBtn = document.getElementById('mobile-self-destruct-btn');
     this.fullscreenBtn = document.getElementById('mobile-fullscreen-btn');
     this.menuFullscreenBtn = document.getElementById('main-menu-fullscreen-btn');
@@ -311,12 +313,15 @@ export class MobileControls {
     if (this.aimKnobEl) this.aimKnobEl.style.transform = 'translate(-50%, -50%)';
   }
 
-  syncToggleStates(autoFire, autoSpin) {
+  syncToggleStates(autoFire, autoSpin, overrideAuto = false) {
     if (this.autoFireBtn) {
       this.autoFireBtn.classList.toggle('active', Boolean(autoFire));
     }
     if (this.autoSpinBtn) {
       this.autoSpinBtn.classList.toggle('active', Boolean(autoSpin));
+    }
+    if (this.overrideBtn) {
+      this.overrideBtn.classList.toggle('active', Boolean(overrideAuto));
     }
   }
 
@@ -363,6 +368,7 @@ export class MobileControls {
 
     bindTap(this.autoFireBtn, () => this.onToggleAutoFire());
     bindTap(this.autoSpinBtn, () => this.onToggleAutoSpin());
+    bindTap(this.overrideBtn, () => this.onToggleOverride());
 
     if (this.selfDestructBtn) {
       this.selfDestructBtn.addEventListener('pointerdown', (e) => {

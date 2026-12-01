@@ -14,7 +14,7 @@ const ROW_Y = {
 };
 
 const TIER_5_SLOTS = [
-  { key: 'gustav', col: 25 },
+  { key: 'gustav', col: 26 },
   { key: 'tesla', col: 32.2 },
   { key: 'revolutioner', col: 37.4 }
 ];
@@ -27,30 +27,32 @@ const TIER_4_SLOTS = [
   { key: 'auto5', col: 4 },
   { key: 'booster', col: 5 },
   { key: 'fighter', col: 6 },
-  { key: 'tripletwin', col: 7 },
-  { key: 'hewndouble', col: 8 },
-  { key: 'battleship', col: 9 },
-  { key: 'overlord', col: 10 },
-  { key: 'necromancer', col: 11 },
-  { key: 'manager', col: 12 },
-  { key: 'factory', col: 13 },
-  { key: 'overtrapper', col: 14 },
-  { key: 'megatrapper', col: 15 },
-  { key: 'autotrapper', col: 16 },
-  { key: 'ranger', col: 17 },
-  { key: 'stalker', col: 18 },
-  { key: 'predator', col: 19 },
-  { key: 'gunnertrapper', col: 20 },
-  { key: 'streamliner', col: 21 },
-  { key: 'autogunner', col: 22 },
-  { key: 'hybrid', col: 24 },
-  { key: 'annihilator', col: 25 },
-  { key: 'skimmer', col: 26 },
-  { key: 'rocketeer', col: 27 },
-  { key: 'glider', col: 28 },
-  { key: 'firework', col: 29 },
-  { key: 'pelletshot', col: 30 },
-  { key: 'dualbarrel', col: 31 },
+  { key: 'bentdouble', col: 7 },
+  { key: 'tripletwin', col: 8 },
+  { key: 'hewndouble', col: 9 },
+  { key: 'autotwinflank', col: 10 },
+  { key: 'battleship', col: 11 },
+  { key: 'overlord', col: 12 },
+  { key: 'necromancer', col: 13 },
+  { key: 'manager', col: 14 },
+  { key: 'factory', col: 15 },
+  { key: 'overtrapper', col: 16 },
+  { key: 'megatrapper', col: 17 },
+  { key: 'autotrapper', col: 18 },
+  { key: 'ranger', col: 19 },
+  { key: 'stalker', col: 20 },
+  { key: 'predator', col: 21 },
+  { key: 'gunnertrapper', col: 22 },
+  { key: 'streamliner', col: 23 },
+  { key: 'autogunner', col: 24 },
+  { key: 'hybrid', col: 25 },
+  { key: 'annihilator', col: 26 },
+  { key: 'skimmer', col: 27 },
+  { key: 'rocketeer', col: 28 },
+  { key: 'glider', col: 29 },
+  { key: 'firework', col: 30 },
+  { key: 'pelletshot', col: 31 },
+  { key: 'dualbarrel', col: 32 },
   { key: 'autotank', col: 33.2 },
   { key: 'landmine', col: 34.4 },
   { key: 'autosmasher', col: 35.4 },
@@ -63,37 +65,37 @@ const TIER_3_SLOTS = [
   { key: 'hexatank', col: 3 },
   { key: 'auto3', col: 4 },
   { key: 'triangle', col: 5.5 },
-  { key: 'twinflank', col: 7.5 },
-  { key: 'cruiser', col: 9.0 },
-  { key: 'overseer', col: 10.5 },
-  { key: 'trapguard', col: 12.0 },
-  { key: 'tritrapper', col: 13.3 },
-  { key: 'marksman', col: 14.7 },
-  { key: 'rifle', col: 16.0 },
-  { key: 'assassin', col: 17.4 },
-  { key: 'hunter', col: 19.2 },
-  { key: 'gunner', col: 20.8 },
-  { key: 'minigun', col: 22.2 },
-  { key: 'sprayer', col: 23.7 },
-  { key: 'artillery', col: 25.1 },
-  { key: 'destroyer', col: 26.3 },
-  { key: 'launcher', col: 27.7 },
-  { key: 'builder', col: 29.1 },
-  { key: 'shotgun', col: 30.5 },
-  { key: 'helix', col: 32.5 },
-  { key: 'healer', col: 34.0 },
+  { key: 'twinflank', col: 8.5 },
+  { key: 'cruiser', col: 11.0 },
+  { key: 'overseer', col: 12.5 },
+  { key: 'trapguard', col: 14.0 },
+  { key: 'tritrapper', col: 15.3 },
+  { key: 'marksman', col: 16.7 },
+  { key: 'rifle', col: 18.0 },
+  { key: 'assassin', col: 19.4 },
+  { key: 'hunter', col: 21.2 },
+  { key: 'gunner', col: 22.8 },
+  { key: 'minigun', col: 23.8 },
+  { key: 'sprayer', col: 24.8 },
+  { key: 'artillery', col: 26.1 },
+  { key: 'destroyer', col: 27.3 },
+  { key: 'launcher', col: 28.7 },
+  { key: 'builder', col: 30.1 },
+  { key: 'shotgun', col: 31.5 },
+  { key: 'helix', col: 32.8 },
+  { key: 'healer', col: 34.1 },
   { key: 'smasher', col: 35.4 }
 ];
 
 const TIER_2_SLOTS = [
   { key: 'twin', col: 2.0 },
   { key: 'flank', col: 4.8 },
-  { key: 'director', col: 10.5 },
-  { key: 'trapper', col: 14.5 },
-  { key: 'sniper', col: 17.2 },
-  { key: 'machinegun', col: 22.0 },
-  { key: 'pounder', col: 28.5 },
-  { key: 'desmos', col: 32.5 }
+  { key: 'director', col: 12.5 },
+  { key: 'trapper', col: 16.5 },
+  { key: 'sniper', col: 19.2 },
+  { key: 'machinegun', col: 23.8 },
+  { key: 'pounder', col: 29.5 },
+  { key: 'desmos', col: 32.8 }
 ];
 
 function getDisplayTier(chassis) {
@@ -179,7 +181,9 @@ function buildTreeLayout() {
 function getBusY(fromKey, toKey, fromPos, toPos) {
   if (fromKey === 'basic') return 200;
   if (fromKey === 'twin') return 380;
-  if (fromKey === 'flank') return 416;
+  if (fromKey === 'flank') {
+    return toKey === 'tripletwin' ? 580 : 416;
+  }
   if (fromKey === 'director' || fromKey === 'sniper' || fromKey === 'machinegun' || fromKey === 'pounder' || fromKey === 'desmos') return 398;
   if (fromKey === 'trapper') {
     if (toKey === 'builder') return 382;
