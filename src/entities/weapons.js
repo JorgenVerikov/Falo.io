@@ -250,7 +250,7 @@ function normalizeMissileTurret(t = {}) {
     yOffset: t.yOffset ?? 0,
     recoilDistance: t.recoilDistance ?? 3,
     strokeWidth: t.strokeWidth ?? 3,
-    lineJoin: t.lineJoin || 'miter',
+    lineJoin: t.lineJoin || 'round',
     damageMult: t.damage ?? b?.damage ?? 0.60,
     penetrationMult: t.penetration ?? b?.penetration ?? 0.40,
     bulletSpeedMult: t.bulletSpeed ?? b?.speed ?? 1.1,
@@ -1414,6 +1414,11 @@ export class WeaponSystem {
         droneLifetimePenScale: w.droneLifetimePenScale ?? t.droneLifetimePenScale ?? 0,
         maxDronesForType: w.maxDronesForType ?? t.maxDronesForType ?? null,
         mountRadius: t.mountRadius || 11,
+        barrelYOffset: t.barrelYOffset || 0,
+        hideMount: Boolean(t.hideMount || w.hideMount),
+        autoGroup: t.autoGroup ?? w.autoGroup ?? null,
+        lineJoin: t.lineJoin,
+        vertices: t.vertices,
         autoRange: w.autoRange ?? t.autoRange,
         autoFov: w.autoFov ?? t.autoFov,
         autoTurnSpeed: w.autoTurnSpeed ?? t.autoTurnSpeed,
@@ -1489,7 +1494,8 @@ export class WeaponSystem {
 
       // Auto Turret State
       worldAngle: null,
-      autoShouldFire: false
+      autoShouldFire: false,
+      wasAutoFiring: false
     }));
 
     // Firing mode and state tracking
@@ -1657,9 +1663,34 @@ export class WeaponSystem {
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const autoSizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
     const isAutoOverride = Boolean(controlState && controlState.overrideAuto);
+    const autoGroupResults = new Map();
+    const autoGroupMembers = new Map();
     shootingTurrets.forEach(turret => {
       if (!turret.isAutoTurret) return;
       const state = this.turretStates[turret.index];
+      if (turret.autoGroup) {
+        if (!autoGroupMembers.has(turret.autoGroup)) {
+          autoGroupMembers.set(turret.autoGroup, []);
+        }
+        autoGroupMembers.get(turret.autoGroup).push(turret);
+        const shared = autoGroupResults.get(turret.autoGroup);
+        if (shared) {
+          state.worldAngle = shared.worldAngle;
+          let sharedFire = shared.autoShouldFire;
+          if (turret.type === WEAPON_TYPE.ENERGY) {
+            const cost = turret.costPerShot ?? 10;
+            const maxE = turret.maxEnergy ?? 100;
+            if (state.energy <= 0 || state.energy < cost) {
+              state.isRechargingEnergy = true;
+            } else if (state.energy >= maxE - 0.01) {
+              state.isRechargingEnergy = false;
+            }
+            if (state.isRechargingEnergy) sharedFire = false;
+          }
+          state.autoShouldFire = sharedFire;
+          return;
+        }
+      }
       const mountAngle = normalizeAngle(player.angle + (turret.angleOffset || 0));
       const mountXOff = (turret.xOffset || 0) * autoSizeScale;
       const mountYOff = (turret.yOffset || 0) * autoSizeScale;
@@ -1807,6 +1838,28 @@ export class WeaponSystem {
         }
       }
       state.autoShouldFire = shouldFire;
+      if (turret.autoGroup && !autoGroupResults.has(turret.autoGroup)) {
+        autoGroupResults.set(turret.autoGroup, {
+          worldAngle: state.worldAngle,
+          autoShouldFire: shouldFire
+        });
+      }
+    });
+
+    autoGroupMembers.forEach((members) => {
+      if (members.length <= 1) return;
+      const leaderState = this.turretStates[members[0].index];
+      const groupFiring = Boolean(leaderState.autoShouldFire);
+      if (groupFiring && !leaderState.wasAutoFiring && (isAlternating || members.some(m => (m.fireDelay || 0) > 0))) {
+        const allReady = members.every(m => this.turretStates[m.index].cooldownTimer <= 0);
+        if (allReady) {
+          members.forEach(m => {
+            const delayFraction = (m.fireDelay !== undefined) ? m.fireDelay : (m.fireDelayTicks ? (m.fireDelayTicks / 60 / m.fireIntervalSec) : 0);
+            this.turretStates[m.index].cooldownTimer = delayFraction * m.fireIntervalSec;
+          });
+        }
+      }
+      leaderState.wasAutoFiring = groupFiring;
     });
 
     // 2b. Tank-wide Thermal Cooling & Lockout update
@@ -2136,7 +2189,7 @@ export class WeaponSystem {
           d.minionBulletStats = this.minionBulletStats;
         }
         let targetEntity = null;
-        const shouldAcquireAutoTarget = d.isAutoDrone ? !isAutoOverride : isIdleMode;
+        const shouldAcquireAutoTarget = d.isAutoDrone ? !isAutoOverride : (isIdleMode && !isAutoOverride);
         if (shouldAcquireAutoTarget) {
           const pDx = d.x - player.x;
           const pDy = d.y - player.y;
@@ -2464,8 +2517,10 @@ export class WeaponSystem {
         const mx = player.x + Math.cos(mountAngle) * mountXOff - Math.sin(mountAngle) * mountYOff;
         const my = player.y + Math.sin(mountAngle) * mountXOff + Math.cos(mountAngle) * mountYOff;
         const tipLen = turret.length * sizeScale;
-        spawnX = mx + Math.cos(fireAngle) * tipLen;
-        spawnY = my + Math.sin(fireAngle) * tipLen;
+        const perpAngle = fireAngle + Math.PI / 2;
+        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+        spawnX = mx + Math.cos(fireAngle) * tipLen + Math.cos(perpAngle) * barrelYOff;
+        spawnY = my + Math.sin(fireAngle) * tipLen + Math.sin(perpAngle) * barrelYOff;
       } else {
         const perpAngle = fireAngle + Math.PI / 2;
         const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;

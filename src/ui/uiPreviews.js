@@ -135,9 +135,10 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     for (let i = 0; i < chassis.turrets.length; i++) {
       const t = chassis.turrets[i];
       const bx = (t.xOffset || 0) * turretScale;
-      const tLen = (t.length || 48) * turretScale;
-      const tY = Math.abs(t.yOffset || 0) * turretScale;
-      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5 * turretScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max(t.length || 48, mountR) * turretScale;
+      const tY = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
       maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(bx + tLen, tY + halfW));
     }
   }
@@ -181,6 +182,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     const halfFront = frontWidth / 2;
     const tLen = turret.length * turretScale;
     const tY = (turret.yOffset || 0) * turretScale;
+    const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * turretScale;
 
     ctx.fillStyle = '#999999';
     ctx.strokeStyle = '#727272';
@@ -190,23 +192,23 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
       for (let i = 0; i < turret.vertices.length; i++) {
         const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
-        const vy = tY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
+        const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
         if (i === 0) ctx.moveTo(vx, vy);
         else ctx.lineTo(vx, vy);
       }
     } else {
-      ctx.moveTo(bx, tY - halfBack);
-      ctx.lineTo(bx + tLen, tY - halfFront);
-      ctx.lineTo(bx + tLen, tY + halfFront);
-      ctx.lineTo(bx, tY + halfBack);
+      ctx.moveTo(bx, bY - halfBack);
+      ctx.lineTo(bx + tLen, bY - halfFront);
+      ctx.lineTo(bx + tLen, bY + halfFront);
+      ctx.lineTo(bx, bY + halfBack);
     }
     ctx.closePath();
 
     ctx.fill();
-    ctx.lineJoin = turret.lineJoin || 'miter';
+    ctx.lineJoin = turret.lineJoin || 'round';
     ctx.stroke();
 
-    if (turret.isAutoTurret) {
+    if (turret.isAutoTurret && !turret.hideMount) {
       const mountR = (turret.mountRadius || 11) * turretScale;
       ctx.beginPath();
       ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
@@ -278,10 +280,11 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     for (let i = 0; i < cfg.turrets.length; i++) {
       const t = cfg.turrets[i];
       const xOff = (t.xOffset || 0) * turretScale;
-      const tLen = (t.length || 48) * turretScale;
-      const yOff = (t.yOffset || 0) * turretScale;
-      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5 * turretScale;
-      const extent = Math.hypot(xOff + tLen, Math.abs(yOff) + halfW);
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max(t.length || 48, mountR) * turretScale;
+      const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
+      const extent = Math.hypot(xOff + tLen, yOff + halfW);
       if (extent > maxTurretExtent) maxTurretExtent = extent;
     }
   }
@@ -329,33 +332,34 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
     const yOff = (t.yOffset || 0) * turretScale;
+    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
     ctx.save();
     ctx.rotate(angle);
     ctx.fillStyle = '#999999';
     ctx.strokeStyle = '#555555';
     ctx.lineWidth = 2.5 * dpr;
-    ctx.lineJoin = t.lineJoin || 'miter';
+    ctx.lineJoin = t.lineJoin || 'round';
 
     ctx.beginPath();
     if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
       for (let i = 0; i < t.vertices.length; i++) {
         const vx = xOff + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
-        const vy = yOff + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
+        const vy = bY + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
         if (i === 0) ctx.moveTo(vx, vy);
         else ctx.lineTo(vx, vy);
       }
     } else {
-      ctx.moveTo(xOff, yOff - tWidth / 2);
-      ctx.lineTo(xOff + tLen, yOff - tFront / 2);
-      ctx.lineTo(xOff + tLen, yOff + tFront / 2);
-      ctx.lineTo(xOff, yOff + tWidth / 2);
+      ctx.moveTo(xOff, bY - tWidth / 2);
+      ctx.lineTo(xOff + tLen, bY - tFront / 2);
+      ctx.lineTo(xOff + tLen, bY + tFront / 2);
+      ctx.lineTo(xOff, bY + tWidth / 2);
     }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    if (t.isAutoTurret) {
+    if (t.isAutoTurret && !t.hideMount) {
       const mountR = (t.mountRadius || 11) * turretScale;
       ctx.beginPath();
       ctx.arc(xOff, yOff, mountR, 0, Math.PI * 2);
@@ -417,9 +421,10 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     for (let i = 0; i < cfg.turrets.length; i++) {
       const t = cfg.turrets[i];
       const xOff = (t.xOffset || 0) * rawTurretScale;
-      const tLen = (t.length || 48) * rawTurretScale;
-      const yOff = Math.abs(t.yOffset || 0) * rawTurretScale;
-      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5 * rawTurretScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max(t.length || 48, mountR) * rawTurretScale;
+      const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * rawTurretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * rawTurretScale;
       maxExtent = Math.max(maxExtent, Math.hypot(xOff + tLen, yOff + halfW));
     }
   }
@@ -471,7 +476,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
       const a = (baseAngle * (Math.PI / 180)) + (cfg.bodyAngleOffset || 0) + ((i * 2 * Math.PI) / cfg.sides);
       pts.push(`${center + bodyRadius * Math.cos(a)},${center + bodyRadius * Math.sin(a)}`);
     }
-    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}" stroke-linejoin="miter"/>`;
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
   } else {
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}"/>`;
   }
@@ -507,20 +512,21 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
     const yOff = (t.yOffset || 0) * turretScale;
+    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
     const polyPts = Array.isArray(t.vertices) && t.vertices.length >= 3
-      ? t.vertices.map(v => `${xOff + (v[0] ?? v.x ?? 0) * turretScale},${yOff + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
+      ? t.vertices.map(v => `${xOff + (v[0] ?? v.x ?? 0) * turretScale},${bY + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
       : [
-          `${xOff},${yOff - tWidth / 2}`,
-          `${xOff + tLen},${yOff - tFront / 2}`,
-          `${xOff + tLen},${yOff + tFront / 2}`,
-          `${xOff},${yOff + tWidth / 2}`
+          `${xOff},${bY - tWidth / 2}`,
+          `${xOff + tLen},${bY - tFront / 2}`,
+          `${xOff + tLen},${bY + tFront / 2}`,
+          `${xOff},${bY + tWidth / 2}`
         ].join(' ');
-    const mountSvg = t.isAutoTurret
+    const mountSvg = (t.isAutoTurret && !t.hideMount)
       ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}"/>`
       : '';
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}" stroke-linejoin="${t.lineJoin || 'miter'}"/>
+      <polygon points="${polyPts}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}" stroke-linejoin="${t.lineJoin || 'round'}"/>
       ${mountSvg}
     </g>`;
   }).join('');
@@ -699,7 +705,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
       : '';
 
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="${turretFill}" stroke="${turretStroke}" stroke-width="2.4" stroke-linejoin="miter"/>
+      <polygon points="${polyPts}" fill="${turretFill}" stroke="${turretStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>
       ${mountSvg}
     </g>`;
   }).join('');

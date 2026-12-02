@@ -614,9 +614,10 @@ export class ShopPreviewController {
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
         const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
-        const lenUnit = ((turret.length || 48) / playerR) * bodyMult;
-        const yUnit = (Math.abs(turret.yOffset || 0) / playerR) * bodyMult;
-        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20) / (2 * playerR)) * bodyMult;
+        const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
+        const lenUnit = Math.max(((turret.length || 48) / playerR) * bodyMult, mountRUnit);
+        const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
+        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
         maxUnitExtent = Math.max(maxUnitExtent, reach);
       });
@@ -686,6 +687,7 @@ export class ShopPreviewController {
       const halfFront = frontWidth / 2;
       const tLen = turret.length * scale;
       const tY = (turret.yOffset || 0) * scale;
+      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
       ctx.fillStyle = '#999999';
       ctx.strokeStyle = '#666666';
@@ -695,23 +697,23 @@ export class ShopPreviewController {
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
         for (let i = 0; i < turret.vertices.length; i++) {
           const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = tY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
           if (i === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
       } else {
-        ctx.moveTo(bx, tY - halfBack);
-        ctx.lineTo(bx + tLen, tY - halfFront);
-        ctx.lineTo(bx + tLen, tY + halfFront);
-        ctx.lineTo(bx, tY + halfBack);
+        ctx.moveTo(bx, bY - halfBack);
+        ctx.lineTo(bx + tLen, bY - halfFront);
+        ctx.lineTo(bx + tLen, bY + halfFront);
+        ctx.lineTo(bx, bY + halfBack);
       }
       ctx.closePath();
 
       ctx.fill();
-      ctx.lineJoin = turret.lineJoin || 'miter';
+      ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
-      if (turret.isAutoTurret) {
+      if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
@@ -1087,9 +1089,14 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overtrapper', name: 'Overtrapper', cost: CONFIG.CHASSIS.overtrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overtrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overtrapper?.desc || 'Front trap launcher paired with two rear spawners maintaining 2 controllable and 2 auto-guided drones.' },
     { key: 'gunnertrapper', name: 'Gunner Trapper', cost: CONFIG.CHASSIS.gunnertrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.gunnertrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.gunnertrapper?.desc || 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.' },
     { key: 'autogunner', name: 'Auto Gunner', cost: CONFIG.CHASSIS.autogunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autogunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autogunner?.desc || 'Gunner armed with an uncontrolled, free-rotating top Auto Turret featuring extended FOV and high-penetration rounds.' },
+    { key: 'auto4', name: 'Auto 4', cost: CONFIG.CHASSIS.auto4?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.auto4?.reqLevel ?? 45, desc: CONFIG.CHASSIS.auto4?.desc || 'Four equidistant twin-barreled Auto Turrets that spin slowly while targeting enemies and shapes ahead of each mount; press R for Override or E for cursor focus.' },
+    { key: 'machinegunner', name: 'Machine Gunner', cost: CONFIG.CHASSIS.machinegunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.machinegunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.machinegunner?.desc || 'Replaces all Gunner barrels with five staggered Machine Gun cannons firing Gunner-sized bullets in front-near-far sequence with Machine Gun fire rate and wide spread.' },
+    { key: 'cyclone', name: 'Cyclone', cost: CONFIG.CHASSIS.cyclone?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.cyclone?.reqLevel ?? 45, desc: CONFIG.CHASSIS.cyclone?.desc || 'Twelve thin Gunner-sized cannons arranged every 30 degrees firing in four alternating 120-degree triplets (front, back, left, right) at Basic fire rate and accuracy with nullified recoil.' },
+    { key: 'overgunner', name: 'Overgunner', cost: CONFIG.CHASSIS.overgunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overgunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overgunner?.desc || 'Replaces two Gunner cannons with a rectangular twin-cannon mount firing half-sized bullets while two rear spawners deploy 6 controllable drones that orbit, ram targets, follow Autofire (E), or hold position with Override (R).' },
     { key: 'nailgun', name: 'Nailgun', cost: CONFIG.CHASSIS.nailgun?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.nailgun?.reqLevel ?? 45, desc: CONFIG.CHASSIS.nailgun?.desc || 'Three extremely thin, tightly bunched cannons on a trapezoidal base firing ultra-fast tiny nails in front-left-right order with widened vision.' },
     { key: 'megatrapper', name: 'Mega Trapper', cost: CONFIG.CHASSIS.megatrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megatrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megatrapper?.desc || 'Enlarged heavy launcher firing massive, highly durable Mega Traps with stronger recoil at a slower rate and shorter lifespan.' },
     { key: 'autotrapper', name: 'Auto Trapper', cost: CONFIG.CHASSIS.autotrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotrapper?.desc || 'Standard front trap launcher crowned with an uncontrolled, free-rotating top Auto Turret.' },
+    { key: 'hexatrapper', name: 'Hexa Trapper', cost: CONFIG.CHASSIS.hexatrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hexatrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hexatrapper?.desc || 'Six trap launchers arranged every 60 degrees firing alternating 120-degree triplets (front then back) with Trapper fire rate and accuracy, crowned by a top Auto Turret that pauses auto-fire under Override (R).' },
     { key: 'hybrid', name: 'Hybrid', cost: CONFIG.CHASSIS.hybrid?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hybrid?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hybrid?.desc || 'Destroyer heavy cannon paired with a rear spawner that maintains 2 autonomous, uncontrollable drones.' },
     { key: 'annihilator', name: 'Annihilator', cost: CONFIG.CHASSIS.annihilator?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.annihilator?.reqLevel ?? 45, desc: CONFIG.CHASSIS.annihilator?.desc || 'Enlarged full-width cannon firing colossal, high-penetration shells with extreme recoil at Destroyer reload.' },
     { key: 'skimmer', name: 'Skimmer', cost: CONFIG.CHASSIS.skimmer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.skimmer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.skimmer?.desc || 'Deployer launcher firing slower spinning missiles with dual side cannons that create a bullet vortex; hold right-click to reverse spin.' },

@@ -91,6 +91,9 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const autoTurnSpeed = weaponExtra.autoTurnSpeed ?? multipliers.autoTurnSpeed ?? geom.autoTurnSpeed;
   const barrelRecoilAmount = weaponExtra.barrelRecoilAmount ?? multipliers.barrelRecoilAmount ?? geom.barrelRecoilAmount;
   const barrelRecoilDecay = weaponExtra.barrelRecoilDecay ?? multipliers.barrelRecoilDecay ?? geom.barrelRecoilDecay;
+  const barrelYOffset = geom.barrelYOffset ?? weaponExtra.barrelYOffset ?? multipliers.barrelYOffset ?? 0;
+  const hideMount = Boolean(geom.hideMount ?? weaponExtra.hideMount ?? multipliers.hideMount);
+  const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
 
   const bulletShape = weaponExtra.bulletShape ?? multipliers.bulletShape ?? geom.bulletShape;
   const bulletSides = weaponExtra.bulletSides ?? multipliers.bulletSides ?? geom.bulletSides;
@@ -194,6 +197,9 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     isAutoDrone,
     mountRadius,
     layer,
+    ...(barrelYOffset ? { barrelYOffset } : {}),
+    ...(hideMount ? { hideMount } : {}),
+    ...(autoGroup !== undefined ? { autoGroup } : {}),
     ...(vertices !== undefined ? { vertices } : {}),
     ...(lineJoin !== undefined ? { lineJoin } : {}),
 

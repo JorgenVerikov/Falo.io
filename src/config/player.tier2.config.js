@@ -445,7 +445,6 @@ export const TIER2_CHASSIS_CONFIG = {
           xOffset: 0,
           yOffset: 0,
           layer: -1,
-          lineJoin: 'round',
           bulletRadius: 9
         },
 
@@ -497,7 +496,6 @@ export const TIER2_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: false,
-          lineJoin: 'round',
           vertices: [
             [16, -13],
             [41, -13],
@@ -517,7 +515,6 @@ export const TIER2_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: false,
-          lineJoin: 'round',
           vertices: [
             [16, 13],
             [41, 13],

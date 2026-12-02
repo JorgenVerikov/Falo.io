@@ -136,7 +136,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'nailgun', 'gunnertrapper', 'gunner'],
+    fallbackTargets: ['streamliner', 'nailgun', 'machinegunner', 'auto4', 'cyclone', 'overgunner', 'gunnertrapper', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -202,7 +202,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },

@@ -949,7 +949,7 @@ export class EnemyGlossaryController {
         ctx.lineTo(0, barrelYOff + halfBack);
         ctx.closePath();
         ctx.fill();
-        ctx.lineJoin = 'miter';
+        ctx.lineJoin = turret.lineJoin || 'round';
         ctx.stroke();
         ctx.restore();
 
@@ -975,7 +975,7 @@ export class EnemyGlossaryController {
       ctx.lineTo(bx, tY + halfBack);
       ctx.closePath();
       ctx.fill();
-      ctx.lineJoin = 'miter';
+      ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
       ctx.restore();

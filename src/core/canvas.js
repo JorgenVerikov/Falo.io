@@ -286,7 +286,7 @@ export class CanvasManager {
     ctx.closePath();
 
     ctx.fill();
-    ctx.lineJoin = (options && options.lineJoin) ? options.lineJoin : 'miter';
+    ctx.lineJoin = (options && options.lineJoin) ? options.lineJoin : 'round';
     ctx.stroke();
 
     ctx.restore();

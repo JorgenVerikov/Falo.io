@@ -157,9 +157,10 @@ export class MainMenuController {
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
         const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
-        const lenUnit = ((turret.length || 48) / playerR) * bodyMult;
-        const yUnit = (Math.abs(turret.yOffset || 0) / playerR) * bodyMult;
-        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20) / (2 * playerR)) * bodyMult;
+        const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
+        const lenUnit = Math.max(((turret.length || 48) / playerR) * bodyMult, mountRUnit);
+        const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
+        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
         maxUnitExtent = Math.max(maxUnitExtent, reach);
       });
@@ -231,6 +232,7 @@ export class MainMenuController {
       const halfFront = frontWidth / 2;
       const tLen = turret.length * scale;
       const tY = (turret.yOffset || 0) * scale;
+      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
       ctx.fillStyle = '#999999';
       ctx.strokeStyle = '#666666';
@@ -240,23 +242,23 @@ export class MainMenuController {
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
         for (let i = 0; i < turret.vertices.length; i++) {
           const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = tY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
           if (i === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
       } else {
-        ctx.moveTo(bx, tY - halfBack);
-        ctx.lineTo(bx + tLen, tY - halfFront);
-        ctx.lineTo(bx + tLen, tY + halfFront);
-        ctx.lineTo(bx, tY + halfBack);
+        ctx.moveTo(bx, bY - halfBack);
+        ctx.lineTo(bx + tLen, bY - halfFront);
+        ctx.lineTo(bx + tLen, bY + halfFront);
+        ctx.lineTo(bx, bY + halfBack);
       }
       ctx.closePath();
 
       ctx.fill();
-      ctx.lineJoin = turret.lineJoin || 'miter';
+      ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
-      if (turret.isAutoTurret) {
+      if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);

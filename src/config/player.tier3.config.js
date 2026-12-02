@@ -1637,7 +1637,6 @@ export const TIER3_CHASSIS_CONFIG = {
           xOffset: 0,
           yOffset: 12,
           layer: -1,
-          lineJoin: 'round',
           bulletRadius: 9
         },
 
@@ -1684,7 +1683,6 @@ export const TIER3_CHASSIS_CONFIG = {
           xOffset: 0,
           yOffset: -12,
           layer: -1,
-          lineJoin: 'round',
           bulletRadius: 9
         },
 
@@ -1733,7 +1731,6 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: false,
-          lineJoin: 'round',
           vertices: [
             [0, 12],
             [41, 12],
@@ -1753,7 +1750,6 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: false,
-          lineJoin: 'round',
           vertices: [
             [0, -12],
             [41, -12],
@@ -1773,7 +1769,6 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: false,
-          lineJoin: 'round',
           vertices: [
             [0, 12],
             [22, 12],
@@ -1998,8 +1993,7 @@ export const TIER3_CHASSIS_CONFIG = {
           xOffset: 20,
           yOffset: 0,
           shootsBullet: false,
-          playsRecoil: true,
-          lineJoin: 'round'
+          playsRecoil: true
         }
       ),
 
@@ -2012,8 +2006,7 @@ export const TIER3_CHASSIS_CONFIG = {
           xOffset: 29,
           yOffset: 0,
           shootsBullet: false,
-          playsRecoil: true,
-          lineJoin: 'round'
+          playsRecoil: true
         }
       ),
 
@@ -2026,8 +2019,7 @@ export const TIER3_CHASSIS_CONFIG = {
           xOffset: 38,
           yOffset: 0,
           shootsBullet: false,
-          playsRecoil: true,
-          lineJoin: 'round'
+          playsRecoil: true
         }
       ),
 
@@ -2560,7 +2552,6 @@ export const TIER3_CHASSIS_CONFIG = {
           yOffset: 0,
           shootsBullet: true,
           playsRecoil: true,
-          lineJoin: 'round',
           barrelRecoilAmount: 9,
           barrelRecoilDecay: 18
         },
@@ -2726,7 +2717,6 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: -1,
           shootsBullet: true,
           playsRecoil: true,
-          lineJoin: 'round',
           barrelRecoilAmount: 10,
           barrelRecoilDecay: 16
         },
@@ -2770,7 +2760,6 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: 0,
           shootsBullet: false,
           playsRecoil: true,
-          lineJoin: 'round',
           barrelRecoilAmount: 10,
           barrelRecoilDecay: 16
         },

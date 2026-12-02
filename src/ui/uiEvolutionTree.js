@@ -14,9 +14,9 @@ const ROW_Y = {
 };
 
 const TIER_5_SLOTS = [
-  { key: 'gustav', col: 28 },
-  { key: 'tesla', col: 35.2 },
-  { key: 'revolutioner', col: 40.4 }
+  { key: 'gustav', col: 33 },
+  { key: 'tesla', col: 40.2 },
+  { key: 'revolutioner', col: 45.4 }
 ];
 
 const TIER_4_SLOTS = [
@@ -40,27 +40,32 @@ const TIER_4_SLOTS = [
   { key: 'overtrapper', col: 17 },
   { key: 'megatrapper', col: 18 },
   { key: 'autotrapper', col: 19 },
-  { key: 'ranger', col: 20 },
-  { key: 'stalker', col: 21 },
-  { key: 'predator', col: 22 },
-  { key: 'gunnertrapper', col: 23 },
-  { key: 'streamliner', col: 24 },
-  { key: 'nailgun', col: 25 },
-  { key: 'autogunner', col: 26 },
-  { key: 'hybrid', col: 27 },
-  { key: 'annihilator', col: 28 },
-  { key: 'skimmer', col: 29 },
-  { key: 'rocketeer', col: 30 },
-  { key: 'glider', col: 31 },
-  { key: 'firework', col: 32 },
-  { key: 'pelletshot', col: 33 },
-  { key: 'dualbarrel', col: 34 },
-  { key: 'triplex', col: 35 },
-  { key: 'autotank', col: 36.2 },
-  { key: 'landmine', col: 37.4 },
-  { key: 'autosmasher', col: 38.4 },
-  { key: 'spike', col: 39.4 },
-  { key: 'pion', col: 40.4 }
+  { key: 'hexatrapper', col: 20 },
+  { key: 'ranger', col: 21 },
+  { key: 'stalker', col: 22 },
+  { key: 'predator', col: 23 },
+  { key: 'gunnertrapper', col: 24 },
+  { key: 'streamliner', col: 25 },
+  { key: 'nailgun', col: 26 },
+  { key: 'autogunner', col: 27 },
+  { key: 'auto4', col: 28 },
+  { key: 'machinegunner', col: 29 },
+  { key: 'cyclone', col: 30 },
+  { key: 'overgunner', col: 31 },
+  { key: 'hybrid', col: 32 },
+  { key: 'annihilator', col: 33 },
+  { key: 'skimmer', col: 34 },
+  { key: 'rocketeer', col: 35 },
+  { key: 'glider', col: 36 },
+  { key: 'firework', col: 37 },
+  { key: 'pelletshot', col: 38 },
+  { key: 'dualbarrel', col: 39 },
+  { key: 'triplex', col: 40 },
+  { key: 'autotank', col: 41.2 },
+  { key: 'landmine', col: 42.4 },
+  { key: 'autosmasher', col: 43.4 },
+  { key: 'spike', col: 44.4 },
+  { key: 'pion', col: 45.4 }
 ];
 
 const TIER_3_SLOTS = [
@@ -73,21 +78,21 @@ const TIER_3_SLOTS = [
   { key: 'overseer', col: 13.5 },
   { key: 'trapguard', col: 15.0 },
   { key: 'tritrapper', col: 16.3 },
-  { key: 'marksman', col: 17.7 },
-  { key: 'rifle', col: 19.0 },
-  { key: 'assassin', col: 20.4 },
-  { key: 'hunter', col: 22.2 },
-  { key: 'gunner', col: 23.8 },
-  { key: 'minigun', col: 25.0 },
-  { key: 'sprayer', col: 26.0 },
-  { key: 'artillery', col: 28.1 },
-  { key: 'destroyer', col: 29.3 },
-  { key: 'launcher', col: 30.7 },
-  { key: 'builder', col: 32.1 },
-  { key: 'shotgun', col: 33.5 },
-  { key: 'helix', col: 35.0 },
-  { key: 'healer', col: 37.1 },
-  { key: 'smasher', col: 38.4 }
+  { key: 'marksman', col: 18.7 },
+  { key: 'rifle', col: 20.0 },
+  { key: 'assassin', col: 21.4 },
+  { key: 'hunter', col: 23.2 },
+  { key: 'gunner', col: 24.8 },
+  { key: 'minigun', col: 26.0 },
+  { key: 'sprayer', col: 27.0 },
+  { key: 'artillery', col: 33.1 },
+  { key: 'destroyer', col: 34.3 },
+  { key: 'launcher', col: 35.7 },
+  { key: 'builder', col: 37.1 },
+  { key: 'shotgun', col: 38.5 },
+  { key: 'helix', col: 40.0 },
+  { key: 'healer', col: 42.1 },
+  { key: 'smasher', col: 43.4 }
 ];
 
 const TIER_2_SLOTS = [
@@ -95,10 +100,10 @@ const TIER_2_SLOTS = [
   { key: 'flank', col: 5.8 },
   { key: 'director', col: 13.5 },
   { key: 'trapper', col: 17.5 },
-  { key: 'sniper', col: 20.2 },
-  { key: 'machinegun', col: 25.2 },
-  { key: 'pounder', col: 31.5 },
-  { key: 'desmos', col: 35.0 }
+  { key: 'sniper', col: 21.2 },
+  { key: 'machinegun', col: 26.2 },
+  { key: 'pounder', col: 36.5 },
+  { key: 'desmos', col: 40.0 }
 ];
 
 function getDisplayTier(chassis) {
@@ -192,8 +197,15 @@ function getBusY(fromKey, toKey, fromPos, toPos) {
     if (toKey === 'builder') return 382;
     return (toKey === 'tritrapper' || toKey === 'trapguard') ? 398 : 580;
   }
-  if (fromKey === 'hexatank' || fromKey === 'twinflank' || fromKey === 'triangle') return 590;
-  if (fromKey === 'auto3' || fromKey === 'overseer') return 616;
+  if (fromKey === 'hexatank') {
+    return (toKey === 'cyclone' || toKey === 'hexatrapper') ? 568 : 590;
+  }
+  if (fromKey === 'tritrapper') return 588;
+  if (fromKey === 'twinflank' || fromKey === 'triangle') return 590;
+  if (fromKey === 'overseer') {
+    return toKey === 'overgunner' ? 625 : 616;
+  }
+  if (fromKey === 'auto3') return 616;
   if (fromKey === 'tripleshot') {
     return toKey === 'triplex' ? 642 : 606;
   }
@@ -805,9 +817,10 @@ export class EvolutionTreeController {
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
         const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
-        const lenUnit = ((turret.length || 48) / playerR) * bodyMult;
-        const yUnit = (Math.abs(turret.yOffset || 0) / playerR) * bodyMult;
-        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20) / (2 * playerR)) * bodyMult;
+        const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
+        const lenUnit = Math.max(((turret.length || 48) / playerR) * bodyMult, mountRUnit);
+        const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
+        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
         maxUnitExtent = Math.max(maxUnitExtent, reach);
       });
@@ -876,6 +889,7 @@ export class EvolutionTreeController {
       const halfFront = frontWidth / 2;
       const tLen = turret.length * scale;
       const tY = (turret.yOffset || 0) * scale;
+      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
       ctx.fillStyle = '#999999';
       ctx.strokeStyle = '#666666';
@@ -885,23 +899,23 @@ export class EvolutionTreeController {
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
         for (let i = 0; i < turret.vertices.length; i++) {
           const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = tY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
           if (i === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
       } else {
-        ctx.moveTo(bx, tY - halfBack);
-        ctx.lineTo(bx + tLen, tY - halfFront);
-        ctx.lineTo(bx + tLen, tY + halfFront);
-        ctx.lineTo(bx, tY + halfBack);
+        ctx.moveTo(bx, bY - halfBack);
+        ctx.lineTo(bx + tLen, bY - halfFront);
+        ctx.lineTo(bx + tLen, bY + halfFront);
+        ctx.lineTo(bx, bY + halfBack);
       }
       ctx.closePath();
 
       ctx.fill();
-      ctx.lineJoin = turret.lineJoin || 'miter';
+      ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
-      if (turret.isAutoTurret) {
+      if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);

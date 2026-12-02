@@ -1365,7 +1365,8 @@ function renderPlayerChassis(showOverlays = true) {
   }
   for (let i = 0; i < turrets.length; i++) {
     const t = turrets[i];
-    const reach = ((Math.abs(t.xOffset || 0) + (t.length || 48) + Math.abs(t.yOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.5) * sizeScale);
+    const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+    const reach = ((Math.abs(t.xOffset || 0) + Math.max(t.length || 48, autoMountR) + Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5) * sizeScale);
     if (reach > maxReach) maxReach = reach;
   }
 
@@ -1416,9 +1417,15 @@ function renderPlayerChassis(showOverlays = true) {
       const barrelWidth = turret.width * sizeScale;
       const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
       const mountR = (turret.mountRadius || 11) * sizeScale;
+      const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+      const barrelOptions = (turret.vertices || turret.lineJoin)
+        ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
+        : null;
 
-      canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, 0, frontWidth);
-      canvasMgr.drawPolygon(mx, my, mountR, 0, 0, '#999999', '#727272', CONFIG.PLAYER.strokeWidth);
+      canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, barrelYOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+      if (!turret.hideMount) {
+        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, '#999999', '#727272', CONFIG.PLAYER.strokeWidth);
+      }
       return;
     }
 
