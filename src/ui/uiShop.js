@@ -10,6 +10,276 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+const SEARCH_ICON_SVG = `
+  <svg class="falo-shop-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.8" />
+    <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+  </svg>
+`;
+
+const CHEVRON_DOWN_SVG = `
+  <svg class="falo-custom-select-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
+const CHECK_ICON_SVG = `
+  <svg class="falo-custom-select-check" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path d="M2.2 6.2L4.8 8.8L9.8 3.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
+let activeCustomSelect = null;
+let customSelectGlobalsBound = false;
+
+function closeActiveCustomSelect({ restoreFocus = false } = {}) {
+  if (!activeCustomSelect) return;
+  const target = activeCustomSelect;
+  activeCustomSelect = null;
+  target._setOpen(false, { restoreFocus });
+}
+
+function bindCustomSelectGlobals() {
+  if (customSelectGlobalsBound) return;
+  customSelectGlobalsBound = true;
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!activeCustomSelect) return;
+    if (!activeCustomSelect.contains(e.target)) {
+      closeActiveCustomSelect();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activeCustomSelect) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeActiveCustomSelect({ restoreFocus: true });
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (activeCustomSelect) {
+      closeActiveCustomSelect();
+    }
+  });
+}
+
+export function createCustomSelect({
+  id = '',
+  options = [],
+  value = '',
+  ariaLabel = 'Sort options',
+  onChange = null
+} = {}) {
+  bindCustomSelectGlobals();
+
+  const normalizedOptions = options.map(opt => ({
+    value: String(opt.value),
+    label: String(opt.label)
+  }));
+
+  let currentValue = normalizedOptions.some(o => o.value === String(value))
+    ? String(value)
+    : (normalizedOptions[0]?.value ?? '');
+
+  const root = document.createElement('div');
+  root.className = 'falo-custom-select';
+  if (id) root.id = id;
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'falo-custom-select-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (ariaLabel) trigger.setAttribute('aria-label', ariaLabel);
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'falo-custom-select-label';
+  trigger.appendChild(labelEl);
+  trigger.insertAdjacentHTML('beforeend', CHEVRON_DOWN_SVG);
+
+  const menu = document.createElement('div');
+  menu.className = 'falo-custom-select-menu';
+  menu.setAttribute('role', 'listbox');
+  if (ariaLabel) menu.setAttribute('aria-label', ariaLabel);
+
+  const optionEls = [];
+  let focusedIdx = Math.max(0, normalizedOptions.findIndex(o => o.value === currentValue));
+
+  const syncSelectionUI = () => {
+    const selectedOpt = normalizedOptions.find(o => o.value === currentValue) || normalizedOptions[0];
+    labelEl.textContent = selectedOpt ? selectedOpt.label : '';
+    optionEls.forEach((optBtn, idx) => {
+      const isSelected = optBtn.dataset.value === currentValue;
+      optBtn.classList.toggle('is-selected', isSelected);
+      optBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      optBtn.classList.toggle('is-focused', idx === focusedIdx);
+    });
+  };
+
+  const setOpen = (nextOpen, { restoreFocus = false } = {}) => {
+    const isOpen = Boolean(nextOpen);
+    if (isOpen) {
+      if (activeCustomSelect && activeCustomSelect !== root) {
+        closeActiveCustomSelect();
+      }
+      activeCustomSelect = root;
+      focusedIdx = Math.max(0, normalizedOptions.findIndex(o => o.value === currentValue));
+      syncSelectionUI();
+
+      // Decide drop direction & horizontal alignment based on available container/viewport space
+      const triggerRect = trigger.getBoundingClientRect();
+      const scrollPane = root.closest('.falo-shop-scroll-area');
+      const paneRect = scrollPane ? scrollPane.getBoundingClientRect() : null;
+      const bottomLimit = paneRect ? Math.min(window.innerHeight, paneRect.bottom) : window.innerHeight;
+      const topLimit = paneRect ? Math.max(0, paneRect.top) : 0;
+      const estMenuH = Math.min(260, normalizedOptions.length * 36 + 16);
+      const spaceBelow = bottomLimit - triggerRect.bottom;
+      const spaceAbove = triggerRect.top - topLimit;
+      root.classList.toggle('is-dropup', spaceBelow < estMenuH && spaceAbove > spaceBelow);
+
+      const leftLimit = paneRect ? Math.max(0, paneRect.left) : 0;
+      const spaceLeft = triggerRect.right - leftLimit;
+      root.classList.toggle('is-align-left', spaceLeft < 185);
+    } else if (activeCustomSelect === root) {
+      activeCustomSelect = null;
+    }
+
+    root.classList.toggle('is-open', isOpen);
+    trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+
+    const parentSection = root.closest('.falo-shop-section');
+    if (parentSection) {
+      parentSection.classList.toggle('has-open-dropdown', isOpen);
+    }
+
+    if (!isOpen && restoreFocus) {
+      trigger.focus();
+    }
+  };
+
+  root._setOpen = setOpen;
+
+  const selectValue = (nextVal, { emit = true } = {}) => {
+    const strVal = String(nextVal);
+    if (!normalizedOptions.some(o => o.value === strVal)) return;
+    const changed = currentValue !== strVal;
+    currentValue = strVal;
+    focusedIdx = Math.max(0, normalizedOptions.findIndex(o => o.value === currentValue));
+    syncSelectionUI();
+    setOpen(false, { restoreFocus: true });
+    if (emit && changed && typeof onChange === 'function') {
+      onChange(currentValue);
+    }
+  };
+
+  normalizedOptions.forEach((opt, idx) => {
+    const optBtn = document.createElement('button');
+    optBtn.type = 'button';
+    optBtn.className = 'falo-custom-select-option';
+    optBtn.setAttribute('role', 'option');
+    optBtn.dataset.value = opt.value;
+    optBtn.innerHTML = `<span class="falo-custom-select-option-text">${escapeHtml(opt.label)}</span>${CHECK_ICON_SVG}`;
+
+    optBtn.addEventListener('pointerenter', () => {
+      focusedIdx = idx;
+      syncSelectionUI();
+    });
+
+    optBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectValue(opt.value, { emit: true });
+    });
+
+    optionEls.push(optBtn);
+    menu.appendChild(optBtn);
+  });
+
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = !root.classList.contains('is-open');
+    setOpen(willOpen);
+  });
+
+  trigger.addEventListener('keydown', (e) => {
+    const isOpen = root.classList.contains('is-open');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) {
+        setOpen(true);
+      } else {
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        focusedIdx = (focusedIdx + delta + normalizedOptions.length) % normalizedOptions.length;
+        syncSelectionUI();
+      }
+    } else if (e.key === 'Home' && isOpen) {
+      e.preventDefault();
+      focusedIdx = 0;
+      syncSelectionUI();
+    } else if (e.key === 'End' && isOpen) {
+      e.preventDefault();
+      focusedIdx = Math.max(0, normalizedOptions.length - 1);
+      syncSelectionUI();
+    } else if ((e.key === 'Enter' || e.key === ' ') && isOpen) {
+      e.preventDefault();
+      const targetOpt = normalizedOptions[focusedIdx];
+      if (targetOpt) selectValue(targetOpt.value, { emit: true });
+    }
+  });
+
+  Object.defineProperty(root, 'value', {
+    get() {
+      return currentValue;
+    },
+    set(v) {
+      const strVal = String(v);
+      if (normalizedOptions.some(o => o.value === strVal)) {
+        currentValue = strVal;
+        focusedIdx = Math.max(0, normalizedOptions.findIndex(o => o.value === currentValue));
+        syncSelectionUI();
+      }
+    }
+  });
+
+  syncSelectionUI();
+  root.appendChild(trigger);
+  root.appendChild(menu);
+  return root;
+}
+
+export function enhanceCustomSelect(selectEl, onChange = null) {
+  if (!selectEl) return null;
+  const existing = selectEl.nextElementSibling;
+  if (existing && existing.classList.contains('falo-custom-select')) {
+    existing.remove();
+  }
+
+  const options = Array.from(selectEl.options || []).map(opt => ({
+    value: opt.value,
+    label: opt.textContent?.trim() || opt.value
+  }));
+
+  const customSelect = createCustomSelect({
+    options,
+    value: selectEl.value,
+    ariaLabel: selectEl.getAttribute('aria-label') || 'Sort options',
+    onChange: (nextVal) => {
+      selectEl.value = nextVal;
+      selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof onChange === 'function') {
+        onChange(nextVal);
+      }
+    }
+  });
+
+  selectEl.classList.add('falo-native-select-hidden');
+  selectEl.setAttribute('aria-hidden', 'true');
+  selectEl.tabIndex = -1;
+  selectEl.insertAdjacentElement('afterend', customSelect);
+  return customSelect;
+}
+
 export class ShopPreviewController {
   constructor(ui) {
     this.ui = ui;
@@ -799,6 +1069,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'triplet', name: 'Triplet', cost: CONFIG.CHASSIS.triplet?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.triplet?.reqLevel ?? 45, desc: CONFIG.CHASSIS.triplet?.desc || 'Three parallel front cannons firing a concentrated high-speed bullet stream.' },
     { key: 'pentashot', name: 'Penta Shot', cost: CONFIG.CHASSIS.pentashot?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.pentashot?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pentashot?.desc || 'Five tiered front-arc cannons firing a rapid, wide-angle barrage with very high recoil.' },
     { key: 'spreadshot', name: 'Spread Shot', cost: CONFIG.CHASSIS.spreadshot?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.spreadshot?.reqLevel ?? 45, desc: CONFIG.CHASSIS.spreadshot?.desc || 'Eleven-barrel fan firing a massive wide-angle spread with high penetration and near-zero recoil.' },
+    { key: 'benthybrid', name: 'Bent Hybrid', cost: CONFIG.CHASSIS.benthybrid?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.benthybrid?.reqLevel ?? 45, desc: CONFIG.CHASSIS.benthybrid?.desc || 'Triple Shot evolution adding a rear spawner that maintains 2 autonomous, uncontrollable drones while keeping all Triple Shot cannon stats intact.' },
     { key: 'octotank', name: 'Octo Tank', cost: CONFIG.CHASSIS.octotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.octotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.octotank?.desc || 'Eight equidistant cannons firing alternating 4-way cross volleys with nullified recoil.' },
     { key: 'auto5', name: 'Auto 5', cost: CONFIG.CHASSIS.auto5?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.auto5?.reqLevel ?? 45, desc: CONFIG.CHASSIS.auto5?.desc || 'Five evenly spaced automatic turrets that track targets independently or steer manually.' },
     { key: 'tripletwin', name: 'Triple Flank', cost: CONFIG.CHASSIS.tripletwin?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tripletwin?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tripletwin?.desc || 'Three pairs of twin cannons spaced 120 degrees apart firing alternating left-right volleys simultaneously with nullified recoil.' },
@@ -816,6 +1087,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overtrapper', name: 'Overtrapper', cost: CONFIG.CHASSIS.overtrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overtrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overtrapper?.desc || 'Front trap launcher paired with two rear spawners maintaining 2 controllable and 2 auto-guided drones.' },
     { key: 'gunnertrapper', name: 'Gunner Trapper', cost: CONFIG.CHASSIS.gunnertrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.gunnertrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.gunnertrapper?.desc || 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.' },
     { key: 'autogunner', name: 'Auto Gunner', cost: CONFIG.CHASSIS.autogunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autogunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autogunner?.desc || 'Gunner armed with an uncontrolled, free-rotating top Auto Turret featuring extended FOV and high-penetration rounds.' },
+    { key: 'nailgun', name: 'Nailgun', cost: CONFIG.CHASSIS.nailgun?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.nailgun?.reqLevel ?? 45, desc: CONFIG.CHASSIS.nailgun?.desc || 'Three extremely thin, tightly bunched cannons on a trapezoidal base firing ultra-fast tiny nails in front-left-right order with widened vision.' },
     { key: 'megatrapper', name: 'Mega Trapper', cost: CONFIG.CHASSIS.megatrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megatrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megatrapper?.desc || 'Enlarged heavy launcher firing massive, highly durable Mega Traps with stronger recoil at a slower rate and shorter lifespan.' },
     { key: 'autotrapper', name: 'Auto Trapper', cost: CONFIG.CHASSIS.autotrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotrapper?.desc || 'Standard front trap launcher crowned with an uncontrolled, free-rotating top Auto Turret.' },
     { key: 'hybrid', name: 'Hybrid', cost: CONFIG.CHASSIS.hybrid?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hybrid?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hybrid?.desc || 'Destroyer heavy cannon paired with a rear spawner that maintains 2 autonomous, uncontrollable drones.' },
@@ -826,6 +1098,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'firework', name: 'Firework', cost: CONFIG.CHASSIS.firework?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.firework?.reqLevel ?? 45, desc: CONFIG.CHASSIS.firework?.desc || 'Deployer firing a propelled hexagon missile that detonates into 16 fragments in an all-directional circle on right-click, expiry, or destruction.' },
     { key: 'pelletshot', name: 'Pellet Shot', cost: CONFIG.CHASSIS.pelletshot?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.pelletshot?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pelletshot?.desc || 'Triple-tiered Shotgun firing a dense 30-pellet high-speed cluster with extended Sniper vision.' },
     { key: 'dualbarrel', name: 'Dual-Barrel', cost: CONFIG.CHASSIS.dualbarrel?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.dualbarrel?.reqLevel ?? 45, desc: CONFIG.CHASSIS.dualbarrel?.desc || 'Twin-Shotgun hybrid with independently controlled left and right barrels, each holding 1 breech-loaded shell of 12 pellets (left-click fires left, right-click fires right).' },
+    { key: 'triplex', name: 'Triplex', cost: CONFIG.CHASSIS.triplex?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.triplex?.reqLevel ?? 45, desc: CONFIG.CHASSIS.triplex?.desc || 'Combines Triple Shot and Helix with three 45-degree cannons: the front barrel fires standard Basic rounds while the two side Desmos barrels alternate firing fixed sine-wave bullets.' },
     { key: 'booster', name: 'Booster', cost: CONFIG.CHASSIS.booster?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.booster?.reqLevel ?? 45, desc: CONFIG.CHASSIS.booster?.desc || 'High-speed Tri-Angle upgrade with four rear propulsion barrels arranged in paired clusters for maximum recoil thrust.' },
     { key: 'fighter', name: 'Fighter', cost: CONFIG.CHASSIS.fighter?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.fighter?.reqLevel ?? 45, desc: CONFIG.CHASSIS.fighter?.desc || 'Agile Tri-Angle evolution with two flanking side cannons for broadside offense and defense.' },
     { key: 'landmine', name: 'Landmine', cost: CONFIG.CHASSIS.landmine?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.landmine?.reqLevel ?? 45, desc: CONFIG.CHASSIS.landmine?.desc || 'Stealth rammer with two counter-rotating hexagonal shells that fades to invisibility after standing still without taking damage for 13 seconds.' },
@@ -880,6 +1153,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     };
   });
 
+  ui.shopTankSearch = ui.shopTankSearch || '';
   const activeTierFilter = ui.shopTankTierFilter || 'all';
 
   const controlsSection = document.createElement('div');
@@ -889,6 +1163,25 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     <div class="falo-section-header">
       <div class="falo-section-title">TANK CATEGORIES</div>
       <div class="falo-filter-sort-bar">
+        <div class="falo-shop-search-wrap">
+          ${SEARCH_ICON_SVG}
+          <input
+            id="falo-tank-search"
+            class="falo-shop-search-input"
+            type="search"
+            placeholder="Search tanks..."
+            aria-label="Search tanks"
+            autocomplete="off"
+            spellcheck="false"
+            value="${escapeHtml(ui.shopTankSearch)}"
+          />
+          <button
+            type="button"
+            class="falo-shop-search-clear ${ui.shopTankSearch ? '' : 'hidden'}"
+            aria-label="Clear tank search"
+            title="Clear"
+          >✕</button>
+        </div>
         <div class="falo-tier-filter-bar" role="group" aria-label="Tank Tier Filter">
           <button class="falo-tier-filter-btn ${activeTierFilter === 'all' ? 'active' : ''}" data-tier="all">ALL</button>
           <button class="falo-tier-filter-btn tier-1 ${activeTierFilter === '1' ? 'active' : ''}" data-tier="1">TIER 1</button>
@@ -897,29 +1190,33 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
           <button class="falo-tier-filter-btn tier-4 ${activeTierFilter === '4' ? 'active' : ''}" data-tier="4">TIER 4</button>
           <button class="falo-tier-filter-btn tier-5 ${activeTierFilter === '5' ? 'active' : ''}" data-tier="5">TIER 5</button>
         </div>
-        <select id="falo-shop-sort-select" class="falo-sort-select">
-          <option value="featured" ${ui.shopSort === 'featured' ? 'selected' : ''}>Default</option>
-          <option value="price-low" ${ui.shopSort === 'price-low' ? 'selected' : ''}>Price: Low to High</option>
-          <option value="price-high" ${ui.shopSort === 'price-high' ? 'selected' : ''}>Price: High to Low</option>
-          <option value="name" ${ui.shopSort === 'name' ? 'selected' : ''}>Alphabetical</option>
-        </select>
       </div>
     </div>
   `;
 
-  controlsSection.querySelectorAll('.falo-tier-filter-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      ui.shopTankTierFilter = btn.dataset.tier || 'all';
-      renderShopContent(ui);
-    });
+  const sortDropdown = createCustomSelect({
+    id: 'falo-shop-sort-select',
+    ariaLabel: 'Sort tanks',
+    value: ui.shopSort || 'featured',
+    options: [
+      { value: 'featured', label: 'Default' },
+      { value: 'price-low', label: 'Price: Low to High' },
+      { value: 'price-high', label: 'Price: High to Low' },
+      { value: 'name', label: 'Alphabetical' }
+    ],
+    onChange: (nextVal) => {
+      ui.shopSort = nextVal;
+      renderTankResults({ updatePreview: false });
+    }
   });
-
-  controlsSection.querySelector('#falo-shop-sort-select').addEventListener('change', (e) => {
-    ui.shopSort = e.target.value;
-    renderShopContent(ui);
-  });
+  controlsSection.querySelector('.falo-filter-sort-bar').appendChild(sortDropdown);
 
   container.appendChild(controlsSection);
+
+  const resultsContainer = document.createElement('div');
+  resultsContainer.id = 'falo-tanks-results';
+  resultsContainer.className = 'falo-tanks-results';
+  container.appendChild(resultsContainer);
 
   const tierMeta = [
     { tier: 1, title: 'TIER 1 TANKS', priceTag: 'FREE' },
@@ -929,47 +1226,130 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { tier: 5, title: 'TIER 5 TANKS', priceTag: '2,000 COINS' }
   ];
 
-  const orderedTiers = (ui.shopSort === 'price-high') ? [...tierMeta].reverse() : tierMeta;
-  const savedKey = ui.selectedShopItemByTab?.tanks;
-  let fallbackSelectFn = null;
-  let matchedSelectFn = null;
+  const renderTankResults = ({ updatePreview = false, animate = false } = {}) => {
+    resultsContainer.innerHTML = '';
 
-  let sectionIdx = 1;
-  orderedTiers.forEach(meta => {
-    if (activeTierFilter !== 'all' && String(meta.tier) !== String(activeTierFilter)) {
-      return;
-    }
+    const currentTierFilter = ui.shopTankTierFilter || 'all';
+    const rawQuery = (ui.shopTankSearch || '').trim();
+    const query = rawQuery.toLowerCase();
+    const orderedTiers = (ui.shopSort === 'price-high') ? [...tierMeta].reverse() : tierMeta;
+    const savedKey = ui.selectedShopItemByTab?.tanks;
+    let fallbackSelectFn = null;
+    let matchedSelectFn = null;
+    let totalMatches = 0;
 
-    const tierTanks = tanks.filter(t => t.tier === meta.tier);
-    if (tierTanks.length === 0) return;
+    let sectionIdx = 1;
+    orderedTiers.forEach(meta => {
+      if (currentTierFilter !== 'all' && String(meta.tier) !== String(currentTierFilter)) {
+        return;
+      }
 
-    sortShopItems(tierTanks, ui.shopSort);
+      const tierTanks = tanks.filter(t => {
+        if (t.tier !== meta.tier) return false;
+        if (!query) return true;
+        return (
+          t.name.toLowerCase().includes(query) ||
+          t.desc.toLowerCase().includes(query) ||
+          t.key.toLowerCase().includes(query) ||
+          `tier ${t.tier}`.includes(query)
+        );
+      });
+      if (tierTanks.length === 0) return;
 
-    const tierSection = document.createElement('div');
-    tierSection.className = 'falo-shop-section';
-    tierSection.style.setProperty('--section-idx', String(sectionIdx++));
-    tierSection.innerHTML = `
-      <div class="falo-section-header">
-        <div class="falo-section-title-wrap">
-          <div class="falo-section-title">${meta.title}</div>
-          <div class="falo-ends-in-tag">${meta.priceTag}</div>
+      totalMatches += tierTanks.length;
+      sortShopItems(tierTanks, ui.shopSort);
+
+      const tierSection = document.createElement('div');
+      tierSection.className = 'falo-shop-section';
+      tierSection.style.setProperty('--section-idx', String(sectionIdx++));
+      tierSection.innerHTML = `
+        <div class="falo-section-header">
+          <div class="falo-section-title-wrap">
+            <div class="falo-section-title">${meta.title}</div>
+            <div class="falo-ends-in-tag">${meta.priceTag}</div>
+          </div>
         </div>
-      </div>
-      <div class="falo-items-grid"></div>
-    `;
+        <div class="falo-items-grid"></div>
+      `;
 
-    const tierGrid = tierSection.querySelector('.falo-items-grid');
-    tierTanks.forEach(tank => {
-      const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke);
-      tierGrid.appendChild(card);
-      if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-      if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
+      const tierGrid = tierSection.querySelector('.falo-items-grid');
+      tierTanks.forEach(tank => {
+        const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke);
+        if (savedKey && tank.key === savedKey) {
+          card.classList.add('is-preview-active');
+        }
+        tierGrid.appendChild(card);
+        if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
+        if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
+      });
+
+      resultsContainer.appendChild(tierSection);
     });
 
-    container.appendChild(tierSection);
+    if (totalMatches === 0) {
+      const emptySection = document.createElement('div');
+      emptySection.className = 'falo-shop-section';
+      emptySection.style.setProperty('--section-idx', '1');
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'falo-shop-empty-state';
+      if (rawQuery) {
+        emptyEl.textContent = currentTierFilter === 'all'
+          ? `No tanks matching "${rawQuery}".`
+          : `No Tier ${currentTierFilter} tanks matching "${rawQuery}".`;
+      } else {
+        emptyEl.textContent = `No Tier ${currentTierFilter} tanks available.`;
+      }
+      emptySection.appendChild(emptyEl);
+      resultsContainer.appendChild(emptySection);
+    }
+
+    if (updatePreview) {
+      (matchedSelectFn || fallbackSelectFn)?.({ animate });
+    }
+
+    const controller = ensureShopController(ui);
+    controller.syncSlantedScrollbar();
+    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+  };
+
+  const searchInput = controlsSection.querySelector('#falo-tank-search');
+  const clearBtn = controlsSection.querySelector('.falo-shop-search-clear');
+
+  searchInput.addEventListener('input', () => {
+    ui.shopTankSearch = searchInput.value;
+    clearBtn.classList.toggle('hidden', !searchInput.value);
+    renderTankResults({ updatePreview: false });
   });
 
-  (matchedSelectFn || fallbackSelectFn)?.({ animate: animatePreview });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchInput.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      searchInput.value = '';
+      ui.shopTankSearch = '';
+      clearBtn.classList.add('hidden');
+      renderTankResults({ updatePreview: false });
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    ui.shopTankSearch = '';
+    clearBtn.classList.add('hidden');
+    renderTankResults({ updatePreview: false });
+    searchInput.focus();
+  });
+
+  const tierButtons = controlsSection.querySelectorAll('.falo-tier-filter-btn');
+  tierButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      ui.shopTankTierFilter = btn.dataset.tier || 'all';
+      tierButtons.forEach(b => b.classList.toggle('active', b === btn));
+      renderTankResults({ updatePreview: false });
+    });
+  });
+
+  renderTankResults({ updatePreview: true, animate: animatePreview });
 }
 
 export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke) {
@@ -1309,21 +1689,27 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
   allSection.innerHTML = `
     <div class="falo-section-header">
       <div class="falo-section-title">ALL CREW BARRACKS</div>
-      <div class="falo-filter-sort-bar">
-        <select id="falo-crew-sort-select" class="falo-sort-select">
-          <option value="name" ${ui.shopSort === 'name' ? 'selected' : ''}>Alphabetical</option>
-          <option value="price-low" ${ui.shopSort === 'price-low' ? 'selected' : ''}>Cost: Low to High</option>
-          <option value="price-high" ${ui.shopSort === 'price-high' ? 'selected' : ''}>Cost: High to Low</option>
-        </select>
-      </div>
+      <div class="falo-filter-sort-bar"></div>
     </div>
     <div class="falo-crew-list" id="all-crew-grid"></div>
   `;
 
-  allSection.querySelector('#falo-crew-sort-select').addEventListener('change', (e) => {
-    ui.shopSort = e.target.value;
-    renderShopContent(ui);
+  const crewSortValue = ['name', 'price-low', 'price-high'].includes(ui.shopSort) ? ui.shopSort : 'name';
+  const crewSortDropdown = createCustomSelect({
+    id: 'falo-crew-sort-select',
+    ariaLabel: 'Sort crew upgrades',
+    value: crewSortValue,
+    options: [
+      { value: 'name', label: 'Alphabetical' },
+      { value: 'price-low', label: 'Cost: Low to High' },
+      { value: 'price-high', label: 'Cost: High to Low' }
+    ],
+    onChange: (nextVal) => {
+      ui.shopSort = nextVal;
+      renderShopContent(ui);
+    }
   });
+  allSection.querySelector('.falo-filter-sort-bar').appendChild(crewSortDropdown);
 
   const allGrid = allSection.querySelector('#all-crew-grid');
   const displayCrew = [...crewList];
@@ -1560,6 +1946,7 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
   });
   container.appendChild(featuredSection);
 
+  ui.shopColorSearch = ui.shopColorSearch || '';
   const activeRarityFilter = ui.shopFilter || 'all';
   const allSection = document.createElement('div');
   allSection.className = 'falo-shop-section';
@@ -1568,6 +1955,25 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
     <div class="falo-section-header">
       <div class="falo-section-title">ALL COLOR THEMES</div>
       <div class="falo-filter-sort-bar">
+        <div class="falo-shop-search-wrap">
+          ${SEARCH_ICON_SVG}
+          <input
+            id="falo-theme-search"
+            class="falo-shop-search-input"
+            type="search"
+            placeholder="Search colors..."
+            aria-label="Search color themes"
+            autocomplete="off"
+            spellcheck="false"
+            value="${escapeHtml(ui.shopColorSearch)}"
+          />
+          <button
+            type="button"
+            class="falo-shop-search-clear ${ui.shopColorSearch ? '' : 'hidden'}"
+            aria-label="Clear color search"
+            title="Clear"
+          >✕</button>
+        </div>
         <div class="falo-tier-filter-bar falo-rarity-filter-bar" role="group" aria-label="Color Theme Rarity Filter">
           <button class="falo-tier-filter-btn ${activeRarityFilter === 'all' ? 'active' : ''}" data-rarity="all">ALL</button>
           <button class="falo-tier-filter-btn tier-1 ${activeRarityFilter === 'Common' ? 'active' : ''}" data-rarity="Common">COMMON</button>
@@ -1575,53 +1981,125 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
           <button class="falo-tier-filter-btn tier-3 ${activeRarityFilter === 'Epic' ? 'active' : ''}" data-rarity="Epic">EPIC</button>
           <button class="falo-tier-filter-btn tier-4 ${activeRarityFilter === 'Legendary' ? 'active' : ''}" data-rarity="Legendary">LEGENDARY</button>
         </div>
-        <select id="falo-theme-sort-select" class="falo-sort-select">
-          <option value="featured" ${ui.shopSort === 'featured' ? 'selected' : ''}>Rarity Tier</option>
-          <option value="price-low" ${ui.shopSort === 'price-low' ? 'selected' : ''}>Price: Low to High</option>
-          <option value="price-high" ${ui.shopSort === 'price-high' ? 'selected' : ''}>Price: High to Low</option>
-          <option value="name" ${ui.shopSort === 'name' ? 'selected' : ''}>Alphabetical</option>
-        </select>
       </div>
     </div>
     <div class="falo-items-grid" id="all-colors-grid"></div>
   `;
 
-  allSection.querySelectorAll('.falo-rarity-filter-bar .falo-tier-filter-btn').forEach(btn => {
+  const allGrid = allSection.querySelector('#all-colors-grid');
+
+  const renderColorResults = ({ updatePreview = false, animate = false } = {}) => {
+    allGrid.innerHTML = '';
+
+    const currentRarityFilter = ui.shopFilter || 'all';
+    const rawQuery = (ui.shopColorSearch || '').trim();
+    const query = rawQuery.toLowerCase();
+
+    let displayThemes = themes.filter(t => {
+      if (currentRarityFilter !== 'all' && t.rarity !== currentRarityFilter) {
+        return false;
+      }
+      if (!query) return true;
+      return (
+        t.name.toLowerCase().includes(query) ||
+        t.desc.toLowerCase().includes(query) ||
+        t.rarity.toLowerCase().includes(query) ||
+        t.key.toLowerCase().includes(query)
+      );
+    });
+
+    sortShopItems(displayThemes, ui.shopSort);
+
+    if (displayThemes.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'falo-shop-empty-state';
+      if (rawQuery) {
+        emptyEl.textContent = currentRarityFilter === 'all'
+          ? `No color themes matching "${rawQuery}".`
+          : `No ${currentRarityFilter} color themes matching "${rawQuery}".`;
+      } else {
+        emptyEl.textContent = `No ${currentRarityFilter} color themes available yet.`;
+      }
+      allGrid.appendChild(emptyEl);
+    } else {
+      displayThemes.forEach(t => {
+        const card = createColorCard(ui, t, coins, unlockedColors, activeColor, null);
+        if (savedKey && t.key === savedKey && !preferFeatured) {
+          card.classList.add('is-preview-active');
+        }
+        allGrid.appendChild(card);
+        if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
+        if (savedKey && t.key === savedKey && card._selectForPreview && (!matchedSelectFn || !preferFeatured)) {
+          matchedSelectFn = card._selectForPreview;
+        }
+      });
+    }
+
+    if (updatePreview) {
+      (matchedSelectFn || fallbackSelectFn)?.({ animate });
+    }
+
+    const controller = ensureShopController(ui);
+    controller.syncSlantedScrollbar();
+    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+  };
+
+  const themeSortDropdown = createCustomSelect({
+    id: 'falo-theme-sort-select',
+    ariaLabel: 'Sort color themes',
+    value: ui.shopSort || 'featured',
+    options: [
+      { value: 'featured', label: 'Rarity Tier' },
+      { value: 'price-low', label: 'Price: Low to High' },
+      { value: 'price-high', label: 'Price: High to Low' },
+      { value: 'name', label: 'Alphabetical' }
+    ],
+    onChange: (nextVal) => {
+      ui.shopSort = nextVal;
+      renderColorResults({ updatePreview: false });
+    }
+  });
+  allSection.querySelector('.falo-filter-sort-bar').appendChild(themeSortDropdown);
+
+  const colorSearchInput = allSection.querySelector('#falo-theme-search');
+  const colorClearBtn = allSection.querySelector('.falo-shop-search-clear');
+
+  colorSearchInput.addEventListener('input', () => {
+    ui.shopColorSearch = colorSearchInput.value;
+    colorClearBtn.classList.toggle('hidden', !colorSearchInput.value);
+    renderColorResults({ updatePreview: false });
+  });
+
+  colorSearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && colorSearchInput.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      colorSearchInput.value = '';
+      ui.shopColorSearch = '';
+      colorClearBtn.classList.add('hidden');
+      renderColorResults({ updatePreview: false });
+    }
+  });
+
+  colorClearBtn.addEventListener('click', () => {
+    colorSearchInput.value = '';
+    ui.shopColorSearch = '';
+    colorClearBtn.classList.add('hidden');
+    renderColorResults({ updatePreview: false });
+    colorSearchInput.focus();
+  });
+
+  const rarityButtons = allSection.querySelectorAll('.falo-rarity-filter-bar .falo-tier-filter-btn');
+  rarityButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       ui.shopFilter = btn.dataset.rarity || 'all';
-      renderShopContent(ui);
+      rarityButtons.forEach(b => b.classList.toggle('active', b === btn));
+      renderColorResults({ updatePreview: false });
     });
   });
-  allSection.querySelector('#falo-theme-sort-select').addEventListener('change', (e) => {
-    ui.shopSort = e.target.value;
-    renderShopContent(ui);
-  });
 
-  const allGrid = allSection.querySelector('#all-colors-grid');
-  let displayThemes = [...themes];
-  if (activeRarityFilter !== 'all') {
-    displayThemes = displayThemes.filter(t => t.rarity === activeRarityFilter);
-  }
-  sortShopItems(displayThemes, ui.shopSort);
-
-  if (displayThemes.length === 0) {
-    const emptyEl = document.createElement('div');
-    emptyEl.className = 'falo-shop-empty-state';
-    emptyEl.textContent = `No ${activeRarityFilter} color themes available yet.`;
-    allGrid.appendChild(emptyEl);
-  } else {
-    displayThemes.forEach(t => {
-      const card = createColorCard(ui, t, coins, unlockedColors, activeColor, null);
-      allGrid.appendChild(card);
-      if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-      if (savedKey && t.key === savedKey && card._selectForPreview && (!matchedSelectFn || !preferFeatured)) {
-        matchedSelectFn = card._selectForPreview;
-      }
-    });
-  }
   container.appendChild(allSection);
-
-  (matchedSelectFn || fallbackSelectFn)?.({ animate: animatePreview });
+  renderColorResults({ updatePreview: true, animate: animatePreview });
 }
 
 export function createColorCard(ui, theme, coins, unlockedColors, activeColor, featuredDeal = null) {

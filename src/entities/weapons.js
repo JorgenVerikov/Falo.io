@@ -2136,7 +2136,8 @@ export class WeaponSystem {
           d.minionBulletStats = this.minionBulletStats;
         }
         let targetEntity = null;
-        if (isIdleMode || d.isAutoDrone) {
+        const shouldAcquireAutoTarget = d.isAutoDrone ? !isAutoOverride : isIdleMode;
+        if (shouldAcquireAutoTarget) {
           const pDx = d.x - player.x;
           const pDy = d.y - player.y;
           const customLeashSq = d.leashRange !== null ? (d.leashRange * d.leashRange) : null;

@@ -52,9 +52,9 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 48,
+          length: 44,
           frontWidth: 20,
-          angleOffset: -20,
+          angleOffset: -25,
           xOffset: 0,
           yOffset: 0
         },
@@ -90,9 +90,9 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 48,
+          length: 44,
           frontWidth: 20,
-          angleOffset: 20,
+          angleOffset: 25,
           xOffset: 0,
           yOffset: 0
         },
@@ -128,7 +128,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 54,
+          length: 50,
           frontWidth: 20,
           angleOffset: 0,
           xOffset: 0,

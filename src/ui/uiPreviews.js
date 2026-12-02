@@ -266,7 +266,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   const baseScale = (76 / 100) * 0.85 * dpr;
   const bodyMult = cfg.radiusMultiplier || 1.0;
   const bodyRadius = 20 * bodyMult * baseScale;
-  const turretScale = 0.82 * baseScale * bodyMult;
+  const turretScale = 0.80 * baseScale * bodyMult;
   const armorLayers = getOuterArmorLayers(cfg);
   let armorRadius = 0;
   for (let i = 0; i < armorLayers.length; i++) {
@@ -403,7 +403,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   const baseScale = (size / 100) * 0.85;
   const bodyMult = cfg.radiusMultiplier || 1.0;
   const rawBodyRadius = 20 * bodyMult * baseScale;
-  const rawTurretScale = 0.82 * baseScale * bodyMult;
+  const rawTurretScale = 0.80 * baseScale * bodyMult;
   const armorLayers = getOuterArmorLayers(cfg);
   let maxExtent = rawBodyRadius;
   for (let i = 0; i < armorLayers.length; i++) {
@@ -427,7 +427,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   const fitScale = (maxExtent + 2 > maxAllowed) ? (maxAllowed / (maxExtent + 2)) : 1.0;
   const scale = baseScale * fitScale;
   const bodyRadius = 20 * bodyMult * scale;
-  const turretScale = 0.82 * scale * bodyMult;
+  const turretScale = 0.80 * scale * bodyMult;
   const svgStroke = Math.max(1.4, Math.round(3 * fitScale * 10) / 10);
   const turretStroke = Math.max(1.2, Math.round(2.5 * fitScale * 10) / 10);
   const baseAngle = -90;

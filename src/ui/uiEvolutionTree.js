@@ -14,88 +14,91 @@ const ROW_Y = {
 };
 
 const TIER_5_SLOTS = [
-  { key: 'gustav', col: 26 },
-  { key: 'tesla', col: 32.2 },
-  { key: 'revolutioner', col: 37.4 }
+  { key: 'gustav', col: 28 },
+  { key: 'tesla', col: 35.2 },
+  { key: 'revolutioner', col: 40.4 }
 ];
 
 const TIER_4_SLOTS = [
   { key: 'triplet', col: 0 },
   { key: 'pentashot', col: 1 },
   { key: 'spreadshot', col: 2 },
-  { key: 'octotank', col: 3 },
-  { key: 'auto5', col: 4 },
-  { key: 'booster', col: 5 },
-  { key: 'fighter', col: 6 },
-  { key: 'bentdouble', col: 7 },
-  { key: 'tripletwin', col: 8 },
-  { key: 'hewndouble', col: 9 },
-  { key: 'autotwinflank', col: 10 },
-  { key: 'battleship', col: 11 },
-  { key: 'overlord', col: 12 },
-  { key: 'necromancer', col: 13 },
-  { key: 'manager', col: 14 },
-  { key: 'factory', col: 15 },
-  { key: 'overtrapper', col: 16 },
-  { key: 'megatrapper', col: 17 },
-  { key: 'autotrapper', col: 18 },
-  { key: 'ranger', col: 19 },
-  { key: 'stalker', col: 20 },
-  { key: 'predator', col: 21 },
-  { key: 'gunnertrapper', col: 22 },
-  { key: 'streamliner', col: 23 },
-  { key: 'autogunner', col: 24 },
-  { key: 'hybrid', col: 25 },
-  { key: 'annihilator', col: 26 },
-  { key: 'skimmer', col: 27 },
-  { key: 'rocketeer', col: 28 },
-  { key: 'glider', col: 29 },
-  { key: 'firework', col: 30 },
-  { key: 'pelletshot', col: 31 },
-  { key: 'dualbarrel', col: 32 },
-  { key: 'autotank', col: 33.2 },
-  { key: 'landmine', col: 34.4 },
-  { key: 'autosmasher', col: 35.4 },
-  { key: 'spike', col: 36.4 },
-  { key: 'pion', col: 37.4 }
+  { key: 'benthybrid', col: 3 },
+  { key: 'octotank', col: 4 },
+  { key: 'auto5', col: 5 },
+  { key: 'booster', col: 6 },
+  { key: 'fighter', col: 7 },
+  { key: 'bentdouble', col: 8 },
+  { key: 'tripletwin', col: 9 },
+  { key: 'hewndouble', col: 10 },
+  { key: 'autotwinflank', col: 11 },
+  { key: 'battleship', col: 12 },
+  { key: 'overlord', col: 13 },
+  { key: 'necromancer', col: 14 },
+  { key: 'manager', col: 15 },
+  { key: 'factory', col: 16 },
+  { key: 'overtrapper', col: 17 },
+  { key: 'megatrapper', col: 18 },
+  { key: 'autotrapper', col: 19 },
+  { key: 'ranger', col: 20 },
+  { key: 'stalker', col: 21 },
+  { key: 'predator', col: 22 },
+  { key: 'gunnertrapper', col: 23 },
+  { key: 'streamliner', col: 24 },
+  { key: 'nailgun', col: 25 },
+  { key: 'autogunner', col: 26 },
+  { key: 'hybrid', col: 27 },
+  { key: 'annihilator', col: 28 },
+  { key: 'skimmer', col: 29 },
+  { key: 'rocketeer', col: 30 },
+  { key: 'glider', col: 31 },
+  { key: 'firework', col: 32 },
+  { key: 'pelletshot', col: 33 },
+  { key: 'dualbarrel', col: 34 },
+  { key: 'triplex', col: 35 },
+  { key: 'autotank', col: 36.2 },
+  { key: 'landmine', col: 37.4 },
+  { key: 'autosmasher', col: 38.4 },
+  { key: 'spike', col: 39.4 },
+  { key: 'pion', col: 40.4 }
 ];
 
 const TIER_3_SLOTS = [
-  { key: 'tripleshot', col: 1 },
-  { key: 'hexatank', col: 3 },
-  { key: 'auto3', col: 4 },
-  { key: 'triangle', col: 5.5 },
-  { key: 'twinflank', col: 8.5 },
-  { key: 'cruiser', col: 11.0 },
-  { key: 'overseer', col: 12.5 },
-  { key: 'trapguard', col: 14.0 },
-  { key: 'tritrapper', col: 15.3 },
-  { key: 'marksman', col: 16.7 },
-  { key: 'rifle', col: 18.0 },
-  { key: 'assassin', col: 19.4 },
-  { key: 'hunter', col: 21.2 },
-  { key: 'gunner', col: 22.8 },
-  { key: 'minigun', col: 23.8 },
-  { key: 'sprayer', col: 24.8 },
-  { key: 'artillery', col: 26.1 },
-  { key: 'destroyer', col: 27.3 },
-  { key: 'launcher', col: 28.7 },
-  { key: 'builder', col: 30.1 },
-  { key: 'shotgun', col: 31.5 },
-  { key: 'helix', col: 32.8 },
-  { key: 'healer', col: 34.1 },
-  { key: 'smasher', col: 35.4 }
+  { key: 'tripleshot', col: 1.5 },
+  { key: 'hexatank', col: 4 },
+  { key: 'auto3', col: 5 },
+  { key: 'triangle', col: 6.5 },
+  { key: 'twinflank', col: 9.5 },
+  { key: 'cruiser', col: 12.0 },
+  { key: 'overseer', col: 13.5 },
+  { key: 'trapguard', col: 15.0 },
+  { key: 'tritrapper', col: 16.3 },
+  { key: 'marksman', col: 17.7 },
+  { key: 'rifle', col: 19.0 },
+  { key: 'assassin', col: 20.4 },
+  { key: 'hunter', col: 22.2 },
+  { key: 'gunner', col: 23.8 },
+  { key: 'minigun', col: 25.0 },
+  { key: 'sprayer', col: 26.0 },
+  { key: 'artillery', col: 28.1 },
+  { key: 'destroyer', col: 29.3 },
+  { key: 'launcher', col: 30.7 },
+  { key: 'builder', col: 32.1 },
+  { key: 'shotgun', col: 33.5 },
+  { key: 'helix', col: 35.0 },
+  { key: 'healer', col: 37.1 },
+  { key: 'smasher', col: 38.4 }
 ];
 
 const TIER_2_SLOTS = [
-  { key: 'twin', col: 2.0 },
-  { key: 'flank', col: 4.8 },
-  { key: 'director', col: 12.5 },
-  { key: 'trapper', col: 16.5 },
-  { key: 'sniper', col: 19.2 },
-  { key: 'machinegun', col: 23.8 },
-  { key: 'pounder', col: 29.5 },
-  { key: 'desmos', col: 32.8 }
+  { key: 'twin', col: 2.2 },
+  { key: 'flank', col: 5.8 },
+  { key: 'director', col: 13.5 },
+  { key: 'trapper', col: 17.5 },
+  { key: 'sniper', col: 20.2 },
+  { key: 'machinegun', col: 25.2 },
+  { key: 'pounder', col: 31.5 },
+  { key: 'desmos', col: 35.0 }
 ];
 
 function getDisplayTier(chassis) {
@@ -147,7 +150,7 @@ function buildTreeLayout() {
   });
 
   if (CONFIG.CHASSIS.basic) {
-    positions.basic = { x: colToX(12.5), y: ROW_Y[1], tier: 1 };
+    positions.basic = { x: colToX(13.5), y: ROW_Y[1], tier: 1 };
     placed.add('basic');
   }
 
@@ -191,7 +194,10 @@ function getBusY(fromKey, toKey, fromPos, toPos) {
   }
   if (fromKey === 'hexatank' || fromKey === 'twinflank' || fromKey === 'triangle') return 590;
   if (fromKey === 'auto3' || fromKey === 'overseer') return 616;
-  if (fromKey === 'tripleshot' || fromKey === 'marksman' || fromKey === 'rifle' || fromKey === 'assassin' || fromKey === 'hunter' || fromKey === 'destroyer' || fromKey === 'smasher') return 606;
+  if (fromKey === 'tripleshot') {
+    return toKey === 'triplex' ? 642 : 606;
+  }
+  if (fromKey === 'marksman' || fromKey === 'rifle' || fromKey === 'assassin' || fromKey === 'hunter' || fromKey === 'destroyer' || fromKey === 'smasher') return 606;
   if (fromKey === 'minigun') return 598;
   if (fromKey === 'gunner') return 634;
   return (fromPos.y + toPos.y) / 2;

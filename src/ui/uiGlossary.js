@@ -1,5 +1,6 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyResearchState, getTankRenderParts } from '../core/config.js';
 import { generateEnemySvg, drawPreviewPolygon } from './uiPreviews.js';
+import { enhanceCustomSelect } from './uiShop.js';
 
 export const ENEMY_GLOSSARY_KILL_THRESHOLD = GLOSSARY_MILESTONES.IDENTIFIED;
 
@@ -188,10 +189,13 @@ export class EnemyGlossaryController {
       this.render({ animatePreview: false });
     });
 
-    this.sortSelect?.addEventListener('change', () => {
-      this.sortMode = this.sortSelect.value || 'wave';
-      this.render({ animatePreview: false });
-    });
+    if (this.sortSelect) {
+      this.customSortSelect = enhanceCustomSelect(this.sortSelect);
+      this.sortSelect.addEventListener('change', () => {
+        this.sortMode = this.sortSelect.value || 'wave';
+        this.render({ animatePreview: false });
+      });
+    }
 
     this.modal?.querySelectorAll('[data-enemy-filter]').forEach((button) => {
       button.addEventListener('click', () => {
