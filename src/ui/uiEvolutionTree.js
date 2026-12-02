@@ -1,109 +1,149 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
-const WORLD_WIDTH = 4120;
-const WORLD_HEIGHT = 1060;
-const NODE_RADIUS = 46;
+const WORLD_WIDTH = 2940;
+const WORLD_HEIGHT = 2960;
+const ROOT_X = 1530;
+const ROOT_Y = 1480;
 
-const ROW_Y = {
-  1: 110,
-  2: 300,
-  3: 500,
-  4: 710,
-  5: 910
+const TIER_NODE_RADIUS = {
+  1: 52,
+  2: 41,
+  3: 37,
+  4: 33,
+  5: 42
 };
 
-const TIER_5_SLOTS = [
-  { key: 'gustav', col: 33 },
-  { key: 'tesla', col: 40.2 },
-  { key: 'revolutioner', col: 45.4 }
+const CLADES = {
+  origin: { key: 'origin', label: 'Origin & Specials', short: 'Specials', color: '#00b2e1', bright: '#38bdf8' },
+  smasher: { key: 'smasher', label: 'Smasher', short: 'Smasher', color: '#94a3b8', bright: '#cbd5e1' },
+  desmos: { key: 'desmos', label: 'Desmos', short: 'Desmos', color: '#f472b6', bright: '#f9a8d4' },
+  twin: { key: 'twin', label: 'Twin', short: 'Twin', color: '#f59e0b', bright: '#fbbf24' },
+  flank: { key: 'flank', label: 'Flank Guard', short: 'Flank', color: '#22c55e', bright: '#4ade80' },
+  director: { key: 'director', label: 'Director', short: 'Director', color: '#a855f7', bright: '#c084fc' },
+  trapper: { key: 'trapper', label: 'Trapper', short: 'Trapper', color: '#fb923c', bright: '#fdba74' },
+  pounder: { key: 'pounder', label: 'Pounder', short: 'Pounder', color: '#ef4444', bright: '#f87171' },
+  machinegun: { key: 'machinegun', label: 'Machine Gun & Gunner', short: 'Gunner', color: '#84cc16', bright: '#a3e635' },
+  sniper: { key: 'sniper', label: 'Sniper', short: 'Sniper', color: '#3b82f6', bright: '#60a5fa' }
+};
+
+// [key, clade, primaryParent, angleDeg, radiusFromRoot] — full 360-degree radial cladogram
+const RADIAL_SLOTS = [
+  ['basic', 'origin', null, -90, 0],
+
+  // Smasher wing (-198 .. -166)
+  ['smasher', 'smasher', 'basic', -184, 670],
+  ['landmine', 'smasher', 'smasher', -195, 1020],
+  ['autosmasher', 'smasher', 'smasher', -188, 1205],
+  ['spike', 'smasher', 'smasher', -180, 1020],
+  ['pion', 'smasher', 'smasher', -172, 1205],
+  ['revolutioner', 'smasher', 'pion', -172, 1390],
+
+  // Specials wing (-165 .. -152)
+  ['healer', 'origin', 'basic', -165, 650],
+  ['autotank', 'origin', 'basic', -157, 745],
+  ['tesla', 'origin', 'basic', -160, 1060],
+
+  // Desmos (-145)
+  ['desmos', 'desmos', 'basic', -144, 345],
+  ['helix', 'desmos', 'desmos', -145, 680],
+  ['triplex', 'desmos', 'helix', -145, 1025],
+
+  // Twin (-136 .. -76)
+  ['twin', 'twin', 'basic', -112, 345],
+  ['tripleshot', 'twin', 'twin', -127, 675],
+  ['benthybrid', 'twin', 'tripleshot', -136, 1205],
+  ['triplet', 'twin', 'tripleshot', -131, 1020],
+  ['pentashot', 'twin', 'tripleshot', -125, 1205],
+  ['spreadshot', 'twin', 'tripleshot', -119, 1020],
+  ['bentdouble', 'twin', 'tripleshot', -113, 1205],
+  ['twinflank', 'twin', 'twin', -106, 745],
+  ['hewndouble', 'twin', 'twinflank', -107, 1020],
+  ['tripletwin', 'twin', 'twinflank', -101, 1205],
+  ['autotwinflank', 'twin', 'twinflank', -95, 1020],
+  ['hexatank', 'twin', 'twin', -86, 675],
+  ['octotank', 'twin', 'hexatank', -89, 1205],
+  ['auto5', 'twin', 'hexatank', -83, 1020],
+  ['cyclone', 'twin', 'hexatank', -77, 1205],
+
+  // Flank Guard (-72 .. -46)
+  ['flank', 'flank', 'basic', -60, 345],
+  ['auto3', 'flank', 'flank', -71, 725],
+  ['triangle', 'flank', 'flank', -60, 670],
+  ['booster', 'flank', 'triangle', -67, 1020],
+  ['fighter', 'flank', 'triangle', -58, 1205],
+  ['trapguard', 'flank', 'flank', -48, 725],
+
+  // Director (-48 .. -8)
+  ['director', 'director', 'basic', -28, 345],
+  ['cruiser', 'director', 'director', -36, 670],
+  ['overseer', 'director', 'director', -22, 745],
+  ['battleship', 'director', 'overseer', -47, 1020],
+  ['overlord', 'director', 'overseer', -39, 1205],
+  ['necromancer', 'director', 'overseer', -31, 1020],
+  ['manager', 'director', 'overseer', -23, 1205],
+  ['factory', 'director', 'overseer', -15, 1020],
+  ['overtrapper', 'director', 'overseer', -7, 1205],
+
+  // Trapper (0 .. +28)
+  ['trapper', 'trapper', 'basic', 13, 345],
+  ['tritrapper', 'trapper', 'trapper', 6, 670],
+  ['hexatrapper', 'trapper', 'tritrapper', 1, 1020],
+  ['autotrapper', 'trapper', 'trapper', 9, 1205],
+  ['megatrapper', 'trapper', 'trapper', 17, 1020],
+  ['gunnertrapper', 'trapper', 'trapper', 25, 1205],
+  ['builder', 'trapper', 'trapper', 22, 735],
+
+  // Pounder (+32 .. +84)
+  ['pounder', 'pounder', 'basic', 56, 345],
+  ['launcher', 'pounder', 'pounder', 37, 670],
+  ['destroyer', 'pounder', 'pounder', 54, 745],
+  ['hybrid', 'pounder', 'destroyer', 33, 1020],
+  ['skimmer', 'pounder', 'destroyer', 40, 1205],
+  ['rocketeer', 'pounder', 'destroyer', 47, 1020],
+  ['annihilator', 'pounder', 'destroyer', 54, 1205],
+  ['gustav', 'pounder', 'annihilator', 54, 1390],
+  ['glider', 'pounder', 'destroyer', 61, 1020],
+  ['firework', 'pounder', 'destroyer', 68, 1205],
+  ['shotgun', 'pounder', 'pounder', 73, 670],
+  ['pelletshot', 'pounder', 'shotgun', 75, 1020],
+  ['dualbarrel', 'pounder', 'shotgun', 82, 1205],
+
+  // Machine Gun & Gunner (+88 .. +120)
+  ['machinegun', 'machinegun', 'basic', 102, 345],
+  ['artillery', 'machinegun', 'machinegun', 91, 725],
+  ['sprayer', 'machinegun', 'machinegun', 102, 670],
+  ['gunner', 'machinegun', 'machinegun', 113, 745],
+  ['overgunner', 'machinegun', 'gunner', 90, 1020],
+  ['auto4', 'machinegun', 'gunner', 97, 1205],
+  ['autogunner', 'machinegun', 'gunner', 104, 1020],
+  ['machinegunner', 'machinegun', 'gunner', 111, 1205],
+  ['nailgun', 'machinegun', 'gunner', 118, 1020],
+
+  // Sniper (+122 .. +155)
+  ['sniper', 'sniper', 'basic', 139, 345],
+  ['minigun', 'sniper', 'sniper', 124, 675],
+  ['streamliner', 'sniper', 'minigun', 126, 1205],
+  ['hunter', 'sniper', 'sniper', 134, 750],
+  ['predator', 'sniper', 'hunter', 134, 1020],
+  ['assassin', 'sniper', 'sniper', 143, 675],
+  ['ranger', 'sniper', 'assassin', 142, 1205],
+  ['stalker', 'sniper', 'assassin', 150, 1020],
+  ['rifle', 'sniper', 'sniper', 150, 775],
+  ['marksman', 'sniper', 'sniper', 162, 690]
 ];
 
-const TIER_4_SLOTS = [
-  { key: 'triplet', col: 0 },
-  { key: 'pentashot', col: 1 },
-  { key: 'spreadshot', col: 2 },
-  { key: 'benthybrid', col: 3 },
-  { key: 'octotank', col: 4 },
-  { key: 'auto5', col: 5 },
-  { key: 'booster', col: 6 },
-  { key: 'fighter', col: 7 },
-  { key: 'bentdouble', col: 8 },
-  { key: 'tripletwin', col: 9 },
-  { key: 'hewndouble', col: 10 },
-  { key: 'autotwinflank', col: 11 },
-  { key: 'battleship', col: 12 },
-  { key: 'overlord', col: 13 },
-  { key: 'necromancer', col: 14 },
-  { key: 'manager', col: 15 },
-  { key: 'factory', col: 16 },
-  { key: 'overtrapper', col: 17 },
-  { key: 'megatrapper', col: 18 },
-  { key: 'autotrapper', col: 19 },
-  { key: 'hexatrapper', col: 20 },
-  { key: 'ranger', col: 21 },
-  { key: 'stalker', col: 22 },
-  { key: 'predator', col: 23 },
-  { key: 'gunnertrapper', col: 24 },
-  { key: 'streamliner', col: 25 },
-  { key: 'nailgun', col: 26 },
-  { key: 'autogunner', col: 27 },
-  { key: 'auto4', col: 28 },
-  { key: 'machinegunner', col: 29 },
-  { key: 'cyclone', col: 30 },
-  { key: 'overgunner', col: 31 },
-  { key: 'hybrid', col: 32 },
-  { key: 'annihilator', col: 33 },
-  { key: 'skimmer', col: 34 },
-  { key: 'rocketeer', col: 35 },
-  { key: 'glider', col: 36 },
-  { key: 'firework', col: 37 },
-  { key: 'pelletshot', col: 38 },
-  { key: 'dualbarrel', col: 39 },
-  { key: 'triplex', col: 40 },
-  { key: 'autotank', col: 41.2 },
-  { key: 'landmine', col: 42.4 },
-  { key: 'autosmasher', col: 43.4 },
-  { key: 'spike', col: 44.4 },
-  { key: 'pion', col: 45.4 }
-];
-
-const TIER_3_SLOTS = [
-  { key: 'tripleshot', col: 1.5 },
-  { key: 'hexatank', col: 4 },
-  { key: 'auto3', col: 5 },
-  { key: 'triangle', col: 6.5 },
-  { key: 'twinflank', col: 9.5 },
-  { key: 'cruiser', col: 12.0 },
-  { key: 'overseer', col: 13.5 },
-  { key: 'trapguard', col: 15.0 },
-  { key: 'tritrapper', col: 16.3 },
-  { key: 'marksman', col: 18.7 },
-  { key: 'rifle', col: 20.0 },
-  { key: 'assassin', col: 21.4 },
-  { key: 'hunter', col: 23.2 },
-  { key: 'gunner', col: 24.8 },
-  { key: 'minigun', col: 26.0 },
-  { key: 'sprayer', col: 27.0 },
-  { key: 'artillery', col: 33.1 },
-  { key: 'destroyer', col: 34.3 },
-  { key: 'launcher', col: 35.7 },
-  { key: 'builder', col: 37.1 },
-  { key: 'shotgun', col: 38.5 },
-  { key: 'helix', col: 40.0 },
-  { key: 'healer', col: 42.1 },
-  { key: 'smasher', col: 43.4 }
-];
-
-const TIER_2_SLOTS = [
-  { key: 'twin', col: 2.2 },
-  { key: 'flank', col: 5.8 },
-  { key: 'director', col: 13.5 },
-  { key: 'trapper', col: 17.5 },
-  { key: 'sniper', col: 21.2 },
-  { key: 'machinegun', col: 26.2 },
-  { key: 'pounder', col: 36.5 },
-  { key: 'desmos', col: 40.0 }
+const CLADE_TRUNK_LABELS = [
+  { clade: 'smasher', text: 'Smasher', angleDeg: -183, radius: 500 },
+  { clade: 'origin', text: 'Specials', angleDeg: -162, radius: 500 },
+  { clade: 'desmos', text: 'Desmos', angleDeg: -144, radius: 500 },
+  { clade: 'twin', text: 'Twin', angleDeg: -110, radius: 500 },
+  { clade: 'flank', text: 'Flank', angleDeg: -60, radius: 500 },
+  { clade: 'director', text: 'Director', angleDeg: -28, radius: 500 },
+  { clade: 'trapper', text: 'Trapper', angleDeg: 13, radius: 500 },
+  { clade: 'pounder', text: 'Pounder', angleDeg: 56, radius: 500 },
+  { clade: 'machinegun', text: 'Machine Gun', angleDeg: 102, radius: 500 },
+  { clade: 'sniper', text: 'Sniper', angleDeg: 139, radius: 500 }
 ];
 
 function getDisplayTier(chassis) {
@@ -117,126 +157,148 @@ function getDisplayTier(chassis) {
   return 1;
 }
 
-function buildTreeLayout() {
-  const padX = 250;
-  const colStep = 138;
-  const colToX = (col) => padX + col * colStep;
+function getNodeRadius(tier) {
+  return TIER_NODE_RADIUS[tier] || 35;
+}
 
+function buildTreeLayout() {
   const positions = {};
   const placed = new Set();
 
-  let maxCol = 26.5;
-  TIER_5_SLOTS.forEach(slot => {
-    if (CONFIG.CHASSIS[slot.key]) {
-      positions[slot.key] = { x: colToX(slot.col), y: ROW_Y[5], tier: 5 };
-      placed.add(slot.key);
-    }
-  });
-
-  TIER_4_SLOTS.forEach(slot => {
-    if (CONFIG.CHASSIS[slot.key]) {
-      positions[slot.key] = { x: colToX(slot.col), y: ROW_Y[4], tier: 4 };
-      placed.add(slot.key);
-    }
-  });
-
-  TIER_3_SLOTS.forEach(slot => {
-    if (CONFIG.CHASSIS[slot.key]) {
-      positions[slot.key] = { x: colToX(slot.col), y: ROW_Y[3], tier: 3 };
-      placed.add(slot.key);
-    }
-  });
-
-  TIER_2_SLOTS.forEach(slot => {
-    if (CONFIG.CHASSIS[slot.key]) {
-      positions[slot.key] = { x: colToX(slot.col), y: ROW_Y[2], tier: 2 };
-      placed.add(slot.key);
-    }
-  });
-
-  if (CONFIG.CHASSIS.basic) {
-    positions.basic = { x: colToX(13.5), y: ROW_Y[1], tier: 1 };
-    placed.add('basic');
-  }
-
-  // Fallback placement for any future chassis added to CONFIG.CHASSIS
-  Object.keys(CONFIG.CHASSIS).forEach(key => {
-    if (placed.has(key)) return;
+  RADIAL_SLOTS.forEach(([key, clade, primaryParent, angleDeg, radius]) => {
     const cfg = CONFIG.CHASSIS[key];
-    const t = getDisplayTier(cfg);
-    maxCol += 1.1;
-    positions[key] = { x: colToX(maxCol), y: ROW_Y[t] || ROW_Y[3], tier: t };
+    if (!cfg) return;
+    const tier = getDisplayTier(cfg);
+    const rad = (angleDeg * Math.PI) / 180;
+    const x = ROOT_X + Math.cos(rad) * radius;
+    const y = ROOT_Y + Math.sin(rad) * radius;
+    positions[key] = {
+      x,
+      y,
+      tier,
+      nodeRadius: getNodeRadius(tier),
+      clade,
+      primaryParent,
+      angleDeg,
+      radius
+    };
     placed.add(key);
   });
 
-  const maxNodeX = Math.max(...Object.values(positions).map(p => p.x), WORLD_WIDTH - 180);
-  const worldWidth = Math.max(WORLD_WIDTH, maxNodeX + 180);
+  // Fallback placement for any future chassis added to CONFIG.CHASSIS
+  let extraIdx = 0;
+  Object.keys(CONFIG.CHASSIS).forEach(key => {
+    if (placed.has(key)) return;
+    const cfg = CONFIG.CHASSIS[key];
+    const tier = getDisplayTier(cfg);
+    const angleDeg = 35 + extraIdx * 7;
+    const radius = tier >= 5 ? 1360 : tier === 4 ? 1120 : tier === 3 ? 740 : 420;
+    const rad = (angleDeg * Math.PI) / 180;
+    positions[key] = {
+      x: ROOT_X + Math.cos(rad) * radius,
+      y: ROOT_Y + Math.sin(rad) * radius,
+      tier,
+      nodeRadius: getNodeRadius(tier),
+      clade: 'origin',
+      primaryParent: cfg.upgradesFrom?.[0] || null,
+      angleDeg,
+      radius
+    };
+    placed.add(key);
+    extraIdx++;
+  });
 
   const edges = [];
+  const childrenMap = {};
+  const parentsMap = {};
+
   Object.keys(CONFIG.CHASSIS).forEach(childKey => {
     const cfg = CONFIG.CHASSIS[childKey];
-    const parents = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom : [];
+    const parents = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom.filter(p => Boolean(positions[p])) : [];
+    parentsMap[childKey] = parents;
+
+    const childPos = positions[childKey];
+    if (!childPos) return;
+
+    const primaryParent = (childPos.primaryParent && parents.includes(childPos.primaryParent))
+      ? childPos.primaryParent
+      : (parents[0] || null);
+
     parents.forEach(parentKey => {
-      if (positions[parentKey] && positions[childKey]) {
-        edges.push({ from: parentKey, to: childKey });
-      }
+      if (!positions[parentKey]) return;
+      (childrenMap[parentKey] ||= []).push(childKey);
+      const isPrimary = parentKey === primaryParent;
+      const cladeKey = isPrimary ? childPos.clade : (positions[parentKey]?.clade || childPos.clade);
+      edges.push({
+        from: parentKey,
+        to: childKey,
+        isPrimary,
+        clade: cladeKey,
+        color: CLADES[cladeKey]?.color || '#00b2e1',
+        bright: CLADES[cladeKey]?.bright || '#38bdf8'
+      });
     });
   });
 
-  return { positions, edges, worldWidth, worldHeight: WORLD_HEIGHT };
+  return {
+    positions,
+    edges,
+    childrenMap,
+    parentsMap,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT
+  };
 }
 
-function getBusY(fromKey, toKey, fromPos, toPos) {
-  if (fromKey === 'basic') return 200;
-  if (fromKey === 'twin') return 380;
-  if (fromKey === 'flank') {
-    return toKey === 'tripletwin' ? 580 : 416;
+function createRadialBranchPath(fromPos, toPos, isPrimary) {
+  const x1 = fromPos.x;
+  const y1 = fromPos.y;
+  const x2 = toPos.x;
+  const y2 = toPos.y;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
+
+  const u1x = fromPos.radius > 1 ? Math.cos((fromPos.angleDeg * Math.PI) / 180) : dx / dist;
+  const u1y = fromPos.radius > 1 ? Math.sin((fromPos.angleDeg * Math.PI) / 180) : dy / dist;
+  const u2x = toPos.radius > 1 ? Math.cos((toPos.angleDeg * Math.PI) / 180) : dx / dist;
+  const u2y = toPos.radius > 1 ? Math.sin((toPos.angleDeg * Math.PI) / 180) : dy / dist;
+
+  let rawDiff = toPos.angleDeg - fromPos.angleDeg;
+  while (rawDiff > 180) rawDiff -= 360;
+  while (rawDiff < -180) rawDiff += 360;
+  const angDiff = Math.abs(rawDiff);
+
+  if (!isPrimary && angDiff > 24) {
+    // Route cross-clade hybrid connections gently around the shortest angular arc
+    const midAngleRad = ((fromPos.angleDeg + rawDiff * 0.5) * Math.PI) / 180;
+    const avgR = (fromPos.radius + toPos.radius) * 0.5;
+    const ctrlR = Math.max(220, avgR * 0.86);
+    const cx = ROOT_X + Math.cos(midAngleRad) * ctrlR;
+    const cy = ROOT_Y + Math.sin(midAngleRad) * ctrlR;
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
   }
-  if (fromKey === 'director' || fromKey === 'sniper' || fromKey === 'machinegun' || fromKey === 'pounder' || fromKey === 'desmos') return 398;
-  if (fromKey === 'trapper') {
-    if (toKey === 'builder') return 382;
-    return (toKey === 'tritrapper' || toKey === 'trapguard') ? 398 : 580;
-  }
-  if (fromKey === 'hexatank') {
-    return (toKey === 'cyclone' || toKey === 'hexatrapper') ? 568 : 590;
-  }
-  if (fromKey === 'tritrapper') return 588;
-  if (fromKey === 'twinflank' || fromKey === 'triangle') return 590;
-  if (fromKey === 'overseer') {
-    return toKey === 'overgunner' ? 625 : 616;
-  }
-  if (fromKey === 'auto3') return 616;
-  if (fromKey === 'tripleshot') {
-    return toKey === 'triplex' ? 642 : 606;
-  }
-  if (fromKey === 'marksman' || fromKey === 'rifle' || fromKey === 'assassin' || fromKey === 'hunter' || fromKey === 'destroyer' || fromKey === 'smasher') return 606;
-  if (fromKey === 'minigun') return 598;
-  if (fromKey === 'gunner') return 634;
-  return (fromPos.y + toPos.y) / 2;
+
+  const tension = isPrimary ? 0.44 : 0.36;
+  const c1x = x1 + u1x * dist * tension;
+  const c1y = y1 + u1y * dist * tension;
+  const c2x = x2 - u2x * dist * tension;
+  const c2y = y2 - u2y * dist * tension;
+
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
-function createOrthogonalEdgePath(fromKey, toKey, fromPos, toPos) {
-  const startX = fromPos.x;
-  const startY = fromPos.y + NODE_RADIUS;
-  const endX = toPos.x;
-  const endY = toPos.y - NODE_RADIUS;
-  const midY = getBusY(fromKey, toKey, fromPos, toPos);
-
-  if (Math.abs(startX - endX) < 1) {
-    return `M ${startX} ${startY} L ${endX} ${endY}`;
-  }
-
-  const dir = endX > startX ? 1 : -1;
-  const r = Math.min(14, Math.abs(endX - startX) / 2, Math.abs(midY - startY) / 2, Math.abs(endY - midY) / 2);
-
-  return [
-    `M ${startX} ${startY}`,
-    `L ${startX} ${midY - r}`,
-    `Q ${startX} ${midY} ${startX + dir * r} ${midY}`,
-    `L ${endX - dir * r} ${midY}`,
-    `Q ${endX} ${midY} ${endX} ${midY + r}`,
-    `L ${endX} ${endY}`
-  ].join(' ');
+function createArcPath(cx, cy, r, startDeg, endDeg) {
+  const sRad = (startDeg * Math.PI) / 180;
+  const eRad = (endDeg * Math.PI) / 180;
+  const x1 = cx + Math.cos(sRad) * r;
+  const y1 = cy + Math.sin(sRad) * r;
+  const x2 = cx + Math.cos(eRad) * r;
+  const y2 = cy + Math.sin(eRad) * r;
+  const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
 export class EvolutionTreeController {
@@ -251,6 +313,9 @@ export class EvolutionTreeController {
     this.edgesSvg = document.getElementById('evo-tree-edges');
     this.nodesLayer = document.getElementById('evo-tree-nodes');
     this.zoomLabel = document.getElementById('evo-zoom-label');
+    this.cladeBar = document.getElementById('evo-clade-bar');
+    this.searchInput = document.getElementById('evo-search-input');
+    this.searchResults = document.getElementById('evo-search-results');
 
     // Preview window elements
     this.previewPane = document.getElementById('evo-preview-pane');
@@ -264,16 +329,22 @@ export class EvolutionTreeController {
     this.previewTier = document.getElementById('evo-preview-tier');
     this.previewLevel = document.getElementById('evo-preview-level');
     this.previewFrom = document.getElementById('evo-preview-from');
+    this.previewInto = document.getElementById('evo-preview-into');
     this.previewDesc = document.getElementById('evo-preview-desc');
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
 
     this.zoom = 1;
-    this.minZoom = 0.25;
+    this.minZoom = 0.16;
     this.maxZoom = 2.4;
     this.panX = 0;
     this.panY = 0;
     this.selectedKey = null;
+    this.hoveredKey = null;
+    this.activeClade = 'all';
     this.positions = {};
+    this.edges = [];
+    this.childrenMap = {};
+    this.parentsMap = {};
 
     this.worldWidth = WORLD_WIDTH;
     this.worldHeight = WORLD_HEIGHT;
@@ -287,9 +358,11 @@ export class EvolutionTreeController {
     this.lastPinchMid = null;
     this.nodeElements = new Map();
     this.edgeElements = [];
+    this.cladeFilterButtons = new Map();
     this.renderedTreeSignature = null;
     this.viewportRect = null;
     this.transformRafId = null;
+    this.cameraAnim = null;
     this.lastZoomText = '';
 
     // Preview live animation & parallax state
@@ -324,15 +397,20 @@ export class EvolutionTreeController {
     });
 
     document.getElementById('evo-zoom-in-btn')?.addEventListener('click', () => {
+      this.cameraAnim = null;
       this.zoomAtViewportCenter(1.22);
     });
 
     document.getElementById('evo-zoom-out-btn')?.addEventListener('click', () => {
+      this.cameraAnim = null;
       this.zoomAtViewportCenter(1 / 1.22);
     });
 
     document.getElementById('evo-reset-view-btn')?.addEventListener('click', () => {
-      this.fitToViewport();
+      this.cameraAnim = null;
+      this.setCladeFilter('all', false);
+      this.selectTank(null);
+      this.fitToViewport(true);
     });
 
     this.previewCloseBtn?.addEventListener('click', (e) => {
@@ -349,15 +427,20 @@ export class EvolutionTreeController {
       }, { passive: true });
     }
 
-    if (this.previewFrom) {
-      this.previewFrom.addEventListener('click', (e) => {
+    const bindSpecJump = (containerEl) => {
+      if (!containerEl) return;
+      containerEl.addEventListener('click', (e) => {
         const btn = e.target.closest?.('.evo-from-link-btn');
         const targetKey = btn?.dataset?.chassis;
         if (targetKey && CONFIG.CHASSIS[targetKey]) {
-          this.selectTank(targetKey, { forceSelect: true });
+          this.selectTank(targetKey, { forceSelect: true, centerNode: true });
         }
       });
-    }
+    };
+    bindSpecJump(this.previewFrom);
+    bindSpecJump(this.previewInto);
+
+    this.bindSearchControls();
 
     if (this.modal) {
       this.modal.addEventListener('pointermove', (e) => {
@@ -392,6 +475,7 @@ export class EvolutionTreeController {
 
     this.viewport.addEventListener('wheel', (e) => {
       e.preventDefault();
+      this.cameraAnim = null;
       const rect = this.viewport.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
@@ -401,6 +485,8 @@ export class EvolutionTreeController {
 
     this.viewport.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      this.cameraAnim = null;
+      this.closeSearchResults();
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.activePointers.size === 1) {
@@ -440,6 +526,9 @@ export class EvolutionTreeController {
         this.panX += dx;
         this.panY += dy;
         this.lastPanPointer = { x: e.clientX, y: e.clientY };
+        if (this.dragMovedDist > 6 && this.hoveredKey) {
+          this.setHoveredNode(null);
+        }
         this.scheduleTransform();
       } else if (this.activePointers.size === 2) {
         const pts = Array.from(this.activePointers.values());
@@ -493,6 +582,111 @@ export class EvolutionTreeController {
     this.viewport.addEventListener('pointercancel', handlePointerEnd);
   }
 
+  bindSearchControls() {
+    if (!this.searchInput || !this.searchResults) return;
+
+    this.searchInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.searchResults.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    const renderMatches = (query) => {
+      const q = query.trim().toLowerCase();
+      if (!q) {
+        this.searchResults.innerHTML = '';
+        this.searchResults.classList.add('hidden');
+        return;
+      }
+
+      const matches = Object.entries(CONFIG.CHASSIS)
+        .filter(([key, cfg]) => {
+          const name = (cfg.name || key).toLowerCase();
+          return name.includes(q) || key.toLowerCase().includes(q);
+        })
+        .sort((a, b) => {
+          const aStarts = (a[1].name || a[0]).toLowerCase().startsWith(q) ? 0 : 1;
+          const bStarts = (b[1].name || b[0]).toLowerCase().startsWith(q) ? 0 : 1;
+          if (aStarts !== bStarts) return aStarts - bStarts;
+          return (a[1].reqLevel || 1) - (b[1].reqLevel || 1);
+        })
+        .slice(0, 8);
+
+      if (matches.length === 0) {
+        this.searchResults.innerHTML = '<div class="evo-search-empty">No matching tank</div>';
+        this.searchResults.classList.remove('hidden');
+        return;
+      }
+
+      this.searchResults.innerHTML = matches.map(([key, cfg]) => {
+        const pos = this.positions[key];
+        const cladeColor = CLADES[pos?.clade || 'origin']?.color || '#00b2e1';
+        const tierNum = getDisplayTier(cfg);
+        return `
+          <button type="button" class="evo-search-item" data-chassis="${key}" role="option">
+            <span class="evo-search-swatch" style="background:${cladeColor}"></span>
+            <span class="evo-search-item-name">${cfg.name || key}</span>
+            <span class="evo-search-item-meta">T${tierNum} · Lvl ${cfg.reqLevel || 1}</span>
+          </button>
+        `;
+      }).join('');
+      this.searchResults.classList.remove('hidden');
+    };
+
+    this.searchInput.addEventListener('input', () => {
+      renderMatches(this.searchInput.value);
+    });
+
+    this.searchInput.addEventListener('focus', () => {
+      if (this.searchInput.value.trim()) {
+        renderMatches(this.searchInput.value);
+      }
+    });
+
+    this.searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = this.searchResults.querySelector('.evo-search-item');
+        const key = first?.dataset?.chassis;
+        if (key) {
+          e.preventDefault();
+          this.jumpToTank(key);
+        }
+      } else if (e.key === 'Escape') {
+        this.searchInput.value = '';
+        this.closeSearchResults();
+        this.searchInput.blur();
+      }
+    });
+
+    this.searchResults.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('.evo-search-item');
+      const key = btn?.dataset?.chassis;
+      if (key) {
+        this.jumpToTank(key);
+      }
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.modalOpen) return;
+      if (!e.target.closest?.('.evo-search-wrap')) {
+        this.closeSearchResults();
+      }
+    });
+  }
+
+  closeSearchResults() {
+    if (this.searchResults) {
+      this.searchResults.classList.add('hidden');
+    }
+  }
+
+  jumpToTank(key) {
+    if (!CONFIG.CHASSIS[key]) return;
+    this.setCladeFilter('all', false);
+    this.closeSearchResults();
+    if (this.searchInput) {
+      this.searchInput.value = CONFIG.CHASSIS[key].name || key;
+    }
+    this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: true });
+  }
+
   getActiveColors() {
     const activeColorKey = this.ui?.storage?.data?.activeColor || 'default';
     const fillColor = (activeColorKey === 'custom')
@@ -513,6 +707,210 @@ export class EvolutionTreeController {
     this.body.style.setProperty('--shop-slant-deg', `${slantDeg}deg`);
   }
 
+  renderCladeBar() {
+    if (!this.cladeBar) return;
+    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'pounder', 'machinegun', 'sniper', 'desmos', 'smasher', 'origin'];
+    this.cladeBar.innerHTML = '';
+    this.cladeFilterButtons.clear();
+
+    order.forEach(cladeKey => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'evo-clade-btn';
+      btn.dataset.clade = cladeKey;
+      btn.setAttribute('role', 'tab');
+
+      if (cladeKey === 'all') {
+        btn.textContent = 'All Branches';
+        btn.style.setProperty('--clade-accent', '#00b2e1');
+      } else {
+        const info = CLADES[cladeKey];
+        btn.textContent = info?.short || cladeKey;
+        btn.style.setProperty('--clade-accent', info?.color || '#00b2e1');
+      }
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setCladeFilter(cladeKey, true);
+      });
+
+      this.cladeBar.appendChild(btn);
+      this.cladeFilterButtons.set(cladeKey, btn);
+    });
+
+    this.syncCladeButtons();
+  }
+
+  syncCladeButtons() {
+    this.cladeFilterButtons.forEach((btn, key) => {
+      const active = key === this.activeClade;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  setCladeFilter(cladeKey, animateCamera = false) {
+    this.activeClade = CLADES[cladeKey] ? cladeKey : 'all';
+    this.syncCladeButtons();
+    if (this.activeClade !== 'all') {
+      this.selectedKey = null;
+      this.hoveredKey = null;
+      this.updatePreviewWindow(false);
+    }
+    this.applySpotlight();
+
+    if (animateCamera) {
+      if (this.activeClade === 'all') {
+        this.fitToViewport(true);
+      } else {
+        this.focusClade(this.activeClade);
+      }
+    }
+  }
+
+  focusClade(cladeKey) {
+    const cladeNodes = Object.entries(this.positions)
+      .filter(([, pos]) => pos.clade === cladeKey)
+      .map(([, pos]) => pos);
+    if (cladeNodes.length === 0 || !this.viewport) return;
+
+    const rootPos = this.positions.basic;
+    if (rootPos) cladeNodes.push(rootPos);
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    cladeNodes.forEach(p => {
+      minX = Math.min(minX, p.x - 95);
+      maxX = Math.max(maxX, p.x + 95);
+      minY = Math.min(minY, p.y - 95);
+      maxY = Math.max(maxY, p.y + 115);
+    });
+
+    const vw = this.viewport.clientWidth || window.innerWidth;
+    const vh = this.viewport.clientHeight || window.innerHeight;
+    const padX = 80;
+    const padTop = 96;
+    const padBottom = 60;
+    const boxW = Math.max(240, maxX - minX);
+    const boxH = Math.max(240, maxY - minY);
+    const targetZoom = Math.min(1.05, Math.max(this.minZoom, Math.min((vw - padX * 2) / boxW, (vh - padTop - padBottom) / boxH)));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const targetPanX = vw / 2 - centerX * targetZoom;
+    const targetPanY = (vh + padTop - padBottom) / 2 - centerY * targetZoom;
+    this.animateCamera(targetPanX, targetPanY, targetZoom);
+  }
+
+  getLineageSets(chassisKey) {
+    const ancestors = new Set();
+    const descendants = new Set();
+    const activeNodes = new Set();
+    if (!chassisKey || !this.positions[chassisKey]) {
+      return { ancestors, descendants, activeNodes };
+    }
+
+    activeNodes.add(chassisKey);
+
+    const upQueue = [chassisKey];
+    while (upQueue.length > 0) {
+      const cur = upQueue.shift();
+      const parents = this.parentsMap[cur] || [];
+      parents.forEach(p => {
+        if (!ancestors.has(p)) {
+          ancestors.add(p);
+          activeNodes.add(p);
+          upQueue.push(p);
+        }
+      });
+    }
+
+    const downQueue = [chassisKey];
+    while (downQueue.length > 0) {
+      const cur = downQueue.shift();
+      const children = this.childrenMap[cur] || [];
+      children.forEach(c => {
+        if (!descendants.has(c)) {
+          descendants.add(c);
+          activeNodes.add(c);
+          downQueue.push(c);
+        }
+      });
+    }
+
+    return { ancestors, descendants, activeNodes };
+  }
+
+  setHoveredNode(chassisKey) {
+    const next = (chassisKey && this.positions[chassisKey]) ? chassisKey : null;
+    if (this.hoveredKey === next) return;
+    this.hoveredKey = next;
+    this.applySpotlight();
+  }
+
+  applySpotlight() {
+    if (!this.stage) return;
+    const focusKey = this.hoveredKey || this.selectedKey;
+
+    if (focusKey && this.positions[focusKey]) {
+      const { ancestors, descendants, activeNodes } = this.getLineageSets(focusKey);
+      this.stage.classList.add('has-spotlight');
+
+      this.nodeElements.forEach((nodeEl, key) => {
+        const isFocus = key === focusKey;
+        const isSelected = key === this.selectedKey;
+        const isAncestor = ancestors.has(key);
+        const isDescendant = descendants.has(key);
+        const isActive = activeNodes.has(key);
+        nodeEl.classList.toggle('is-spotlight-active', isActive);
+        nodeEl.classList.toggle('is-spotlight-focus', isFocus);
+        nodeEl.classList.toggle('selected', isSelected);
+        nodeEl.classList.toggle('is-parent-highlight', isAncestor);
+        nodeEl.classList.toggle('is-child-highlight', isDescendant);
+      });
+
+      this.edgeElements.forEach(({ path, casing, from, to }) => {
+        const onAncestorEdge = (from === focusKey || ancestors.has(from)) && (to === focusKey || ancestors.has(to));
+        const onDescendantEdge = (from === focusKey || descendants.has(from)) && descendants.has(to);
+        const active = onAncestorEdge || onDescendantEdge;
+        path.classList.toggle('highlighted', active);
+        casing?.classList.toggle('highlighted', active);
+      });
+      return;
+    }
+
+    if (this.activeClade !== 'all') {
+      this.stage.classList.add('has-spotlight');
+      const cladeActiveNodes = new Set(['basic']);
+      Object.entries(this.positions).forEach(([key, pos]) => {
+        if (pos.clade === this.activeClade) {
+          cladeActiveNodes.add(key);
+          (this.parentsMap[key] || []).forEach(p => cladeActiveNodes.add(p));
+        }
+      });
+
+      this.nodeElements.forEach((nodeEl, key) => {
+        const isActive = cladeActiveNodes.has(key);
+        nodeEl.classList.toggle('is-spotlight-active', isActive);
+        nodeEl.classList.remove('is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
+      });
+
+      this.edgeElements.forEach(({ path, casing, from, to, clade }) => {
+        const active = clade === this.activeClade || (this.positions[to]?.clade === this.activeClade && from === 'basic');
+        path.classList.toggle('highlighted', active);
+        casing?.classList.toggle('highlighted', active);
+      });
+      return;
+    }
+
+    this.stage.classList.remove('has-spotlight');
+    this.nodeElements.forEach(nodeEl => {
+      nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
+    });
+    this.edgeElements.forEach(({ path, casing }) => {
+      path.classList.remove('highlighted');
+      casing?.classList.remove('highlighted');
+    });
+  }
+
   renderTree() {
     if (!this.stage || !this.edgesSvg || !this.nodesLayer) return;
 
@@ -520,13 +918,20 @@ export class EvolutionTreeController {
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
     const signature = `${fillColor}|${strokeColor}|${chassisCount}`;
 
+    if (this.cladeBar && this.cladeFilterButtons.size === 0) {
+      this.renderCladeBar();
+    }
+
     if (this.renderedTreeSignature === signature && this.nodeElements.size > 0) {
-      this.selectTank(this.selectedKey, { forceSelect: Boolean(this.selectedKey) });
+      this.applySpotlight();
       return;
     }
 
-    const { positions, edges, worldWidth, worldHeight } = buildTreeLayout();
+    const { positions, edges, childrenMap, parentsMap, worldWidth, worldHeight } = buildTreeLayout();
     this.positions = positions;
+    this.edges = edges;
+    this.childrenMap = childrenMap;
+    this.parentsMap = parentsMap;
     this.worldWidth = worldWidth;
     this.worldHeight = worldHeight;
 
@@ -544,75 +949,153 @@ export class EvolutionTreeController {
     const svgFrag = document.createDocumentFragment();
     const nodesFrag = document.createDocumentFragment();
 
-    // Tier bands & Persona 5 row labels inside the stage
-    const tierBands = [
-      { label: 'TIER 1 · LVL 1', y: ROW_Y[1] },
-      { label: 'TIER 2 · LVL 15', y: ROW_Y[2] },
-      { label: 'TIER 3 · LVL 30', y: ROW_Y[3] },
-      { label: 'TIER 4 · LVL 45', y: ROW_Y[4] },
-      { label: 'TIER 5 · LVL 60', y: ROW_Y[5] }
+    // 1. Full 360-Degree Concentric Tier Rings centered on Basic Tank
+    const tierRings = [
+      { radius: 345, label: 'TIER 2 · LVL 15', tagAngles: [176] },
+      { radius: 695, label: 'TIER 3 · LVL 30', tagAngles: [-8] },
+      { radius: 1115, label: 'TIER 4 · LVL 45', tagAngles: [-152] },
+      { radius: 1390, label: 'TIER 5 · LVL 60', tagAngles: [156, -68] }
     ];
 
-    tierBands.forEach(band => {
-      const guide = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      guide.setAttribute('x1', '36');
-      guide.setAttribute('y1', String(band.y));
-      guide.setAttribute('x2', String(worldWidth - 36));
-      guide.setAttribute('y2', String(band.y));
-      guide.setAttribute('class', 'evo-tier-guide-line');
-      svgFrag.appendChild(guide);
+    tierRings.forEach(ring => {
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', String(ROOT_X));
+      circle.setAttribute('cy', String(ROOT_Y));
+      circle.setAttribute('r', String(ring.radius));
+      circle.setAttribute('class', 'evo-tier-arc-line');
+      svgFrag.appendChild(circle);
 
-      const tag = document.createElement('div');
-      tag.className = 'evo-tier-row-tag';
-      tag.style.top = `${band.y}px`;
-      tag.textContent = band.label;
-      nodesFrag.appendChild(tag);
+      ring.tagAngles.forEach(deg => {
+        const rad = (deg * Math.PI) / 180;
+        const lx = ROOT_X + Math.cos(rad) * ring.radius;
+        const ly = ROOT_Y + Math.sin(rad) * ring.radius;
+        const tag = document.createElement('div');
+        tag.className = 'evo-tier-arc-tag';
+        tag.style.left = `${lx}px`;
+        tag.style.top = `${ly}px`;
+        tag.textContent = ring.label;
+        nodesFrag.appendChild(tag);
+      });
     });
 
-    // Draw orthogonal branch lines
-    edges.forEach(edge => {
+    // 2. Clade Trunk Labels along the primary stems
+    CLADE_TRUNK_LABELS.forEach(item => {
+      const info = CLADES[item.clade];
+      if (!info) return;
+      const rad = (item.angleDeg * Math.PI) / 180;
+      const lx = ROOT_X + Math.cos(rad) * item.radius;
+      const ly = ROOT_Y + Math.sin(rad) * item.radius;
+      const badge = document.createElement('div');
+      badge.className = 'evo-clade-trunk-label';
+      badge.style.left = `${lx}px`;
+      badge.style.top = `${ly}px`;
+      badge.style.setProperty('--evo-clade-color', info.color);
+      badge.textContent = item.text;
+      nodesFrag.appendChild(badge);
+    });
+
+    // 3. Draw Secondary Hybrid Edges first (underneath primary trunks), then Primary Branches
+    const orderedEdges = [
+      ...edges.filter(e => !e.isPrimary),
+      ...edges.filter(e => e.isPrimary)
+    ];
+
+    orderedEdges.forEach(edge => {
       const fromPos = positions[edge.from];
       const toPos = positions[edge.to];
+      if (!fromPos || !toPos) return;
+
+      const d = createRadialBranchPath(fromPos, toPos, edge.isPrimary);
+
+      let casing = null;
+      if (edge.isPrimary) {
+        casing = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        casing.setAttribute('d', d);
+        casing.setAttribute('class', `evo-tree-edge-casing tier-${toPos.tier}`);
+        svgFrag.appendChild(casing);
+      }
+
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', createOrthogonalEdgePath(edge.from, edge.to, fromPos, toPos));
-      path.setAttribute('class', 'evo-tree-edge');
+      path.setAttribute('d', d);
+      path.setAttribute('class', `evo-tree-edge ${edge.isPrimary ? 'is-primary' : 'is-secondary'} tier-${toPos.tier}`);
+      path.style.setProperty('--evo-edge-color', edge.color);
+      path.style.setProperty('--evo-edge-bright', edge.bright);
       path.dataset.from = edge.from;
       path.dataset.to = edge.to;
       svgFrag.appendChild(path);
-      this.edgeElements.push(path);
+
+      this.edgeElements.push({
+        path,
+        casing,
+        from: edge.from,
+        to: edge.to,
+        clade: edge.clade,
+        isPrimary: edge.isPrimary
+      });
     });
 
-    // Draw tank nodes using cached bitmap previews
+    // 4. Poster Taxonomic Legend on Bottom-Left of Stage (like UsefulCharts poster key)
+    const keyEl = document.createElement('div');
+    keyEl.className = 'evo-poster-legend';
+    keyEl.innerHTML = `
+      <div class="evo-poster-legend-title">Tank Tiers &amp; Branches</div>
+      <div class="evo-poster-legend-ranks">
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t1"></span><span>Tier 1 · Lvl 1</span></div>
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t2"></span><span>Tier 2 · Lvl 15</span></div>
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t3"></span><span>Tier 3 · Lvl 30</span></div>
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t4"></span><span>Tier 4 · Lvl 45</span></div>
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t5"></span><span>Tier 5 · Lvl 60</span></div>
+      </div>
+      <div class="evo-poster-legend-lines">
+        <div class="evo-legend-line-item"><span class="evo-legend-line solid"></span><span>Primary Lineage</span></div>
+        <div class="evo-legend-line-item"><span class="evo-legend-line dashed"></span><span>Hybrid Cross-Upgrade</span></div>
+      </div>
+    `;
+    nodesFrag.appendChild(keyEl);
+
+    // 5. Render Circular Tank Medallions with Always-Visible Labels
     Object.keys(positions).forEach(key => {
       const cfg = CONFIG.CHASSIS[key];
       const pos = positions[key];
       if (!cfg) return;
 
+      const cladeInfo = CLADES[pos.clade] || CLADES.origin;
+      const diameter = pos.nodeRadius * 2;
+      const iconSize = Math.round(diameter * 0.86);
+
       const node = document.createElement('div');
-      node.className = 'evo-tree-node';
+      node.className = `evo-tree-node tier-${pos.tier}`;
       node.dataset.chassis = key;
+      node.dataset.clade = pos.clade;
       node.style.left = `${pos.x}px`;
       node.style.top = `${pos.y}px`;
+      node.style.setProperty('--evo-clade-color', cladeInfo.color);
+      node.style.setProperty('--evo-clade-bright', cladeInfo.bright);
+      node.style.setProperty('--evo-node-size', `${diameter}px`);
 
-      const parents = Array.isArray(cfg.upgradesFrom) && cfg.upgradesFrom.length > 0
-        ? cfg.upgradesFrom.map(p => CONFIG.CHASSIS[p]?.name || p).join(' / ')
-        : 'Starter';
-
-      const subText = cfg.reqLevel <= 1
-        ? `Tier 1 · Lvl ${cfg.reqLevel} Starter`
-        : `Tier ${pos.tier} · Lvl ${cfg.reqLevel} · From ${parents}`;
-
-      const iconSrc = generateTankPreviewDataUrl(key, fillColor, strokeColor, 84);
+      const iconSrc = generateTankPreviewDataUrl(key, fillColor, strokeColor, iconSize);
+      const lvlLabel = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
 
       node.innerHTML = `
         <div class="evo-node-circle">
-          <img class="evo-node-tank-img" src="${iconSrc}" alt="${cfg.name}" width="84" height="84" decoding="async" draggable="false" />
+          <img class="evo-node-tank-img" src="${iconSrc}" alt="${cfg.name}" width="${iconSize}" height="${iconSize}" decoding="async" draggable="false" />
         </div>
-        <div class="evo-node-name-wrap">
-          <div class="evo-node-name">${cfg.name}</div>
-          <div class="evo-node-sub">${subText}</div>
+        <div class="evo-node-label">
+          <span class="evo-node-name">${cfg.name}</span>
+          <span class="evo-node-lvl">${lvlLabel}</span>
         </div>
       `;
+
+      node.addEventListener('pointerenter', () => {
+        if (!this.isDragging) {
+          this.setHoveredNode(key);
+        }
+      });
+      node.addEventListener('pointerleave', () => {
+        if (this.hoveredKey === key) {
+          this.setHoveredNode(null);
+        }
+      });
 
       nodesFrag.appendChild(node);
       this.nodeElements.set(key, node);
@@ -622,10 +1105,11 @@ export class EvolutionTreeController {
     this.nodesLayer.appendChild(nodesFrag);
     this.renderedTreeSignature = signature;
 
-    this.selectTank(this.selectedKey, { forceSelect: Boolean(this.selectedKey) });
+    this.applySpotlight();
+    this.updatePreviewWindow(false);
   }
 
-  selectTank(chassisKey, { forceSelect = false } = {}) {
+  selectTank(chassisKey, { forceSelect = false, centerNode = false, zoomToReadable = false } = {}) {
     const prevKey = this.selectedKey;
     if (!chassisKey) {
       this.selectedKey = null;
@@ -637,30 +1121,59 @@ export class EvolutionTreeController {
       this.selectedKey = null;
     }
 
-    const selectedCfg = this.selectedKey ? CONFIG.CHASSIS[this.selectedKey] : null;
-    const parentKeys = new Set(
-      selectedCfg && Array.isArray(selectedCfg.upgradesFrom) ? selectedCfg.upgradesFrom : []
-    );
-
-    this.nodeElements.forEach((nodeEl, key) => {
-      const isSelected = key === this.selectedKey;
-      const isParent = parentKeys.has(key);
-      nodeEl.classList.toggle('selected', isSelected);
-      nodeEl.classList.toggle('is-parent-highlight', isParent);
-    });
-
-    this.edgeElements.forEach(edgeEl => {
-      const connected = Boolean(
-        this.selectedKey &&
-        (edgeEl.dataset.from === this.selectedKey || edgeEl.dataset.to === this.selectedKey)
-      );
-      edgeEl.classList.toggle('highlighted', connected);
-    });
-
+    this.applySpotlight();
     this.updatePreviewWindow(prevKey !== this.selectedKey);
+
     if (this.selectedKey) {
-      this.ensureSelectedNodeVisible(this.selectedKey);
+      if (centerNode) {
+        this.centerOnNode(this.selectedKey, zoomToReadable);
+      } else {
+        this.ensureSelectedNodeVisible(this.selectedKey);
+      }
     }
+  }
+
+  centerOnNode(chassisKey, zoomToReadable = false) {
+    const pos = this.positions?.[chassisKey];
+    if (!pos || !this.viewport) return;
+
+    const vw = this.viewport.clientWidth || window.innerWidth;
+    const vh = this.viewport.clientHeight || window.innerHeight;
+    const targetZoom = zoomToReadable ? Math.max(this.zoom, 0.88) : this.zoom;
+
+    let safeCenterX = vw / 2;
+    let safeCenterY = vh / 2;
+    if (window.innerWidth > 820 && this.previewPane) {
+      const paneWidth = this.previewPane.offsetWidth || Math.min(430, Math.max(320, vw * 0.34));
+      safeCenterX = (vw - paneWidth) / 2;
+    } else if (this.previewPane) {
+      const paneHeight = this.previewPane.offsetHeight || 160;
+      safeCenterY = (vh + paneHeight) / 2;
+    }
+
+    const targetPanX = safeCenterX - pos.x * targetZoom;
+    const targetPanY = safeCenterY - pos.y * targetZoom;
+    this.animateCamera(targetPanX, targetPanY, targetZoom);
+  }
+
+  animateCamera(targetPanX, targetPanY, targetZoom, durationMs = 260) {
+    if (this.reducedMotion) {
+      this.panX = targetPanX;
+      this.panY = targetPanY;
+      this.zoom = targetZoom;
+      this.applyTransform();
+      return;
+    }
+    this.cameraAnim = {
+      startTime: performance.now(),
+      duration: durationMs,
+      fromPanX: this.panX,
+      fromPanY: this.panY,
+      fromZoom: this.zoom,
+      toPanX: targetPanX,
+      toPanY: targetPanY,
+      toZoom: targetZoom
+    };
   }
 
   updatePreviewWindow(isNewSelection = false) {
@@ -675,7 +1188,8 @@ export class EvolutionTreeController {
     const cfg = CONFIG.CHASSIS[this.selectedKey];
     const displayTier = getDisplayTier(cfg);
     const reqLevel = cfg.reqLevel || 1;
-    const parentKeys = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom.filter(k => CONFIG.CHASSIS[k]) : [];
+    const parentKeys = (this.parentsMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
+    const childKeys = (this.childrenMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
 
     if (this.previewName) {
       this.previewName.textContent = cfg.name || this.selectedKey;
@@ -707,6 +1221,17 @@ export class EvolutionTreeController {
       }
     }
 
+    if (this.previewInto) {
+      if (childKeys.length > 0) {
+        this.previewInto.innerHTML = childKeys.map(childKey => {
+          const childName = CONFIG.CHASSIS[childKey]?.name || childKey;
+          return `<button type="button" class="evo-from-link-btn is-child" data-chassis="${childKey}" title="Inspect ${childName}">${childName}</button>`;
+        }).join('');
+      } else {
+        this.previewInto.innerHTML = '<span class="evo-from-base">Apex / Final Evolution</span>';
+      }
+    }
+
     if (this.previewDesc) {
       this.previewDesc.textContent = cfg.desc || 'Combat tank chassis.';
     }
@@ -733,48 +1258,50 @@ export class EvolutionTreeController {
     const vh = this.viewport.clientHeight || window.innerHeight;
     const screenX = pos.x * this.zoom + this.panX;
     const screenY = pos.y * this.zoom + this.panY;
-    const margin = Math.max(64, NODE_RADIUS * this.zoom + 26);
+    const margin = Math.max(70, (pos.nodeRadius || 40) * this.zoom + 28);
 
+    let nextPanX = this.panX;
+    let nextPanY = this.panY;
     let changed = false;
 
     if (window.innerWidth > 820) {
       const paneWidth = this.previewPane.offsetWidth || Math.min(430, Math.max(320, vw * 0.34));
       const safeRight = vw - paneWidth - margin;
       if (screenX > safeRight) {
-        this.panX -= (screenX - safeRight);
+        nextPanX -= (screenX - safeRight);
         changed = true;
       } else if (screenX < margin) {
-        this.panX += (margin - screenX);
+        nextPanX += (margin - screenX);
         changed = true;
       }
-      if (screenY < margin) {
-        this.panY += (margin - screenY);
+      if (screenY < margin + 40) {
+        nextPanY += (margin + 40 - screenY);
         changed = true;
       } else if (screenY > vh - margin) {
-        this.panY -= (screenY - (vh - margin));
+        nextPanY -= (screenY - (vh - margin));
         changed = true;
       }
     } else {
       const paneHeight = this.previewPane.offsetHeight || 160;
       const safeTop = paneHeight + margin;
       if (screenY < safeTop) {
-        this.panY += (safeTop - screenY);
+        nextPanY += (safeTop - screenY);
         changed = true;
       } else if (screenY > vh - margin) {
-        this.panY -= (screenY - (vh - margin));
+        nextPanY -= (screenY - (vh - margin));
         changed = true;
       }
       if (screenX < margin) {
-        this.panX += (margin - screenX);
+        nextPanX += (margin - screenX);
         changed = true;
       } else if (screenX > vw - margin) {
-        this.panX -= (screenX - (vw - margin));
+        nextPanX -= (screenX - (vw - margin));
         changed = true;
       }
     }
 
     if (changed) {
-      this.applyTransform();
+      this.animateCamera(nextPanX, nextPanY, this.zoom, 220);
     }
   }
 
@@ -958,6 +1485,17 @@ export class EvolutionTreeController {
   updateLoop(dt) {
     if (!this.modalOpen) return;
 
+    if (this.cameraAnim) {
+      const a = this.cameraAnim;
+      const t = Math.min(1, (performance.now() - a.startTime) / a.duration);
+      const ease = 1 - Math.pow(1 - t, 3);
+      this.panX = a.fromPanX + (a.toPanX - a.fromPanX) * ease;
+      this.panY = a.fromPanY + (a.toPanY - a.fromPanY) * ease;
+      this.zoom = a.fromZoom + (a.toZoom - a.fromZoom) * ease;
+      this.applyTransform();
+      if (t >= 1) this.cameraAnim = null;
+    }
+
     this.swayTime += dt;
     this.spinAngle += dt * 0.9;
 
@@ -1058,6 +1596,7 @@ export class EvolutionTreeController {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cameraAnim = null;
     if (this.headerLeft) this.headerLeft.style.transform = '';
     if (this.headerRight) this.headerRight.style.transform = '';
     if (this.previewStage) this.previewStage.style.transform = '';
@@ -1083,18 +1622,28 @@ export class EvolutionTreeController {
     if (!deferApply) this.applyTransform();
   }
 
-  fitToViewport() {
+  fitToViewport(animate = false) {
     if (!this.viewport) return;
     const vw = this.viewport.clientWidth || window.innerWidth;
     const vh = this.viewport.clientHeight || window.innerHeight;
 
-    const pad = 36;
-    const scaleX = (vw - pad * 2) / this.worldWidth;
-    const scaleY = (vh - pad * 2) / this.worldHeight;
-    this.zoom = Math.min(1.05, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
-    this.panX = (vw - this.worldWidth * this.zoom) / 2;
-    this.panY = (vh - this.worldHeight * this.zoom) / 2;
-    this.applyTransform();
+    const padX = 48;
+    const padTop = 76;
+    const padBottom = 34;
+    const scaleX = (vw - padX * 2) / this.worldWidth;
+    const scaleY = (vh - padTop - padBottom) / this.worldHeight;
+    const targetZoom = Math.min(1.0, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
+    const targetPanX = (vw - this.worldWidth * targetZoom) / 2;
+    const targetPanY = padTop + (vh - padTop - padBottom - this.worldHeight * targetZoom) / 2;
+
+    if (animate) {
+      this.animateCamera(targetPanX, targetPanY, targetZoom);
+    } else {
+      this.zoom = targetZoom;
+      this.panX = targetPanX;
+      this.panY = targetPanY;
+      this.applyTransform();
+    }
   }
 
   scheduleTransform() {
@@ -1138,21 +1687,26 @@ export class EvolutionTreeController {
     if (!this.modal) return;
     this.modal.classList.toggle('ingame-translucent', Boolean(inGame));
     this.selectedKey = null;
+    this.hoveredKey = null;
+    this.activeClade = 'all';
+    if (this.searchInput) this.searchInput.value = '';
+    this.closeSearchResults();
     this.hasPointer = false;
     this.targetNx = 0;
     this.targetNy = 0;
     this.modalOpen = true;
     this.renderTree();
+    this.syncCladeButtons();
     this.ui.openModal(this.modal);
     this.syncSlantGeometry();
-    this.fitToViewport();
+    this.fitToViewport(false);
     this.startLoop();
     requestAnimationFrame(() => {
       if (this.viewport) {
         this.viewportRect = this.viewport.getBoundingClientRect();
       }
       this.syncSlantGeometry();
-      this.fitToViewport();
+      this.fitToViewport(false);
     });
   }
 
@@ -1160,6 +1714,8 @@ export class EvolutionTreeController {
     if (!this.modal) return;
     this.modalOpen = false;
     this.selectedKey = null;
+    this.hoveredKey = null;
+    this.closeSearchResults();
     this.previewPane?.classList.remove('is-open');
     this.previewPane?.setAttribute('aria-hidden', 'true');
     this.stopLoop();
