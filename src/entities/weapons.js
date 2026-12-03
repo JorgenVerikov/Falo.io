@@ -1894,17 +1894,31 @@ export class WeaponSystem {
     }
 
     // 3. Firing Execution
-    // When beginning to fire from idle in alternating mode, offset delayed turrets by their fireDelay phase
-    if (anyManualFiring && !this.wasFiring && isAlternating) {
-      const allReady = shootingTurrets.every(t => t.isAutoTurret || this.turretStates[t.index].cooldownTimer <= 0);
-      if (allReady) {
-        shootingTurrets.forEach(turret => {
-          if (turret.isAutoTurret) return;
-          const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
-          this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
-        });
+    // When beginning to fire from idle in alternating mode, offset delayed turrets by their fireDelay phase per trigger
+    if (isAlternating) {
+      if (primaryFiring && !this.wasPrimaryFiring) {
+        const primaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.fireTrigger !== 'secondary');
+        const allPrimaryReady = primaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
+        if (allPrimaryReady) {
+          primaryTurrets.forEach(turret => {
+            const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
+            this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
+          });
+        }
+      }
+      if (secondaryFiring && !this.wasSecondaryFiring) {
+        const secondaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.fireTrigger === 'secondary');
+        const allSecondaryReady = secondaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
+        if (allSecondaryReady) {
+          secondaryTurrets.forEach(turret => {
+            const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
+            this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
+          });
+        }
       }
     }
+    this.wasPrimaryFiring = primaryFiring;
+    this.wasSecondaryFiring = secondaryFiring;
     this.wasFiring = anyManualFiring;
 
     // Each turret fires as fast as its own firerate (no bottlenecking queue)
@@ -2487,7 +2501,13 @@ export class WeaponSystem {
       turretState.recoilOffset = kick;
       if (!turret.isAutoTurret) {
         this.turrets.forEach((other, idx) => {
-          if (!other.shootsBullet && !other.isAutoTurret && other.playsRecoil && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01) {
+          if (
+            !other.shootsBullet &&
+            !other.isAutoTurret &&
+            other.playsRecoil &&
+            Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01 &&
+            Math.abs((other.yOffset || 0) - (turret.yOffset || 0)) < 0.01
+          ) {
             this.turretStates[idx].recoilOffset = other.barrelRecoilAmount ?? kick;
           }
         });

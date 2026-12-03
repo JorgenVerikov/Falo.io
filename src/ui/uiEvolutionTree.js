@@ -44,10 +44,11 @@ const RADIAL_SLOTS = [
   ['autotank', 'origin', 'basic', -157, 745],
   ['tesla', 'origin', 'basic', -160, 1060],
 
-  // Desmos (-145)
+  // Desmos (-149 .. -141)
   ['desmos', 'desmos', 'basic', -144, 345],
   ['helix', 'desmos', 'desmos', -145, 680],
-  ['triplex', 'desmos', 'helix', -145, 1025],
+  ['triplex', 'desmos', 'helix', -149, 1025],
+  ['quadruplex', 'desmos', 'helix', -141, 1195],
 
   // Twin (-136 .. -76)
   ['twin', 'twin', 'basic', -112, 345],
@@ -73,6 +74,7 @@ const RADIAL_SLOTS = [
   ['booster', 'flank', 'triangle', -67, 1020],
   ['fighter', 'flank', 'triangle', -58, 1205],
   ['trapguard', 'flank', 'flank', -48, 725],
+  ['bulwark', 'flank', 'trapguard', -54, 1020],
 
   // Director (-48 .. -8)
   ['director', 'director', 'basic', -28, 345],
@@ -112,6 +114,7 @@ const RADIAL_SLOTS = [
   // Machine Gun & Gunner (+88 .. +120)
   ['machinegun', 'machinegun', 'basic', 102, 345],
   ['artillery', 'machinegun', 'machinegun', 91, 725],
+  ['ordnance', 'machinegun', 'artillery', 83, 1020],
   ['sprayer', 'machinegun', 'machinegun', 102, 670],
   ['gunner', 'machinegun', 'machinegun', 113, 745],
   ['overgunner', 'machinegun', 'gunner', 90, 1020],
@@ -123,14 +126,22 @@ const RADIAL_SLOTS = [
   // Sniper (+122 .. +155)
   ['sniper', 'sniper', 'basic', 139, 345],
   ['minigun', 'sniper', 'sniper', 124, 675],
-  ['streamliner', 'sniper', 'minigun', 126, 1205],
+  ['streamliner', 'sniper', 'minigun', 122, 1205],
   ['hunter', 'sniper', 'sniper', 134, 750],
-  ['predator', 'sniper', 'hunter', 134, 1020],
+  ['predator', 'sniper', 'hunter', 127, 1020],
+  ['xhunter', 'sniper', 'hunter', 130, 1205],
+  ['poacher', 'sniper', 'hunter', 134, 1205],
+  ['dual', 'sniper', 'hunter', 138, 1205],
   ['assassin', 'sniper', 'sniper', 143, 675],
+  ['falcon', 'sniper', 'assassin', 140, 1020],
   ['ranger', 'sniper', 'assassin', 142, 1205],
-  ['stalker', 'sniper', 'assassin', 150, 1020],
-  ['rifle', 'sniper', 'sniper', 150, 775],
-  ['marksman', 'sniper', 'sniper', 162, 690]
+  ['single', 'sniper', 'assassin', 147, 1205],
+  ['autoassassin', 'sniper', 'assassin', 152, 1205],
+  ['stalker', 'sniper', 'assassin', 152, 1020],
+  ['rifle', 'sniper', 'sniper', 151, 775],
+  ['musket', 'sniper', 'rifle', 158, 1205],
+  ['marksman', 'sniper', 'sniper', 162, 690],
+  ['deadeye', 'sniper', 'marksman', 159, 1020]
 ];
 
 const CLADE_TRUNK_LABELS = [
@@ -340,6 +351,8 @@ export class EvolutionTreeController {
     this.panY = 0;
     this.selectedKey = null;
     this.hoveredKey = null;
+    this.hoverEnterTimer = null;
+    this.hoverLeaveTimer = null;
     this.activeClade = 'all';
     this.positions = {};
     this.edges = [];
@@ -526,8 +539,11 @@ export class EvolutionTreeController {
         this.panX += dx;
         this.panY += dy;
         this.lastPanPointer = { x: e.clientX, y: e.clientY };
-        if (this.dragMovedDist > 6 && this.hoveredKey) {
-          this.setHoveredNode(null);
+        if (this.dragMovedDist > 6) {
+          this.cancelHoverTimers();
+          if (this.hoveredKey) {
+            this.setHoveredNode(null);
+          }
         }
         this.scheduleTransform();
       } else if (this.activePointers.size === 2) {
@@ -839,6 +855,61 @@ export class EvolutionTreeController {
     return { ancestors, descendants, activeNodes };
   }
 
+  cancelHoverTimers() {
+    if (this.hoverEnterTimer) {
+      clearTimeout(this.hoverEnterTimer);
+      this.hoverEnterTimer = null;
+    }
+    if (this.hoverLeaveTimer) {
+      clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
+  }
+
+  scheduleHoverEnter(chassisKey) {
+    if (this.hoverLeaveTimer) {
+      clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
+    if (this.hoveredKey === chassisKey) {
+      if (this.hoverEnterTimer) {
+        clearTimeout(this.hoverEnterTimer);
+        this.hoverEnterTimer = null;
+      }
+      return;
+    }
+    if (this.hoverEnterTimer) {
+      clearTimeout(this.hoverEnterTimer);
+      this.hoverEnterTimer = null;
+    }
+    // If spotlight hover is already active on another node, switch smoothly with minimal delay;
+    // when idle, require brief 55ms dwell so sweeping the cursor rapidly across nodes never flickers.
+    const delayMs = this.hoveredKey ? 28 : 55;
+    this.hoverEnterTimer = setTimeout(() => {
+      this.hoverEnterTimer = null;
+      if (!this.isDragging && this.modalOpen) {
+        this.setHoveredNode(chassisKey);
+      }
+    }, delayMs);
+  }
+
+  scheduleHoverLeave(chassisKey) {
+    if (this.hoverEnterTimer) {
+      clearTimeout(this.hoverEnterTimer);
+      this.hoverEnterTimer = null;
+    }
+    if (this.hoveredKey !== chassisKey) return;
+    if (this.hoverLeaveTimer) {
+      clearTimeout(this.hoverLeaveTimer);
+    }
+    this.hoverLeaveTimer = setTimeout(() => {
+      this.hoverLeaveTimer = null;
+      if (this.hoveredKey === chassisKey) {
+        this.setHoveredNode(null);
+      }
+    }, 75);
+  }
+
   setHoveredNode(chassisKey) {
     const next = (chassisKey && this.positions[chassisKey]) ? chassisKey : null;
     if (this.hoveredKey === next) return;
@@ -1088,13 +1159,11 @@ export class EvolutionTreeController {
 
       node.addEventListener('pointerenter', () => {
         if (!this.isDragging) {
-          this.setHoveredNode(key);
+          this.scheduleHoverEnter(key);
         }
       });
       node.addEventListener('pointerleave', () => {
-        if (this.hoveredKey === key) {
-          this.setHoveredNode(null);
-        }
+        this.scheduleHoverLeave(key);
       });
 
       nodesFrag.appendChild(node);
@@ -1685,6 +1754,7 @@ export class EvolutionTreeController {
 
   open(inGame = false) {
     if (!this.modal) return;
+    this.cancelHoverTimers();
     this.modal.classList.toggle('ingame-translucent', Boolean(inGame));
     this.selectedKey = null;
     this.hoveredKey = null;
@@ -1712,6 +1782,7 @@ export class EvolutionTreeController {
 
   close() {
     if (!this.modal) return;
+    this.cancelHoverTimers();
     this.modalOpen = false;
     this.selectedKey = null;
     this.hoveredKey = null;

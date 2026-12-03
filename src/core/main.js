@@ -1020,8 +1020,11 @@ function updatePlayer(dt) {
     if (!state.autoSpin && !isMobileMode) {
       const isSniperLeanChassis = Boolean(chassisConfig.cameraScope) ||
         state.activeChassis === 'sniper' || state.activeChassis === 'assassin' ||
+        state.activeChassis === 'autoassassin' || state.activeChassis === 'deadeye' ||
         state.activeChassis === 'ranger' || state.activeChassis === 'stalker' ||
-        state.activeChassis === 'hunter' || state.activeChassis === 'rifle' ||
+        state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
+        state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' ||
+        state.activeChassis === 'rifle' ||
         state.activeChassis === 'marksman' || state.activeChassis === 'minigun' ||
         state.activeChassis === 'streamliner';
       const leanFactor = isSniperLeanChassis
@@ -1115,12 +1118,14 @@ function updatePlayer(dt) {
   const detonatePressed = hasRightClickDetonate && input.mouse.isRightDown && !input.mouse.wasRightDown;
   input.mouse.wasRightDown = input.mouse.isRightDown;
   const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && input.mouse.isRightDown));
-  const sharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
-  const isFiring = pointerFiring || sharedFire;
+  const primarySharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
+  const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
+  const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed) || mobileFiring;
+  const isFiring = pointerFiring || primarySharedFire;
   const weaponFireInput = hasSecondaryFire
     ? {
-        primary: (!isMobileMode && input.mouse.isDown) || sharedFire,
-        secondary: (!isMobileMode && input.mouse.isRightDown) || sharedFire
+        primary: (!isMobileMode && input.mouse.isDown) || primarySharedFire,
+        secondary: (!isMobileMode && input.mouse.isRightDown) || secondarySharedFire
       }
     : isFiring;
 
@@ -1217,9 +1222,14 @@ function updatePlayer(dt) {
     hasCameraScope ||
     state.activeChassis === 'sniper' ||
     state.activeChassis === 'assassin' ||
+    state.activeChassis === 'autoassassin' ||
+    state.activeChassis === 'deadeye' ||
     state.activeChassis === 'ranger' ||
     state.activeChassis === 'stalker' ||
     state.activeChassis === 'hunter' ||
+    state.activeChassis === 'xhunter' ||
+    state.activeChassis === 'poacher' ||
+    state.activeChassis === 'ordnance' ||
     state.activeChassis === 'rifle' ||
     state.activeChassis === 'marksman' ||
     state.activeChassis === 'minigun' ||

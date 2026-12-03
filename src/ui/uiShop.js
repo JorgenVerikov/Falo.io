@@ -300,6 +300,7 @@ export class ShopPreviewController {
     this.previewName = document.getElementById('shop-preview-name');
     this.previewMeta = document.getElementById('shop-preview-meta');
     this.previewDesc = document.getElementById('shop-preview-desc');
+    this.previewLineage = document.getElementById('shop-preview-lineage');
     this.previewRenameWrap = document.getElementById('shop-preview-rename-wrap');
     this.previewRenameInput = document.getElementById('shop-preview-rename-input');
     this.previewRenameBtn = document.getElementById('shop-preview-rename-btn');
@@ -556,6 +557,54 @@ export class ShopPreviewController {
     if (this.previewName) this.previewName.textContent = item.name || '';
     if (this.previewMeta) this.previewMeta.textContent = item.metaText || '';
     if (this.previewDesc) this.previewDesc.textContent = item.desc || '';
+
+    if (this.previewLineage) {
+      const parents = item.kind === 'tank' && Array.isArray(item.lineage?.parents) ? item.lineage.parents : [];
+      const children = item.kind === 'tank' && Array.isArray(item.lineage?.children) ? item.lineage.children : [];
+      if (parents.length > 0 || children.length > 0) {
+        this.previewLineage.innerHTML = '';
+        const buildGroup = (labelText, entries, relation) => {
+          if (!entries.length) return;
+          const group = document.createElement('div');
+          group.className = 'shop-lineage-group';
+
+          const labelEl = document.createElement('div');
+          labelEl.className = 'shop-lineage-label';
+          labelEl.textContent = labelText;
+
+          const chipsEl = document.createElement('div');
+          chipsEl.className = 'shop-lineage-chips';
+
+          entries.forEach(entry => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'shop-lineage-chip';
+            chip.title = `${labelText}: ${entry.name}`;
+            chip.innerHTML = `
+              <span class="shop-lineage-chip-icon" aria-hidden="true">${generateTankSvg(entry.key, item.color, item.stroke, 22)}</span>
+              <span class="shop-lineage-chip-name">${escapeHtml(entry.name)}</span>
+            `;
+            chip.addEventListener('click', () => {
+              if (typeof item.onSelectLineage === 'function') {
+                item.onSelectLineage(entry.key, relation);
+              }
+            });
+            chipsEl.appendChild(chip);
+          });
+
+          group.appendChild(labelEl);
+          group.appendChild(chipsEl);
+          this.previewLineage.appendChild(group);
+        };
+
+        buildGroup('Upgrades from', parents, 'parent');
+        buildGroup('Evolves into', children, 'child');
+        this.previewLineage.classList.remove('hidden');
+      } else {
+        this.previewLineage.classList.add('hidden');
+        this.previewLineage.innerHTML = '';
+      }
+    }
 
     if (this.previewRenameWrap && this.previewRenameInput) {
       const hasRename = typeof item.onRename === 'function';
@@ -1081,13 +1130,23 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'battleship', name: 'Battleship', cost: CONFIG.CHASSIS.battleship?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.battleship?.reqLevel ?? 45, desc: CONFIG.CHASSIS.battleship?.desc || 'Four rapid mini-spawners streaming short-lived drones: half manual and half auto-guided.' },
     { key: 'ranger', name: 'Ranger', cost: CONFIG.CHASSIS.ranger?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.ranger?.reqLevel ?? 45, desc: CONFIG.CHASSIS.ranger?.desc || 'Extended Assassin rifle with a reinforced trapezoid base and the widest field of view.' },
     { key: 'stalker', name: 'Stalker', cost: CONFIG.CHASSIS.stalker?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.stalker?.reqLevel ?? 45, desc: CONFIG.CHASSIS.stalker?.desc || 'Long tapered stealth sniper that fades to invisibility even while moving; firing or taking damage reveals it.' },
+    { key: 'autoassassin', name: 'Auto Assassin', cost: CONFIG.CHASSIS.autoassassin?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autoassassin?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autoassassin?.desc || 'Assassin equipped with an uncontrolled, free-rotating top Auto Turret for farming shapes and fending off rammers while keeping full Assassin velocity and wide vision.' },
+    { key: 'single', name: 'Single', cost: CONFIG.CHASSIS.single?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.single?.reqLevel ?? 45, desc: CONFIG.CHASSIS.single?.desc || 'Assassin evolution that shortens the cannon behind an overlapping trapezoid base and narrows FoV to Basic Tank range, trading slight bullet damage for significantly faster reload and stronger, faster bullets than Basic.' },
+    { key: 'deadeye', name: 'Deadeye', cost: CONFIG.CHASSIS.deadeye?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.deadeye?.reqLevel ?? 45, desc: CONFIG.CHASSIS.deadeye?.desc || 'Combines Assassin velocity and wide vision with Marksman barrel teeth, trading bullet damage for extreme penetration to pierce dense bullet walls.' },
+    { key: 'falcon', name: 'Falcon', cost: CONFIG.CHASSIS.falcon?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.falcon?.reqLevel ?? 45, desc: CONFIG.CHASSIS.falcon?.desc || 'Pairs a shortened Ranger cannon fired with right-click against three overlapping rear Triple-Shot thrusters fired by left-click or Autofire (E), alternating the two outer thrusters before the center barrel with Sniper vision.' },
+    { key: 'xhunter', name: 'X-Hunter', cost: CONFIG.CHASSIS.xhunter?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.xhunter?.reqLevel ?? 45, desc: CONFIG.CHASSIS.xhunter?.desc || 'Keeps Hunter stacked dual cannons and burst stats beneath an overlapping Assassin-style trapezoid base while extending right-click or Shift camera scoping beyond Predator range.' },
+    { key: 'poacher', name: 'Poacher', cost: CONFIG.CHASSIS.poacher?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.poacher?.reqLevel ?? 45, desc: CONFIG.CHASSIS.poacher?.desc || 'Retains Hunter stacked dual cannons and scoping vision while mounting a Hybrid-style rear spawner that maintains 3 autonomous, uncontrollable drones.' },
+    { key: 'ordnance', name: 'Ordnance', cost: CONFIG.CHASSIS.ordnance?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.ordnance?.reqLevel ?? 45, desc: CONFIG.CHASSIS.ordnance?.desc || 'Combines Hunter stacked dual cannons with two angled Artillery side cannons; fires the Hunter burst first before the alternating side cannons while retaining Hunter vision and right-click or Shift camera scoping.' },
     { key: 'predator', name: 'Predator', cost: CONFIG.CHASSIS.predator?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.predator?.reqLevel ?? 45, desc: CONFIG.CHASSIS.predator?.desc || 'Triple stacked sniper cannons firing a three-round escalating burst; hold right-click or Shift to lock and focus vision farther out.' },
+    { key: 'dual', name: 'Dual', cost: CONFIG.CHASSIS.dual?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.dual?.reqLevel ?? 45, desc: CONFIG.CHASSIS.dual?.desc || 'Twin-arranged pairs of Hunter-style stacked barrels alternating left and right volleys at Hunter fire rate with Sniper vision; each pair fires a smaller high-velocity round followed closely by a full-sized round.' },
+    { key: 'musket', name: 'Musket', cost: CONFIG.CHASSIS.musket?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.musket?.reqLevel ?? 45, desc: CONFIG.CHASSIS.musket?.desc || 'Converts Twin cannons into tightly packed, shortened Rifle barrels mounted on a thin wider rim; alternates left and right smaller high-velocity rounds at slightly slower than Basic pace with Sniper vision.' },
     { key: 'streamliner', name: 'Streamliner', cost: CONFIG.CHASSIS.streamliner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.streamliner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.streamliner?.desc || 'Five equal-width overlapping barrels firing rapid small bullets in sequence like a continuous stream.' },
     { key: 'overlord', name: 'Overlord', cost: CONFIG.CHASSIS.overlord?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overlord?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overlord?.desc || 'Four equally spaced spawners deploy up to 12 controllable drones at double the Overseer rate.' },
     { key: 'necromancer', name: 'Necromancer', cost: CONFIG.CHASSIS.necromancer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.necromancer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.necromancer?.desc || 'Square chassis with two side spawners that deploys up to 4 starter Square Drones and infects Squares up to 36 drones.' },
     { key: 'manager', name: 'Manager', cost: CONFIG.CHASSIS.manager?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.manager?.reqLevel ?? 45, desc: CONFIG.CHASSIS.manager?.desc || 'Single fast front spawner with up to 8 controllable drones; fades to invisibility even while moving, briefly revealing itself when summoning a drone.' },
     { key: 'overtrapper', name: 'Overtrapper', cost: CONFIG.CHASSIS.overtrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overtrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overtrapper?.desc || 'Front trap launcher paired with two rear spawners maintaining 2 controllable and 2 auto-guided drones.' },
     { key: 'gunnertrapper', name: 'Gunner Trapper', cost: CONFIG.CHASSIS.gunnertrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.gunnertrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.gunnertrapper?.desc || 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.' },
+    { key: 'bulwark', name: 'Bulwark', cost: CONFIG.CHASSIS.bulwark?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.bulwark?.reqLevel ?? 45, desc: CONFIG.CHASSIS.bulwark?.desc || 'Pairs Twin front cannons firing bullets forward at Basic pace with two spaced rear Launchers firing Set Traps backward at Trapper pace; weapons in each pair alternate firing, and the cannons produce stronger recoil than the launchers.' },
     { key: 'autogunner', name: 'Auto Gunner', cost: CONFIG.CHASSIS.autogunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autogunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autogunner?.desc || 'Gunner armed with an uncontrolled, free-rotating top Auto Turret featuring extended FOV and high-penetration rounds.' },
     { key: 'auto4', name: 'Auto 4', cost: CONFIG.CHASSIS.auto4?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.auto4?.reqLevel ?? 45, desc: CONFIG.CHASSIS.auto4?.desc || 'Four equidistant twin-barreled Auto Turrets that spin slowly while targeting enemies and shapes ahead of each mount; press R for Override or E for cursor focus.' },
     { key: 'machinegunner', name: 'Machine Gunner', cost: CONFIG.CHASSIS.machinegunner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.machinegunner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.machinegunner?.desc || 'Replaces all Gunner barrels with five staggered Machine Gun cannons firing Gunner-sized bullets in front-near-far sequence with Machine Gun fire rate and wide spread.' },
@@ -1105,7 +1164,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'firework', name: 'Firework', cost: CONFIG.CHASSIS.firework?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.firework?.reqLevel ?? 45, desc: CONFIG.CHASSIS.firework?.desc || 'Deployer firing a propelled hexagon missile that detonates into 16 fragments in an all-directional circle on right-click, expiry, or destruction.' },
     { key: 'pelletshot', name: 'Pellet Shot', cost: CONFIG.CHASSIS.pelletshot?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.pelletshot?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pelletshot?.desc || 'Triple-tiered Shotgun firing a dense 30-pellet high-speed cluster with extended Sniper vision.' },
     { key: 'dualbarrel', name: 'Dual-Barrel', cost: CONFIG.CHASSIS.dualbarrel?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.dualbarrel?.reqLevel ?? 45, desc: CONFIG.CHASSIS.dualbarrel?.desc || 'Twin-Shotgun hybrid with independently controlled left and right barrels, each holding 1 breech-loaded shell of 12 pellets (left-click fires left, right-click fires right).' },
-    { key: 'triplex', name: 'Triplex', cost: CONFIG.CHASSIS.triplex?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.triplex?.reqLevel ?? 45, desc: CONFIG.CHASSIS.triplex?.desc || 'Combines Triple Shot and Helix with three 45-degree cannons: the front barrel fires standard Basic rounds while the two side Desmos barrels alternate firing fixed sine-wave bullets.' },
+    { key: 'triplex', name: 'Triplex', cost: CONFIG.CHASSIS.triplex?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.triplex?.reqLevel ?? 45, desc: CONFIG.CHASSIS.triplex?.desc || 'Combines Triple Shot and Helix with three 45-degree cannons: the front barrel fires standard Basic rounds while the two side Desmos barrels alternate firing sine-wave bullets; right-click (Alt-Fire) flips the wave.' },
+    { key: 'quadruplex', name: 'Quadruplex', cost: CONFIG.CHASSIS.quadruplex?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.quadruplex?.reqLevel ?? 45, desc: CONFIG.CHASSIS.quadruplex?.desc || 'Four Desmos cannons spaced 90 degrees apart firing simultaneously at Pounder pace with 3-ammo Ready-Rack and zero recoil, launching sinusoidal bullets in all four cardinal directions; right-click (Alt-Fire) flips the wave.' },
     { key: 'booster', name: 'Booster', cost: CONFIG.CHASSIS.booster?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.booster?.reqLevel ?? 45, desc: CONFIG.CHASSIS.booster?.desc || 'High-speed Tri-Angle upgrade with four rear propulsion barrels arranged in paired clusters for maximum recoil thrust.' },
     { key: 'fighter', name: 'Fighter', cost: CONFIG.CHASSIS.fighter?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.fighter?.reqLevel ?? 45, desc: CONFIG.CHASSIS.fighter?.desc || 'Agile Tri-Angle evolution with two flanking side cannons for broadside offense and defense.' },
     { key: 'landmine', name: 'Landmine', cost: CONFIG.CHASSIS.landmine?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.landmine?.reqLevel ?? 45, desc: CONFIG.CHASSIS.landmine?.desc || 'Stealth rammer with two counter-rotating hexagonal shells that fades to invisibility after standing still without taking damage for 13 seconds.' },
@@ -1136,7 +1196,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'sprayer', name: 'Sprayer', cost: CONFIG.CHASSIS.sprayer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.sprayer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.sprayer?.desc || 'Machine Gun evolution adding an accurate center cylindrical cannon that fires light Gunner rounds on every second main blast.' },
     { key: 'artillery', name: 'Artillery', cost: CONFIG.CHASSIS.artillery?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.artillery?.reqLevel ?? 30, desc: CONFIG.CHASSIS.artillery?.desc || 'Shorter Pounder main cannon flanked by two angled rapid-fire side cannons that alternate shots at roughly twice the main barrel fire rate.' },
     { key: 'shotgun', name: 'Shotgun', cost: CONFIG.CHASSIS.shotgun?.shopCost ?? 1000, reqLvl: 30, desc: 'Overlapping flared barrels firing a 12-pellet spread blast with strong recoil.' },
-    { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing fixed opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil.' },
+    { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil; right-click (Alt-Fire) flips the wave.' },
     { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 1000, reqLvl: 30, desc: 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },
     { key: 'auto3', name: 'Auto 3', cost: CONFIG.CHASSIS.auto3?.shopCost ?? 1000, reqLvl: 30, desc: 'Three side-mounted automatic turrets that track nearby targets and steer manually on command.' },
     { key: 'healer', name: 'Healer', cost: CONFIG.CHASSIS.healer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.healer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.healer?.desc || 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil.' },
@@ -1160,15 +1220,93 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     };
   });
 
+  // Build bidirectional parent <-> child graph from CONFIG.CHASSIS.upgradesFrom
+  const byKey = new Map(tanks.map(t => [t.key, t]));
+  const parentsOf = new Map();
+  const childrenOf = new Map();
+  tanks.forEach(t => {
+    parentsOf.set(t.key, []);
+    childrenOf.set(t.key, []);
+  });
+  tanks.forEach(t => {
+    const rawParents = CONFIG.CHASSIS[t.key]?.upgradesFrom;
+    if (!Array.isArray(rawParents)) return;
+    const validParents = [];
+    rawParents.forEach(parentKey => {
+      if (byKey.has(parentKey) && !validParents.includes(parentKey)) {
+        validParents.push(parentKey);
+        childrenOf.get(parentKey).push(t.key);
+      }
+    });
+    parentsOf.set(t.key, validParents);
+  });
+
+  const findShortestTrail = (targetKey, preferredTrail = []) => {
+    if (!byKey.has(targetKey) || targetKey === 'basic') return ['basic'];
+
+    const existingIdx = preferredTrail.indexOf(targetKey);
+    if (existingIdx !== -1) {
+      return preferredTrail.slice(0, existingIdx + 1);
+    }
+
+    const tailKey = preferredTrail[preferredTrail.length - 1];
+    if (tailKey && (childrenOf.get(tailKey) || []).includes(targetKey)) {
+      return [...preferredTrail, targetKey];
+    }
+
+    const queue = [['basic']];
+    const seen = new Set(['basic']);
+    while (queue.length > 0) {
+      const path = queue.shift();
+      const node = path[path.length - 1];
+      const nextKeys = childrenOf.get(node) || [];
+      for (const nextKey of nextKeys) {
+        const nextPath = [...path, nextKey];
+        if (nextKey === targetKey) {
+          return nextPath;
+        }
+        if (!seen.has(nextKey)) {
+          seen.add(nextKey);
+          queue.push(nextPath);
+        }
+      }
+    }
+
+    const fallbackParent = (parentsOf.get(targetKey) || [])[0];
+    if (fallbackParent && fallbackParent !== 'basic') {
+      return ['basic', fallbackParent, targetKey];
+    }
+    return ['basic', targetKey];
+  };
+
+  const sanitizeTrail = (rawTrail) => {
+    if (!Array.isArray(rawTrail) || rawTrail.length === 0 || rawTrail[0] !== 'basic') {
+      return ['basic'];
+    }
+    const clean = ['basic'];
+    for (let i = 1; i < rawTrail.length; i++) {
+      const prev = clean[clean.length - 1];
+      const step = rawTrail[i];
+      if (byKey.has(step) && (childrenOf.get(prev) || []).includes(step)) {
+        clean.push(step);
+      } else {
+        break;
+      }
+    }
+    return clean;
+  };
+
   ui.shopTankSearch = ui.shopTankSearch || '';
-  const activeTierFilter = ui.shopTankTierFilter || 'all';
+  const validStatuses = new Set(['all', 'buyable', 'locked', 'owned']);
+  ui.shopTankStatus = validStatuses.has(ui.shopTankStatus) ? ui.shopTankStatus : 'all';
+  ui.shopTankTrail = sanitizeTrail(ui.shopTankTrail);
 
   const controlsSection = document.createElement('div');
   controlsSection.className = 'falo-shop-section';
   controlsSection.style.setProperty('--section-idx', '0');
   controlsSection.innerHTML = `
     <div class="falo-section-header">
-      <div class="falo-section-title">TANK CATEGORIES</div>
+      <div class="falo-section-title">TANK HANGAR</div>
       <div class="falo-filter-sort-bar">
         <div class="falo-shop-search-wrap">
           ${SEARCH_ICON_SVG}
@@ -1176,7 +1314,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
             id="falo-tank-search"
             class="falo-shop-search-input"
             type="search"
-            placeholder="Search tanks..."
+            placeholder="Search tanks or parents..."
             aria-label="Search tanks"
             autocomplete="off"
             spellcheck="false"
@@ -1189,13 +1327,23 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
             title="Clear"
           >✕</button>
         </div>
-        <div class="falo-tier-filter-bar" role="group" aria-label="Tank Tier Filter">
-          <button class="falo-tier-filter-btn ${activeTierFilter === 'all' ? 'active' : ''}" data-tier="all">ALL</button>
-          <button class="falo-tier-filter-btn tier-1 ${activeTierFilter === '1' ? 'active' : ''}" data-tier="1">TIER 1</button>
-          <button class="falo-tier-filter-btn tier-2 ${activeTierFilter === '2' ? 'active' : ''}" data-tier="2">TIER 2</button>
-          <button class="falo-tier-filter-btn tier-3 ${activeTierFilter === '3' ? 'active' : ''}" data-tier="3">TIER 3</button>
-          <button class="falo-tier-filter-btn tier-4 ${activeTierFilter === '4' ? 'active' : ''}" data-tier="4">TIER 4</button>
-          <button class="falo-tier-filter-btn tier-5 ${activeTierFilter === '5' ? 'active' : ''}" data-tier="5">TIER 5</button>
+        <div class="falo-status-filter-bar" role="tablist" aria-label="Tank Ownership Filter">
+          <button type="button" role="tab" class="falo-status-filter-btn ${ui.shopTankStatus === 'all' ? 'active' : ''}" data-status="all" aria-selected="${ui.shopTankStatus === 'all'}">
+            <span>All</span>
+            <span class="falo-status-count" data-count-for="all">0</span>
+          </button>
+          <button type="button" role="tab" class="falo-status-filter-btn ${ui.shopTankStatus === 'buyable' ? 'active' : ''}" data-status="buyable" aria-selected="${ui.shopTankStatus === 'buyable'}">
+            <span>Buyable</span>
+            <span class="falo-status-count" data-count-for="buyable">0</span>
+          </button>
+          <button type="button" role="tab" class="falo-status-filter-btn ${ui.shopTankStatus === 'locked' ? 'active' : ''}" data-status="locked" aria-selected="${ui.shopTankStatus === 'locked'}">
+            <span>Locked</span>
+            <span class="falo-status-count" data-count-for="locked">0</span>
+          </button>
+          <button type="button" role="tab" class="falo-status-filter-btn ${ui.shopTankStatus === 'owned' ? 'active' : ''}" data-status="owned" aria-selected="${ui.shopTankStatus === 'owned'}">
+            <span>Owned</span>
+            <span class="falo-status-count" data-count-for="owned">0</span>
+          </button>
         </div>
       </div>
     </div>
@@ -1225,6 +1373,10 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   resultsContainer.className = 'falo-tanks-results';
   container.appendChild(resultsContainer);
 
+  const searchInput = controlsSection.querySelector('#falo-tank-search');
+  const clearBtn = controlsSection.querySelector('.falo-shop-search-clear');
+  const statusButtons = controlsSection.querySelectorAll('.falo-status-filter-btn');
+
   const tierMeta = [
     { tier: 1, title: 'TIER 1 TANKS', priceTag: 'FREE' },
     { tier: 2, title: 'TIER 2 TANKS', priceTag: '500 COINS' },
@@ -1233,81 +1385,393 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { tier: 5, title: 'TIER 5 TANKS', priceTag: '2,000 COINS' }
   ];
 
-  const renderTankResults = ({ updatePreview = false, animate = false } = {}) => {
+  const getLineageForTank = (tankKey) => ({
+    parents: (parentsOf.get(tankKey) || []).map(k => byKey.get(k)).filter(Boolean),
+    children: (childrenOf.get(tankKey) || []).map(k => byKey.get(k)).filter(Boolean)
+  });
+
+  const syncFilterControlsUI = () => {
+    if (searchInput && searchInput.value !== (ui.shopTankSearch || '')) {
+      searchInput.value = ui.shopTankSearch || '';
+    }
+    clearBtn?.classList.toggle('hidden', !(ui.shopTankSearch || ''));
+    statusButtons.forEach(btn => {
+      const isMatch = btn.dataset.status === ui.shopTankStatus;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+    });
+  };
+
+  let renderTankResults = () => {};
+
+  const scrollCatalogTop = () => {
+    const controller = ensureShopController(ui);
+    if (controller.catalogPane) {
+      controller.catalogPane.scrollTop = 0;
+      controller.syncScrollPivot();
+      controller.syncSlantedScrollbar();
+    }
+  };
+
+  const drillToTank = (targetKey, { selectKey = targetKey, animate = true } = {}) => {
+    if (!byKey.has(targetKey)) return;
+    ui.shopTankStatus = 'all';
+    ui.shopTankSearch = '';
+    ui.shopTankTrail = sanitizeTrail(findShortestTrail(targetKey, ui.shopTankTrail));
+    if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+    ui.selectedShopItemByTab.tanks = selectKey;
+    syncFilterControlsUI();
+    renderTankResults({ updatePreview: true, animate });
+    scrollCatalogTop();
+  };
+
+  const handleLineageSelect = (targetKey, relation, fromKey) => {
+    if (!byKey.has(targetKey)) return;
+    const targetChildren = childrenOf.get(targetKey) || [];
+    let nextParentKey = targetKey;
+
+    if (targetChildren.length === 0) {
+      const targetParents = parentsOf.get(targetKey) || [];
+      if (fromKey && targetParents.includes(fromKey)) {
+        nextParentKey = fromKey;
+      } else {
+        nextParentKey = targetParents[0] || 'basic';
+      }
+    }
+
+    ui.shopTankStatus = 'all';
+    ui.shopTankSearch = '';
+    ui.shopTankTrail = sanitizeTrail(findShortestTrail(nextParentKey, ui.shopTankTrail));
+    if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+    ui.selectedShopItemByTab.tanks = targetKey;
+    syncFilterControlsUI();
+    renderTankResults({ updatePreview: true, animate: true });
+
+    const activeEl = resultsContainer.querySelector('.is-preview-active');
+    if (activeEl) {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      activeEl.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    } else {
+      scrollCatalogTop();
+    }
+  };
+
+  const buildPreviewPayload = (tank, lineage) => {
+    const isUnlocked = unlocked.includes(tank.key);
+    const canAfford = coins >= tank.cost;
+    const tierNum = tank.tier || getTankTierByPrice(tank.cost);
+    const tierLabel = `Tier ${tierNum}`;
+    const parentSummary = lineage.parents.length > 0
+      ? `From ${lineage.parents.map(p => p.name).join(' / ')}`
+      : '';
+
+    const handleTankAction = () => {
+      if (isUnlocked) return;
+      if (canAfford) {
+        if (ui.storage.unlockChassis(tank.key, tank.cost)) {
+          ui.showToast(`UNLOCKED ${tank.name.toUpperCase()} FOR IN-GAME EVOLUTIONS!`);
+          if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+          ui.selectedShopItemByTab.tanks = tank.key;
+          renderShopContent(ui);
+        }
+      } else {
+        ui.showToast(`NEED ${(tank.cost - coins).toLocaleString()} MORE COINS`);
+      }
+    };
+
+    return {
+      kind: 'tank',
+      key: tank.key,
+      name: tank.name,
+      metaText: [tierLabel, parentSummary, `Evolves at Level ${tank.reqLvl || 1}`].filter(Boolean).join(' · '),
+      desc: tank.desc,
+      color: playerPaintColor,
+      stroke: playerPaintStroke,
+      btnClass: isUnlocked ? 'unlocked' : (canAfford ? '' : 'disabled'),
+      btnHtml: isUnlocked
+        ? 'UNLOCKED'
+        : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
+      btnDisabled: isUnlocked,
+      lineage,
+      onSelectLineage: (targetKey, relation) => handleLineageSelect(targetKey, relation, tank.key),
+      onAction: handleTankAction
+    };
+  };
+
+  renderTankResults = ({ updatePreview = false, animate = false } = {}) => {
     resultsContainer.innerHTML = '';
 
-    const currentTierFilter = ui.shopTankTierFilter || 'all';
     const rawQuery = (ui.shopTankSearch || '').trim();
     const query = rawQuery.toLowerCase();
-    const orderedTiers = (ui.shopSort === 'price-high') ? [...tierMeta].reverse() : tierMeta;
+    const currentStatus = ui.shopTankStatus || 'all';
     const savedKey = ui.selectedShopItemByTab?.tanks;
-    let fallbackSelectFn = null;
-    let matchedSelectFn = null;
-    let totalMatches = 0;
 
-    let sectionIdx = 1;
-    orderedTiers.forEach(meta => {
-      if (currentTierFilter !== 'all' && String(meta.tier) !== String(currentTierFilter)) {
-        return;
-      }
-
-      const tierTanks = tanks.filter(t => {
-        if (t.tier !== meta.tier) return false;
-        if (!query) return true;
-        return (
-          t.name.toLowerCase().includes(query) ||
-          t.desc.toLowerCase().includes(query) ||
-          t.key.toLowerCase().includes(query) ||
-          `tier ${t.tier}`.includes(query)
-        );
-      });
-      if (tierTanks.length === 0) return;
-
-      totalMatches += tierTanks.length;
-      sortShopItems(tierTanks, ui.shopSort);
-
-      const tierSection = document.createElement('div');
-      tierSection.className = 'falo-shop-section';
-      tierSection.style.setProperty('--section-idx', String(sectionIdx++));
-      tierSection.innerHTML = `
-        <div class="falo-section-header">
-          <div class="falo-section-title-wrap">
-            <div class="falo-section-title">${meta.title}</div>
-            <div class="falo-ends-in-tag">${meta.priceTag}</div>
-          </div>
-        </div>
-        <div class="falo-items-grid"></div>
-      `;
-
-      const tierGrid = tierSection.querySelector('.falo-items-grid');
-      tierTanks.forEach(tank => {
-        const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke);
-        if (savedKey && tank.key === savedKey) {
-          card.classList.add('is-preview-active');
-        }
-        tierGrid.appendChild(card);
-        if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-        if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
-      });
-
-      resultsContainer.appendChild(tierSection);
+    // Update live counts across status tabs based on current search query
+    const queryMatchedTanks = tanks.filter(t => {
+      if (!query) return true;
+      const lineage = getLineageForTank(t.key);
+      return (
+        t.name.toLowerCase().includes(query) ||
+        t.desc.toLowerCase().includes(query) ||
+        t.key.toLowerCase().includes(query) ||
+        `tier ${t.tier}`.includes(query) ||
+        lineage.parents.some(p => p.name.toLowerCase().includes(query))
+      );
     });
 
-    if (totalMatches === 0) {
-      const emptySection = document.createElement('div');
-      emptySection.className = 'falo-shop-section';
-      emptySection.style.setProperty('--section-idx', '1');
-      const emptyEl = document.createElement('div');
-      emptyEl.className = 'falo-shop-empty-state';
-      if (rawQuery) {
-        emptyEl.textContent = currentTierFilter === 'all'
-          ? `No tanks matching "${rawQuery}".`
-          : `No Tier ${currentTierFilter} tanks matching "${rawQuery}".`;
+    const statusCounts = {
+      all: queryMatchedTanks.length,
+      buyable: 0,
+      locked: 0,
+      owned: 0
+    };
+    queryMatchedTanks.forEach(t => {
+      const isOwned = unlocked.includes(t.key);
+      if (isOwned) {
+        statusCounts.owned += 1;
       } else {
-        emptyEl.textContent = `No Tier ${currentTierFilter} tanks available.`;
+        statusCounts.locked += 1;
+        if (coins >= t.cost) {
+          statusCounts.buyable += 1;
+        }
       }
-      emptySection.appendChild(emptyEl);
-      resultsContainer.appendChild(emptySection);
+    });
+    controlsSection.querySelectorAll('[data-count-for]').forEach(el => {
+      const k = el.getAttribute('data-count-for');
+      if (k in statusCounts) {
+        el.textContent = String(statusCounts[k]);
+      }
+    });
+
+    let fallbackSelectFn = null;
+    let matchedSelectFn = null;
+
+    const appendTankCard = (gridEl, tank, { showParentHint = false } = {}) => {
+      const lineage = getLineageForTank(tank.key);
+      const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, {
+        lineage,
+        previewData: buildPreviewPayload(tank, lineage),
+        showParentHint,
+        onDrill: (targetKey) => drillToTank(targetKey, { selectKey: targetKey, animate: true })
+      });
+      if (savedKey && tank.key === savedKey) {
+        card.classList.add('is-preview-active');
+      }
+      gridEl.appendChild(card);
+      if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
+      if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
+    };
+
+    const isFlatMode = Boolean(query) || currentStatus !== 'all';
+
+    if (!isFlatMode) {
+      // Interactive Evolution Drill-Down Mode
+      ui.shopTankTrail = sanitizeTrail(ui.shopTankTrail);
+      const trail = ui.shopTankTrail;
+      const parentKey = trail[trail.length - 1] || 'basic';
+      const parentTank = byKey.get(parentKey) || byKey.get('basic');
+      const parentLineage = getLineageForTank(parentTank.key);
+      const directChildren = [...parentLineage.children];
+      sortShopItems(directChildren, ui.shopSort);
+
+      const drillSection = document.createElement('div');
+      drillSection.className = 'falo-shop-section falo-drill-section';
+      drillSection.style.setProperty('--section-idx', '1');
+
+      // Breadcrumb navigation
+      const breadcrumbNav = document.createElement('nav');
+      breadcrumbNav.className = 'falo-evo-breadcrumb';
+      breadcrumbNav.setAttribute('aria-label', 'Evolution path');
+
+      if (trail.length > 1) {
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'falo-evo-back-btn';
+        backBtn.innerHTML = `<span aria-hidden="true">‹</span><span>Back</span>`;
+        backBtn.addEventListener('click', () => {
+          const prevTrail = trail.slice(0, -1);
+          const prevKey = prevTrail[prevTrail.length - 1] || 'basic';
+          ui.shopTankTrail = prevTrail;
+          if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+          ui.selectedShopItemByTab.tanks = prevKey;
+          renderTankResults({ updatePreview: true, animate: true });
+        });
+        breadcrumbNav.appendChild(backBtn);
+      }
+
+      const crumbList = document.createElement('div');
+      crumbList.className = 'falo-evo-crumb-list';
+      trail.forEach((crumbKey, idx) => {
+        const crumbTank = byKey.get(crumbKey);
+        if (!crumbTank) return;
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'falo-evo-crumb-sep';
+          sep.setAttribute('aria-hidden', 'true');
+          sep.textContent = '›';
+          crumbList.appendChild(sep);
+        }
+        const isCurrent = idx === trail.length - 1;
+        const crumbBtn = document.createElement('button');
+        crumbBtn.type = 'button';
+        crumbBtn.className = `falo-evo-crumb-btn ${isCurrent ? 'is-current' : ''}`;
+        if (isCurrent) {
+          crumbBtn.setAttribute('aria-current', 'step');
+        }
+        crumbBtn.textContent = crumbTank.name;
+        crumbBtn.addEventListener('click', () => {
+          ui.shopTankTrail = trail.slice(0, idx + 1);
+          if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+          ui.selectedShopItemByTab.tanks = crumbKey;
+          renderTankResults({ updatePreview: true, animate: true });
+        });
+        crumbList.appendChild(crumbBtn);
+      });
+      breadcrumbNav.appendChild(crumbList);
+      drillSection.appendChild(breadcrumbNav);
+
+      // Focused Parent Header Card
+      const parentIsOwned = unlocked.includes(parentTank.key);
+      const parentCanAfford = coins >= parentTank.cost;
+      const parentCard = document.createElement('div');
+      parentCard.className = 'falo-drill-parent-card';
+      if (parentIsOwned) parentCard.classList.add('is-unlocked');
+      if (savedKey && savedKey === parentTank.key) parentCard.classList.add('is-preview-active');
+
+      const childCountLabel = `${directChildren.length} direct ${directChildren.length === 1 ? 'evolution' : 'evolutions'}`;
+      parentCard.innerHTML = `
+        <div class="falo-drill-parent-preview">
+          ${generateTankSvg(parentTank.key, playerPaintColor, playerPaintStroke, 68)}
+        </div>
+        <div class="falo-drill-parent-body">
+          <div class="falo-drill-parent-top">
+            <span class="falo-drill-parent-name">${escapeHtml(parentTank.name)}</span>
+            <span class="falo-drill-parent-meta">Tier ${parentTank.tier} · Lv ${parentTank.reqLvl || 1} · ${childCountLabel}</span>
+          </div>
+          <div class="falo-drill-parent-desc">${escapeHtml(parentTank.desc)}</div>
+        </div>
+        <div class="falo-drill-parent-status">
+          ${parentIsOwned
+            ? `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`
+            : `<span class="falo-card-status-label is-price ${parentCanAfford ? '' : 'is-unaffordable'}">
+                ${parentTank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${parentTank.cost.toLocaleString()}`}
+               </span>`
+          }
+        </div>
+      `;
+
+      const parentPreviewData = buildPreviewPayload(parentTank, parentLineage);
+      const selectParentFn = attachCardDynamicInteractions(ui, parentCard, parentPreviewData);
+      parentCard._selectForPreview = selectParentFn;
+      if (!fallbackSelectFn) fallbackSelectFn = selectParentFn;
+      if (savedKey && savedKey === parentTank.key) matchedSelectFn = selectParentFn;
+      drillSection.appendChild(parentCard);
+
+      // Direct Evolutions Header + Grid
+      const childrenHeader = document.createElement('div');
+      childrenHeader.className = 'falo-section-header falo-drill-children-header';
+      childrenHeader.innerHTML = `
+        <div class="falo-section-title-wrap">
+          <div class="falo-section-title">DIRECT EVOLUTIONS</div>
+          <div class="falo-ends-in-tag">${directChildren.length} ${directChildren.length === 1 ? 'OPTION' : 'OPTIONS'}</div>
+        </div>
+      `;
+      drillSection.appendChild(childrenHeader);
+
+      if (directChildren.length > 0) {
+        const grid = document.createElement('div');
+        grid.className = 'falo-items-grid';
+        directChildren.forEach(childTank => appendTankCard(grid, childTank, { showParentHint: false }));
+        drillSection.appendChild(grid);
+      } else {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'falo-shop-empty-state';
+        emptyEl.textContent = `${parentTank.name} is a final evolution with no further upgrades.`;
+        drillSection.appendChild(emptyEl);
+      }
+
+      resultsContainer.appendChild(drillSection);
+    } else {
+      // Filtered Flat Mode (Search or Buyable / Locked / Owned)
+      const filteredTanks = queryMatchedTanks.filter(t => {
+        const isOwned = unlocked.includes(t.key);
+        if (currentStatus === 'owned') return isOwned;
+        if (currentStatus === 'locked') return !isOwned;
+        if (currentStatus === 'buyable') return !isOwned && coins >= t.cost;
+        return true;
+      });
+
+      const distinctTiers = new Set(filteredTanks.map(t => t.tier));
+      const useTierGroups = ui.shopSort === 'featured' && distinctTiers.size > 1 && filteredTanks.length > 8;
+
+      if (filteredTanks.length === 0) {
+        const emptySection = document.createElement('div');
+        emptySection.className = 'falo-shop-section';
+        emptySection.style.setProperty('--section-idx', '1');
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'falo-shop-empty-state';
+        if (rawQuery) {
+          emptyEl.textContent = currentStatus === 'all'
+            ? `No tanks matching "${rawQuery}".`
+            : `No ${currentStatus} tanks matching "${rawQuery}".`;
+        } else if (currentStatus === 'buyable') {
+          emptyEl.textContent = 'No locked tanks are currently affordable with your coins.';
+        } else if (currentStatus === 'locked') {
+          emptyEl.textContent = 'Every tank chassis is already unlocked.';
+        } else {
+          emptyEl.textContent = 'No tanks found.';
+        }
+        emptySection.appendChild(emptyEl);
+        resultsContainer.appendChild(emptySection);
+      } else if (useTierGroups) {
+        let sectionIdx = 1;
+        tierMeta.forEach(meta => {
+          const tierTanks = filteredTanks.filter(t => t.tier === meta.tier);
+          if (tierTanks.length === 0) return;
+
+          sortShopItems(tierTanks, ui.shopSort);
+          const tierSection = document.createElement('div');
+          tierSection.className = 'falo-shop-section';
+          tierSection.style.setProperty('--section-idx', String(sectionIdx++));
+          tierSection.innerHTML = `
+            <div class="falo-section-header">
+              <div class="falo-section-title-wrap">
+                <div class="falo-section-title">${meta.title}</div>
+                <div class="falo-ends-in-tag">${tierTanks.length} ${tierTanks.length === 1 ? 'TANK' : 'TANKS'} · ${meta.priceTag}</div>
+              </div>
+            </div>
+          `;
+          const grid = document.createElement('div');
+          grid.className = 'falo-items-grid';
+          tierTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
+          tierSection.appendChild(grid);
+          resultsContainer.appendChild(tierSection);
+        });
+      } else {
+        sortShopItems(filteredTanks, ui.shopSort);
+        const statusTitleMap = {
+          all: 'SEARCH RESULTS',
+          buyable: 'AFFORDABLE TANKS',
+          locked: 'LOCKED TANKS',
+          owned: 'OWNED TANKS'
+        };
+        const flatSection = document.createElement('div');
+        flatSection.className = 'falo-shop-section';
+        flatSection.style.setProperty('--section-idx', '1');
+        flatSection.innerHTML = `
+          <div class="falo-section-header">
+            <div class="falo-section-title-wrap">
+              <div class="falo-section-title">${statusTitleMap[currentStatus] || 'MATCHING TANKS'}</div>
+              <div class="falo-ends-in-tag">${filteredTanks.length} ${filteredTanks.length === 1 ? 'TANK' : 'TANKS'}</div>
+            </div>
+          </div>
+        `;
+        const grid = document.createElement('div');
+        grid.className = 'falo-items-grid';
+        filteredTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
+        flatSection.appendChild(grid);
+        resultsContainer.appendChild(flatSection);
+      }
     }
 
     if (updatePreview) {
@@ -1318,9 +1782,6 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     controller.syncSlantedScrollbar();
     requestAnimationFrame(() => controller.syncSlantedScrollbar());
   };
-
-  const searchInput = controlsSection.querySelector('#falo-tank-search');
-  const clearBtn = controlsSection.querySelector('.falo-shop-search-clear');
 
   searchInput.addEventListener('input', () => {
     ui.shopTankSearch = searchInput.value;
@@ -1347,19 +1808,18 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     searchInput.focus();
   });
 
-  const tierButtons = controlsSection.querySelectorAll('.falo-tier-filter-btn');
-  tierButtons.forEach(btn => {
+  statusButtons.forEach(btn => {
     btn.addEventListener('click', () => {
-      ui.shopTankTierFilter = btn.dataset.tier || 'all';
-      tierButtons.forEach(b => b.classList.toggle('active', b === btn));
-      renderTankResults({ updatePreview: false });
+      ui.shopTankStatus = btn.dataset.status || 'all';
+      syncFilterControlsUI();
+      renderTankResults({ updatePreview: true, animate: true });
     });
   });
 
   renderTankResults({ updatePreview: true, animate: animatePreview });
 }
 
-export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke) {
+export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, options = {}) {
   const card = document.createElement('div');
   card.className = 'falo-card falo-shop-tilt-card';
 
@@ -1375,9 +1835,55 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
   };
   const tierLabel = `Tier ${tierNum}`;
   const tierColor = tierColorMap[tierNum] || '#6b7280';
+  const lineage = options.lineage || { parents: [], children: [] };
+  const childCount = lineage.children.length;
 
   if (isUnlocked) {
     card.classList.add('is-unlocked');
+  }
+
+  const parentHintText = (options.showParentHint && lineage.parents.length > 0)
+    ? `From ${lineage.parents.map(p => p.name).join(' / ')}`
+    : '';
+
+  card.innerHTML = `
+    <div class="falo-card-preview-stage">
+      ${generateTankSvg(tank.key, playerPaintColor, playerPaintStroke, 100)}
+    </div>
+    <div class="falo-card-footer">
+      <div class="falo-card-details-row">
+        <span class="falo-card-title">${escapeHtml(tank.name)}</span>
+        <span class="falo-card-rarity-label" style="color: ${tierColor}; font-weight: 900;">${tierLabel}</span>
+      </div>
+      ${parentHintText ? `<div class="falo-card-parent-hint">${escapeHtml(parentHintText)}</div>` : ''}
+      <div class="falo-card-status-row">
+        ${isUnlocked
+          ? `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`
+          : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
+              ${tank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`}
+             </span>`
+        }
+        ${childCount > 0 && typeof options.onDrill === 'function'
+          ? `<button type="button" class="falo-card-drill-btn" title="Explore ${childCount} ${childCount === 1 ? 'upgrade' : 'upgrades'}">${childCount} ${childCount === 1 ? 'upgrade' : 'upgrades'} ›</button>`
+          : ''
+        }
+      </div>
+    </div>
+  `;
+
+  const drillBtn = card.querySelector('.falo-card-drill-btn');
+  if (drillBtn && typeof options.onDrill === 'function') {
+    drillBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      options.onDrill(tank.key);
+    });
+  }
+
+  if (childCount > 0 && typeof options.onDrill === 'function') {
+    card.addEventListener('dblclick', (e) => {
+      if (e.target && e.target.closest('button')) return;
+      options.onDrill(tank.key);
+    });
   }
 
   const handleTankAction = () => {
@@ -1394,27 +1900,7 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
     }
   };
 
-  card.innerHTML = `
-    <div class="falo-card-preview-stage">
-      ${generateTankSvg(tank.key, playerPaintColor, playerPaintStroke, 100)}
-    </div>
-    <div class="falo-card-footer">
-      <div class="falo-card-details-row">
-        <span class="falo-card-title">${tank.name}</span>
-        <span class="falo-card-rarity-label" style="color: ${tierColor}; font-weight: 900;">${tierLabel}</span>
-      </div>
-      <div class="falo-card-status-row">
-        ${isUnlocked
-          ? `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`
-          : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
-              ${tank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`}
-             </span>`
-        }
-      </div>
-    </div>
-  `;
-
-  const previewData = {
+  const previewData = options.previewData || {
     kind: 'tank',
     key: tank.key,
     name: tank.name,
@@ -1427,6 +1913,7 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
       ? 'UNLOCKED'
       : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
     btnDisabled: isUnlocked,
+    lineage,
     onAction: handleTankAction
   };
 

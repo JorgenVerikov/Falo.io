@@ -587,11 +587,12 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 68,
+          length: 63,
           frontWidth: 20,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: 0
+          yOffset: 0,
+          barrelRecoilAmount: 7
         },
 
         {
@@ -618,6 +619,19 @@ export const TIER3_CHASSIS_CONFIG = {
           type: 'READY_RACK',
           maxRack: 1,
           refillSpeed: 1.0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 42,
+          length: 32,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
         }
       )
     ]
@@ -1618,7 +1632,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
   helix: {
     name: 'Helix',
-    desc: 'Dual Desmos cannons firing fixed opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil.',
+    desc: 'Dual Desmos cannons firing opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil; right-click (Alt-Fire) flips the wave.',
     reqLevel: 30,
     tier: 2,
     upgradesFrom: ['twin', 'desmos'],
@@ -1663,7 +1677,7 @@ export const TIER3_CHASSIS_CONFIG = {
             fixedWavelength: 210,
             fixedAmplitude: 28,
             defaultPolarity: -1,
-            allowInvert: false
+            allowInvert: true
           }
         },
 
@@ -1709,7 +1723,7 @@ export const TIER3_CHASSIS_CONFIG = {
             fixedWavelength: 210,
             fixedAmplitude: 28,
             defaultPolarity: 1,
-            allowInvert: false
+            allowInvert: true
           }
         },
 
