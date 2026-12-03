@@ -72,6 +72,7 @@ const RADIAL_SLOTS = [
   ['auto3', 'flank', 'flank', -71, 725],
   ['triangle', 'flank', 'flank', -60, 670],
   ['booster', 'flank', 'triangle', -67, 1020],
+  ['vulture', 'flank', 'triangle', -65, 1205],
   ['fighter', 'flank', 'triangle', -58, 1205],
   ['trapguard', 'flank', 'flank', -48, 725],
   ['bulwark', 'flank', 'trapguard', -54, 1020],
@@ -121,12 +122,14 @@ const RADIAL_SLOTS = [
   ['auto4', 'machinegun', 'gunner', 97, 1205],
   ['autogunner', 'machinegun', 'gunner', 104, 1020],
   ['machinegunner', 'machinegun', 'gunner', 111, 1205],
-  ['nailgun', 'machinegun', 'gunner', 118, 1020],
+  ['nailgun', 'machinegun', 'gunner', 115, 1020],
 
-  // Sniper (+122 .. +155)
+  // Sniper (+121 .. +162)
   ['sniper', 'sniper', 'basic', 139, 345],
   ['minigun', 'sniper', 'sniper', 124, 675],
-  ['streamliner', 'sniper', 'minigun', 122, 1205],
+  ['barricade', 'sniper', 'minigun', 118, 1205],
+  ['cropduster', 'sniper', 'minigun', 121, 1020],
+  ['streamliner', 'sniper', 'minigun', 124, 1205],
   ['hunter', 'sniper', 'sniper', 134, 750],
   ['predator', 'sniper', 'hunter', 127, 1020],
   ['xhunter', 'sniper', 'hunter', 130, 1205],
@@ -136,12 +139,15 @@ const RADIAL_SLOTS = [
   ['falcon', 'sniper', 'assassin', 140, 1020],
   ['ranger', 'sniper', 'assassin', 142, 1205],
   ['single', 'sniper', 'assassin', 147, 1205],
-  ['autoassassin', 'sniper', 'assassin', 152, 1205],
-  ['stalker', 'sniper', 'assassin', 152, 1020],
+  ['autoassassin', 'sniper', 'assassin', 151.5, 1205],
+  ['stalker', 'sniper', 'assassin', 146, 1020],
   ['rifle', 'sniper', 'sniper', 151, 775],
-  ['musket', 'sniper', 'rifle', 158, 1205],
+  ['armsman', 'sniper', 'rifle', 152, 1020],
+  ['musket', 'sniper', 'rifle', 156.5, 1205],
+  ['crossbow', 'sniper', 'rifle', 161.5, 1205],
   ['marksman', 'sniper', 'sniper', 162, 690],
-  ['deadeye', 'sniper', 'marksman', 159, 1020]
+  ['deadeye', 'sniper', 'marksman', 159.5, 1020],
+  ['revolver', 'sniper', 'marksman', 165.5, 1205]
 ];
 
 const CLADE_TRUNK_LABELS = [

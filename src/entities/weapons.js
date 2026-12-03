@@ -1897,7 +1897,7 @@ export class WeaponSystem {
     // When beginning to fire from idle in alternating mode, offset delayed turrets by their fireDelay phase per trigger
     if (isAlternating) {
       if (primaryFiring && !this.wasPrimaryFiring) {
-        const primaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.fireTrigger !== 'secondary');
+        const primaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger !== 'secondary');
         const allPrimaryReady = primaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
         if (allPrimaryReady) {
           primaryTurrets.forEach(turret => {
@@ -1907,7 +1907,7 @@ export class WeaponSystem {
         }
       }
       if (secondaryFiring && !this.wasSecondaryFiring) {
-        const secondaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.fireTrigger === 'secondary');
+        const secondaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger === 'secondary');
         const allSecondaryReady = secondaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
         if (allSecondaryReady) {
           secondaryTurrets.forEach(turret => {

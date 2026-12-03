@@ -1024,9 +1024,10 @@ function updatePlayer(dt) {
         state.activeChassis === 'ranger' || state.activeChassis === 'stalker' ||
         state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
         state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' ||
-        state.activeChassis === 'rifle' ||
+        state.activeChassis === 'rifle' || state.activeChassis === 'crossbow' || state.activeChassis === 'armsman' || state.activeChassis === 'revolver' ||
         state.activeChassis === 'marksman' || state.activeChassis === 'minigun' ||
-        state.activeChassis === 'streamliner';
+        state.activeChassis === 'streamliner' || state.activeChassis === 'cropduster' ||
+        state.activeChassis === 'vulture';
       const leanFactor = isSniperLeanChassis
         ? CONFIG.CAMERA.sniperLeanFactor
         : (CONFIG.CAMERA.globalLeanFactor ?? 0.04);
@@ -1231,9 +1232,14 @@ function updatePlayer(dt) {
     state.activeChassis === 'poacher' ||
     state.activeChassis === 'ordnance' ||
     state.activeChassis === 'rifle' ||
+    state.activeChassis === 'crossbow' ||
+    state.activeChassis === 'armsman' ||
+    state.activeChassis === 'revolver' ||
     state.activeChassis === 'marksman' ||
     state.activeChassis === 'minigun' ||
-    state.activeChassis === 'streamliner';
+    state.activeChassis === 'streamliner' ||
+    state.activeChassis === 'cropduster' ||
+    state.activeChassis === 'vulture';
 
   if (hasCameraScope && isScopeHeld) {
     if (!camera.isScoping) {
