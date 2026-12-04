@@ -301,6 +301,7 @@ export class Projectile {
       this.anchorActive = true;
       this.anchorSettled = false;
       this.clingTimer = options.setTrapClingDuration ?? 2.4;
+      this.setTrapTurnRate = options.setTrapTurnRate ?? 0;
     }
 
     this.sides = (options.sides !== undefined) ? options.sides : (this.isTrap ? 3 : (defaults.sides ?? 0));
@@ -495,8 +496,22 @@ export class Projectile {
             this.anchorSettled = true;
           } else {
             const desiredSpd = Math.min(this.speed, Math.max(24, distToAnchor * 7.5));
-            this.vx = (adx / distToAnchor) * desiredSpd;
-            this.vy = (ady / distToAnchor) * desiredSpd;
+            if (this.setTrapTurnRate > 0) {
+              const targetAngle = Math.atan2(ady, adx);
+              const curSpd = Math.hypot(this.vx, this.vy);
+              const curAngle = curSpd > 1e-4 ? Math.atan2(this.vy, this.vx) : targetAngle;
+              const diff = Math.atan2(Math.sin(targetAngle - curAngle), Math.cos(targetAngle - curAngle));
+              const proximityBoost = Math.max(0, (180 - distToAnchor) * 0.08);
+              const maxTurn = (this.setTrapTurnRate + proximityBoost) * dt;
+              const nextAngle = Math.abs(diff) <= maxTurn
+                ? targetAngle
+                : (curAngle + Math.sign(diff) * maxTurn);
+              this.vx = Math.cos(nextAngle) * desiredSpd;
+              this.vy = Math.sin(nextAngle) * desiredSpd;
+            } else {
+              this.vx = (adx / distToAnchor) * desiredSpd;
+              this.vy = (ady / distToAnchor) * desiredSpd;
+            }
             this.x += this.vx * dt;
             this.y += this.vy * dt;
             if (this.initialSpeed > 0 && this.spinSpeed) {
@@ -769,6 +784,7 @@ export class Drone {
     this.strokeWidth = options.strokeWidth ?? (defaults.strokeWidth ?? 3);
     this.lineJoin = options.lineJoin || (defaults.lineJoin || 'round');
     this.isNecromancerDrone = Boolean(options.isNecromancerDrone);
+    this.droneGroup = options.droneGroup || (this.isAutoDrone ? 'auto' : 'manual');
 
     // Adjustable physics & behavior parameters
     this.drag = options.drag ?? null;
@@ -1446,15 +1462,20 @@ export class WeaponSystem {
         isHealing: Boolean(w.isHealing || t.isHealing || chassis.isHealing),
         setTrapClingDuration: w.setTrapClingDuration ?? t.setTrapClingDuration ?? 2.4,
         setTrapMaxRange: w.setTrapMaxRange ?? t.setTrapMaxRange ?? 760,
+        setTrapCursorAnchor: Boolean(w.setTrapCursorAnchor ?? t.setTrapCursorAnchor),
+        setTrapTurnRate: w.setTrapTurnRate ?? t.setTrapTurnRate ?? 0,
         trapDrag: w.trapDrag ?? t.trapDrag,
         isAutoTurret: Boolean(t.isAutoTurret || w.isAutoTurret),
         uncontrolled: Boolean(t.uncontrolled || w.uncontrolled),
+        manualAutoAim: Boolean(t.manualAutoAim || w.manualAutoAim),
         isAutoDrone: Boolean(t.isAutoDrone || w.isAutoDrone),
         manualDroneSpawn: Boolean(w.manualDroneSpawn ?? t.manualDroneSpawn ?? chassis.manualDroneSpawn),
         droneLifetimePenScale: w.droneLifetimePenScale ?? t.droneLifetimePenScale ?? 0,
         maxDronesForType: w.maxDronesForType ?? t.maxDronesForType ?? null,
+        droneGroup: w.droneGroup ?? t.droneGroup ?? (Boolean(t.isAutoDrone || w.isAutoDrone) ? 'auto' : 'manual'),
         mountRadius: t.mountRadius || 11,
         barrelYOffset: t.barrelYOffset || 0,
+        barrelXOffset: t.barrelXOffset || 0,
         hideMount: Boolean(t.hideMount || w.hideMount),
         autoGroup: t.autoGroup ?? w.autoGroup ?? null,
         lineJoin: t.lineJoin,
@@ -1536,7 +1557,9 @@ export class WeaponSystem {
       // Auto Turret State
       worldAngle: null,
       autoShouldFire: false,
-      wasAutoFiring: false
+      wasAutoFiring: false,
+      autoAnchorX: null,
+      autoAnchorY: null
     }));
 
     // Firing mode and state tracking
@@ -1641,6 +1664,7 @@ export class WeaponSystem {
     this.summonedDroneThisFrame = false;
     this.spinReverse = Boolean(controlState && controlState.spinReverse);
     this.waveInvert = Boolean(controlState && controlState.waveInvert);
+    this.controlMode = (controlState && controlState.mode) ? controlState.mode : 'IDLE';
     this.targetX = (controlState && controlState.targetX !== undefined) ? controlState.targetX : undefined;
     this.targetY = (controlState && controlState.targetY !== undefined) ? controlState.targetY : undefined;
     this.targetDist = (this.targetX !== undefined && this.targetY !== undefined)
@@ -1664,7 +1688,10 @@ export class WeaponSystem {
       // Visual-only recoil for non-shooting decorative turrets without a paired shooting barrel
       if (!turret.shootsBullet) {
         const hasPairedShooter = this.turrets.some(other =>
-          other.shootsBullet && !other.isAutoTurret && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01
+          other.shootsBullet && (
+            (!other.isAutoTurret && !turret.isAutoTurret && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01) ||
+            (turret.autoGroup && other.autoGroup === turret.autoGroup)
+          )
         );
         if (!hasPairedShooter && turret.playsRecoil && anyManualFiring && state.cooldownTimer <= 0) {
           state.cooldownTimer = turret.fireIntervalSec || 0.3;
@@ -1756,8 +1783,24 @@ export class WeaponSystem {
       let shouldFire = false;
       let manualControlled = false;
 
-      if (isAutoOverride) {
+      if (turret.manualAutoAim) {
         manualControlled = true;
+        state.autoAnchorX = null;
+        state.autoAnchorY = null;
+        if (controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
+          const cursorAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
+          const relCursor = normalizeAngle(cursorAngle - mountAngle);
+          desiredRelAngle = isFullRotation ? relCursor : clampVal(relCursor, -fovHalf, fovHalf);
+          desiredWorldAngle = normalizeAngle(mountAngle + desiredRelAngle);
+        } else {
+          desiredRelAngle = 0;
+          desiredWorldAngle = mountAngle;
+        }
+        shouldFire = isTurretManualFiring(turret);
+      } else if (isAutoOverride) {
+        manualControlled = true;
+        state.autoAnchorX = null;
+        state.autoAnchorY = null;
         if (controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
           const cursorAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
           const relCursor = normalizeAngle(cursorAngle - mountAngle);
@@ -1776,6 +1819,8 @@ export class WeaponSystem {
         const relCursor = normalizeAngle(cursorAngle - mountAngle);
         if (isFullRotation || Math.abs(relCursor) <= fovHalf + 0.14) {
           manualControlled = true;
+          state.autoAnchorX = null;
+          state.autoAnchorY = null;
           if (controlState.mode === 'ATTRACT') {
             desiredRelAngle = isFullRotation ? relCursor : clampVal(relCursor, -fovHalf, fovHalf);
             desiredWorldAngle = normalizeAngle(mountAngle + desiredRelAngle);
@@ -1794,6 +1839,8 @@ export class WeaponSystem {
         let bestDistSq = autoRangeSq;
         let bestRel = null;
         let bestWorld = null;
+        let bestTargetX = null;
+        let bestTargetY = null;
 
         for (let i = 0; i < enemies.length; i++) {
           const e = enemies[i];
@@ -1809,6 +1856,8 @@ export class WeaponSystem {
             bestDistSq = dSq;
             bestRel = rel;
             bestWorld = worldA;
+            bestTargetX = e.x;
+            bestTargetY = e.y;
           }
         }
 
@@ -1837,6 +1886,8 @@ export class WeaponSystem {
                 bestShapeScore = shapeScore;
                 bestRel = rel;
                 bestWorld = worldA;
+                bestTargetX = s.x;
+                bestTargetY = s.y;
               }
             }
           }
@@ -1847,10 +1898,14 @@ export class WeaponSystem {
           desiredWorldAngle = isFullRotation ? normalizeAngle(bestWorld) : normalizeAngle(mountAngle + desiredRelAngle);
           const aimErr = Math.abs(normalizeAngle(desiredWorldAngle - state.worldAngle));
           shouldFire = aimErr < 0.35;
+          state.autoAnchorX = bestTargetX;
+          state.autoAnchorY = bestTargetY;
         } else {
           desiredRelAngle = 0;
           desiredWorldAngle = mountAngle;
           shouldFire = false;
+          state.autoAnchorX = null;
+          state.autoAnchorY = null;
         }
       }
 
@@ -1884,6 +1939,14 @@ export class WeaponSystem {
           worldAngle: state.worldAngle,
           autoShouldFire: shouldFire
         });
+      }
+    });
+
+    this.turrets.forEach(turret => {
+      if (turret.shootsBullet || !turret.isAutoTurret || !turret.autoGroup) return;
+      const shared = autoGroupResults.get(turret.autoGroup);
+      if (shared) {
+        this.turretStates[turret.index].worldAngle = shared.worldAngle;
       }
     });
 
@@ -2122,29 +2185,28 @@ export class WeaponSystem {
       }
       const cap = this.maxDrones || 8;
       if (livingCount < cap) {
-        let manualCount = 0;
-        let autoCount = 0;
+        const groupCounts = {};
         for (let i = 0; i < this.drones.length; i++) {
-          if (this.drones[i].dead) continue;
-          if (this.drones[i].isAutoDrone) autoCount++;
-          else manualCount++;
+          const d = this.drones[i];
+          if (d.dead) continue;
+          const grp = d.droneGroup || (d.isAutoDrone ? 'auto' : 'manual');
+          groupCounts[grp] = (groupCounts[grp] || 0) + 1;
         }
         const startIdx = this.nextDroneSpawnerIdx % droneTurrets.length;
         for (let k = 0; k < droneTurrets.length; k++) {
           if (livingCount >= cap) break;
           const turret = droneTurrets[(startIdx + k) % droneTurrets.length];
           if (turret.manualDroneSpawn && !isTurretManualFiring(turret)) continue;
+          const grp = turret.droneGroup || (turret.isAutoDrone ? 'auto' : 'manual');
           if (turret.maxDronesForType !== null && turret.maxDronesForType !== undefined) {
-            const typeCount = turret.isAutoDrone ? autoCount : manualCount;
-            if (typeCount >= turret.maxDronesForType) continue;
+            if ((groupCounts[grp] || 0) >= turret.maxDronesForType) continue;
           }
           const state = this.turretStates[turret.index];
           if (state.cooldownTimer <= 0) {
             state.cooldownTimer = turret.fireIntervalSec;
             this.spawnDroneFromTurret(player, turret, state);
             livingCount++;
-            if (turret.isAutoDrone) autoCount++;
-            else manualCount++;
+            groupCounts[grp] = (groupCounts[grp] || 0) + 1;
             this.nextDroneSpawnerIdx = (startIdx + k + 1) % droneTurrets.length;
           }
         }
@@ -2467,6 +2529,7 @@ export class WeaponSystem {
           ...droneOpts,
           lifetime: droneOpts.lifetime ?? turret.lifetime,
           isAutoDrone: turret.isAutoDrone,
+          droneGroup: turret.droneGroup,
           isMinion: droneOpts.isMinion !== undefined ? Boolean(droneOpts.isMinion) : this.isFactoryClass,
           turretIndex: turret.index,
           aimAngle: barrelAngle,
@@ -2552,6 +2615,12 @@ export class WeaponSystem {
             this.turretStates[idx].recoilOffset = other.barrelRecoilAmount ?? kick;
           }
         });
+      } else if (turret.autoGroup) {
+        this.turrets.forEach((other, idx) => {
+          if (!other.shootsBullet && other.playsRecoil && other.autoGroup === turret.autoGroup) {
+            this.turretStates[idx].recoilOffset = other.barrelRecoilAmount ?? kick;
+          }
+        });
       }
     }
 
@@ -2577,7 +2646,7 @@ export class WeaponSystem {
         const mountYOff = (turret.yOffset || 0) * sizeScale;
         const mx = player.x + Math.cos(mountAngle) * mountXOff - Math.sin(mountAngle) * mountYOff;
         const my = player.y + Math.sin(mountAngle) * mountXOff + Math.cos(mountAngle) * mountYOff;
-        const tipLen = turret.length * sizeScale;
+        const tipLen = ((turret.barrelXOffset || 0) + turret.length) * sizeScale;
         const perpAngle = fireAngle + Math.PI / 2;
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
         spawnX = mx + Math.cos(fireAngle) * tipLen + Math.cos(perpAngle) * barrelYOff;
@@ -2607,13 +2676,29 @@ export class WeaponSystem {
         if (turret.isSetTrap) {
           baseProjOpts.isSetTrap = true;
           baseProjOpts.setTrapClingDuration = turret.setTrapClingDuration ?? 2.4;
+          if (turret.setTrapTurnRate) {
+            baseProjOpts.setTrapTurnRate = turret.setTrapTurnRate;
+          }
           const maxRange = (turret.setTrapMaxRange ?? 760) * sizeScale;
-          const rawDist = (this.targetX !== undefined && this.targetY !== undefined)
-            ? Math.hypot(this.targetX - spawnX, this.targetY - spawnY)
-            : 280;
-          const placeDist = Math.max(18 * sizeScale, Math.min(maxRange, rawDist));
-          baseProjOpts.anchorX = spawnX + Math.cos(shotAngle) * placeDist;
-          baseProjOpts.anchorY = spawnY + Math.sin(shotAngle) * placeDist;
+          const hasAutoAnchor = turretState && turretState.autoAnchorX !== null && turretState.autoAnchorX !== undefined;
+          const anchorSrcX = hasAutoAnchor ? turretState.autoAnchorX : ((this.controlMode !== 'REPEL') ? this.targetX : undefined);
+          const anchorSrcY = hasAutoAnchor ? turretState.autoAnchorY : ((this.controlMode !== 'REPEL') ? this.targetY : undefined);
+          if (turret.setTrapCursorAnchor && anchorSrcX !== undefined && anchorSrcY !== undefined) {
+            const dxT = anchorSrcX - player.x;
+            const dyT = anchorSrcY - player.y;
+            const rawDist = Math.hypot(dxT, dyT);
+            const placeDist = Math.max(18 * sizeScale, Math.min(maxRange, rawDist));
+            const aimAngle = rawDist > 1e-4 ? Math.atan2(dyT, dxT) : shotAngle;
+            baseProjOpts.anchorX = player.x + Math.cos(aimAngle) * placeDist;
+            baseProjOpts.anchorY = player.y + Math.sin(aimAngle) * placeDist;
+          } else {
+            const rawDist = (this.targetX !== undefined && this.targetY !== undefined)
+              ? Math.hypot(this.targetX - spawnX, this.targetY - spawnY)
+              : 280;
+            const placeDist = Math.max(18 * sizeScale, Math.min(maxRange, rawDist));
+            baseProjOpts.anchorX = spawnX + Math.cos(shotAngle) * placeDist;
+            baseProjOpts.anchorY = spawnY + Math.sin(shotAngle) * placeDist;
+          }
         }
         if (turret.detonationProfile) {
           baseProjOpts.detonation = turret.detonationProfile;

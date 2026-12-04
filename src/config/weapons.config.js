@@ -92,8 +92,12 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const barrelRecoilAmount = weaponExtra.barrelRecoilAmount ?? multipliers.barrelRecoilAmount ?? geom.barrelRecoilAmount;
   const barrelRecoilDecay = weaponExtra.barrelRecoilDecay ?? multipliers.barrelRecoilDecay ?? geom.barrelRecoilDecay;
   const barrelYOffset = geom.barrelYOffset ?? weaponExtra.barrelYOffset ?? multipliers.barrelYOffset ?? 0;
+  const barrelXOffset = geom.barrelXOffset ?? weaponExtra.barrelXOffset ?? multipliers.barrelXOffset ?? 0;
   const hideMount = Boolean(geom.hideMount ?? weaponExtra.hideMount ?? multipliers.hideMount);
   const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
+  const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
+  const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
+  const setTrapTurnRate = weaponExtra.setTrapTurnRate ?? multipliers.setTrapTurnRate ?? geom.setTrapTurnRate;
 
   const bulletShape = weaponExtra.bulletShape ?? multipliers.bulletShape ?? geom.bulletShape;
   const bulletSides = weaponExtra.bulletSides ?? multipliers.bulletSides ?? geom.bulletSides;
@@ -116,6 +120,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ? { ...(multipliers.droneOptions || {}), ...(weaponExtra.droneProfile || {}), ...(weaponExtra.droneOptions || {}) }
     : undefined;
   const droneTurret = weaponExtra.droneTurret ?? multipliers.droneTurret;
+  const droneGroup = weaponExtra.droneGroup ?? multipliers.droneGroup ?? geom.droneGroup;
   const missileProfile = weaponExtra.missileProfile ?? multipliers.missileProfile ?? geom.missileProfile ?? weaponExtra.missile ?? multipliers.missile;
   const waveProfile = weaponExtra.waveProfile ?? multipliers.waveProfile ?? geom.waveProfile ?? weaponExtra.wave ?? multipliers.wave;
   const fireTrigger = weaponExtra.fireTrigger ?? multipliers.fireTrigger ?? geom.fireTrigger;
@@ -148,6 +153,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(bulletOptions !== undefined ? { bulletOptions } : {}),
     ...(droneOptions !== undefined ? { droneOptions } : {}),
     ...(droneTurret !== undefined ? { droneTurret } : {}),
+    ...(droneGroup !== undefined ? { droneGroup } : {}),
     ...(missileProfile !== undefined ? { missileProfile } : {}),
     ...(waveProfile !== undefined ? { waveProfile } : {}),
     ...(fireTrigger !== undefined ? { fireTrigger } : {}),
@@ -198,8 +204,12 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     mountRadius,
     layer,
     ...(barrelYOffset ? { barrelYOffset } : {}),
+    ...(barrelXOffset ? { barrelXOffset } : {}),
     ...(hideMount ? { hideMount } : {}),
     ...(autoGroup !== undefined ? { autoGroup } : {}),
+    ...(manualAutoAim ? { manualAutoAim } : {}),
+    ...(setTrapCursorAnchor ? { setTrapCursorAnchor } : {}),
+    ...(setTrapTurnRate !== undefined ? { setTrapTurnRate } : {}),
     ...(vertices !== undefined ? { vertices } : {}),
     ...(lineJoin !== undefined ? { lineJoin } : {}),
 

@@ -67,34 +67,46 @@ const RADIAL_SLOTS = [
   ['auto5', 'twin', 'hexatank', -83, 1020],
   ['cyclone', 'twin', 'hexatank', -77, 1205],
 
-  // Flank Guard (-72 .. -46)
+  // Flank Guard (-73 .. -44)
   ['flank', 'flank', 'basic', -60, 345],
-  ['auto3', 'flank', 'flank', -71, 725],
+  ['auto3', 'flank', 'flank', -73, 725],
+  ['mega3', 'flank', 'auto3', -76.5, 1020],
   ['triangle', 'flank', 'flank', -60, 670],
-  ['booster', 'flank', 'triangle', -67, 1020],
-  ['vulture', 'flank', 'triangle', -65, 1205],
-  ['fighter', 'flank', 'triangle', -58, 1205],
+  ['booster', 'flank', 'triangle', -70.5, 1020],
+  ['vulture', 'flank', 'triangle', -68.5, 1205],
+  ['autotriangle', 'flank', 'triangle', -65.5, 1020],
+  ['surfer', 'flank', 'triangle', -63.5, 1205],
+  ['phoenix', 'flank', 'triangle', -60.5, 1020],
+  ['fighter', 'flank', 'triangle', -58.5, 1205],
+  ['eagle', 'flank', 'triangle', -55.5, 1020],
   ['trapguard', 'flank', 'flank', -48, 725],
-  ['bulwark', 'flank', 'trapguard', -54, 1020],
-  ['bushwhacker', 'flank', 'trapguard', -50.5, 1205],
+  ['bomber', 'flank', 'trapguard', -53.5, 1205],
+  ['bushwhacker', 'flank', 'trapguard', -49, 1205],
+  ['bulwark', 'flank', 'trapguard', -44.5, 1205],
 
-  // Director (-48 .. -8)
+  // Director (-45 .. -7)
   ['director', 'director', 'basic', -28, 345],
   ['cruiser', 'director', 'director', -36, 670],
   ['overseer', 'director', 'director', -22, 745],
-  ['battleship', 'director', 'overseer', -47, 1020],
+  ['battleship', 'director', 'overseer', -45, 1020],
   ['overlord', 'director', 'overseer', -39, 1205],
+  ['commander', 'director', 'cruiser', -35, 1205],
   ['necromancer', 'director', 'overseer', -31, 1020],
   ['manager', 'director', 'overseer', -23, 1205],
+  ['autooverseer', 'director', 'overseer', -19, 1205],
   ['factory', 'director', 'overseer', -15, 1020],
+  ['banshee', 'director', 'overseer', -11.5, 1205],
   ['overtrapper', 'director', 'overseer', -7, 1205],
 
   // Trapper (0 .. +28)
   ['trapper', 'trapper', 'basic', 13, 345],
   ['tritrapper', 'trapper', 'trapper', 6, 670],
   ['hexatrapper', 'trapper', 'tritrapper', 1, 1020],
+  ['fortress', 'trapper', 'tritrapper', 2.5, 1205],
   ['autotrapper', 'trapper', 'trapper', 9, 1205],
   ['megatrapper', 'trapper', 'trapper', 17, 1020],
+  ['septatrapper', 'trapper', 'tritrapper', 17, 1205],
+  ['architect', 'trapper', 'builder', 21, 1205],
   ['gunnertrapper', 'trapper', 'trapper', 25, 1205],
   ['builder', 'trapper', 'trapper', 22, 735],
 
@@ -103,6 +115,7 @@ const RADIAL_SLOTS = [
   ['launcher', 'pounder', 'pounder', 37, 670],
   ['fieldgun', 'pounder', 'launcher', 28, 1020],
   ['destroyer', 'pounder', 'pounder', 54, 745],
+  ['conqueror', 'pounder', 'destroyer', 32.5, 1205],
   ['hybrid', 'pounder', 'destroyer', 33, 1020],
   ['skimmer', 'pounder', 'destroyer', 40, 1205],
   ['rocketeer', 'pounder', 'destroyer', 47, 1020],
@@ -114,19 +127,22 @@ const RADIAL_SLOTS = [
   ['pelletshot', 'pounder', 'shotgun', 75, 1020],
   ['dualbarrel', 'pounder', 'shotgun', 82, 1205],
 
-  // Machine Gun & Gunner (+88 .. +120)
+  // Machine Gun & Gunner (+83 .. +115)
   ['machinegun', 'machinegun', 'basic', 102, 345],
-  ['artillery', 'machinegun', 'machinegun', 91, 725],
+  ['artillery', 'machinegun', 'machinegun', 89, 725],
   ['ordnance', 'machinegun', 'artillery', 83, 1020],
-  ['mortar', 'machinegun', 'artillery', 86.8, 1205],
-  ['beekeeper', 'machinegun', 'artillery', 92.0, 1205],
-  ['sprayer', 'machinegun', 'machinegun', 102, 670],
-  ['gunner', 'machinegun', 'machinegun', 113, 745],
-  ['overgunner', 'machinegun', 'gunner', 90, 1020],
-  ['auto4', 'machinegun', 'gunner', 97, 1205],
-  ['autogunner', 'machinegun', 'gunner', 104, 1020],
-  ['machinegunner', 'machinegun', 'gunner', 111, 1205],
-  ['nailgun', 'machinegun', 'gunner', 115, 1020],
+  ['mortar', 'machinegun', 'artillery', 86.5, 1205],
+  ['beekeeper', 'machinegun', 'artillery', 91, 1205],
+  ['sprayer', 'machinegun', 'machinegun', 99, 670],
+  ['redistributor', 'machinegun', 'sprayer', 92, 1020],
+  ['atomizer', 'machinegun', 'sprayer', 96.5, 1205],
+  ['focal', 'machinegun', 'sprayer', 100.5, 1020],
+  ['gunner', 'machinegun', 'machinegun', 111, 745],
+  ['overgunner', 'machinegun', 'gunner', 102, 1205],
+  ['auto4', 'machinegun', 'gunner', 106.5, 1020],
+  ['autogunner', 'machinegun', 'gunner', 108.5, 1205],
+  ['machinegunner', 'machinegun', 'gunner', 113.2, 1205],
+  ['nailgun', 'machinegun', 'gunner', 114.8, 1020],
 
   // Sniper (+121 .. +162)
   ['sniper', 'sniper', 'basic', 139, 345],
@@ -1426,7 +1442,7 @@ export class EvolutionTreeController {
       chassis.turrets.forEach(turret => {
         const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
         const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
-        const lenUnit = Math.max(((turret.length || 48) / playerR) * bodyMult, mountRUnit);
+        const lenUnit = Math.max((((turret.barrelXOffset || 0) + (turret.length || 48)) / playerR) * bodyMult, mountRUnit);
         const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
         const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
@@ -1491,6 +1507,7 @@ export class EvolutionTreeController {
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
 
       const bx = (turret.xOffset || 0) * scale;
+      const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * scale;
       const backWidth = turret.width * scale;
       const frontWidth = (turret.frontWidth || turret.width) * scale;
       const halfBack = backWidth / 2;
@@ -1506,16 +1523,16 @@ export class EvolutionTreeController {
       ctx.beginPath();
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
         for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
           const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
           if (i === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
       } else {
-        ctx.moveTo(bx, bY - halfBack);
-        ctx.lineTo(bx + tLen, bY - halfFront);
-        ctx.lineTo(bx + tLen, bY + halfFront);
-        ctx.lineTo(bx, bY + halfBack);
+        ctx.moveTo(bX, bY - halfBack);
+        ctx.lineTo(bX + tLen, bY - halfFront);
+        ctx.lineTo(bX + tLen, bY + halfFront);
+        ctx.lineTo(bX, bY + halfBack);
       }
       ctx.closePath();
 

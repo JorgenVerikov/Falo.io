@@ -80,11 +80,11 @@ export function inferChassisRole(chassisKey) {
   if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';
   if (chassisKey === 'necromancer') return 'necromancer';
-  if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'battleship', 'factory', 'overtrapper', 'overgunner'].includes(chassisKey)) return 'drone';
+  if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'battleship', 'factory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'commander'].includes(chassisKey)) return 'drone';
   if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
-  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'launcher', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
-  if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'barricade', 'builder'].includes(chassisKey)) return 'trapper';
-  if (['triangle', 'fighter', 'vulture', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
+  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
+  if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'architect'].includes(chassisKey)) return 'trapper';
+  if (['triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'surfer', 'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
 
   const cfg = CONFIG.CHASSIS[chassisKey];
   if (!cfg) return 'bullet';
@@ -2408,7 +2408,7 @@ export class AllyTank {
       for (let i = 0; i < turrets.length; i++) {
         const t = turrets[i];
         const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-        const reach = ((Math.abs(t.xOffset || 0) + Math.max(t.length || 48, autoMountR) + Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5) * sizeScale);
+        const reach = ((Math.abs(t.xOffset || 0) + Math.max((t.barrelXOffset || 0) + (t.length || 48), autoMountR) + Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5) * sizeScale);
         if (reach > maxReach) maxReach = reach;
       }
 
@@ -2451,7 +2451,11 @@ export class AllyTank {
           const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
           const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
           const aimAngle = (tState && tState.worldAngle !== null && tState.worldAngle !== undefined) ? tState.worldAngle : mountAngle;
-          const barrelLen = Math.max(4, (turret.length - recoil) * sizeScale);
+          const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
+          const barrelLen = hasBarrelXOff
+            ? Math.max(4, turret.length * sizeScale)
+            : Math.max(4, (turret.length - recoil) * sizeScale);
+          const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
           const barrelWidth = turret.width * sizeScale;
           const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
           const mountR = (turret.mountRadius || 11) * sizeScale;
@@ -2460,7 +2464,7 @@ export class AllyTank {
             ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
             : null;
 
-          canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, barrelYOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+          canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
           if (!turret.hideMount) {
             canvasMgr.drawPolygon(mx, my, mountR, 0, 0, '#999999', '#727272', CONFIG.PLAYER.strokeWidth);
           }

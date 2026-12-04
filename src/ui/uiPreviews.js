@@ -136,7 +136,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       const t = chassis.turrets[i];
       const bx = (t.xOffset || 0) * turretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-      const tLen = Math.max(t.length || 48, mountR) * turretScale;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
       const tY = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
       const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
       maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(bx + tLen, tY + halfW));
@@ -176,6 +176,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     ctx.rotate(turret.angleOffset || 0);
 
     const bx = (turret.xOffset || 0) * turretScale;
+    const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * turretScale;
     const backWidth = turret.width * turretScale;
     const frontWidth = (turret.frontWidth || turret.width) * turretScale;
     const halfBack = backWidth / 2;
@@ -191,16 +192,16 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     ctx.beginPath();
     if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
       for (let i = 0; i < turret.vertices.length; i++) {
-        const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
+        const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
         const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
         if (i === 0) ctx.moveTo(vx, vy);
         else ctx.lineTo(vx, vy);
       }
     } else {
-      ctx.moveTo(bx, bY - halfBack);
-      ctx.lineTo(bx + tLen, bY - halfFront);
-      ctx.lineTo(bx + tLen, bY + halfFront);
-      ctx.lineTo(bx, bY + halfBack);
+      ctx.moveTo(bX, bY - halfBack);
+      ctx.lineTo(bX + tLen, bY - halfFront);
+      ctx.lineTo(bX + tLen, bY + halfFront);
+      ctx.lineTo(bX, bY + halfBack);
     }
     ctx.closePath();
 
@@ -281,7 +282,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
       const t = cfg.turrets[i];
       const xOff = (t.xOffset || 0) * turretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-      const tLen = Math.max(t.length || 48, mountR) * turretScale;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
       const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
       const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
       const extent = Math.hypot(xOff + tLen, yOff + halfW);
@@ -331,6 +332,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     const tWidth = (t.width || 20) * turretScale;
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
+    const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
     const yOff = (t.yOffset || 0) * turretScale;
     const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
@@ -344,16 +346,16 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     ctx.beginPath();
     if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
       for (let i = 0; i < t.vertices.length; i++) {
-        const vx = xOff + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
+        const vx = bX + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
         const vy = bY + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
         if (i === 0) ctx.moveTo(vx, vy);
         else ctx.lineTo(vx, vy);
       }
     } else {
-      ctx.moveTo(xOff, bY - tWidth / 2);
-      ctx.lineTo(xOff + tLen, bY - tFront / 2);
-      ctx.lineTo(xOff + tLen, bY + tFront / 2);
-      ctx.lineTo(xOff, bY + tWidth / 2);
+      ctx.moveTo(bX, bY - tWidth / 2);
+      ctx.lineTo(bX + tLen, bY - tFront / 2);
+      ctx.lineTo(bX + tLen, bY + tFront / 2);
+      ctx.lineTo(bX, bY + tWidth / 2);
     }
     ctx.closePath();
     ctx.fill();
@@ -422,7 +424,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
       const t = cfg.turrets[i];
       const xOff = (t.xOffset || 0) * rawTurretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-      const tLen = Math.max(t.length || 48, mountR) * rawTurretScale;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * rawTurretScale;
       const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * rawTurretScale;
       const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * rawTurretScale;
       maxExtent = Math.max(maxExtent, Math.hypot(xOff + tLen, yOff + halfW));
@@ -511,16 +513,17 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const tWidth = (t.width || 20) * turretScale;
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
+    const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
     const yOff = (t.yOffset || 0) * turretScale;
     const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
     const polyPts = Array.isArray(t.vertices) && t.vertices.length >= 3
-      ? t.vertices.map(v => `${xOff + (v[0] ?? v.x ?? 0) * turretScale},${bY + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
+      ? t.vertices.map(v => `${bX + (v[0] ?? v.x ?? 0) * turretScale},${bY + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
       : [
-          `${xOff},${bY - tWidth / 2}`,
-          `${xOff + tLen},${bY - tFront / 2}`,
-          `${xOff + tLen},${bY + tFront / 2}`,
-          `${xOff},${bY + tWidth / 2}`
+          `${bX},${bY - tWidth / 2}`,
+          `${bX + tLen},${bY - tFront / 2}`,
+          `${bX + tLen},${bY + tFront / 2}`,
+          `${bX},${bY + tWidth / 2}`
         ].join(' ');
     const mountSvg = (t.isAutoTurret && !t.hideMount)
       ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}"/>`

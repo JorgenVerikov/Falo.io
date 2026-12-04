@@ -158,7 +158,7 @@ export class MainMenuController {
       chassis.turrets.forEach(turret => {
         const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
         const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
-        const lenUnit = Math.max(((turret.length || 48) / playerR) * bodyMult, mountRUnit);
+        const lenUnit = Math.max((((turret.barrelXOffset || 0) + (turret.length || 48)) / playerR) * bodyMult, mountRUnit);
         const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
         const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
@@ -226,6 +226,7 @@ export class MainMenuController {
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
 
       const bx = (turret.xOffset || 0) * scale;
+      const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * scale;
       const backWidth = turret.width * scale;
       const frontWidth = (turret.frontWidth || turret.width) * scale;
       const halfBack = backWidth / 2;
@@ -241,16 +242,16 @@ export class MainMenuController {
       ctx.beginPath();
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
         for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bx + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
           const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
           if (i === 0) ctx.moveTo(vx, vy);
           else ctx.lineTo(vx, vy);
         }
       } else {
-        ctx.moveTo(bx, bY - halfBack);
-        ctx.lineTo(bx + tLen, bY - halfFront);
-        ctx.lineTo(bx + tLen, bY + halfFront);
-        ctx.lineTo(bx, bY + halfBack);
+        ctx.moveTo(bX, bY - halfBack);
+        ctx.lineTo(bX + tLen, bY - halfFront);
+        ctx.lineTo(bX + tLen, bY + halfFront);
+        ctx.lineTo(bX, bY + halfBack);
       }
       ctx.closePath();
 

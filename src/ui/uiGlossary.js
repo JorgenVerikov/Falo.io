@@ -809,7 +809,7 @@ export class EnemyGlossaryController {
       cfg.turrets.forEach((turret) => {
         const bxUnit = ((turret.xOffset || 0) * bodyMult) / baseUnitR;
         const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 4) * bodyMult) / baseUnitR) : 0;
-        const lenUnit = Math.max(((turret.length || 48) * bodyMult) / baseUnitR, mountRUnit);
+        const lenUnit = Math.max((((turret.barrelXOffset || 0) + (turret.length || 48)) * bodyMult) / baseUnitR, mountRUnit);
         const yUnit = Math.abs((turret.yOffset || 0) * bodyMult) / baseUnitR;
         const halfWidthUnit = Math.max(
           (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20) * bodyMult) / (2 * baseUnitR),
@@ -935,6 +935,7 @@ export class EnemyGlossaryController {
           aimAngle = mountAngle + Math.max(-fovHalf, Math.min(fovHalf, relAim));
         }
 
+        const barrelXOff = (turret.barrelXOffset || 0) * sizeScale;
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
         ctx.save();
         ctx.translate(mx, my);
@@ -943,10 +944,10 @@ export class EnemyGlossaryController {
         ctx.strokeStyle = turretStroke;
         ctx.lineWidth = strokeWidth * 0.9;
         ctx.beginPath();
-        ctx.moveTo(0, barrelYOff - halfBack);
-        ctx.lineTo(tLen, barrelYOff - halfFront);
-        ctx.lineTo(tLen, barrelYOff + halfFront);
-        ctx.lineTo(0, barrelYOff + halfBack);
+        ctx.moveTo(barrelXOff, barrelYOff - halfBack);
+        ctx.lineTo(barrelXOff + tLen, barrelYOff - halfFront);
+        ctx.lineTo(barrelXOff + tLen, barrelYOff + halfFront);
+        ctx.lineTo(barrelXOff, barrelYOff + halfBack);
         ctx.closePath();
         ctx.fill();
         ctx.lineJoin = turret.lineJoin || 'round';

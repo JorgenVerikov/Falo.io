@@ -856,7 +856,7 @@ export class HUDUpdater {
             gauges.push({
               kind: 'rack',
               mode: 'rack-secondary',
-              title: pSummary ? 'RIGHT BARREL (RMB)' : (isSniperFamily ? 'FRONT CANNON (RMB)' : 'SECONDARY (RMB)'),
+              title: pSummary ? 'RIGHT BARREL (RMB)' : ((isSniperFamily || weaponSys.chassisKey === 'eagle') ? 'FRONT CANNON (RMB)' : 'SECONDARY (RMB)'),
               maxRack: sSummary.maxRack,
               curRack: sSummary.curRack,
               isReloading: sSummary.isReloading,

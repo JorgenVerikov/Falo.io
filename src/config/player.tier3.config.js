@@ -879,9 +879,10 @@ export const TIER3_CHASSIS_CONFIG = {
         },
 
         {
-          type: 'READY_RACK',
-          maxRack: 6,
-          refillSpeed: 1.35,
+          type: 'THERMAL',
+          heatPerShot: 1.85,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
           isTrap: true
         }
       ),
@@ -946,9 +947,10 @@ export const TIER3_CHASSIS_CONFIG = {
         },
 
         {
-          type: 'READY_RACK',
-          maxRack: 6,
-          refillSpeed: 1.35,
+          type: 'THERMAL',
+          heatPerShot: 1.85,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
           isTrap: true
         }
       ),
@@ -1013,9 +1015,10 @@ export const TIER3_CHASSIS_CONFIG = {
         },
 
         {
-          type: 'READY_RACK',
-          maxRack: 6,
-          refillSpeed: 1.35,
+          type: 'THERMAL',
+          heatPerShot: 1.85,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
           isTrap: true
         }
       )
