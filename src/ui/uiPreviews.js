@@ -42,13 +42,33 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
 }
 
 export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8) {
-  if (!emblem || emblem.type !== 'cross') return;
+  if (!emblem) return;
+  const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
+  if (emblem.type === 'polygon' || emblem.type === 'square') {
+    const outer = radius * (emblem.sizeRatio ?? 0.60);
+    const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
+    const inner = emblem.innerRadiusRatio ? outer * emblem.innerRadiusRatio : 0;
+    drawPreviewPolygon(
+      ctx,
+      x,
+      y,
+      outer,
+      sides,
+      angle + emblemAngleRad,
+      emblem.color || '#999999',
+      emblem.stroke || '#727272',
+      strokeWidth,
+      inner
+    );
+    return;
+  }
+  if (emblem.type !== 'cross') return;
   const outer = radius * (emblem.sizeRatio ?? 0.62);
   const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(angle + (emblem.angleOffset || 0));
+  ctx.rotate(angle + emblemAngleRad);
 
   ctx.beginPath();
   ctx.moveTo(outer, -halfArm);
@@ -483,26 +503,49 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}"/>`;
   }
 
-  if (cfg.bodyEmblem && cfg.bodyEmblem.type === 'cross') {
+  if (cfg.bodyEmblem) {
     const emb = cfg.bodyEmblem;
-    const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
-    const halfArm = outer * (emb.armWidthRatio ?? 0.36);
-    const embAngle = baseAngle + (((emb.angleOffset || 0) * 180) / Math.PI);
-    const crossPts = [
-      `${outer},${-halfArm}`,
-      `${outer},${halfArm}`,
-      `${halfArm},${halfArm}`,
-      `${halfArm},${outer}`,
-      `${-halfArm},${outer}`,
-      `${-halfArm},${halfArm}`,
-      `${-outer},${halfArm}`,
-      `${-outer},${-halfArm}`,
-      `${-halfArm},${-halfArm}`,
-      `${-halfArm},${-outer}`,
-      `${halfArm},${-outer}`,
-      `${halfArm},${-halfArm}`
-    ].join(' ');
-    bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${Math.max(1.2, svgStroke * 0.85)}" stroke-linejoin="round"/></g>`;
+    const embAngle = baseAngle + (emb.angleOffset || 0);
+    const embStrokeW = Math.max(1.2, svgStroke * 0.85);
+    if (emb.type === 'cross') {
+      const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
+      const halfArm = outer * (emb.armWidthRatio ?? 0.36);
+      const crossPts = [
+        `${outer},${-halfArm}`,
+        `${outer},${halfArm}`,
+        `${halfArm},${halfArm}`,
+        `${halfArm},${outer}`,
+        `${-halfArm},${outer}`,
+        `${-halfArm},${halfArm}`,
+        `${-outer},${halfArm}`,
+        `${-outer},${-halfArm}`,
+        `${-halfArm},${-halfArm}`,
+        `${-halfArm},${-outer}`,
+        `${halfArm},${-outer}`,
+        `${halfArm},${-halfArm}`
+      ].join(' ');
+      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
+    } else if (emb.type === 'polygon' || emb.type === 'square') {
+      const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
+      const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
+      const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
+      const pts = [];
+      if (inner > 0) {
+        const totalPoints = embSides * 2;
+        const step = (2 * Math.PI) / totalPoints;
+        for (let i = 0; i < totalPoints; i++) {
+          const a = i * step;
+          const r = i % 2 === 0 ? outer : inner;
+          pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
+        }
+      } else {
+        for (let i = 0; i < embSides; i++) {
+          const a = (i * 2 * Math.PI) / embSides;
+          pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
+        }
+      }
+      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${emb.color || '#999999'}" stroke="${emb.stroke || '#727272'}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+    }
   }
 
   const orderedSvg = getTankRenderParts(cfg).map(part => {

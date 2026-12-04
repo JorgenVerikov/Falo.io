@@ -197,7 +197,16 @@ export function syncUnitChassisAndStats({
     }
   }
 
-  if (chassisConfig.baseMaxDrones !== undefined) {
+  if (Array.isArray(chassisConfig.maxDronesByReloadPoint) && chassisConfig.maxDronesByReloadPoint.length > 0) {
+    const tbl = chassisConfig.maxDronesByReloadPoint;
+    const idx = Math.max(0, Math.floor(reloadStat));
+    if (idx < tbl.length) {
+      weaponSys.maxDrones = tbl[idx];
+    } else {
+      const perReload = chassisConfig.dronesPerReloadPoint || 1;
+      weaponSys.maxDrones = tbl[tbl.length - 1] + (idx - (tbl.length - 1)) * perReload;
+    }
+  } else if (chassisConfig.baseMaxDrones !== undefined) {
     const perReload = chassisConfig.dronesPerReloadPoint || 0;
     weaponSys.maxDrones = chassisConfig.baseMaxDrones + (reloadStat * perReload);
   }

@@ -125,7 +125,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/0/7',
     desc: 'Commands high-speed drones for offensive strikes and ally defense.',
     targetPath: ['director', 'overseer', 'overlord'],
-    fallbackTargets: ['manager', 'factory', 'banshee', 'commander', 'autooverseer', 'fortress', 'overseer'],
+    fallbackTargets: ['manager', 'overclock', 'factory', 'autofactory', 'banshee', 'commander', 'carrier', 'autocruiser', 'autooverseer', 'overdrive', 'fortress', 'overseer'],
     stats: [0, 2, 3, 7, 7, 7, 0, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'moveSpeed', 'bodyDamage', 'maxHp']
   },
@@ -212,8 +212,8 @@ export const ALLY_BUILDS = {
     role: 'drone',
     buildCode: '0/0/0/7/7/7/6/6',
     desc: 'Prioritizes resource squares to build a massive protective drone fleet.',
-    targetPath: ['director', 'overseer', 'necromancer'],
-    fallbackTargets: ['overlord', 'battleship', 'overseer'],
+    targetPath: ['director', 'underseer', 'necromancer'],
+    fallbackTargets: ['maleficitor', 'overlord', 'battleship', 'underseer', 'overseer'],
     stats: [0, 0, 0, 7, 7, 7, 6, 6],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },

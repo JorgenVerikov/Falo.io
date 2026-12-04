@@ -190,14 +190,33 @@ export class CanvasManager {
   }
 
   drawBodyEmblem(x, y, radius, angle = 0, emblem = null, strokeWidth = 3.2) {
-    if (!emblem || emblem.type !== 'cross') return;
+    if (!emblem) return;
+    const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
+    if (emblem.type === 'polygon' || emblem.type === 'square') {
+      const outer = radius * (emblem.sizeRatio ?? 0.60);
+      const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
+      const inner = emblem.innerRadiusRatio ? outer * emblem.innerRadiusRatio : 0;
+      this.drawPolygon(
+        x,
+        y,
+        outer,
+        sides,
+        angle + emblemAngleRad,
+        emblem.color || '#999999',
+        emblem.stroke || '#727272',
+        strokeWidth,
+        inner
+      );
+      return;
+    }
+    if (emblem.type !== 'cross') return;
     const ctx = this.ctx;
     const outer = radius * (emblem.sizeRatio ?? 0.62);
     const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(angle + (emblem.angleOffset || 0));
+    ctx.rotate(angle + emblemAngleRad);
 
     ctx.beginPath();
     ctx.moveTo(outer, -halfArm);

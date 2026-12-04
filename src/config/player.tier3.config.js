@@ -2518,6 +2518,99 @@ export const TIER3_CHASSIS_CONFIG = {
     ]
   },
 
+  underseer: {
+    name: 'Underseer',
+    desc: 'Square chassis with two side spawners that deploys up to 4 starter Square Drones and converts neutral Squares into controllable drones.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['director'],
+    shopCost: 1000,
+    cameraZoom: 0.80,
+    sides: 4,
+    bodyAngleOffset: Math.PI / 4,
+    radiusMultiplier: 1.25,
+    isDroneClass: true,
+    infectSquares: true,
+    starterDroneCap: 4,
+    baseMaxDrones: 14,
+    dronesPerReloadPoint: 2,
+    maxDrones: 14,
+    droneProfile: {
+      shape: 'polygon',
+      sides: 4,
+      angleOffset: Math.PI / 4,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      damage: 1.68,
+      penetration: 2.0,
+      bulletSpeed: 0.76,
+      radius: 15
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage',
+      reloadSpeed: 'Drone Count'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 28,
+          frontWidth: 35,
+          angleOffset: 90,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        },
+
+        {
+          damage: 1.68,
+          penetration: 2.0,
+          bulletSpeed: 0.76,
+          bulletSize: 1.2,
+          reload: 1.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 28,
+          frontWidth: 35,
+          angleOffset: -90,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        },
+
+        {
+          damage: 1.68,
+          penetration: 2.0,
+          bulletSpeed: 0.76,
+          bulletSize: 1.2,
+          reload: 1.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        }
+      )
+    ]
+  },
+
   builder: {
     name: 'Builder',
     desc: 'Pounder and Trapper evolution firing resilient concave octagonal Set Traps (Blocks) that anchor to the fired cursor position; tightly bundled blocks cling briefly before expelling outward.',

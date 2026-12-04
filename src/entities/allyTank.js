@@ -79,8 +79,8 @@ export function inferChassisRole(chassisKey) {
   if (chassisKey === 'autosmasher' || chassisKey === 'revolutioner') return 'autosmasher';
   if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';
-  if (chassisKey === 'necromancer') return 'necromancer';
-  if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'battleship', 'factory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'commander'].includes(chassisKey)) return 'drone';
+  if (['underseer', 'necromancer', 'maleficitor'].includes(chassisKey)) return 'necromancer';
+  if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'].includes(chassisKey)) return 'drone';
   if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
   if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
   if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'architect'].includes(chassisKey)) return 'trapper';
@@ -1089,7 +1089,7 @@ export class AllyTank {
         const dPenFactor = Math.min(5.5, Math.max(1.2, (dPen / shapePenDrain) * 0.65));
         totalDps += (activeSwarm * dDmg * dPenFactor) / 0.85;
       }
-      if (this.weaponSys.isFactoryClass && this.weaponSys.minionBulletStats) {
+      if ((this.weaponSys.isFactoryClass || (this.weaponSys.drones || []).some(d => d.turrets && d.turrets.length > 0)) && this.weaponSys.minionBulletStats) {
         const mB = this.weaponSys.minionBulletStats;
         const mPenHits = Math.max(1, Math.ceil((mB.penetration || 2) / shapePenDrain));
         const mOverlap = Math.max(1, Math.floor((shapeDiameter + (mB.radius || 5) * 2) / Math.max(2.5, (mB.speed || 128) / 60)));
