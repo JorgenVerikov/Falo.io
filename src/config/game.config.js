@@ -169,7 +169,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/7/0',
     desc: 'Massive high-damage heavy shells or airburst firework rockets.',
     targetPath: ['pounder', 'destroyer', 'annihilator'],
-    fallbackTargets: ['hybrid', 'firework', 'rocketeer', 'destroyer'],
+    fallbackTargets: ['hybrid', 'firework', 'fieldgun', 'rocketeer', 'destroyer'],
     stats: [0, 2, 3, 7, 7, 7, 7, 0],
     statPriority: ['shellPenetration', 'shellDamage', 'shellSpeed', 'reloadSpeed', 'bodyDamage', 'maxHp']
   },

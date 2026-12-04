@@ -101,6 +101,7 @@ const RADIAL_SLOTS = [
   // Pounder (+32 .. +84)
   ['pounder', 'pounder', 'basic', 56, 345],
   ['launcher', 'pounder', 'pounder', 37, 670],
+  ['fieldgun', 'pounder', 'launcher', 28, 1020],
   ['destroyer', 'pounder', 'pounder', 54, 745],
   ['hybrid', 'pounder', 'destroyer', 33, 1020],
   ['skimmer', 'pounder', 'destroyer', 40, 1205],
