@@ -76,6 +76,7 @@ const RADIAL_SLOTS = [
   ['fighter', 'flank', 'triangle', -58, 1205],
   ['trapguard', 'flank', 'flank', -48, 725],
   ['bulwark', 'flank', 'trapguard', -54, 1020],
+  ['bushwhacker', 'flank', 'trapguard', -50.5, 1205],
 
   // Director (-48 .. -8)
   ['director', 'director', 'basic', -28, 345],
@@ -116,6 +117,8 @@ const RADIAL_SLOTS = [
   ['machinegun', 'machinegun', 'basic', 102, 345],
   ['artillery', 'machinegun', 'machinegun', 91, 725],
   ['ordnance', 'machinegun', 'artillery', 83, 1020],
+  ['mortar', 'machinegun', 'artillery', 86.8, 1205],
+  ['beekeeper', 'machinegun', 'artillery', 92.0, 1205],
   ['sprayer', 'machinegun', 'machinegun', 102, 670],
   ['gunner', 'machinegun', 'machinegun', 113, 745],
   ['overgunner', 'machinegun', 'gunner', 90, 1020],

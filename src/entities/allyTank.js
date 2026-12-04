@@ -81,8 +81,8 @@ export function inferChassisRole(chassisKey) {
   if (chassisKey === 'booster') return 'rammer';
   if (chassisKey === 'necromancer') return 'necromancer';
   if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'battleship', 'factory', 'overtrapper', 'overgunner'].includes(chassisKey)) return 'drone';
-  if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
-  if (['pounder', 'artillery', 'destroyer', 'launcher', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
+  if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
+  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'launcher', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
   if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'barricade', 'builder'].includes(chassisKey)) return 'trapper';
   if (['triangle', 'fighter', 'vulture', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
 
@@ -1267,7 +1267,7 @@ export class AllyTank {
       : (this.hp / Math.max(1, this.maxHp));
     const isRammer = this.isRammerBuild();
     const isDrone = Boolean(this.weaponSys.isDroneClass || this.weaponSys.infectSquares);
-    const isSniper = ['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator'].includes(this.activeChassis);
+    const isSniper = ['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator'].includes(this.activeChassis);
 
     // Health-watching hysteresis (applies to both non-rammers and rammers/smashers)
     const retreatEnterRatio = isRammer ? 0.45 : 0.38;

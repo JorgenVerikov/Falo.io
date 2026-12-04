@@ -136,7 +136,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'cropduster', 'nailgun', 'machinegunner', 'auto4', 'cyclone', 'overgunner', 'gunnertrapper', 'gunner'],
+    fallbackTargets: ['streamliner', 'cropduster', 'nailgun', 'machinegunner', 'auto4', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -158,7 +158,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/5/7',
     desc: 'Long-range precision glass cannon with high bullet velocity.',
     targetPath: ['sniper', 'assassin', 'ranger'],
-    fallbackTargets: ['stalker', 'predator', 'xhunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'nimrod', 'fork', 'autoassassin', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'assassin'],
+    fallbackTargets: ['stalker', 'predator', 'xhunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'autoassassin', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'assassin'],
     stats: [0, 0, 0, 7, 7, 7, 5, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -202,7 +202,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'bulwark', 'barricade', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'bulwark', 'bushwhacker', 'barricade', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },

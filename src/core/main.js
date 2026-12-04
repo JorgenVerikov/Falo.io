@@ -1025,7 +1025,7 @@ function updatePlayer(dt) {
         state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
         state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' || state.activeChassis === 'nimrod' ||
         state.activeChassis === 'rifle' || state.activeChassis === 'crossbow' || state.activeChassis === 'armsman' || state.activeChassis === 'revolver' ||
-        state.activeChassis === 'marksman' || state.activeChassis === 'fork' || state.activeChassis === 'minigun' ||
+        state.activeChassis === 'marksman' || state.activeChassis === 'fork' || state.activeChassis === 'bushwhacker' || state.activeChassis === 'minigun' ||
         state.activeChassis === 'streamliner' || state.activeChassis === 'cropduster' ||
         state.activeChassis === 'vulture';
       const leanFactor = isSniperLeanChassis
@@ -1238,6 +1238,7 @@ function updatePlayer(dt) {
     state.activeChassis === 'revolver' ||
     state.activeChassis === 'marksman' ||
     state.activeChassis === 'fork' ||
+    state.activeChassis === 'bushwhacker' ||
     state.activeChassis === 'minigun' ||
     state.activeChassis === 'streamliner' ||
     state.activeChassis === 'cropduster' ||
