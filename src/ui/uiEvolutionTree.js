@@ -131,23 +131,25 @@ const RADIAL_SLOTS = [
   ['cropduster', 'sniper', 'minigun', 121, 1020],
   ['streamliner', 'sniper', 'minigun', 124, 1205],
   ['hunter', 'sniper', 'sniper', 134, 750],
-  ['predator', 'sniper', 'hunter', 127, 1020],
+  ['predator', 'sniper', 'hunter', 126, 1020],
   ['xhunter', 'sniper', 'hunter', 130, 1205],
   ['poacher', 'sniper', 'hunter', 134, 1205],
+  ['nimrod', 'sniper', 'hunter', 135, 1020],
   ['dual', 'sniper', 'hunter', 138, 1205],
   ['assassin', 'sniper', 'sniper', 143, 675],
-  ['falcon', 'sniper', 'assassin', 140, 1020],
+  ['falcon', 'sniper', 'assassin', 139.5, 1020],
   ['ranger', 'sniper', 'assassin', 142, 1205],
   ['single', 'sniper', 'assassin', 147, 1205],
   ['autoassassin', 'sniper', 'assassin', 151.5, 1205],
-  ['stalker', 'sniper', 'assassin', 146, 1020],
+  ['stalker', 'sniper', 'assassin', 144.5, 1020],
   ['rifle', 'sniper', 'sniper', 151, 775],
-  ['armsman', 'sniper', 'rifle', 152, 1020],
-  ['musket', 'sniper', 'rifle', 156.5, 1205],
-  ['crossbow', 'sniper', 'rifle', 161.5, 1205],
+  ['armsman', 'sniper', 'rifle', 150.5, 1020],
+  ['musket', 'sniper', 'rifle', 156, 1205],
+  ['crossbow', 'sniper', 'rifle', 160, 1205],
   ['marksman', 'sniper', 'sniper', 162, 690],
-  ['deadeye', 'sniper', 'marksman', 159.5, 1020],
-  ['revolver', 'sniper', 'marksman', 165.5, 1205]
+  ['fork', 'sniper', 'marksman', 155.3, 1020],
+  ['deadeye', 'sniper', 'marksman', 160, 1020],
+  ['revolver', 'sniper', 'marksman', 163.5, 1205]
 ];
 
 const CLADE_TRUNK_LABELS = [

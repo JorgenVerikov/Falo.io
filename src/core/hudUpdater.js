@@ -815,7 +815,7 @@ export class HUDUpdater {
         };
       };
 
-      const isSniperFamily = (weaponSys.chassisKey === 'sniper' || weaponSys.chassisKey === 'marksman' || weaponSys.chassisKey === 'rifle' || weaponSys.chassisKey === 'crossbow' || weaponSys.chassisKey === 'armsman' || weaponSys.chassisKey === 'revolver' || weaponSys.chassisKey === 'assassin' || weaponSys.chassisKey === 'autoassassin' || weaponSys.chassisKey === 'deadeye' || weaponSys.chassisKey === 'ranger' || weaponSys.chassisKey === 'stalker' || weaponSys.chassisKey === 'hunter' || weaponSys.chassisKey === 'xhunter' || weaponSys.chassisKey === 'poacher' || weaponSys.chassisKey === 'ordnance' || weaponSys.chassisKey === 'predator' || weaponSys.chassisKey === 'falcon' || weaponSys.chassisKey === 'vulture' || weaponSys.chassisKey === 'gustav');
+      const isSniperFamily = (weaponSys.chassisKey === 'sniper' || weaponSys.chassisKey === 'marksman' || weaponSys.chassisKey === 'rifle' || weaponSys.chassisKey === 'crossbow' || weaponSys.chassisKey === 'armsman' || weaponSys.chassisKey === 'revolver' || weaponSys.chassisKey === 'nimrod' || weaponSys.chassisKey === 'fork' || weaponSys.chassisKey === 'assassin' || weaponSys.chassisKey === 'autoassassin' || weaponSys.chassisKey === 'deadeye' || weaponSys.chassisKey === 'ranger' || weaponSys.chassisKey === 'stalker' || weaponSys.chassisKey === 'hunter' || weaponSys.chassisKey === 'xhunter' || weaponSys.chassisKey === 'poacher' || weaponSys.chassisKey === 'ordnance' || weaponSys.chassisKey === 'predator' || weaponSys.chassisKey === 'falcon' || weaponSys.chassisKey === 'vulture' || weaponSys.chassisKey === 'gustav');
       const bulletRacks = readyRackTurrets.filter(t => !t.isTrap);
       const trapRacks = readyRackTurrets.filter(t => t.isTrap);
       const hasDualRacks = bulletRacks.some(t => t.fireTrigger === 'secondary');
@@ -914,7 +914,7 @@ export class HUDUpdater {
       gauges.push({
         kind: 'rack',
         mode: 'rack',
-        title: (weaponSys.chassisKey === 'sniper' || weaponSys.chassisKey === 'marksman' || weaponSys.chassisKey === 'rifle' || weaponSys.chassisKey === 'crossbow' || weaponSys.chassisKey === 'armsman' || weaponSys.chassisKey === 'revolver' || weaponSys.chassisKey === 'assassin' || weaponSys.chassisKey === 'autoassassin' || weaponSys.chassisKey === 'deadeye' || weaponSys.chassisKey === 'hunter' || weaponSys.chassisKey === 'xhunter' || weaponSys.chassisKey === 'poacher' || weaponSys.chassisKey === 'ordnance' || weaponSys.chassisKey === 'predator' || weaponSys.chassisKey === 'gustav') ? 'BREECH LOADER' : 'READY-RACK SYSTEM',
+        title: (weaponSys.chassisKey === 'sniper' || weaponSys.chassisKey === 'marksman' || weaponSys.chassisKey === 'rifle' || weaponSys.chassisKey === 'crossbow' || weaponSys.chassisKey === 'armsman' || weaponSys.chassisKey === 'revolver' || weaponSys.chassisKey === 'nimrod' || weaponSys.chassisKey === 'fork' || weaponSys.chassisKey === 'assassin' || weaponSys.chassisKey === 'autoassassin' || weaponSys.chassisKey === 'deadeye' || weaponSys.chassisKey === 'hunter' || weaponSys.chassisKey === 'xhunter' || weaponSys.chassisKey === 'poacher' || weaponSys.chassisKey === 'ordnance' || weaponSys.chassisKey === 'predator' || weaponSys.chassisKey === 'gustav') ? 'BREECH LOADER' : 'READY-RACK SYSTEM',
         maxRack: weaponSys.maxRack || 0,
         curRack: weaponSys.currentRack || 0,
         isReloading: (weaponSys.reloadTimer || 0) > 0,

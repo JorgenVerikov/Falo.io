@@ -158,7 +158,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/5/7',
     desc: 'Long-range precision glass cannon with high bullet velocity.',
     targetPath: ['sniper', 'assassin', 'ranger'],
-    fallbackTargets: ['stalker', 'predator', 'xhunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'autoassassin', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'assassin'],
+    fallbackTargets: ['stalker', 'predator', 'xhunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'nimrod', 'fork', 'autoassassin', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'assassin'],
     stats: [0, 0, 0, 7, 7, 7, 5, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },

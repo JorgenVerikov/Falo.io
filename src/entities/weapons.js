@@ -324,7 +324,7 @@ export class Projectile {
     const spinDir = missileCfg?.spinDirection ?? 1;
     this.spinSpeed = baseSpin * spinDir;
     this.maxSpeed = missileCfg?.maxSpeed ?? (this.speed * (missileCfg?.maxSpeedMultiplier || 1.0));
-    this.detonateConfig = missileCfg?.detonation || null;
+    this.detonateConfig = missileCfg?.detonation || options.detonation || null;
     this.hasDetonated = false;
     if (missileCfg && this.missileTurrets.length > 0 && this.missileStats) {
       const delayDiv = this.missileStats.reloadFireRateMult || 1.0;
@@ -374,46 +374,86 @@ export class Projectile {
 
     if (projectilesOut) {
       const cfg = this.detonateConfig;
-      const rings = cfg.rings || 4;
-      const perRing = cfg.perRing || 6;
-      const ringSpeeds = Array.isArray(cfg.ringSpeeds) && cfg.ringSpeeds.length > 0
-        ? cfg.ringSpeeds
-        : [0.2, 0.4, 0.6, 0.8];
-      const ringAngleStep = cfg.ringAngleStep ?? (Math.PI / perRing);
       const dmgMult = cfg.damage ?? 0.60;
       const penMult = cfg.penetration ?? 0.60;
       const radius = cfg.bulletRadius ?? 6.0;
       const lifetime = cfg.lifetime ?? 1.5;
       const bulletOpts = extractBulletOptions(cfg);
+      if (this.owner && (!bulletOpts || !bulletOpts.owner)) {
+        if (bulletOpts) bulletOpts.owner = this.owner;
+      }
 
-      const stats = this.missileStats;
-      const baseDmg = stats ? stats.baseDamage : 7.0;
-      const basePen = stats ? stats.basePenetration : 2.0;
-      const baseSpd = stats ? stats.baseSpeed : 160;
-      const baseAngle = this.renderAngle ?? this.currentAngle ?? 0;
+      if (Array.isArray(cfg.anglesDeg) && cfg.anglesDeg.length > 0) {
+        const baseAngle = this.currentAngle ?? this.renderAngle ?? 0;
+        const childDmg = cfg.scaleFromParent
+          ? this.damage * (cfg.damage ?? 0.50)
+          : (this.missileStats ? this.missileStats.baseDamage : 7.0) * dmgMult;
+        const childPen = cfg.scaleFromParent
+          ? (this.maxPenetration || this.penetration || 2.0) * (cfg.penetration ?? 0.50)
+          : (this.missileStats ? this.missileStats.basePenetration : 2.0) * penMult;
+        const childSpd = cfg.scaleFromParent
+          ? (this.initialSpeed || this.speed || 160) * (cfg.bulletSpeed ?? 0.95)
+          : (this.missileStats ? this.missileStats.baseSpeed : 160) * (cfg.bulletSpeed ?? 0.95);
+        const childRadius = cfg.scaleFromParent
+          ? (this.baseRadius || this.radius || 7.0) * (cfg.bulletSize ?? 0.65)
+          : radius;
+        const childOpts = bulletOpts ? { ...bulletOpts } : (this.owner ? { owner: this.owner } : undefined);
 
-      for (let r = 0; r < rings; r++) {
-        const spdMult = ringSpeeds[r] ?? ringSpeeds[ringSpeeds.length - 1] ?? 0.5;
-        const ringSpd = baseSpd * spdMult;
-        const ringOffset = (r % 2) * ringAngleStep;
-
-        for (let k = 0; k < perRing; k++) {
-          const shotAngle = baseAngle + ringOffset + (k * Math.PI * 2) / perRing;
+        for (let k = 0; k < cfg.anglesDeg.length; k++) {
+          const shotAngle = baseAngle + (cfg.anglesDeg[k] * Math.PI) / 180;
           projectilesOut.push(
             new Projectile(
               this.x,
               this.y,
-              Math.cos(shotAngle) * ringSpd,
-              Math.sin(shotAngle) * ringSpd,
-              radius,
+              Math.cos(shotAngle) * childSpd,
+              Math.sin(shotAngle) * childSpd,
+              childRadius,
               lifetime,
-              baseDmg * dmgMult,
-              basePen * penMult,
+              childDmg,
+              childPen,
               this.color,
               this.strokeColor,
-              bulletOpts ? { ...bulletOpts } : undefined
+              childOpts ? { ...childOpts } : undefined
             )
           );
+        }
+      } else {
+        const rings = cfg.rings || 4;
+        const perRing = cfg.perRing || 6;
+        const ringSpeeds = Array.isArray(cfg.ringSpeeds) && cfg.ringSpeeds.length > 0
+          ? cfg.ringSpeeds
+          : [0.2, 0.4, 0.6, 0.8];
+        const ringAngleStep = cfg.ringAngleStep ?? (Math.PI / perRing);
+
+        const stats = this.missileStats;
+        const baseDmg = stats ? stats.baseDamage : 7.0;
+        const basePen = stats ? stats.basePenetration : 2.0;
+        const baseSpd = stats ? stats.baseSpeed : 160;
+        const baseAngle = this.renderAngle ?? this.currentAngle ?? 0;
+
+        for (let r = 0; r < rings; r++) {
+          const spdMult = ringSpeeds[r] ?? ringSpeeds[ringSpeeds.length - 1] ?? 0.5;
+          const ringSpd = baseSpd * spdMult;
+          const ringOffset = (r % 2) * ringAngleStep;
+
+          for (let k = 0; k < perRing; k++) {
+            const shotAngle = baseAngle + ringOffset + (k * Math.PI * 2) / perRing;
+            projectilesOut.push(
+              new Projectile(
+                this.x,
+                this.y,
+                Math.cos(shotAngle) * ringSpd,
+                Math.sin(shotAngle) * ringSpd,
+                radius,
+                lifetime,
+                baseDmg * dmgMult,
+                basePen * penMult,
+                this.color,
+                this.strokeColor,
+                bulletOpts ? { ...bulletOpts } : undefined
+              )
+            );
+          }
         }
       }
     }
@@ -1428,6 +1468,7 @@ export class WeaponSystem {
         fireTrigger: w.fireTrigger || t.fireTrigger || 'primary',
         pelletGroups: Array.isArray(w.pelletGroups || t.pelletGroups) ? (w.pelletGroups || t.pelletGroups) : null,
         waveProfile: t.waveProfile || w.waveProfile || null,
+        detonationProfile: t.detonationProfile || w.detonationProfile || null,
         missileProfile: t.missileProfile || w.missileProfile || null,
         missileStats: (t.missileProfile || w.missileProfile) ? {
           baseDamage: baseCfg.damage || 7.0,
@@ -2573,6 +2614,9 @@ export class WeaponSystem {
           const placeDist = Math.max(18 * sizeScale, Math.min(maxRange, rawDist));
           baseProjOpts.anchorX = spawnX + Math.cos(shotAngle) * placeDist;
           baseProjOpts.anchorY = spawnY + Math.sin(shotAngle) * placeDist;
+        }
+        if (turret.detonationProfile) {
+          baseProjOpts.detonation = turret.detonationProfile;
         }
         if (turret.missileProfile) {
           baseProjOpts.missile = {

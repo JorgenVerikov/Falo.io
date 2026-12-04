@@ -4735,6 +4735,250 @@ export const TIER4_CHASSIS_CONFIG = {
     ]
   },
 
+  nimrod: {
+    name: 'Nimrod',
+    desc: 'Combines Hunter and Marksman, adding two pairs of Marksman teeth to Hunter\'s larger barrel while keeping Hunter\'s dual burst, bullet speed, Sniper vision, and right-click or Shift camera scoping with low-damage, high-health piercing rounds.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['hunter', 'marksman'],
+    shopCost: 1500,
+    cameraZoom: 0.72,
+    cameraScope: {
+      distanceMultiplier: 1.35,
+      maxDistance: 950
+    },
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 58,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.42,
+          penetration: 3.0,
+          bulletSpeed: 1.4,
+          bulletSize: 0.9,
+          reload: 2.533,
+          spread: 0.8,
+          recoil: 0.15,
+          knockback: 1.1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.25
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 16,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 19,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 16,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 29,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 48,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.42,
+          penetration: 3.0,
+          bulletSpeed: 1.4,
+          bulletSize: 1,
+          reload: 2.533,
+          spread: 0,
+          recoil: 0.15,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0.05,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.25
+        }
+      )
+    ]
+  },
+
+  fork: {
+    name: 'Fork',
+    desc: 'Marksman evolution with a longer five-toothed barrel firing higher-damage, slightly lower-health rounds that split into three weaker bullets when destroyed or expired.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['marksman'],
+    shopCost: 1500,
+    cameraZoom: 0.72,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 16,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 12,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 16,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 20.5,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 16,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 29,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 16,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 37.5,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 16,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 46,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 64,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.62,
+          penetration: 2.2,
+          bulletSpeed: 1.4,
+          bulletSize: 0.9,
+          reload: 1.45,
+          spread: 0,
+          recoil: 1.5,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.6,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          detonationProfile: {
+            onDestroy: true,
+            onExpire: true,
+            scaleFromParent: true,
+            anglesDeg: [-16, 0, 16],
+            damage: 0.50,
+            penetration: 0.50,
+            bulletSpeed: 0.95,
+            bulletSize: 0.65,
+            lifetime: 1.0
+          }
+        }
+      )
+    ]
+  },
+
   streamliner: {
     name: 'Streamliner',
     desc: 'Five equal-width overlapping barrels firing rapid small bullets in sequence like a continuous stream.',

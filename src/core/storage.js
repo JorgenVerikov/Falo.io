@@ -51,13 +51,29 @@ const DEFAULT_DATA = {
   hiredAllies: []
 };
 
+function isNetworkFetchError(err) {
+  if (!err) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String(err.message || err.details || err).toLowerCase();
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('network request failed');
+}
+
 export class StorageManager {
   constructor() {
     this.currentUser = null;
     this.data = this.loadGuestData();
     this.isSyncing = false;
+    this.pendingCloudSync = false;
     this.syncDebounceTimer = null;
     this.onDataChanged = null;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', () => {
+        if (this.currentUser && this.pendingCloudSync) {
+          this.syncToCloud(this.data);
+        }
+      });
+    }
   }
 
   /**
@@ -172,7 +188,7 @@ export class StorageManager {
       console.warn('[STORAGE] Failed to read user cache:', e);
     }
 
-    if (client) {
+    if (client && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
         const { data: cloudRow, error } = await client
           .from('player_saves')
@@ -181,7 +197,11 @@ export class StorageManager {
           .maybeSingle();
 
         if (error) {
-          console.error('[STORAGE] Error fetching cloud save:', error);
+          if (isNetworkFetchError(error)) {
+            console.warn('[STORAGE] Cloud save unreachable, using local cache.');
+          } else {
+            console.error('[STORAGE] Error fetching cloud save:', error);
+          }
         } else if (cloudRow && cloudRow.save_data) {
           userSave = cloudRow.save_data;
           console.log('[STORAGE] Cloud save loaded for authenticated user.');
@@ -193,7 +213,11 @@ export class StorageManager {
           userSave = initialUserData;
         }
       } catch (err) {
-        console.error('[STORAGE] Cloud save synchronization exception:', err);
+        if (isNetworkFetchError(err)) {
+          console.warn('[STORAGE] Cloud save unreachable, using local cache.');
+        } else {
+          console.error('[STORAGE] Cloud save synchronization exception:', err);
+        }
       }
     }
 
@@ -263,9 +287,14 @@ export class StorageManager {
     if (!this.currentUser) return;
     const client = getSupabase();
     if (!client) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.pendingCloudSync = true;
+      return;
+    }
 
     try {
       this.isSyncing = true;
+      this.pendingCloudSync = false;
       const { error } = await client
         .from('player_saves')
         .upsert(
@@ -277,12 +306,22 @@ export class StorageManager {
         );
 
       if (error) {
-        console.error('[STORAGE] Cloud sync failed:', error);
+        if (isNetworkFetchError(error)) {
+          this.pendingCloudSync = true;
+          console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
+        } else {
+          console.error('[STORAGE] Cloud sync failed:', error);
+        }
       } else {
         console.log('[STORAGE] Cloud sync complete.');
       }
     } catch (err) {
-      console.error('[STORAGE] Cloud sync exception:', err);
+      if (isNetworkFetchError(err)) {
+        this.pendingCloudSync = true;
+        console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
+      } else {
+        console.error('[STORAGE] Cloud sync exception:', err);
+      }
     } finally {
       this.isSyncing = false;
     }
