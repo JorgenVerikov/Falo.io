@@ -516,7 +516,8 @@ export class PhysicsSystem {
     const isPlayerStanding = Boolean(player && !player.isDowned && !player.isDying);
 
     // 1. PLAYER vs RESOURCE SHAPES
-    const canNecromancerInfect = Boolean(chassisConfig && chassisConfig.infectSquares && playerWeapon);
+    const infectShapeType = chassisConfig ? (chassisConfig.infectShapeType || (chassisConfig.infectSquares ? 'square' : null)) : null;
+    const canNecromancerInfect = Boolean(infectShapeType && playerWeapon);
     if (isPlayerStanding) {
       for (let i = 0; i < shapes.length; i++) {
         const shape = shapes[i];
@@ -535,7 +536,7 @@ export class PhysicsSystem {
           const ny = dy / dist;
 
           const infectOnBody = canNecromancerInfect &&
-            shape.type === 'square' &&
+            shape.type === infectShapeType &&
             playerWeapon.getLivingDroneCount() < (playerWeapon.maxDrones || 22);
 
           if (infectOnBody) {
@@ -751,7 +752,7 @@ export class PhysicsSystem {
         if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
         if (dx * dx + dy * dy < minDist * minDist) {
-          const isNecroInfectHit = canNecromancerInfect && proj.isNecromancerDrone && shape.type === 'square';
+          const isNecroInfectHit = canNecromancerInfect && proj.isNecromancerDrone && shape.type === infectShapeType;
           shape.takeDamage(proj.damage);
 
           if (!(shape.config && shape.config.noBulletDrain)) {
@@ -975,7 +976,8 @@ export class PhysicsSystem {
       const allyBodyDmgStat = ally.stats?.bodyDamage || 0;
       const allyRamShape = CONFIG.PLAYER.baseBodyDamageShapes + (allyBodyDmgStat * CONFIG.PLAYER.bodyDmgPerPointShape);
       const allyRamTank = (CONFIG.PLAYER.baseBodyDamageTanks + (allyBodyDmgStat * CONFIG.PLAYER.bodyDmgPerPointTank)) * (allyCfg.bodyDamageMultiplier || 1.0);
-      const allyCanInfect = Boolean(allyCfg.infectSquares && ally.weaponSys);
+      const allyInfectShapeType = allyCfg.infectShapeType || (allyCfg.infectSquares ? 'square' : null);
+      const allyCanInfect = Boolean(allyInfectShapeType && ally.weaponSys);
 
       if (!ally.isDowned) {
         // 8a. Standing Ally vs Shapes
@@ -993,7 +995,7 @@ export class PhysicsSystem {
             const nx = dx / dist;
             const ny = dy / dist;
 
-            if (allyCanInfect && shape.type === 'square' && ally.weaponSys.getLivingDroneCount() < (ally.weaponSys.maxDrones || 22)) {
+            if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingDroneCount() < (ally.weaponSys.maxDrones || 22)) {
               if (shape.ramDamage > 0) ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
               shape.kill();
               ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle);
@@ -1117,7 +1119,7 @@ export class PhysicsSystem {
           const minDist = proj.radius + shape.radius;
           if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
           if (dx * dx + dy * dy < minDist * minDist) {
-            const isNecroHit = allyCanInfect && proj.isNecromancerDrone && shape.type === 'square';
+            const isNecroHit = allyCanInfect && proj.isNecromancerDrone && shape.type === allyInfectShapeType;
             shape.takeDamage(proj.damage);
             if (!(shape.config && shape.config.noBulletDrain)) {
               proj.takePenetrationDamage(isNecroHit ? 1.0 : shapePenDrain);

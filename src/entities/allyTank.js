@@ -79,8 +79,8 @@ export function inferChassisRole(chassisKey) {
   if (chassisKey === 'autosmasher' || chassisKey === 'revolutioner') return 'autosmasher';
   if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';
-  if (['underseer', 'necromancer', 'maleficitor'].includes(chassisKey)) return 'necromancer';
-  if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'].includes(chassisKey)) return 'drone';
+  if (['underseer', 'necromancer', 'maleficitor', 'infestor'].includes(chassisKey)) return 'necromancer';
+  if (['director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'].includes(chassisKey)) return 'drone';
   if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
   if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
   if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'].includes(chassisKey)) return 'trapper';
@@ -787,7 +787,7 @@ export class AllyTank {
         this.weaponSys.loadChassisConfig(this.adminLockedChassis);
       }
     } else {
-      for (let step = 0; step < 3; step++) {
+      for (let step = 0; step < 4; step++) {
         const nextStep = this.chooseAdaptiveEvolution(unlockedSet, playerChassis, allAllies, waveNumber);
         if (!nextStep || !unlockedSet.has(nextStep)) break;
 
@@ -1432,7 +1432,8 @@ export class AllyTank {
     let bestShape = null;
     let bestShapeScore = -Infinity;
     let bestShapeDist = Infinity;
-    const needsSquares = Boolean(this.weaponSys.infectSquares && this.weaponSys.activeDroneCount < (this.weaponSys.maxDrones || 22));
+    const infectShapeType = this.weaponSys.infectShapeType || (this.weaponSys.infectSquares ? 'square' : null);
+    const needsSquares = Boolean(infectShapeType && this.weaponSys.activeDroneCount < (this.weaponSys.maxDrones || 22));
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
       if (!s || s.dead || s.isDying || s.destroyed) continue;
@@ -1458,7 +1459,7 @@ export class AllyTank {
         sScore = rewardScore * quickKillFactor + finishBonus - slowPenalty - (dMe * 0.28);
       }
 
-      if (needsSquares && s.type === 'square') sScore += 550;
+      if (needsSquares && s.type === infectShapeType) sScore += 550;
       if (s === this.lockedShape) sScore += 55;
       if (sScore > bestShapeScore) {
         bestShapeScore = sScore;

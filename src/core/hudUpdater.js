@@ -960,14 +960,15 @@ export class HUDUpdater {
       if (weaponSys.infectSquares) {
         const maxCount = weaponSys.maxDrones || 22;
         const pct = Math.min(100, (activeCount / Math.max(1, maxCount)) * 100);
+        const isEggSwarm = weaponSys.infectShapeType === 'egg';
         gauges.push({
           kind: 'bar',
           mode: 'necromancer-swarm',
-          title: 'SQUARE SWARM',
+          title: isEggSwarm ? 'EGG SWARM' : 'SQUARE SWARM',
           pctStr: `${pct.toFixed(1)}%`,
           cls: 'gauge-bar-fill ready',
           bg: fillColor,
-          txt: `ACTIVE SQUARES: ${activeCount} / ${maxCount}`,
+          txt: isEggSwarm ? `ACTIVE EGGS: ${activeCount} / ${maxCount}` : `ACTIVE SQUARES: ${activeCount} / ${maxCount}`,
           hideOverheat: true
         });
       } else if (weaponSys.unlimitedDrones) {

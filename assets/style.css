@@ -6885,6 +6885,7 @@ body.theme-light .evo-clade-btn.is-active {
   touch-action: none;
   user-select: none;
   background-color: #1c2026;
+  background-image: radial-gradient(ellipse 68% 62% at 50% 54%, #2c313b 0%, #23272e 52%, #1a1e24 100%);
 }
 
 .evo-tree-viewport.is-dragging {
@@ -6893,6 +6894,17 @@ body.theme-light .evo-clade-btn.is-active {
 
 body.theme-light .evo-tree-viewport {
   background-color: #d6dce5;
+  background-image: radial-gradient(ellipse 68% 62% at 50% 54%, #f1f4f9 0%, #e4e9f1 52%, #d4dbe6 100%);
+}
+
+.evo-tree-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  display: block;
 }
 
 .evo-tree-stage {
@@ -6900,110 +6912,107 @@ body.theme-light .evo-tree-viewport {
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  will-change: transform;
+  z-index: 1;
 }
 
-.evo-tree-poster-bg {
-  position: absolute;
-  inset: -1200px;
-  pointer-events: none;
-  background: radial-gradient(ellipse 68% 62% at 50% 56%, #2c313b 0%, #23272e 48%, #1a1e24 100%);
-}
-
-body.theme-light .evo-tree-poster-bg {
-  background: radial-gradient(ellipse 68% 62% at 50% 56%, #f1f4f9 0%, #e4e9f1 48%, #d4dbe6 100%);
-}
-
-.evo-tree-edges,
 .evo-tree-nodes {
   position: absolute;
   inset: 0;
 }
 
-.evo-tree-edges {
-  pointer-events: none;
-  overflow: visible;
-}
-
-.evo-tier-arc-line {
-  fill: none;
-  stroke: rgba(203, 213, 225, 0.14);
-  stroke-width: 1.8;
-  stroke-dasharray: 6 10;
-}
-
-body.theme-light .evo-tier-arc-line {
-  stroke: rgba(15, 23, 42, 0.13);
-}
+/* Tier Labels */
 
 .evo-tier-arc-tag {
   position: absolute;
   transform: translate(-50%, -50%);
+  padding: 4px 12px;
+  border-radius: 5px;
+  background: rgba(19, 23, 30, 0.88);
+  border: 1.8px solid rgba(148, 163, 184, 0.45);
   font-family: 'Ubuntu', sans-serif;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 900;
-  letter-spacing: 1.4px;
-  color: rgba(203, 213, 225, 0.52);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  letter-spacing: 1.6px;
+  color: #e2e8f0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   white-space: nowrap;
   pointer-events: none;
+  z-index: 3;
 }
 
+.evo-tier-arc-tag.tier-1 { color: #67e8f9; border-color: rgba(34, 211, 238, 0.55); background: rgba(14, 54, 68, 0.90); }
+.evo-tier-arc-tag.tier-2 { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.52); background: rgba(15, 50, 42, 0.90); }
+.evo-tier-arc-tag.tier-3 { color: #93c5fd; border-color: rgba(96, 165, 250, 0.52); background: rgba(22, 40, 74, 0.90); }
+.evo-tier-arc-tag.tier-4 { color: #d8b4fe; border-color: rgba(192, 132, 252, 0.52); background: rgba(45, 27, 74, 0.90); }
+.evo-tier-arc-tag.tier-5 { color: #fde68a; border-color: rgba(251, 191, 36, 0.58); background: rgba(62, 42, 14, 0.90); }
+
 body.theme-light .evo-tier-arc-tag {
-  color: rgba(30, 41, 59, 0.56);
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
+  background: rgba(248, 250, 252, 0.92);
+  color: #1e293b;
+  text-shadow: none;
 }
+
+body.theme-light .evo-tier-arc-tag.tier-1 { color: #0369a1; border-color: rgba(2, 132, 199, 0.55); background: rgba(224, 242, 254, 0.94); }
+body.theme-light .evo-tier-arc-tag.tier-2 { color: #047857; border-color: rgba(5, 150, 105, 0.52); background: rgba(209, 250, 229, 0.94); }
+body.theme-light .evo-tier-arc-tag.tier-3 { color: #1d4ed8; border-color: rgba(37, 99, 235, 0.52); background: rgba(219, 234, 254, 0.94); }
+body.theme-light .evo-tier-arc-tag.tier-4 { color: #6d28d9; border-color: rgba(124, 58, 237, 0.52); background: rgba(243, 232, 255, 0.94); }
+body.theme-light .evo-tier-arc-tag.tier-5 { color: #b45309; border-color: rgba(217, 119, 6, 0.56); background: rgba(254, 243, 199, 0.94); }
 
 .evo-clade-trunk-label {
   position: absolute;
   transform: translate(-50%, -50%);
   font-family: 'Ubuntu', sans-serif;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 900;
-  letter-spacing: 1px;
+  letter-spacing: 1.3px;
   text-transform: uppercase;
   color: var(--evo-clade-color, #94a3b8);
   text-shadow:
-    -1.5px -1.5px 0 #16191f,
-     1.5px -1.5px 0 #16191f,
-    -1.5px  1.5px 0 #16191f,
-     1.5px  1.5px 0 #16191f,
+    -1.8px -1.8px 0 #16191f,
+     1.8px -1.8px 0 #16191f,
+    -1.8px  1.8px 0 #16191f,
+     1.8px  1.8px 0 #16191f,
      0      2px   6px rgba(0, 0, 0, 0.85);
   white-space: nowrap;
   pointer-events: none;
-  transition: opacity 0.18s ease;
 }
 
 body.theme-light .evo-clade-trunk-label {
   text-shadow:
-    -1.5px -1.5px 0 #f8fafc,
-     1.5px -1.5px 0 #f8fafc,
-    -1.5px  1.5px 0 #f8fafc,
-     1.5px  1.5px 0 #f8fafc,
+    -1.8px -1.8px 0 #f8fafc,
+     1.8px -1.8px 0 #f8fafc,
+    -1.8px  1.8px 0 #f8fafc,
+     1.8px  1.8px 0 #f8fafc,
      0      2px   5px rgba(255, 255, 255, 0.85);
 }
 
 /* Poster Taxonomic Key (Bottom-Left) */
 .evo-poster-legend {
   position: absolute;
-  left: 48px;
-  bottom: 48px;
+  left: 72px;
+  bottom: 72px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  padding: 20px 24px;
+  border-radius: 10px;
+  background: rgba(17, 21, 28, 0.72);
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
   pointer-events: none;
   color: #cbd5e1;
   font-family: 'Ubuntu', sans-serif;
 }
 
 body.theme-light .evo-poster-legend {
+  background: rgba(248, 250, 252, 0.82);
+  border-color: rgba(15, 23, 42, 0.16);
   color: #334155;
 }
 
 .evo-poster-legend-title {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 900;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.9px;
   text-transform: uppercase;
   color: #f8fafc;
 }
@@ -7015,53 +7024,54 @@ body.theme-light .evo-poster-legend-title {
 .evo-poster-legend-ranks {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 9px;
 }
 
 .evo-legend-rank {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: 12px;
+  font-size: 16px;
   font-weight: 800;
 }
 
 .evo-legend-dot {
   border-radius: 50%;
-  border: 2.5px solid #94a3b8;
+  border: 2.6px solid #94a3b8;
   background: #1b1e25;
   flex-shrink: 0;
 }
 
-body.theme-light .evo-legend-dot {
-  border-color: #475569;
-  background: #ffffff;
-}
+.evo-legend-dot.r-t1 { width: 20px; height: 20px; background: #134e66; border-color: #22d3ee; }
+.evo-legend-dot.r-t2 { width: 19px; height: 19px; background: #134438; border-color: #34d399; }
+.evo-legend-dot.r-t3 { width: 18px; height: 18px; background: #1c3563; border-color: #60a5fa; }
+.evo-legend-dot.r-t4 { width: 17px; height: 17px; background: #362259; border-color: #c084fc; }
+.evo-legend-dot.r-t5 { width: 20px; height: 20px; background: #4d3411; border-color: #fbbf24; }
 
-.evo-legend-dot.r-t1 { width: 18px; height: 18px; border-color: #00b2e1; }
-.evo-legend-dot.r-t2 { width: 15px; height: 15px; }
-.evo-legend-dot.r-t3 { width: 13px; height: 13px; }
-.evo-legend-dot.r-t4 { width: 11px; height: 11px; }
-.evo-legend-dot.r-t5 { width: 16px; height: 16px; border-color: #fbbf24; }
+body.theme-light .evo-legend-dot.r-t1 { background: #bae6fd; border-color: #0284c7; }
+body.theme-light .evo-legend-dot.r-t2 { background: #a7f3d0; border-color: #059669; }
+body.theme-light .evo-legend-dot.r-t3 { background: #bfdbfe; border-color: #2563eb; }
+body.theme-light .evo-legend-dot.r-t4 { background: #e9d5ff; border-color: #7c3aed; }
+body.theme-light .evo-legend-dot.r-t5 { background: #fde68a; border-color: #d97706; }
 
 .evo-poster-legend-lines {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 4px;
+  gap: 7px;
+  padding-top: 8px;
   border-top: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .evo-legend-line-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
+  gap: 12px;
+  font-size: 15px;
   font-weight: 800;
 }
 
 .evo-legend-line {
-  width: 28px;
+  width: 32px;
   height: 0;
   flex-shrink: 0;
 }
@@ -7074,84 +7084,9 @@ body.theme-light .evo-legend-dot {
   border-top: 2.5px dashed #94a3b8;
 }
 
-/* Cladogram Edges (Color-Coded Branches + Dark Casing) */
-.evo-tree-edge-casing {
-  fill: none;
-  stroke: #13161b;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: opacity 0.16s ease;
-}
-
-body.theme-light .evo-tree-edge-casing {
-  stroke: rgba(255, 255, 255, 0.72);
-}
-
-.evo-tree-edge-casing.tier-2 { stroke-width: 11; }
-.evo-tree-edge-casing.tier-3 { stroke-width: 8.5; }
-.evo-tree-edge-casing.tier-4 { stroke-width: 6.8; }
-.evo-tree-edge-casing.tier-5 { stroke-width: 7.4; }
-
-.evo-tree-edge-casing.highlighted {
-  stroke: #0b0d11;
-}
-
-body.theme-light .evo-tree-edge-casing.highlighted {
-  stroke: rgba(255, 255, 255, 0.96);
-}
-
-.evo-tree-edge-casing.tier-2.highlighted { stroke-width: 14; }
-.evo-tree-edge-casing.tier-3.highlighted { stroke-width: 11.5; }
-.evo-tree-edge-casing.tier-4.highlighted { stroke-width: 9.5; }
-.evo-tree-edge-casing.tier-5.highlighted { stroke-width: 10.5; }
-
-.evo-tree-edge {
-  fill: none;
-  stroke: var(--evo-edge-color, #94a3b8);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: opacity 0.16s ease, stroke 0.16s ease, stroke-width 0.16s ease;
-}
-
-.evo-tree-edge.is-primary {
-  opacity: 0.92;
-}
-
-.evo-tree-edge.is-primary.tier-2 { stroke-width: 6.4; }
-.evo-tree-edge.is-primary.tier-3 { stroke-width: 4.8; }
-.evo-tree-edge.is-primary.tier-4 { stroke-width: 3.4; }
-.evo-tree-edge.is-primary.tier-5 { stroke-width: 3.8; }
-
-.evo-tree-edge.is-secondary {
-  stroke-width: 2.4;
-  stroke-dasharray: 8 6;
-  opacity: 0.44;
-}
-
-body.theme-light .evo-tree-edge.is-secondary {
-  opacity: 0.56;
-}
-
-.evo-tree-edge.highlighted {
-  stroke: var(--evo-edge-bright, #38bdf8);
-  opacity: 1 !important;
-  stroke-dasharray: none !important;
-}
-
-.evo-tree-edge.is-primary.tier-2.highlighted { stroke-width: 8.5; }
-.evo-tree-edge.is-primary.tier-3.highlighted { stroke-width: 6.8; }
-.evo-tree-edge.is-primary.tier-4.highlighted { stroke-width: 5.2; }
-.evo-tree-edge.is-primary.tier-5.highlighted { stroke-width: 5.8; }
-.evo-tree-edge.is-secondary.highlighted { stroke-width: 4.2; }
-
 /* Spotlight Dimming */
 #evo-tree-stage.has-spotlight .evo-tree-node:not(.is-spotlight-active) {
   opacity: 0.18;
-}
-
-#evo-tree-stage.has-spotlight .evo-tree-edge:not(.highlighted),
-#evo-tree-stage.has-spotlight .evo-tree-edge-casing:not(.highlighted) {
-  opacity: 0.12;
 }
 
 #evo-tree-stage.has-spotlight .evo-clade-trunk-label {
@@ -7167,7 +7102,6 @@ body.theme-light .evo-tree-edge.is-secondary {
   align-items: center;
   cursor: pointer;
   z-index: 2;
-  transition: opacity 0.16s ease;
 }
 
 .evo-tree-node.is-spotlight-active {
@@ -7196,13 +7130,8 @@ body.theme-light .evo-tree-edge.is-secondary {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    0 5px 14px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition:
-    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.48);
+  transition: transform 0.14s ease-out;
 }
 
 .evo-tree-node.tier-1 .evo-node-circle {
@@ -7519,10 +7448,7 @@ body.theme-light .evo-from-base {
 
 #evolution-tree-modal.ingame-translucent .evo-tree-viewport {
   background-color: rgba(18, 22, 29, 0.44);
-}
-
-#evolution-tree-modal.ingame-translucent .evo-tree-poster-bg {
-  background: radial-gradient(ellipse 68% 62% at 50% 56%, rgba(34, 40, 50, 0.62) 0%, rgba(22, 26, 33, 0.56) 100%);
+  background-image: radial-gradient(ellipse 68% 62% at 50% 54%, rgba(34, 40, 50, 0.62) 0%, rgba(22, 26, 33, 0.56) 100%);
 }
 
 #evolution-tree-modal.ingame-translucent .shop-preview-backdrop {
@@ -7543,10 +7469,7 @@ body.theme-light #evolution-tree-modal.ingame-translucent .falo-shop-header {
 
 body.theme-light #evolution-tree-modal.ingame-translucent .evo-tree-viewport {
   background-color: rgba(226, 232, 240, 0.4);
-}
-
-body.theme-light #evolution-tree-modal.ingame-translucent .evo-tree-poster-bg {
-  background: radial-gradient(ellipse 68% 62% at 50% 56%, rgba(241, 244, 249, 0.62) 0%, rgba(220, 226, 236, 0.56) 100%);
+  background-image: radial-gradient(ellipse 68% 62% at 50% 54%, rgba(241, 244, 249, 0.62) 0%, rgba(220, 226, 236, 0.56) 100%);
 }
 
 body.theme-light #evolution-tree-modal.ingame-translucent .shop-preview-backdrop {
@@ -9743,8 +9666,6 @@ body.theme-light .downed-status-banner.is-reviving .downed-status-text {
   .evo-node-circle,
   .evo-node-label,
   .evo-tree-node,
-  .evo-tree-edge,
-  .evo-tree-edge-casing,
   .evo-clade-trunk-label,
   .evo-clade-btn,
   .toast-banner,

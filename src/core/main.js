@@ -775,6 +775,7 @@ function setupInputs() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (typeof e.key !== 'string') return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
       return;
     }
@@ -860,6 +861,7 @@ function setupInputs() {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (typeof e.key !== 'string') return;
     input.keys[e.key.toLowerCase()] = false;
   });
 

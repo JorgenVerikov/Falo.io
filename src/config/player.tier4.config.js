@@ -6556,6 +6556,79 @@ export const TIER4_CHASSIS_CONFIG = {
     ]
   },
 
+  infestor: {
+    name: 'Infestor',
+    desc: 'Underseer evolution with a circular body and four Battleship-style flared side spawners; converts neutral Eggs into Egg Drones and slowly produces them passively (max Egg Drone capacity scales from 30 to 60 with Reload).',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['underseer'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    infectSquares: true,
+    infectShapeType: 'egg',
+    clearDronesOnUpgrade: true,
+    sequentialDroneSpawn: true,
+    passiveDroneRespawn: true,
+    starterDroneCap: 6,
+    maxDronesByReloadPoint: [30, 35, 40, 44, 48, 52, 56, 60],
+    dronesPerReloadPoint: 4,
+    maxDrones: 30,
+    droneProfile: {
+      shape: 'circle',
+      sides: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      damage: 0.95,
+      penetration: 0.85,
+      bulletSpeed: 0.92,
+      radius: 7.5,
+      strokeWidth: 2.5
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage',
+      reloadSpeed: 'Max Drone Count'
+    },
+    turrets: [
+      { angleOffset: 90, yOffset: -11 },
+      { angleOffset: -90, yOffset: -11 },
+      { angleOffset: 90, yOffset: 11 },
+      { angleOffset: -90, yOffset: 11 }
+    ].map(({ angleOffset, yOffset }) =>
+      createBarrelTurret(
+        {
+          width: 14,
+          length: 37,
+          frontWidth: 22,
+          angleOffset,
+          xOffset: 0,
+          yOffset,
+          shootsBullet: false,
+          playsRecoil: false
+        },
+
+        {
+          damage: 0.95,
+          penetration: 0.85,
+          bulletSpeed: 0.92,
+          bulletSize: 0.85,
+          reload: 1.45,
+          spread: 0,
+          recoil: 0,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        }
+      )
+    )
+  },
+
   manager: {
     name: 'Manager',
     desc: 'Director evolution with a slightly longer front spawner, faster reload, Overlord-range vision, and up to 8 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning (requires staying Director until Level 45).',
@@ -7325,7 +7398,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Circular chassis with a grooved front spawner deploying up to 6 armed Minions.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['director', 'overseer'],
+    upgradesFrom: ['spawner'],
     shopCost: 1500,
     cameraZoom: 0.76,
     sides: 0,
@@ -7433,7 +7506,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['overseer'],
+    upgradesFrom: ['spawner'],
     shopCost: 1500,
     cameraZoom: 0.76,
     sides: 0,
@@ -7580,7 +7653,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['trapper', 'gunner'],
+    upgradesFrom: ['trapguard', 'gunner'],
     shopCost: 1500,
     cameraZoom: 0.78,
     sides: 0,
@@ -8224,7 +8297,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Gunner armed with an uncontrolled, free-rotating top Auto Turret featuring extended FOV and high-penetration rounds.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['auto3', 'gunner'],
+    upgradesFrom: ['gunner'],
     shopCost: 1500,
     cameraZoom: 0.78,
     sides: 0,
@@ -8433,7 +8506,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Four equidistant twin-barreled Auto Turrets that spin slowly while targeting enemies and shapes ahead of each mount; press R for Override or E for cursor focus.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['gunner', 'auto3'],
+    upgradesFrom: ['auto3'],
     shopCost: 1500,
     cameraZoom: 0.82,
     sides: 0,
@@ -10522,7 +10595,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Deployer launcher firing slower spinning missiles with dual side cannons that create a bullet vortex; hold right-click to reverse spin.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['destroyer'],
+    upgradesFrom: ['launcher'],
     shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,

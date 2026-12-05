@@ -3,7 +3,7 @@ import { WEAPON_TYPE } from '../config/weapons.config.js';
 
 export { WEAPON_TYPE };
 
-function scoreWeaponShapeTarget(shape, dist, estDps = 25, prioritizeSquares = false) {
+function scoreWeaponShapeTarget(shape, dist, estDps = 25, prioritizeShapeType = false) {
   const xp = shape.xp || 1;
   const hp = Math.max(1, shape.hp || 1);
   const maxHp = Math.max(hp, shape.maxHp || hp);
@@ -19,7 +19,10 @@ function scoreWeaponShapeTarget(shape, dist, estDps = 25, prioritizeSquares = fa
     const slowPenalty = (ttk > 4.2) ? ((ttk - 4.2) * 55) : (ttk * 14);
     score = reward * quickKillFactor + finishBonus - slowPenalty - dist * 0.30;
   }
-  if (prioritizeSquares && shape.type === 'square') {
+  const priorityType = typeof prioritizeShapeType === 'string'
+    ? prioritizeShapeType
+    : (prioritizeShapeType ? 'square' : null);
+  if (priorityType && shape.type === priorityType) {
     score += 650;
   }
   return score;
@@ -1980,7 +1983,8 @@ export class WeaponSystem {
     this.isFactoryClass = Boolean(chassis.isFactoryClass);
     this.unlimitedDrones = Boolean(chassis.unlimitedDrones);
     this.manualDroneSpawn = Boolean(chassis.manualDroneSpawn);
-    this.infectSquares = Boolean(chassis.infectSquares);
+    this.infectSquares = Boolean(chassis.infectSquares || chassis.infectShapeType);
+    this.infectShapeType = chassis.infectShapeType || (chassis.infectSquares ? 'square' : null);
     this.sequentialDroneSpawn = Boolean(chassis.sequentialDroneSpawn);
     this.passiveDroneRespawn = Boolean(chassis.passiveDroneRespawn);
     this.alwaysAutoSpin = Boolean(chassis.alwaysAutoSpin);
@@ -2899,9 +2903,11 @@ export class WeaponSystem {
             }
             state.recoilOffset = 8;
             const barrelAngle = player.angle + (turret.angleOffset || 0);
+            const perpAngle = barrelAngle + Math.PI / 2;
             const barrelTipLen = (turret.length || 34) * sizeScale;
-            const spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen;
-            const spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen;
+            const yOff = (turret.yOffset || 0) * sizeScale;
+            const spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * yOff;
+            const spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * yOff;
             const ejectSpd = (this.necromancerStats?.speed || 121.6) * 0.9;
             if (this.spawnNecromancerDrone(player, spawnX, spawnY, barrelAngle, ejectSpd, 0.16)) {
               this.summonedDroneThisFrame = true;
@@ -3020,7 +3026,9 @@ export class WeaponSystem {
               }
             }
             if (!targetEntity) {
-              const prioritizeSquares = this.infectSquares && livingDrones.length < (this.maxDrones || 22);
+              const prioritizeSquares = (this.infectSquares && livingDrones.length < (this.maxDrones || 22))
+                ? (this.infectShapeType || 'square')
+                : false;
               const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
               let groupCount = 0;
               for (let k = 0; k < livingDrones.length; k++) {

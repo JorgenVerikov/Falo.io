@@ -2879,8 +2879,118 @@ export const TIER3_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  spawner: {
+    name: 'Spawner',
+    desc: 'Director evolution replacing its Drone Spawner with a grooved Minion Spawner that deploys up to 4 Basic-like Minions at roughly half the Director spawn rate.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['director'],
+    shopCost: 1000,
+    cameraZoom: 0.79,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.96,
+    isDroneClass: true,
+    isFactoryClass: true,
+    maxDrones: 4,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    droneProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      sizeMultiplier: 0.96,
+      speedMultiplier: 0.98,
+      turret: {
+        sizeMultiplier: 0.96,
+        widthScale: 0.72,
+        frontWidthScale: 0.72,
+        lengthScale: 1.85,
+        angleOffset: 0,
+        turnSpeed: 10.5
+      }
+    },
+    minionBulletProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      spinSpeed: 0,
+      damage: 0.34,
+      penetration: 0.34,
+      bulletSpeed: 0.78,
+      fireRateTicks: 80,
+      radius: 4.6,
+      lifetime: 1.30
+    },
+    turrets: [
+      // Recessed middle neck (Minion Spawner)
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 40,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          bulletRadius: 9.5
+        },
+
+        {
+          damage: 0.55,
+          penetration: 3.0,
+          bulletSpeed: 0.54,
+          bulletSize: 1.0,
+          reload: 5.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 4
+        }
+      ),
+      // Wide base collar emerging from chassis circle
+      createBarrelTurret(
+        {
+          width: 35,
+          length: 28,
+          frontWidth: 35,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          layer: -1
+        }
+      ),
+      // Outer wide muzzle collar at the tip
+      createBarrelTurret(
+        {
+          width: 35,
+          length: 7.5,
+          frontWidth: 35,
+          angleOffset: 0,
+          xOffset: 33,
+          yOffset: 0,
+          shootsBullet: false,
+          layer: -1
+        }
+      )
+    ]
   }
 };
+
 
 
 

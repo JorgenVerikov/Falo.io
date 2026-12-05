@@ -1,10 +1,10 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
-const WORLD_WIDTH = 2940;
-const WORLD_HEIGHT = 2960;
-const ROOT_X = 1530;
-const ROOT_Y = 1480;
+const WORLD_WIDTH = 4880;
+const WORLD_HEIGHT = 4880;
+const ROOT_X = 2440;
+const ROOT_Y = 2440;
 
 const TIER_NODE_RADIUS = {
   1: 52,
@@ -13,6 +13,14 @@ const TIER_NODE_RADIUS = {
   4: 33,
   5: 42
 };
+
+const TIER_ZONES = [
+  { tier: 1, innerR: 0, outerR: 220, label: 'TIER 1 · LVL 1', tagAngles: [90] },
+  { tier: 2, innerR: 220, outerR: 520, label: 'TIER 2 · LVL 15', tagAngles: [163.5, -18.5] },
+  { tier: 3, innerR: 520, outerR: 1040, label: 'TIER 3 · LVL 30', tagAngles: [-18.5, 163.5] },
+  { tier: 4, innerR: 1040, outerR: 1860, label: 'TIER 4 · LVL 45', tagAngles: [-147.5, 21.5] },
+  { tier: 5, innerR: 1860, outerR: 2260, label: 'TIER 5 · LVL 60', tagAngles: [-147.5, 21.5, 163.5] }
+];
 
 const CLADES = {
   origin: { key: 'origin', label: 'Origin & Specials', short: 'Specials', color: '#00b2e1', bright: '#38bdf8' },
@@ -27,176 +35,178 @@ const CLADES = {
   sniper: { key: 'sniper', label: 'Sniper', short: 'Sniper', color: '#3b82f6', bright: '#60a5fa' }
 };
 
-// [key, clade, primaryParent, angleDeg, radiusFromRoot] — full 360-degree radial cladogram
+// [key, clade, primaryParent, angleDeg, radiusFromRoot] — expanded 360-degree radial cladogram
 const RADIAL_SLOTS = [
   ['basic', 'origin', null, -90, 0],
 
-  // Smasher wing (-198 .. -166)
-  ['smasher', 'smasher', 'basic', -184, 670],
-  ['landmine', 'smasher', 'smasher', -195, 1020],
-  ['autosmasher', 'smasher', 'smasher', -188, 1205],
-  ['spike', 'smasher', 'smasher', -180, 1020],
-  ['pion', 'smasher', 'smasher', -172, 1205],
-  ['revolutioner', 'smasher', 'pion', -172, 1390],
+  // 1. Smasher wing (-194 .. -180)
+  ['smasher', 'smasher', 'basic', -187, 760],
+  ['landmine', 'smasher', 'smasher', -194, 1340],
+  ['autosmasher', 'smasher', 'smasher', -189.5, 1660],
+  ['spike', 'smasher', 'smasher', -184.5, 1340],
+  ['pion', 'smasher', 'smasher', -180, 1660],
+  ['revolutioner', 'smasher', 'pion', -180, 2050],
 
-  // Specials wing (-165 .. -152)
-  ['healer', 'origin', 'basic', -165, 650],
-  ['autotank', 'origin', 'basic', -157, 745],
-  ['tesla', 'origin', 'basic', -160, 1060],
+  // 2. Specials wing (-175 .. -165)
+  ['healer', 'origin', 'basic', -173, 760],
+  ['autotank', 'origin', 'basic', -166, 1360],
+  ['tesla', 'origin', 'basic', -170, 2050],
 
-  // Desmos (-149 .. -141)
-  ['desmos', 'desmos', 'basic', -144, 345],
-  ['helix', 'desmos', 'desmos', -145, 680],
-  ['triplex', 'desmos', 'helix', -149, 1025],
-  ['quadruplex', 'desmos', 'helix', -141, 1195],
+  // 3. Desmos (-160 .. -150)
+  ['desmos', 'desmos', 'basic', -155, 370],
+  ['helix', 'desmos', 'desmos', -155, 760],
+  ['triplex', 'desmos', 'helix', -159.5, 1340],
+  ['quadruplex', 'desmos', 'helix', -150.5, 1620],
 
-  // Twin (-136 .. -76)
-  ['twin', 'twin', 'basic', -112, 345],
-  ['tripleshot', 'twin', 'twin', -127, 675],
-  ['benthybrid', 'twin', 'tripleshot', -136, 1205],
-  ['triplet', 'twin', 'tripleshot', -131, 1020],
-  ['pentashot', 'twin', 'tripleshot', -125, 1205],
-  ['spreadshot', 'twin', 'tripleshot', -119, 1020],
-  ['bentdouble', 'twin', 'tripleshot', -113, 1205],
-  ['twinflank', 'twin', 'twin', -106, 745],
-  ['hewndouble', 'twin', 'twinflank', -107, 1020],
-  ['tripletwin', 'twin', 'twinflank', -101, 1205],
-  ['autotwinflank', 'twin', 'twinflank', -95, 1020],
-  ['hexatank', 'twin', 'twin', -86, 675],
-  ['octotank', 'twin', 'hexatank', -89, 1205],
-  ['auto5', 'twin', 'hexatank', -83, 1020],
-  ['cyclone', 'twin', 'hexatank', -77, 1205],
+  // 4. Twin (-145 .. -111)
+  ['twin', 'twin', 'basic', -128, 370],
+  ['tripleshot', 'twin', 'twin', -140, 725],
+  ['benthybrid', 'twin', 'tripleshot', -145, 1700],
+  ['triplet', 'twin', 'tripleshot', -141.5, 1230],
+  ['pentashot', 'twin', 'tripleshot', -138, 1485],
+  ['spreadshot', 'twin', 'tripleshot', -134.5, 1230],
+  ['bentdouble', 'twin', 'tripleshot', -131, 1700],
+  ['twinflank', 'twin', 'twin', -127, 865],
+  ['hewndouble', 'twin', 'twinflank', -127.5, 1485],
+  ['tripletwin', 'twin', 'twinflank', -124, 1230],
+  ['autotwinflank', 'twin', 'twinflank', -120.5, 1700],
+  ['hexatank', 'twin', 'twin', -114, 725],
+  ['octotank', 'twin', 'hexatank', -117, 1485],
+  ['auto5', 'twin', 'hexatank', -114, 1230],
+  ['cyclone', 'twin', 'hexatank', -111, 1700],
 
-  // Flank Guard (-73 .. -44)
-  ['flank', 'flank', 'basic', -60, 345],
-  ['auto3', 'flank', 'flank', -73, 725],
-  ['mega3', 'flank', 'auto3', -76.5, 1020],
-  ['triangle', 'flank', 'flank', -60, 670],
-  ['booster', 'flank', 'triangle', -70.5, 1020],
-  ['vulture', 'flank', 'triangle', -68.5, 1205],
-  ['autotriangle', 'flank', 'triangle', -65.5, 1020],
-  ['surfer', 'flank', 'triangle', -63.5, 1205],
-  ['phoenix', 'flank', 'triangle', -60.5, 1020],
-  ['fighter', 'flank', 'triangle', -58.5, 1205],
-  ['eagle', 'flank', 'triangle', -55.5, 1020],
-  ['trapguard', 'flank', 'flank', -48, 725],
-  ['bomber', 'flank', 'trapguard', -53.5, 1205],
-  ['bushwhacker', 'flank', 'trapguard', -49, 1205],
-  ['bulwark', 'flank', 'trapguard', -44.5, 1205],
+  // 5. Flank Guard (-107 .. -67)
+  ['flank', 'flank', 'basic', -88, 370],
+  ['auto3', 'flank', 'flank', -104, 845],
+  ['mega3', 'flank', 'auto3', -106.5, 1340],
+  ['auto4', 'flank', 'auto3', -103.5, 1680],
+  ['triangle', 'flank', 'flank', -88, 720],
+  ['booster', 'flank', 'triangle', -100, 1485],
+  ['vulture', 'flank', 'triangle', -97, 1230],
+  ['autotriangle', 'flank', 'triangle', -94, 1700],
+  ['surfer', 'flank', 'triangle', -90.5, 1485],
+  ['phoenix', 'flank', 'triangle', -87, 1230],
+  ['fighter', 'flank', 'triangle', -83.5, 1700],
+  ['eagle', 'flank', 'triangle', -80, 1485],
+  ['trapguard', 'flank', 'flank', -74, 845],
+  ['bomber', 'flank', 'trapguard', -76.5, 1230],
+  ['bushwhacker', 'flank', 'trapguard', -73, 1485],
+  ['bulwark', 'flank', 'trapguard', -69.5, 1700],
+  ['gunnertrapper', 'trapper', 'trapguard', -67, 1420],
 
-  // Director (-50.4 .. -4.2)
-  ['director', 'director', 'basic', -28, 345],
-  ['cruiser', 'director', 'director', -41.5, 670],
-  ['underseer', 'director', 'director', -35.5, 705],
-  ['overseer', 'director', 'director', -12.5, 745],
-  ['battleship', 'director', 'cruiser', -50.4, 1020],
-  ['carrier', 'director', 'cruiser', -45.2, 1020],
-  ['autocruiser', 'director', 'cruiser', -40.0, 1205],
-  ['commander', 'director', 'cruiser', -37.6, 1020],
-  ['necromancer', 'director', 'underseer', -32.4, 1020],
-  ['maleficitor', 'director', 'underseer', -27.2, 1020],
-  ['manager', 'director', 'director', -30.0, 1205],
-  ['overclock', 'director', 'director', -24.0, 1205],
-  ['overlord', 'director', 'overseer', -19.8, 1020],
-  ['autooverseer', 'director', 'overseer', -19.2, 1205],
-  ['overdrive', 'director', 'overseer', -14.6, 1020],
-  ['banshee', 'director', 'overseer', -11.8, 1205],
-  ['factory', 'director', 'overseer', -9.4, 1020],
-  ['autofactory', 'director', 'overseer', -4.5, 1205],
-  ['overtrapper', 'director', 'overseer', -4.2, 1020],
+  // 6. Director (-65 .. -21)
+  ['director', 'director', 'basic', -43, 370],
+  ['cruiser', 'director', 'director', -59, 720],
+  ['underseer', 'director', 'director', -48, 865],
+  ['spawner', 'director', 'director', -37, 720],
+  ['overseer', 'director', 'director', -26, 865],
+  ['battleship', 'director', 'cruiser', -64.5, 1230],
+  ['carrier', 'director', 'cruiser', -61.5, 1700],
+  ['autocruiser', 'director', 'cruiser', -58, 1485],
+  ['commander', 'director', 'cruiser', -55, 1230],
+  ['necromancer', 'director', 'underseer', -52, 1700],
+  ['maleficitor', 'director', 'underseer', -48, 1510],
+  ['infestor', 'director', 'underseer', -49.5, 1270],
+  ['manager', 'director', 'director', -43.5, 1230],
+  ['overclock', 'director', 'director', -41.5, 1700],
+  ['factory', 'director', 'spawner', -38, 1230],
+  ['autofactory', 'director', 'spawner', -35, 1485],
+  ['overlord', 'director', 'overseer', -32.5, 1700],
+  ['autooverseer', 'director', 'overseer', -29.5, 1230],
+  ['overdrive', 'director', 'overseer', -26.5, 1485],
+  ['banshee', 'director', 'overseer', -23.5, 1700],
+  ['overtrapper', 'director', 'overseer', -20.5, 1230],
 
-  // Trapper (0 .. +29)
-  ['trapper', 'trapper', 'basic', 13, 345],
-  ['tritrapper', 'trapper', 'trapper', 6, 670],
-  ['hexatrapper', 'trapper', 'tritrapper', 1, 1020],
-  ['fortress', 'trapper', 'tritrapper', 2.5, 1205],
-  ['autotrapper', 'trapper', 'trapper', 9, 1205],
-  ['megatrapper', 'trapper', 'trapper', 11.5, 1020],
-  ['septatrapper', 'trapper', 'tritrapper', 14.5, 1205],
-  ['autobuilder', 'trapper', 'builder', 16, 1020],
-  ['architect', 'trapper', 'builder', 18.6, 1205],
-  ['gunnertrapper', 'trapper', 'trapper', 22.7, 1205],
-  ['builder', 'trapper', 'trapper', 22, 735],
-  ['constructor', 'trapper', 'builder', 20.2, 1020],
-  ['boomer', 'trapper', 'builder', 24.3, 1020],
-  ['assembler', 'trapper', 'builder', 26.8, 1205],
-  ['engineer', 'trapper', 'builder', 31.0, 1205],
+  // 7. Trapper (-16 .. +19)
+  ['trapper', 'trapper', 'basic', 1.5, 370],
+  ['tritrapper', 'trapper', 'trapper', -7, 725],
+  ['builder', 'trapper', 'trapper', 10, 860],
+  ['hexatrapper', 'trapper', 'tritrapper', -16, 1485],
+  ['fortress', 'trapper', 'tritrapper', -12.5, 1700],
+  ['autotrapper', 'trapper', 'trapper', -9.5, 1230],
+  ['megatrapper', 'trapper', 'trapper', -4.5, 1485],
+  ['septatrapper', 'trapper', 'tritrapper', -1, 1700],
+  ['autobuilder', 'trapper', 'builder', 3, 1230],
+  ['architect', 'trapper', 'builder', 6.5, 1520],
+  ['constructor', 'trapper', 'builder', 9.5, 1230],
+  ['boomer', 'trapper', 'builder', 13, 1520],
+  ['assembler', 'trapper', 'builder', 16, 1700],
+  ['engineer', 'trapper', 'builder', 19, 1230],
 
-  // Pounder (+30 .. +80)
-  ['pounder', 'pounder', 'basic', 58, 345],
-  ['launcher', 'pounder', 'pounder', 39, 670],
-  ['fieldgun', 'pounder', 'launcher', 30.5, 1020],
-  ['beehive', 'pounder', 'launcher', 35.5, 1205],
-  ['twister', 'pounder', 'launcher', 39.0, 1020],
-  ['rocketeer', 'pounder', 'launcher', 43.0, 1205],
-  ['glider', 'pounder', 'launcher', 46.5, 1020],
-  ['firework', 'pounder', 'launcher', 50.5, 1205],
-  ['destroyer', 'pounder', 'pounder', 60, 745],
-  ['hybrid', 'pounder', 'destroyer', 54.5, 1020],
-  ['conqueror', 'pounder', 'destroyer', 58.0, 1205],
-  ['skimmer', 'pounder', 'destroyer', 62.5, 1020],
-  ['annihilator', 'pounder', 'destroyer', 66.0, 1205],
-  ['gustav', 'pounder', 'annihilator', 66.0, 1390],
-  ['shotgun', 'pounder', 'pounder', 75, 670],
-  ['pelletshot', 'pounder', 'shotgun', 73.0, 1020],
-  ['dualbarrel', 'pounder', 'shotgun', 78.5, 1205],
+  // 8. Pounder (+24 .. +60)
+  ['pounder', 'pounder', 'basic', 41.5, 370],
+  ['launcher', 'pounder', 'pounder', 30, 725],
+  ['destroyer', 'pounder', 'pounder', 46, 860],
+  ['shotgun', 'pounder', 'pounder', 56.5, 725],
+  ['fieldgun', 'pounder', 'launcher', 23.5, 1485],
+  ['beehive', 'pounder', 'launcher', 26.5, 1700],
+  ['twister', 'pounder', 'launcher', 29.5, 1230],
+  ['rocketeer', 'pounder', 'launcher', 33, 1485],
+  ['glider', 'pounder', 'launcher', 36, 1700],
+  ['firework', 'pounder', 'launcher', 39, 1230],
+  ['skimmer', 'pounder', 'launcher', 41.5, 1680],
+  ['hybrid', 'pounder', 'destroyer', 45, 1450],
+  ['conqueror', 'pounder', 'destroyer', 48.5, 1230],
+  ['annihilator', 'pounder', 'destroyer', 52, 1500],
+  ['gustav', 'pounder', 'annihilator', 52, 2050],
+  ['pelletshot', 'pounder', 'shotgun', 56, 1230],
+  ['dualbarrel', 'pounder', 'shotgun', 59.5, 1700],
 
-  // Machine Gun & Gunner (+83 .. +115)
-  ['machinegun', 'machinegun', 'basic', 102, 345],
-  ['artillery', 'machinegun', 'machinegun', 89, 725],
-  ['ordnance', 'machinegun', 'artillery', 83, 1020],
-  ['mortar', 'machinegun', 'artillery', 86.5, 1205],
-  ['beekeeper', 'machinegun', 'artillery', 91, 1205],
-  ['sprayer', 'machinegun', 'machinegun', 99, 670],
-  ['redistributor', 'machinegun', 'sprayer', 92, 1020],
-  ['atomizer', 'machinegun', 'sprayer', 96.5, 1205],
-  ['focal', 'machinegun', 'sprayer', 100.5, 1020],
-  ['gunner', 'machinegun', 'machinegun', 111, 745],
-  ['overgunner', 'machinegun', 'gunner', 102, 1205],
-  ['auto4', 'machinegun', 'gunner', 106.5, 1020],
-  ['autogunner', 'machinegun', 'gunner', 108.5, 1205],
-  ['machinegunner', 'machinegun', 'gunner', 113.2, 1205],
-  ['nailgun', 'machinegun', 'gunner', 114.8, 1020],
+  // 9. Machine Gun & Gunner (+64 .. +96)
+  ['machinegun', 'machinegun', 'basic', 80, 370],
+  ['artillery', 'machinegun', 'machinegun', 69, 855],
+  ['sprayer', 'machinegun', 'machinegun', 80, 720],
+  ['gunner', 'machinegun', 'machinegun', 91, 855],
+  ['ordnance', 'machinegun', 'artillery', 64, 1230],
+  ['mortar', 'machinegun', 'artillery', 67, 1700],
+  ['beekeeper', 'machinegun', 'artillery', 70.5, 1485],
+  ['redistributor', 'machinegun', 'sprayer', 73.5, 1230],
+  ['atomizer', 'machinegun', 'sprayer', 77, 1700],
+  ['focal', 'machinegun', 'sprayer', 80, 1485],
+  ['overgunner', 'machinegun', 'gunner', 83.5, 1230],
+  ['autogunner', 'machinegun', 'gunner', 87.5, 1520],
+  ['machinegunner', 'machinegun', 'gunner', 91.5, 1230],
+  ['nailgun', 'machinegun', 'gunner', 95.5, 1680],
 
-  // Sniper (+121 .. +162)
-  ['sniper', 'sniper', 'basic', 139, 345],
-  ['minigun', 'sniper', 'sniper', 124, 675],
-  ['barricade', 'sniper', 'minigun', 118, 1205],
-  ['cropduster', 'sniper', 'minigun', 121, 1020],
-  ['streamliner', 'sniper', 'minigun', 124, 1205],
-  ['hunter', 'sniper', 'sniper', 134, 750],
-  ['predator', 'sniper', 'hunter', 126, 1020],
-  ['xhunter', 'sniper', 'hunter', 130, 1205],
-  ['poacher', 'sniper', 'hunter', 134, 1205],
-  ['nimrod', 'sniper', 'hunter', 135, 1020],
-  ['dual', 'sniper', 'hunter', 138, 1205],
-  ['assassin', 'sniper', 'sniper', 143, 675],
-  ['falcon', 'sniper', 'assassin', 139.5, 1020],
-  ['ranger', 'sniper', 'assassin', 142, 1205],
-  ['single', 'sniper', 'assassin', 147, 1205],
-  ['autoassassin', 'sniper', 'assassin', 151.5, 1205],
-  ['stalker', 'sniper', 'assassin', 144.5, 1020],
-  ['rifle', 'sniper', 'sniper', 151, 775],
-  ['armsman', 'sniper', 'rifle', 150.5, 1020],
-  ['musket', 'sniper', 'rifle', 156, 1205],
-  ['crossbow', 'sniper', 'rifle', 160, 1205],
-  ['marksman', 'sniper', 'sniper', 162, 690],
-  ['fork', 'sniper', 'marksman', 155.3, 1020],
-  ['deadeye', 'sniper', 'marksman', 160, 1020],
-  ['revolver', 'sniper', 'marksman', 163.5, 1205]
+  // 10. Sniper (+101 .. +161)
+  ['sniper', 'sniper', 'basic', 131, 370],
+  ['minigun', 'sniper', 'sniper', 107, 720],
+  ['hunter', 'sniper', 'sniper', 119, 865],
+  ['assassin', 'sniper', 'sniper', 132, 720],
+  ['rifle', 'sniper', 'sniper', 145, 865],
+  ['marksman', 'sniper', 'sniper', 156, 720],
+  ['barricade', 'sniper', 'minigun', 101.5, 1230],
+  ['cropduster', 'sniper', 'minigun', 105, 1485],
+  ['streamliner', 'sniper', 'minigun', 108.5, 1700],
+  ['predator', 'sniper', 'hunter', 112, 1230],
+  ['xhunter', 'sniper', 'hunter', 115, 1485],
+  ['poacher', 'sniper', 'hunter', 118, 1700],
+  ['nimrod', 'sniper', 'hunter', 121.5, 1230],
+  ['dual', 'sniper', 'hunter', 124.5, 1485],
+  ['falcon', 'sniper', 'assassin', 128, 1700],
+  ['ranger', 'sniper', 'assassin', 131.5, 1230],
+  ['single', 'sniper', 'assassin', 134.5, 1485],
+  ['autoassassin', 'sniper', 'assassin', 137.5, 1700],
+  ['stalker', 'sniper', 'assassin', 141, 1230],
+  ['armsman', 'sniper', 'rifle', 144.5, 1485],
+  ['musket', 'sniper', 'rifle', 148, 1700],
+  ['crossbow', 'sniper', 'rifle', 151.5, 1230],
+  ['fork', 'sniper', 'marksman', 155, 1485],
+  ['deadeye', 'sniper', 'marksman', 158, 1700],
+  ['revolver', 'sniper', 'marksman', 161, 1230]
 ];
 
 const CLADE_TRUNK_LABELS = [
-  { clade: 'smasher', text: 'Smasher', angleDeg: -183, radius: 500 },
-  { clade: 'origin', text: 'Specials', angleDeg: -162, radius: 500 },
-  { clade: 'desmos', text: 'Desmos', angleDeg: -144, radius: 500 },
-  { clade: 'twin', text: 'Twin', angleDeg: -110, radius: 500 },
-  { clade: 'flank', text: 'Flank', angleDeg: -60, radius: 500 },
-  { clade: 'director', text: 'Director', angleDeg: -28, radius: 500 },
-  { clade: 'trapper', text: 'Trapper', angleDeg: 13, radius: 500 },
-  { clade: 'pounder', text: 'Pounder', angleDeg: 56, radius: 500 },
-  { clade: 'machinegun', text: 'Machine Gun', angleDeg: 102, radius: 500 },
-  { clade: 'sniper', text: 'Sniper', angleDeg: 139, radius: 500 }
+  { clade: 'smasher', text: 'Smasher', angleDeg: -187, radius: 565 },
+  { clade: 'origin', text: 'Specials', angleDeg: -170, radius: 565 },
+  { clade: 'desmos', text: 'Desmos', angleDeg: -155, radius: 565 },
+  { clade: 'twin', text: 'Twin', angleDeg: -128, radius: 565 },
+  { clade: 'flank', text: 'Flank', angleDeg: -88, radius: 565 },
+  { clade: 'director', text: 'Director', angleDeg: -43, radius: 565 },
+  { clade: 'trapper', text: 'Trapper', angleDeg: 1.5, radius: 565 },
+  { clade: 'pounder', text: 'Pounder', angleDeg: 41.5, radius: 565 },
+  { clade: 'machinegun', text: 'Machine Gun', angleDeg: 80, radius: 565 },
+  { clade: 'sniper', text: 'Sniper', angleDeg: 131, radius: 565 }
 ];
 
 function getDisplayTier(chassis) {
@@ -245,7 +255,7 @@ function buildTreeLayout() {
     const cfg = CONFIG.CHASSIS[key];
     const tier = getDisplayTier(cfg);
     const angleDeg = 35 + extraIdx * 7;
-    const radius = tier >= 5 ? 1360 : tier === 4 ? 1120 : tier === 3 ? 740 : 420;
+    const radius = tier >= 5 ? 2050 : tier === 4 ? 1485 : tier === 3 ? 780 : 370;
     const rad = (angleDeg * Math.PI) / 180;
     positions[key] = {
       x: ROOT_X + Math.cos(rad) * radius,
@@ -343,17 +353,6 @@ function createRadialBranchPath(fromPos, toPos, isPrimary) {
   return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
-function createArcPath(cx, cy, r, startDeg, endDeg) {
-  const sRad = (startDeg * Math.PI) / 180;
-  const eRad = (endDeg * Math.PI) / 180;
-  const x1 = cx + Math.cos(sRad) * r;
-  const y1 = cy + Math.sin(sRad) * r;
-  const x2 = cx + Math.cos(eRad) * r;
-  const y2 = cy + Math.sin(eRad) * r;
-  const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-}
-
 export class EvolutionTreeController {
   constructor(uiMgr) {
     this.ui = uiMgr;
@@ -362,8 +361,9 @@ export class EvolutionTreeController {
     this.headerLeft = this.modal?.querySelector('.falo-shop-header-left') || null;
     this.headerRight = this.modal?.querySelector('.falo-shop-header-right') || null;
     this.viewport = document.getElementById('evo-tree-viewport');
+    this.treeCanvas = document.getElementById('evo-tree-canvas');
+    this.treeCtx = this.treeCanvas ? this.treeCanvas.getContext('2d') : null;
     this.stage = document.getElementById('evo-tree-stage');
-    this.edgesSvg = document.getElementById('evo-tree-edges');
     this.nodesLayer = document.getElementById('evo-tree-nodes');
     this.zoomLabel = document.getElementById('evo-zoom-label');
     this.cladeBar = document.getElementById('evo-clade-bar');
@@ -387,8 +387,8 @@ export class EvolutionTreeController {
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
 
     this.zoom = 1;
-    this.minZoom = 0.16;
-    this.maxZoom = 2.4;
+    this.minZoom = 0.10;
+    this.maxZoom = 2.6;
     this.panX = 0;
     this.panY = 0;
     this.selectedKey = null;
@@ -413,6 +413,10 @@ export class EvolutionTreeController {
     this.lastPinchMid = null;
     this.nodeElements = new Map();
     this.edgeElements = [];
+    this.spotlightActive = false;
+    this.treeCssWidth = 0;
+    this.treeCssHeight = 0;
+    this.treeDpr = 1;
     this.cladeFilterButtons = new Map();
     this.renderedTreeSignature = null;
     this.viewportRect = null;
@@ -519,6 +523,7 @@ export class EvolutionTreeController {
     window.addEventListener('resize', () => {
       if (this.modalOpen) {
         this.syncSlantGeometry();
+        this.drawTreeCanvas();
         if (this.selectedKey) {
           this.resizeCanvas();
           this.drawPreviewTank();
@@ -965,6 +970,7 @@ export class EvolutionTreeController {
 
     if (focusKey && this.positions[focusKey]) {
       const { ancestors, descendants, activeNodes } = this.getLineageSets(focusKey);
+      this.spotlightActive = true;
       this.stage.classList.add('has-spotlight');
 
       this.nodeElements.forEach((nodeEl, key) => {
@@ -980,17 +986,17 @@ export class EvolutionTreeController {
         nodeEl.classList.toggle('is-child-highlight', isDescendant);
       });
 
-      this.edgeElements.forEach(({ path, casing, from, to }) => {
-        const onAncestorEdge = (from === focusKey || ancestors.has(from)) && (to === focusKey || ancestors.has(to));
-        const onDescendantEdge = (from === focusKey || descendants.has(from)) && descendants.has(to);
-        const active = onAncestorEdge || onDescendantEdge;
-        path.classList.toggle('highlighted', active);
-        casing?.classList.toggle('highlighted', active);
+      this.edgeElements.forEach((edge) => {
+        const onAncestorEdge = (edge.from === focusKey || ancestors.has(edge.from)) && (edge.to === focusKey || ancestors.has(edge.to));
+        const onDescendantEdge = (edge.from === focusKey || descendants.has(edge.from)) && descendants.has(edge.to);
+        edge.highlighted = onAncestorEdge || onDescendantEdge;
       });
+      this.drawTreeCanvas();
       return;
     }
 
     if (this.activeClade !== 'all') {
+      this.spotlightActive = true;
       this.stage.classList.add('has-spotlight');
       const cladeActiveNodes = new Set(['basic']);
       Object.entries(this.positions).forEach(([key, pos]) => {
@@ -1006,26 +1012,157 @@ export class EvolutionTreeController {
         nodeEl.classList.remove('is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
       });
 
-      this.edgeElements.forEach(({ path, casing, from, to, clade }) => {
-        const active = clade === this.activeClade || (this.positions[to]?.clade === this.activeClade && from === 'basic');
-        path.classList.toggle('highlighted', active);
-        casing?.classList.toggle('highlighted', active);
+      this.edgeElements.forEach((edge) => {
+        edge.highlighted = edge.clade === this.activeClade || (this.positions[edge.to]?.clade === this.activeClade && edge.from === 'basic');
       });
+      this.drawTreeCanvas();
       return;
     }
 
+    this.spotlightActive = false;
     this.stage.classList.remove('has-spotlight');
     this.nodeElements.forEach(nodeEl => {
       nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
     });
-    this.edgeElements.forEach(({ path, casing }) => {
-      path.classList.remove('highlighted');
-      casing?.classList.remove('highlighted');
+    this.edgeElements.forEach((edge) => {
+      edge.highlighted = false;
     });
+    this.drawTreeCanvas();
+  }
+
+  drawTreeCanvas() {
+    if (!this.treeCtx || !this.treeCanvas || !this.viewport) return;
+
+    const vw = Math.max(1, Math.round(this.viewport.clientWidth || window.innerWidth || 1));
+    const vh = Math.max(1, Math.round(this.viewport.clientHeight || window.innerHeight || 1));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(vw * dpr);
+    const targetH = Math.round(vh * dpr);
+
+    if (this.treeCanvas.width !== targetW || this.treeCanvas.height !== targetH) {
+      this.treeCanvas.width = targetW;
+      this.treeCanvas.height = targetH;
+      this.treeCssWidth = vw;
+      this.treeCssHeight = vh;
+      this.treeDpr = dpr;
+    }
+
+    const ctx = this.treeCtx;
+    const isLight = document.body.classList.contains('theme-light');
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, vw, vh);
+
+    ctx.translate(this.panX, this.panY);
+    ctx.scale(this.zoom, this.zoom);
+
+    // 1. Separated Concentric Tier Background Zones
+    const zoneFills = isLight
+      ? {
+          1: 'rgba(125, 211, 252, 0.36)',
+          2: 'rgba(110, 231, 183, 0.32)',
+          3: 'rgba(147, 197, 253, 0.36)',
+          4: 'rgba(216, 180, 254, 0.36)',
+          5: 'rgba(252, 211, 77, 0.36)'
+        }
+      : {
+          1: 'rgba(14, 116, 144, 0.28)',
+          2: 'rgba(16, 185, 129, 0.13)',
+          3: 'rgba(59, 130, 246, 0.14)',
+          4: 'rgba(168, 85, 247, 0.13)',
+          5: 'rgba(245, 158, 11, 0.15)'
+        };
+
+    const borderStrokes = isLight
+      ? {
+          1: 'rgba(2, 132, 199, 0.42)',
+          2: 'rgba(5, 150, 105, 0.38)',
+          3: 'rgba(37, 99, 235, 0.38)',
+          4: 'rgba(124, 58, 237, 0.38)',
+          5: 'rgba(217, 119, 6, 0.42)'
+        }
+      : {
+          1: 'rgba(34, 211, 238, 0.48)',
+          2: 'rgba(52, 211, 153, 0.44)',
+          3: 'rgba(96, 165, 250, 0.44)',
+          4: 'rgba(192, 132, 252, 0.44)',
+          5: 'rgba(251, 191, 36, 0.48)'
+        };
+
+    for (let i = 0; i < TIER_ZONES.length; i++) {
+      const zone = TIER_ZONES[i];
+      ctx.beginPath();
+      ctx.arc(ROOT_X, ROOT_Y, zone.outerR, 0, Math.PI * 2, false);
+      if (zone.innerR > 0) {
+        ctx.arc(ROOT_X, ROOT_Y, zone.innerR, 0, Math.PI * 2, true);
+      }
+      ctx.fillStyle = zoneFills[zone.tier] || zoneFills[2];
+      ctx.fill('evenodd');
+    }
+
+    // 2. Dashed Tier Border Circles
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([9, 11]);
+    for (let i = 0; i < TIER_ZONES.length; i++) {
+      const zone = TIER_ZONES[i];
+      ctx.beginPath();
+      ctx.arc(ROOT_X, ROOT_Y, zone.outerR, 0, Math.PI * 2);
+      ctx.strokeStyle = borderStrokes[zone.tier] || borderStrokes[2];
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 3. Branch Edges (Casing + Clade Lines)
+    const casingWidths = { 2: 11, 3: 8.5, 4: 6.8, 5: 7.4 };
+    const casingHighlightWidths = { 2: 14, 3: 11.5, 4: 9.5, 5: 10.5 };
+    const primaryWidths = { 2: 6.4, 3: 4.8, 4: 3.4, 5: 3.8 };
+    const primaryHighlightWidths = { 2: 8.5, 3: 6.8, 4: 5.2, 5: 5.8 };
+    const normalCasingColor = isLight ? 'rgba(255, 255, 255, 0.72)' : '#13161b';
+    const highlightCasingColor = isLight ? 'rgba(255, 255, 255, 0.96)' : '#0b0d11';
+    const hasSpotlight = this.spotlightActive;
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawEdgePass = (onlyHighlighted) => {
+      for (let i = 0; i < this.edgeElements.length; i++) {
+        const edge = this.edgeElements[i];
+        const isHi = Boolean(hasSpotlight && edge.highlighted);
+        if (onlyHighlighted !== isHi) continue;
+
+        if (!edge.isPrimary) {
+          ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : (isLight ? 0.56 : 0.44));
+          ctx.setLineDash(isHi ? [] : [8, 6]);
+          ctx.lineWidth = isHi ? 4.2 : 2.4;
+          ctx.strokeStyle = isHi ? edge.bright : edge.color;
+          ctx.stroke(edge.path2d);
+          continue;
+        }
+
+        ctx.setLineDash([]);
+        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : 1.0);
+        ctx.lineWidth = (isHi ? casingHighlightWidths[edge.tier] : casingWidths[edge.tier]) || 8.5;
+        ctx.strokeStyle = isHi ? highlightCasingColor : normalCasingColor;
+        ctx.stroke(edge.path2d);
+
+        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : 0.92);
+        ctx.lineWidth = (isHi ? primaryHighlightWidths[edge.tier] : primaryWidths[edge.tier]) || 4.8;
+        ctx.strokeStyle = isHi ? edge.bright : edge.color;
+        ctx.stroke(edge.path2d);
+      }
+    };
+
+    drawEdgePass(false);
+    if (hasSpotlight) {
+      drawEdgePass(true);
+    }
+
+    ctx.restore();
   }
 
   renderTree() {
-    if (!this.stage || !this.edgesSvg || !this.nodesLayer) return;
+    if (!this.stage || !this.nodesLayer) return;
 
     const { fillColor, strokeColor } = this.getActiveColors();
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
@@ -1051,42 +1188,23 @@ export class EvolutionTreeController {
     this.stage.style.width = `${worldWidth}px`;
     this.stage.style.height = `${worldHeight}px`;
 
-    this.edgesSvg.setAttribute('width', String(worldWidth));
-    this.edgesSvg.setAttribute('height', String(worldHeight));
-    this.edgesSvg.setAttribute('viewBox', `0 0 ${worldWidth} ${worldHeight}`);
-    this.edgesSvg.innerHTML = '';
     this.nodesLayer.innerHTML = '';
     this.nodeElements.clear();
     this.edgeElements = [];
 
-    const svgFrag = document.createDocumentFragment();
     const nodesFrag = document.createDocumentFragment();
 
-    // 1. Full 360-Degree Concentric Tier Rings centered on Basic Tank
-    const tierRings = [
-      { radius: 345, label: 'TIER 2 · LVL 15', tagAngles: [176] },
-      { radius: 695, label: 'TIER 3 · LVL 30', tagAngles: [-8] },
-      { radius: 1115, label: 'TIER 4 · LVL 45', tagAngles: [-152] },
-      { radius: 1390, label: 'TIER 5 · LVL 60', tagAngles: [156, -68] }
-    ];
-
-    tierRings.forEach(ring => {
-      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      circle.setAttribute('cx', String(ROOT_X));
-      circle.setAttribute('cy', String(ROOT_Y));
-      circle.setAttribute('r', String(ring.radius));
-      circle.setAttribute('class', 'evo-tier-arc-line');
-      svgFrag.appendChild(circle);
-
-      ring.tagAngles.forEach(deg => {
+    // 1. Tier Boundary Text Labels
+    TIER_ZONES.forEach(zone => {
+      zone.tagAngles.forEach(deg => {
         const rad = (deg * Math.PI) / 180;
-        const lx = ROOT_X + Math.cos(rad) * ring.radius;
-        const ly = ROOT_Y + Math.sin(rad) * ring.radius;
+        const lx = ROOT_X + Math.cos(rad) * zone.outerR;
+        const ly = ROOT_Y + Math.sin(rad) * zone.outerR;
         const tag = document.createElement('div');
-        tag.className = 'evo-tier-arc-tag';
+        tag.className = `evo-tier-arc-tag tier-${zone.tier}`;
         tag.style.left = `${lx}px`;
         tag.style.top = `${ly}px`;
-        tag.textContent = ring.label;
+        tag.textContent = zone.label;
         nodesFrag.appendChild(tag);
       });
     });
@@ -1107,7 +1225,7 @@ export class EvolutionTreeController {
       nodesFrag.appendChild(badge);
     });
 
-    // 3. Draw Secondary Hybrid Edges first (underneath primary trunks), then Primary Branches
+    // 3. Cache Path2D Branch Curves (Secondary underneath Primary)
     const orderedEdges = [
       ...edges.filter(e => !e.isPrimary),
       ...edges.filter(e => e.isPrimary)
@@ -1119,31 +1237,16 @@ export class EvolutionTreeController {
       if (!fromPos || !toPos) return;
 
       const d = createRadialBranchPath(fromPos, toPos, edge.isPrimary);
-
-      let casing = null;
-      if (edge.isPrimary) {
-        casing = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        casing.setAttribute('d', d);
-        casing.setAttribute('class', `evo-tree-edge-casing tier-${toPos.tier}`);
-        svgFrag.appendChild(casing);
-      }
-
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('class', `evo-tree-edge ${edge.isPrimary ? 'is-primary' : 'is-secondary'} tier-${toPos.tier}`);
-      path.style.setProperty('--evo-edge-color', edge.color);
-      path.style.setProperty('--evo-edge-bright', edge.bright);
-      path.dataset.from = edge.from;
-      path.dataset.to = edge.to;
-      svgFrag.appendChild(path);
-
       this.edgeElements.push({
-        path,
-        casing,
         from: edge.from,
         to: edge.to,
         clade: edge.clade,
-        isPrimary: edge.isPrimary
+        tier: toPos.tier,
+        color: edge.color,
+        bright: edge.bright,
+        isPrimary: edge.isPrimary,
+        path2d: new Path2D(d),
+        highlighted: false
       });
     });
 
@@ -1212,7 +1315,6 @@ export class EvolutionTreeController {
       this.nodeElements.set(key, node);
     });
 
-    this.edgesSvg.appendChild(svgFrag);
     this.nodesLayer.appendChild(nodesFrag);
     this.renderedTreeSignature = signature;
 
@@ -1774,6 +1876,7 @@ export class EvolutionTreeController {
     if (this.stage) {
       this.stage.style.transform = `translate3d(${this.panX.toFixed(2)}px, ${this.panY.toFixed(2)}px, 0) scale(${this.zoom.toFixed(4)})`;
     }
+    this.drawTreeCanvas();
     if (this.zoomLabel) {
       const pctText = `${Math.round(this.zoom * 100)}%`;
       if (pctText !== this.lastZoomText) {
