@@ -2932,7 +2932,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 28,
-          length: 40,
+          length: 38,
           frontWidth: 28,
           angleOffset: 0,
           xOffset: 0,
@@ -2964,9 +2964,9 @@ export const TIER3_CHASSIS_CONFIG = {
       // Wide base collar emerging from chassis circle
       createBarrelTurret(
         {
-          width: 35,
+          width: 36,
           length: 28,
-          frontWidth: 35,
+          frontWidth: 36,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -2974,12 +2974,12 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: -1
         }
       ),
-      // Outer wide muzzle collar at the tip
+      // Smaller outer muzzle collar at the tip (narrower than base collar)
       createBarrelTurret(
         {
-          width: 35,
-          length: 7.5,
-          frontWidth: 35,
+          width: 36,
+          length: 5,
+          frontWidth: 36,
           angleOffset: 0,
           xOffset: 33,
           yOffset: 0,
