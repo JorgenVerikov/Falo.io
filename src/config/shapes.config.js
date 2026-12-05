@@ -4,10 +4,10 @@
  */
 
 export const SHAPES_CONFIG = {
-  maxCount: 45,
-  minSpawnDist: 400,
-  maxSpawnDist: 850,
-  despawnRadius: 1400,
+  maxCount: 240,
+  minSpawnDist: 380,
+  maxSpawnDist: 2800,
+  despawnRadius: 3400,
   // Floating drift & rotation speed configurations
   minFloatSpeed: 30,      // Minimum initial floating drift velocity
   maxFloatSpeed: 42,     // Maximum initial floating drift velocity

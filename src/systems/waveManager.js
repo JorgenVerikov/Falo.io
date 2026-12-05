@@ -160,9 +160,13 @@ export class WaveManager {
   }
 
   spawnShape(player, shapeType = 'square', count = 1, nearPlayer = true) {
+    const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
+    const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = nearPlayer ? (60 + Math.random() * 140) : (CONFIG.SHAPES.minSpawnDist + Math.random() * 200);
+      const dist = nearPlayer
+        ? (60 + Math.random() * 140)
+        : Math.sqrt(minR * minR + Math.random() * (maxR * maxR - minR * minR));
       const x = (player ? player.x : 0) + Math.cos(angle) * dist;
       const y = (player ? player.y : 0) + Math.sin(angle) * dist;
       this.shapes.push(new ResourceShape(x, y, shapeType));
@@ -372,13 +376,16 @@ export class WaveManager {
 
   // Fully Extensible Shape Spawner reading spawnWeight directly from CONFIG.SHAPES.types
   maintainShapes(player) {
-    const despawnRadiusSq = CONFIG.SHAPES.despawnRadius * CONFIG.SHAPES.despawnRadius;
+    const despawnR = CONFIG.SHAPES.despawnRadius ?? 3400;
+    const despawnRadiusSq = despawnR * despawnR;
+    const despawnedForwardAngles = [];
     for (const shape of this.shapes) {
-      if (!shape.isDying) {
+      if (!shape.isDying && !shape.destroyed) {
         const sdx = shape.x - player.x;
         const sdy = shape.y - player.y;
         if (sdx * sdx + sdy * sdy > despawnRadiusSq) {
           shape.destroyed = true;
+          despawnedForwardAngles.push(Math.atan2(-sdy, -sdx));
         }
       }
     }
@@ -389,24 +396,36 @@ export class WaveManager {
       totalSpawnWeight += (CONFIG.SHAPES.types[key].spawnWeight || 1.0);
     });
 
-    let activeShapesCount = this.shapes.filter(s => !s.dead).length;
+    const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
+    const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
+    const outerFrontierMinR = Math.max(minR, maxR * 0.65);
 
-    while (activeShapesCount < CONFIG.SHAPES.maxCount && this.shapes.length < CONFIG.SHAPES.maxCount + 10) {
+    let activeShapesCount = this.shapes.filter(s => !s.dead && !s.destroyed).length;
+
+    while (activeShapesCount < CONFIG.SHAPES.maxCount && this.shapes.length < CONFIG.SHAPES.maxCount + 20) {
       let x = 0;
       let y = 0;
       let validSpawn = false;
       let attempts = 0;
+      const forwardHintAngle = despawnedForwardAngles.length > 0 ? despawnedForwardAngles.pop() : null;
 
       while (!validSpawn && attempts < 10) {
         attempts++;
-        const angle = Math.random() * Math.PI * 2;
-        const dist = CONFIG.SHAPES.minSpawnDist + Math.random() * (CONFIG.SHAPES.maxSpawnDist - CONFIG.SHAPES.minSpawnDist);
+        let angle;
+        let dist;
+        if (forwardHintAngle !== null) {
+          angle = forwardHintAngle + (Math.random() - 0.5) * (Math.PI * 1.15);
+          dist = Math.sqrt(outerFrontierMinR * outerFrontierMinR + Math.random() * (maxR * maxR - outerFrontierMinR * outerFrontierMinR));
+        } else {
+          angle = Math.random() * Math.PI * 2;
+          dist = Math.sqrt(minR * minR + Math.random() * (maxR * maxR - minR * minR));
+        }
         x = player.x + Math.cos(angle) * dist;
         y = player.y + Math.sin(angle) * dist;
 
         validSpawn = true;
         for (const existing of this.shapes) {
-          if (!existing.dead) {
+          if (!existing.dead && !existing.destroyed) {
             const edx = existing.x - x;
             const edy = existing.y - y;
             const r = existing.radius + 30;
@@ -572,7 +591,16 @@ export class WaveManager {
 
   draw(canvasMgr, opts = {}) {
     const showOverlays = !opts.skipOverlays;
-    for (const s of this.shapes) s.draw(canvasMgr, showOverlays);
+    const bounds = canvasMgr._camBounds;
+    for (const s of this.shapes) {
+      if (bounds) {
+        const pad = (s.radius || 30) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.draw(canvasMgr, showOverlays);
+    }
     for (const a of this.allies) a.draw(canvasMgr, showOverlays);
     for (const e of this.enemies) e.draw(canvasMgr, showOverlays);
     for (const b of this.enemyBullets) b.draw(canvasMgr.ctx);
@@ -583,7 +611,16 @@ export class WaveManager {
 
   drawOverlays(canvasMgr) {
     for (const p of this.particles) p.draw(canvasMgr.ctx);
-    for (const s of this.shapes) s.drawOverlays(canvasMgr.ctx);
+    const bounds = canvasMgr._camBounds;
+    for (const s of this.shapes) {
+      if (bounds) {
+        const pad = (s.radius || 30) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawOverlays(canvasMgr.ctx);
+    }
     for (const a of this.allies) a.drawOverlays(canvasMgr);
     for (const e of this.enemies) e.drawOverlays(canvasMgr.ctx);
   }

@@ -77,6 +77,15 @@ export class CanvasManager {
   }
 
   beginCamera(camera) {
+    const zoom = camera.zoom || 0.85;
+    const halfW = (this.width / 2) / zoom + 160;
+    const halfH = (this.height / 2) / zoom + 160;
+    this._camBounds = {
+      minX: camera.x - halfW,
+      maxX: camera.x + halfW,
+      minY: camera.y - halfH,
+      maxY: camera.y + halfH
+    };
     this.ctx.save();
     this.ctx.translate(
       (this.width / 2) * this.dpr,
@@ -88,6 +97,7 @@ export class CanvasManager {
 
   endCamera() {
     this.ctx.restore();
+    this._camBounds = null;
   }
 
   beginShadowEntityPass(camera) {

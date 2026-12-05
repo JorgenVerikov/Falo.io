@@ -132,7 +132,7 @@ function getBestReachableDescendantInfo(startKey, unlockedSet, visited = new Set
   return { maxReqLevel: maxReq, count };
 }
 
-function getDesiredStatMapForRole(role, telemetry = {}) {
+export function getDesiredStatMapForRole(role, telemetry = {}) {
   const base = ROLE_STAT_PROFILES[role] || ROLE_STAT_PROFILES.bullet;
   const stats = [...base.stats];
   const priority = [...base.priority];
