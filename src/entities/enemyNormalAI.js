@@ -12,9 +12,49 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
     friendlyHeavy, closestHeavyDist
   } = ctx;
   const aiCfg = unit.config.ai || {};
+  const isAggressive = Boolean(unit.aggressiveAI);
+  const isFearless = Boolean(unit.neverRetreat || unit.config?.neverRetreat || aiCfg.neverRetreat);
   let kitingDist = aiCfg.kitingDistance || 350;
 
-  if (unit.isRetreating) {
+  if (unit.isBossMinion && unit.owner && !unit.owner.dead && !unit.owner.destroyed) {
+    const owner = unit.owner;
+    const ownerR = owner.radius || 150;
+    const ownerToPlayerAng = Math.atan2(player.y - owner.y, player.x - owner.x);
+    const slotIdx = unit.unitId % 10;
+    const weave = Math.sin(((ctx.nowMs || 0) * 0.0011) + unit.unitId) * 0.18;
+    const targetAng = ownerToPlayerAng + ((slotIdx - 4.5) * 0.34) + weave;
+    const escortDist = ownerR * 1.85 + (unit.radius || 25) * 0.4;
+
+    const curAng = Math.atan2(unit.y - owner.y, unit.x - owner.x);
+    const angDiff = Math.atan2(Math.sin(targetAng - curAng), Math.cos(targetAng - curAng));
+    const waypointAng = Math.abs(angDiff) > Math.PI * 0.48
+      ? (curAng + Math.sign(angDiff) * 0.68)
+      : targetAng;
+
+    const wpX = owner.x + Math.cos(waypointAng) * escortDist;
+    const wpY = owner.y + Math.sin(waypointAng) * escortDist;
+    const toWpX = wpX - unit.x;
+    const toWpY = wpY - unit.y;
+    const wpDist = Math.hypot(toWpX, toWpY);
+
+    if (wpDist > 18) {
+      out.dirX = toWpX / wpDist;
+      out.dirY = toWpY / wpDist;
+    } else {
+      const tangX = -Math.sin(waypointAng) * unit.orbitDir * 0.35;
+      const tangY = Math.cos(waypointAng) * unit.orbitDir * 0.35;
+      const vxBias = (owner.vx || 0) * 0.002;
+      const vyBias = (owner.vy || 0) * 0.002;
+      const mX = tangX + vxBias;
+      const mY = tangY + vyBias;
+      const mMag = Math.hypot(mX, mY) || 1;
+      out.dirX = mX / mMag;
+      out.dirY = mY / mMag;
+    }
+    return;
+  }
+
+  if (unit.isRetreating && !isFearless) {
     out.dirX = -dx / dist;
     out.dirY = -dy / dist;
     if (Math.random() < 0.08) {
@@ -38,7 +78,7 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
     return;
   }
 
-  if (unit.moraleState === 'LOW') {
+  if (unit.moraleState === 'LOW' && !isFearless && !isAggressive) {
     kitingDist = aiCfg.lowMoraleKitingDistance || 480;
     if (dist < kitingDist - 50) {
       out.dirX = -dx / dist;
@@ -58,7 +98,9 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
     return;
   }
 
-  if (unit.moraleState === 'HIGH') {
+  if (isAggressive) {
+    kitingDist = aiCfg.aggressiveKitingDistance || 190;
+  } else if (unit.moraleState === 'HIGH') {
     kitingDist = aiCfg.highMoraleKitingDistance || 240;
   } else if (isPlayerWounded) {
     kitingDist = aiCfg.frenzyKitingDist || 250;
@@ -66,7 +108,7 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
     kitingDist = Math.max(420, (aiCfg.kitingDistance || 350) + 70);
   }
 
-  if (aiCfg.meatShieldSeeking && friendlyHeavy && (isLowHealth || closestHeavyDist < 300)) {
+  if (!isAggressive && aiCfg.meatShieldSeeking && friendlyHeavy && (isLowHealth || closestHeavyDist < 300)) {
     const hToPlayer = Math.atan2(player.y - friendlyHeavy.y, player.x - friendlyHeavy.x);
     const coverX = friendlyHeavy.x - Math.cos(hToPlayer) * (friendlyHeavy.radius + 75);
     const coverY = friendlyHeavy.y - Math.sin(hToPlayer) * (friendlyHeavy.radius + 75);
@@ -86,7 +128,7 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
 
   const coverTrap = ctx.friendlyCoverTrap;
   const closestTrapDist = ctx.closestTrapDist ?? Infinity;
-  if (aiCfg.meatShieldSeeking && coverTrap && (isLowHealth || closestTrapDist < 280)) {
+  if (!isAggressive && aiCfg.meatShieldSeeking && coverTrap && (isLowHealth || closestTrapDist < 280)) {
     const tToPlayer = Math.atan2(player.y - coverTrap.y, player.x - coverTrap.x);
     const trapSafeDist = (coverTrap.radius || 14) + (unit.radius || 25) + 42;
     const coverX = coverTrap.x - Math.cos(tToPlayer) * trapSafeDist;
@@ -134,10 +176,10 @@ export function computeStandardRangedMovement(unit, dt, ctx, out) {
   unit.orbitTimer -= dt;
   if (unit.orbitTimer <= 0) {
     unit.orbitDir *= -1;
-    unit.orbitTimer = 2.0 + Math.random() * 2.5;
+    unit.orbitTimer = isAggressive ? (1.3 + Math.random() * 1.4) : (2.0 + Math.random() * 2.5);
   }
 
-  const orbitSpeed = aiCfg.orbitSpeed || 0.85;
+  const orbitSpeed = (aiCfg.orbitSpeed || 0.85) * (isAggressive ? 1.25 : 1.0);
   const tangentX = -Math.sin(directAngle + assignedAngleOffset) * unit.orbitDir * orbitSpeed;
   const tangentY = Math.cos(directAngle + assignedAngleOffset) * unit.orbitDir * orbitSpeed;
 

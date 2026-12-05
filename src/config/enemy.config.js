@@ -50,21 +50,47 @@ Object.values(ENEMY_CONFIG).forEach(enemy => {
   });
 });
 
+export function getEnemyGrowthScale(archetypeKey, level = 1) {
+  const enemyCfg = ENEMY_CONFIG[archetypeKey];
+  if (!enemyCfg || enemyCfg.skipWaveStatScaling || enemyCfg.enemyClass === 'Infantry') {
+    return 1.0;
+  }
+  const growthCfg = PLAYER_CONFIG?.growthScaling || {
+    maxGrowthLevel: 45,
+    growthExponent: 1.01
+  };
+  const maxGrowthLevel = growthCfg.maxGrowthLevel || 45;
+  const growthExponent = growthCfg.growthExponent || 1.01;
+  const growthLevel = Math.min(maxGrowthLevel, Math.max(1, Math.floor(level) || 1));
+  const fullScale = Math.pow(growthExponent, growthLevel - 1);
+
+  if (
+    archetypeKey === 'chaser' ||
+    archetypeKey === 'phantom' ||
+    enemyCfg.isDrone ||
+    archetypeKey === 'heavy' ||
+    archetypeKey === 'auto_hex'
+  ) {
+    return 1.0 + (fullScale - 1.0) * 0.5;
+  }
+  return fullScale;
+}
+
 export const ENEMY_UPGRADE_CONFIG = {
-  maxStatLevel: 7,
+  maxStatLevel: PLAYER_CONFIG?.maxStatLevel ?? 7,
   startWave: 2,
   pointsPerWave: 1.0,
-  maxTotalPoints: 24,
+  maxTotalPoints: PLAYER_CONFIG?.skillPointSchedule?.maxPoints ?? 33,
 
   increments: {
-    maxHp: 0.12,
-    regenRate: 0.35,
-    bodyDamage: 0.10,
-    moveSpeed: 0.05,
-    bulletSpeed: 0.06,
-    bulletDamage: 0.10,
-    bulletPenetration: 0.12,
-    reloadSpeed: 0.06
+    maxHp: 0.18,
+    regenRate: 0.45,
+    bodyDamage: 0.25,
+    moveSpeed: 0.075,
+    bulletSpeed: 0.14,
+    bulletDamage: 0.24,
+    bulletPenetration: 0.28,
+    reloadSpeed: 0.11
   },
 
   statDefinitions: [
@@ -78,19 +104,76 @@ export const ENEMY_UPGRADE_CONFIG = {
     { key: 'reloadSpeed', name: 'Reload', label: 'RLD', color: '#88e33c' }
   ],
 
+  archetypeBuildProfiles: {
+    chaser: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 5, maxHp: 9, bodyDamage: 9, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
+      priority: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate']
+    },
+    ranged: {
+      maxStatLevel: 7,
+      stats: { regenRate: 0, maxHp: 4, bodyDamage: 0, bulletSpeed: 5, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 5, moveSpeed: 5 },
+      priority: ['bulletPenetration', 'bulletDamage', 'bulletSpeed', 'reloadSpeed', 'moveSpeed', 'maxHp']
+    },
+    heavy: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 6, maxHp: 10, bodyDamage: 10, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 7 },
+      priority: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate']
+    },
+    howitzer: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 5, bodyDamage: 0, bulletSpeed: 5, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 5, moveSpeed: 3 },
+      priority: ['bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'maxHp', 'moveSpeed', 'regenRate']
+    },
+    watcher: {
+      maxStatLevel: 7,
+      stats: { regenRate: 0, maxHp: 2, bodyDamage: 0, bulletSpeed: 7, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 5, moveSpeed: 5 },
+      priority: ['bulletSpeed', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'moveSpeed', 'maxHp']
+    },
+    suppressor: {
+      maxStatLevel: 7,
+      stats: { regenRate: 0, maxHp: 4, bodyDamage: 0, bulletSpeed: 5, bulletPenetration: 6, bulletDamage: 6, reloadSpeed: 7, moveSpeed: 5 },
+      priority: ['reloadSpeed', 'bulletPenetration', 'bulletDamage', 'bulletSpeed', 'moveSpeed', 'maxHp']
+    },
+    phantom: {
+      maxStatLevel: 10,
+      stats: { regenRate: 0, maxHp: 3, bodyDamage: 10, bulletSpeed: 2, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 8, moveSpeed: 10 },
+      priority: ['moveSpeed', 'bodyDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed']
+    },
+    auto_hex: {
+      maxStatLevel: 8,
+      stats: { regenRate: 3, maxHp: 8, bodyDamage: 7, bulletSpeed: 3, bulletPenetration: 3, bulletDamage: 4, reloadSpeed: 3, moveSpeed: 2 },
+      priority: ['maxHp', 'bodyDamage', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed']
+    },
+    sapper: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 4, bodyDamage: 0, bulletSpeed: 4, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 6, moveSpeed: 4 },
+      priority: ['bulletPenetration', 'bulletDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate']
+    },
+    operative: {
+      maxStatLevel: 7,
+      stats: { regenRate: 0, maxHp: 3, bodyDamage: 0, bulletSpeed: 6, bulletPenetration: 5, bulletDamage: 6, reloadSpeed: 7, moveSpeed: 6 },
+      priority: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp']
+    }
+  },
+
   archetypeStatPriority: {
     chaser: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate'],
-    ranged: ['bulletDamage', 'bulletSpeed', 'reloadSpeed', 'bulletPenetration', 'maxHp', 'moveSpeed', 'regenRate'],
-    heavy: ['maxHp', 'bodyDamage', 'regenRate', 'moveSpeed'],
+    ranged: ['bulletPenetration', 'bulletDamage', 'bulletSpeed', 'reloadSpeed', 'moveSpeed', 'maxHp'],
+    heavy: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate'],
     howitzer: ['bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'maxHp', 'moveSpeed', 'regenRate'],
-    watcher: ['bulletSpeed', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'maxHp', 'moveSpeed', 'regenRate'],
-    suppressor: ['reloadSpeed', 'bulletSpeed', 'bulletDamage', 'bulletPenetration', 'moveSpeed', 'maxHp', 'regenRate'],
-    phantom: ['moveSpeed', 'bodyDamage', 'reloadSpeed', 'maxHp'],
-    auto_hex: ['maxHp', 'bodyDamage', 'bulletDamage', 'reloadSpeed', 'bulletSpeed', 'moveSpeed', 'regenRate', 'bulletPenetration'],
-    sapper: ['bulletPenetration', 'reloadSpeed', 'maxHp', 'bulletDamage', 'bulletSpeed', 'moveSpeed', 'regenRate'],
-    operative: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'maxHp', 'bulletPenetration', 'regenRate']
+    watcher: ['bulletSpeed', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'moveSpeed', 'maxHp'],
+    suppressor: ['reloadSpeed', 'bulletPenetration', 'bulletDamage', 'bulletSpeed', 'moveSpeed', 'maxHp'],
+    phantom: ['moveSpeed', 'bodyDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed'],
+    auto_hex: ['maxHp', 'bodyDamage', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed'],
+    sapper: ['bulletPenetration', 'bulletDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate'],
+    operative: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp']
   }
 };
+
+const ENEMY_PHYSICAL_BLOCKED_STATS = new Set(['bulletSpeed', 'bulletPenetration', 'bulletDamage', 'reloadSpeed']);
 
 export function getEnemyUpgradesForWave(archetypeKey, waveNumber = 1) {
   const cfg = ENEMY_UPGRADE_CONFIG;
@@ -113,14 +196,42 @@ export function getEnemyUpgradesForWave(archetypeKey, waveNumber = 1) {
 
   const rawPoints = Math.floor((wave - cfg.startWave + 1) * cfg.pointsPerWave);
   const totalPoints = Math.min(cfg.maxTotalPoints, Math.max(0, rawPoints));
-  const priorityList = cfg.archetypeStatPriority[archetypeKey] || ['maxHp', 'bodyDamage', 'moveSpeed'];
+  const profile = cfg.archetypeBuildProfiles?.[archetypeKey] || null;
+  const maxStatCap = profile?.maxStatLevel ?? cfg.maxStatLevel;
+  const blockBulletStats = Boolean(profile?.blockBulletStats);
+  const targetMap = profile?.stats || null;
+  const priorityList = profile?.priority || cfg.archetypeStatPriority[archetypeKey] || ['maxHp', 'bodyDamage', 'moveSpeed'];
 
   let allocated = 0;
+  if (targetMap) {
+    let safety = 0;
+    while (allocated < totalPoints && safety < 120) {
+      safety++;
+      let progressed = false;
+      for (const statKey of priorityList) {
+        if (allocated >= totalPoints) break;
+        if (blockBulletStats && ENEMY_PHYSICAL_BLOCKED_STATS.has(statKey)) continue;
+        const desired = Math.min(maxStatCap, targetMap[statKey] || 0);
+        if (stats[statKey] < desired) {
+          stats[statKey]++;
+          allocated++;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+  }
+
+  const fallbackOrder = blockBulletStats
+    ? ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate']
+    : priorityList;
+
   while (allocated < totalPoints) {
     let progressed = false;
-    for (const statKey of priorityList) {
+    for (const statKey of fallbackOrder) {
       if (allocated >= totalPoints) break;
-      if (stats[statKey] < cfg.maxStatLevel) {
+      if (blockBulletStats && ENEMY_PHYSICAL_BLOCKED_STATS.has(statKey)) continue;
+      if (stats[statKey] < maxStatCap) {
         stats[statKey]++;
         allocated++;
         progressed = true;

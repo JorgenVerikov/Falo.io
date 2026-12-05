@@ -692,7 +692,11 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   const baseRadiusWorld = 25 * sizeScale;
 
   const bodyExtent = Math.max(25, baseRadiusWorld);
-  const armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
+  let armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
+  if (cfg.orbitShield) {
+    const shieldExtent = baseRadiusWorld * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50));
+    armorExtent = Math.max(armorExtent, shieldExtent);
+  }
   let turretExtent = 0;
   if (cfg.turrets && cfg.turrets.length > 0) {
     cfg.turrets.forEach(t => {
@@ -704,7 +708,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   }
 
   const bodyScale = (size * 0.25) / bodyExtent;
-  const armorScale = armorExtent > 0 ? (size * 0.30) / armorExtent : Infinity;
+  const armorScale = armorExtent > 0 ? (size * (cfg.orbitShield ? 0.36 : 0.30)) / armorExtent : Infinity;
   const turretScale = turretExtent > 0 ? (size * 0.36) / turretExtent : Infinity;
   const scale = Math.min(bodyScale, armorScale, turretScale);
   const bodyRadius = baseRadiusWorld * scale;
@@ -741,6 +745,52 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   }
 
   const baseAngle = -90;
+
+  if (cfg.bodyEmblem && !silhouette) {
+    const emb = cfg.bodyEmblem;
+    const embAngle = baseAngle + (emb.angleOffset || 0);
+    const embStrokeW = Math.max(1.2, 2.5);
+    if (emb.type === 'cross') {
+      const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
+      const halfArm = outer * (emb.armWidthRatio ?? 0.36);
+      const crossPts = [
+        `${outer},${-halfArm}`,
+        `${outer},${halfArm}`,
+        `${halfArm},${halfArm}`,
+        `${halfArm},${outer}`,
+        `${-halfArm},${outer}`,
+        `${-halfArm},${halfArm}`,
+        `${-outer},${halfArm}`,
+        `${-outer},${-halfArm}`,
+        `${-halfArm},${-halfArm}`,
+        `${-halfArm},${-outer}`,
+        `${halfArm},${-outer}`,
+        `${halfArm},${-halfArm}`
+      ].join(' ');
+      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
+    } else if (emb.type === 'polygon' || emb.type === 'square') {
+      const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
+      const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
+      const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
+      const pts = [];
+      if (inner > 0) {
+        const totalPoints = embSides * 2;
+        const step = (2 * Math.PI) / totalPoints;
+        for (let i = 0; i < totalPoints; i++) {
+          const a = i * step;
+          const r = i % 2 === 0 ? outer : inner;
+          pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
+        }
+      } else {
+        for (let i = 0; i < embSides; i++) {
+          const a = (i * 2 * Math.PI) / embSides;
+          pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
+        }
+      }
+      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${emb.color || '#999999'}" stroke="${emb.stroke || '#727272'}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+    }
+  }
+
   const orderedSvg = getTankRenderParts(cfg, cfg.turrets).map(part => {
     if (part.type === 'body') return bodySvg;
     const t = part.turret;
@@ -751,6 +801,8 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
     const xOff = (t.xOffset || 0) * sizeScale * scale;
     const yOff = (t.yOffset || 0) * sizeScale * scale;
     const barrelYOff = yOff + (t.barrelYOffset || 0) * sizeScale * scale;
+    const tFill = silhouette ? turretFill : (t.fillColor || turretFill);
+    const tStroke = silhouette ? turretStroke : (t.strokeColor || turretStroke);
 
     const polyPts = [
       `${xOff},${barrelYOff - tWidth / 2}`,
@@ -760,16 +812,61 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
     ].join(' ');
 
     const mountSvg = t.isAutoTurret
-      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${turretFill}" stroke="${turretStroke}" stroke-width="2.4"/>`
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4"/>`
       : '';
 
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="${turretFill}" stroke="${turretStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>
       ${mountSvg}
     </g>`;
   }).join('');
 
+  let orbitRingSvg = '';
+  let orbitNodesSvg = '';
+  if (cfg.orbitShield) {
+    const shield = cfg.orbitShield;
+    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+    const ringColor = silhouette ? '#181c24' : (shield.ringColor || '#343444');
+    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${ringColor}" stroke-width="${ringThickness}"/>`;
+
+    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+    const nodePolys = nodes.map(n => {
+      const nSides = n.sides ?? 6;
+      const nPts = [];
+      for (let i = 0; i < nSides; i++) {
+        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+      }
+      const nFill = silhouette ? '#1f242e' : (n.color || '#5c5c64');
+      const nStroke = silhouette ? '#0d1016' : (n.stroke || '#343444');
+      let nodeSvg = `<polygon points="${nPts.join(' ')}" fill="${nFill}" stroke="${nStroke}" stroke-width="2.2" stroke-linejoin="round"/>`;
+      if (shield.turret) {
+        const st = shield.turret;
+        const stAngleDeg = ((n.orbitAngle || 0) * 180) / Math.PI;
+        const stLen = (st.length || 12) * sizeScale * scale;
+        const stW = (st.width || 5.5) * sizeScale * scale;
+        const stF = (st.frontWidth || st.width || 5.5) * sizeScale * scale;
+        const stMountR = (st.mountRadius || 5.5) * sizeScale * scale;
+        const stFill = silhouette ? turretFill : (st.fillColor || turretFill);
+        const stStroke = silhouette ? turretStroke : (st.strokeColor || turretStroke);
+        const stPts = `0,${-stW / 2} ${stLen},${-stF / 2} ${stLen},${stF / 2} 0,${stW / 2}`;
+        nodeSvg += `<g transform="translate(${n.x}, ${n.y}) rotate(${stAngleDeg})">
+          <polygon points="${stPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8" stroke-linejoin="round"/>
+          <circle cx="0" cy="0" r="${stMountR}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8"/>
+        </g>`;
+      }
+      return nodeSvg;
+    }).join('');
+    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+    orbitNodesSvg = `<g>
+      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+      ${nodePolys}
+    </g>`;
+  }
+
   return `<svg class="falo-preview-enemy-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 2.5px 4px rgba(0,0,0,0.22)); display: block; margin: auto; overflow: visible;">
+    ${orbitRingSvg}
     <g>
       <animateTransform
         attributeName="transform"
@@ -782,6 +879,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
       ${armorSvg}
       ${orderedSvg}
     </g>
+    ${orbitNodesSvg}
   </svg>`;
 }
 

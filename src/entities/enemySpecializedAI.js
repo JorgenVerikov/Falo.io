@@ -84,7 +84,7 @@ export function computePhantomWaypoint(unit, dt, ctx, out) {
 }
 
 /**
- * Specialized Class: Suppressor ('suppressor') overheating machine-gunner flanking logic
+ * Specialized Class: Suppressor ('suppressor') Machine Gunner flanking logic
  */
 export function computeSuppressorMovement(unit, dt, ctx, out) {
   const {
@@ -103,7 +103,7 @@ export function computeSuppressorMovement(unit, dt, ctx, out) {
     return;
   }
 
-  if (unit.isOverheated) {
+  if (unit.config?.weapon?.thermal && unit.isOverheated) {
     const overheatDist = aiCfg.overheatRetreatDist || 680;
     if (dist < overheatDist) {
       out.dirX = -dx / dist;
@@ -160,7 +160,7 @@ export function computeSuppressorMovement(unit, dt, ctx, out) {
 }
 
 /**
- * Specialized Class: Sapper ('sapper') combat engineer positioning between threats and allies to build trap cover
+ * Specialized Class: Sapper ('sapper') combat engineer positioning between threats and allies to build Constructor block cover
  */
 export function computeSapperMovement(unit, dt, ctx, out) {
   const { player, allEnemies, dx, dy, dist, directAngle } = ctx;

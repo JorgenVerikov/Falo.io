@@ -1356,15 +1356,15 @@ function renderPlayerChassis(showOverlays = true) {
   const { x, y, angle } = player;
   const chassis = CONFIG.CHASSIS[state.activeChassis];
 
-  if (!player.isDying && player.iFrameTimer > 0 && Math.floor(performance.now() / 50) % 2 === 0) {
-    return;
-  }
+  const iFrameAlpha = (!player.isDying && !player.isDowned && player.iFrameTimer > 0)
+    ? (0.72 + 0.14 * Math.sin(performance.now() * 0.011))
+    : 1.0;
 
   const cloakAlpha = player.isDowned ? 1.0 : ((player.cloakAlpha !== undefined) ? player.cloakAlpha : 1.0);
   const stateAlpha = player.isDying
     ? player.deathAlpha
     : (player.isDowned ? 0.62 : (player.isSpawning ? player.spawnAlpha : 1.0));
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
+  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha * iFrameAlpha));
   if (unitAlpha <= 0.002) {
     return;
   }
@@ -1516,9 +1516,6 @@ function renderPlayerChassis(showOverlays = true) {
 
 function renderPlayerOverlays() {
   if (state.isGameOver && !player.isDying) return;
-  if (!player.isDying && player.iFrameTimer > 0 && Math.floor(performance.now() / 50) % 2 === 0) {
-    return;
-  }
 
   const { x, y } = player;
   const cloakAlpha = player.isDowned ? 1.0 : ((player.cloakAlpha !== undefined) ? player.cloakAlpha : 1.0);

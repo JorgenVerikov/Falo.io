@@ -161,6 +161,21 @@ export function getDesiredStatMapForRole(role, telemetry = {}) {
   return { map, priority };
 }
 
+function getBossDangerRadius(ally, boss) {
+  const baseR = boss?.radius || 150;
+  let hazardReach = baseR;
+  if (boss?.config?.orbitShield) {
+    const s = boss.config.orbitShield;
+    hazardReach = Math.max(hazardReach, baseR * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  if (boss?.config?.outerArmor) {
+    hazardReach = Math.max(hazardReach, baseR * (boss.config.outerArmor.radiusMultiplier ?? 1.4));
+  }
+  const dashPad = (boss?.config?.dashAbility || boss?.config?.boostAbility) ? 75 : 0;
+  const retreatPad = ally?.isRetreatingToHeal ? 55 : 0;
+  return hazardReach + (ally?.radius || 25) + 260 + dashPad + retreatPad;
+}
+
 function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer, isRetreating) {
   if (!enemyBullets || enemyBullets.length === 0) return null;
 
@@ -286,18 +301,22 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
       }
     }
 
-    if ((!isRammer || isRetreating) && enemies && enemies.length > 0) {
+    if (enemies && enemies.length > 0) {
       for (let j = 0; j < enemies.length; j++) {
         const en = enemies[j];
         if (!en || en.dead || en.isDying || en.destroyed) continue;
         if (en.cloakAlpha !== undefined && en.cloakAlpha < 0.28) continue;
+        const isBoss = Boolean(en.isBoss);
+        if (!isBoss && isRammer && !isRetreating) continue;
         const dx = en.x - probeX;
         const dy = en.y - probeY;
-        const minR = ally.radius + (en.radius || 24) + 55;
+        const minR = isBoss
+          ? getBossDangerRadius(ally, en)
+          : (ally.radius + (en.radius || 24) + 55);
         if (Math.abs(dx) > minR || Math.abs(dy) > minR) continue;
         const d = Math.hypot(dx, dy);
         if (d < minR) {
-          score -= ((minR - d) / minR) * 2.8;
+          score -= ((minR - d) / minR) * (isBoss ? 6.5 : 2.8);
         }
       }
     }
@@ -1268,6 +1287,9 @@ export class AllyTank {
     const isRammer = this.isRammerBuild();
     const isDrone = Boolean(this.weaponSys.isDroneClass || this.weaponSys.infectSquares);
     const isSniper = ['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator'].includes(this.activeChassis);
+    const scopeMaxDist = chassisConfig.cameraScope?.maxDistance || 0;
+    const isLongRange = isSniper || this.activeChassis === 'gustav' || scopeMaxDist > 0;
+    const baseEngageRange = Math.max(820, scopeMaxDist ? (scopeMaxDist - 50) : (isSniper ? 1020 : 840));
 
     // Health-watching hysteresis (applies to both non-rammers and rammers/smashers)
     const retreatEnterRatio = isRammer ? 0.45 : 0.38;
@@ -1280,7 +1302,7 @@ export class AllyTank {
     const shouldAvoidContact = !isRammer || this.isRetreatingToHeal;
     const canSafelyRam = (target) => {
       if (!isRammer || this.isRetreatingToHeal || hpRatio < 0.45 || !target) return false;
-      if (target.isBoss && (target.hp || 0) > this.maxHp * 2.5) return false;
+      if (target.isBoss) return false;
       if ((target.maxHp || 0) > this.maxHp * 1.4 && hpRatio < 0.68) return false;
       return true;
     };
@@ -1330,12 +1352,14 @@ export class AllyTank {
 
       const distToPlayer = Math.hypot(e.x - player.x, e.y - player.y);
       let score = 1200 - distToMe;
-      if (distToPlayer < 420) score += (420 - distToPlayer) * 1.15;
+      if (e.isBoss) score += 520;
+      else if (e.isBossMinion) score += 160;
+      if (distToPlayer < 460) score += (460 - distToPlayer) * 1.15;
       if (e.hp < e.maxHp * 0.4) score += 160;
       if (e === this.lastAttacker) score += 140;
       if (e === this.lockedEnemy) score += 190; // Commitment hysteresis
-      if (squadStance === 'FOLLOW' && distToMe > 560) score -= 500;
-      if (squadStance === 'FARM' && distToMe > 340) score -= 700;
+      if (squadStance === 'FOLLOW' && distToMe > (isLongRange ? 1050 : 620)) score -= 500;
+      if (squadStance === 'FARM' && distToMe > (e.isBoss ? 760 : 360)) score -= 700;
 
       if (score > bestEnemyScore) {
         bestEnemyScore = score;
@@ -1538,15 +1562,45 @@ export class AllyTank {
       }
     }
 
+    const activeBossList = [];
+    if (Array.isArray(enemies)) {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e && e.isBoss && !e.dead && !e.isDying && !e.destroyed && (e.cloakAlpha === undefined || e.cloakAlpha >= 0.28)) {
+          activeBossList.push(e);
+        }
+      }
+    }
+    const pushGoalOutOfBossZone = (gx, gy) => {
+      let outX = gx;
+      let outY = gy;
+      for (let i = 0; i < activeBossList.length; i++) {
+        const b = activeBossList[i];
+        const safeR = getBossDangerRadius(this, b);
+        const dx = outX - b.x;
+        const dy = outY - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d < safeR) {
+          const ang = d > 1 ? Math.atan2(dy, dx) : Math.atan2(this.y - b.y, this.x - b.x);
+          outX = b.x + Math.cos(ang) * safeR;
+          outY = b.y + Math.sin(ang) * safeR;
+        }
+      }
+      return [outX, outY];
+    };
+
+    const enemyEngageLimit = bestEnemy?.isBoss ? (baseEngageRange + 220) : baseEngageRange;
+    const searchEngageLimit = searchTarget?.enemy?.isBoss ? (baseEngageRange + 220) : baseEngageRange;
+
     if (reviveTarget) {
       this.currentTask = 'REVIVE';
       const distToRevive = Math.hypot(reviveTarget.x - this.x, reviveTarget.y - this.y);
       moveGoalX = reviveTarget.x;
       moveGoalY = reviveTarget.y;
       if (!isHealer) {
-        if (bestEnemy && bestEnemyDist < 540) {
+        if (bestEnemy && bestEnemyDist <= enemyEngageLimit) {
           combatTarget = bestEnemy;
-        } else if (searchTarget && searchTarget.distToMe < 540) {
+        } else if (searchTarget && searchTarget.distToMe <= searchEngageLimit) {
           activeSearchTarget = searchTarget;
         }
       }
@@ -1583,24 +1637,30 @@ export class AllyTank {
         moveGoalX = escortX;
         moveGoalY = escortY;
       }
-      if (bestEnemy && Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < 380) {
-        const awayFromThreat = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
-        moveGoalX = bestEnemy.x + Math.cos(awayFromThreat) * 400;
-        moveGoalY = bestEnemy.y + Math.sin(awayFromThreat) * 400;
+      if (bestEnemy) {
+        const minSafeEnemy = bestEnemy.isBoss ? getBossDangerRadius(this, bestEnemy) : 380;
+        if (Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < minSafeEnemy) {
+          const awayFromThreat = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
+          const pushDist = bestEnemy.isBoss ? (minSafeEnemy + 30) : 400;
+          moveGoalX = bestEnemy.x + Math.cos(awayFromThreat) * pushDist;
+          moveGoalY = bestEnemy.y + Math.sin(awayFromThreat) * pushDist;
+        }
       }
     } else if (squadStance === 'FOLLOW') {
       this.currentTask = 'FOLLOW';
       moveGoalX = escortX;
       moveGoalY = escortY;
-      if (bestEnemy && bestEnemyDist < 540) combatTarget = bestEnemy;
-      else if (searchTarget && searchTarget.distToMe < 540) activeSearchTarget = searchTarget;
+      const followRange = bestEnemy?.isBoss ? Math.min(enemyEngageLimit, 1120) : (isLongRange ? 980 : 600);
+      if (bestEnemy && bestEnemyDist <= followRange) combatTarget = bestEnemy;
+      else if (searchTarget && searchTarget.distToMe <= (isLongRange ? 900 : 580)) activeSearchTarget = searchTarget;
       else if (bestShape && bestShapeDist < 340 && isGraceOrBreak) combatTarget = bestShape;
       if (!combatTarget && !activeSearchTarget && this.banterCooldown <= 0) {
         this.banterCooldown = 12 + Math.random() * 10;
         AllyCommunicationSystem.tryBroadcast(this, allies, 'BANTER_SQUAD', false, 2.2, false, chatCtx);
       }
-    } else if (squadStance === 'FARM' || (isGraceOrBreak && (!bestEnemy || bestEnemyDist > 360))) {
-      if (bestEnemy && bestEnemyDist < 320 && !this.isRetreatingToHeal) {
+    } else if (squadStance === 'FARM' || (isGraceOrBreak && (!bestEnemy || bestEnemyDist > (bestEnemy.isBoss ? enemyEngageLimit : 420)))) {
+      const farmEnemyLimit = bestEnemy?.isBoss ? Math.min(enemyEngageLimit, 820) : 360;
+      if (bestEnemy && bestEnemyDist < farmEnemyLimit && !this.isRetreatingToHeal) {
         this.currentTask = 'COMBAT';
         combatTarget = bestEnemy;
         const safeRamEnemy = canSafelyRam(bestEnemy);
@@ -1609,19 +1669,21 @@ export class AllyTank {
           moveGoalY = bestEnemy.y;
         } else {
           const awayAngle = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
-          moveGoalX = bestEnemy.x + Math.cos(awayAngle) * 290;
-          moveGoalY = bestEnemy.y + Math.sin(awayAngle) * 290;
+          const standoff = bestEnemy.isBoss ? (getBossDangerRadius(this, bestEnemy) + 75) : 290;
+          moveGoalX = bestEnemy.x + Math.cos(awayAngle) * standoff;
+          moveGoalY = bestEnemy.y + Math.sin(awayAngle) * standoff;
         }
       } else if (!isGraceOrBreak && searchTarget && searchTarget.distToMe < 320 && !this.isRetreatingToHeal) {
         this.currentTask = 'COMBAT';
         activeSearchTarget = searchTarget;
-        if (isRammer && hpRatio >= 0.45) {
+        if (isRammer && hpRatio >= 0.45 && !searchTarget.enemy?.isBoss) {
           moveGoalX = searchTarget.navX;
           moveGoalY = searchTarget.navY;
         } else {
           const awayAngle = Math.atan2(this.y - searchTarget.y, this.x - searchTarget.x);
-          moveGoalX = searchTarget.x + Math.cos(awayAngle) * 240;
-          moveGoalY = searchTarget.y + Math.sin(awayAngle) * 240;
+          const standoff = searchTarget.enemy?.isBoss ? (getBossDangerRadius(this, searchTarget.enemy) + 60) : 240;
+          moveGoalX = searchTarget.x + Math.cos(awayAngle) * standoff;
+          moveGoalY = searchTarget.y + Math.sin(awayAngle) * standoff;
         }
       } else if (bestShape && (!isRammer || !this.isRetreatingToHeal)) {
         this.currentTask = 'FARM';
@@ -1639,12 +1701,13 @@ export class AllyTank {
         this.currentTask = 'ESCORT';
         moveGoalX = escortX;
         moveGoalY = escortY;
+        if (bestEnemy && bestEnemyDist <= enemyEngageLimit) combatTarget = bestEnemy;
         if (this.banterCooldown <= 0) {
           this.banterCooldown = 12 + Math.random() * 10;
           AllyCommunicationSystem.tryBroadcast(this, allies, 'BANTER_SQUAD', false, 2.2, false, chatCtx);
         }
       }
-    } else if (bestEnemy && (squadStance === 'AGGRESSIVE' || bestEnemyDist < 820 || Math.hypot(bestEnemy.x - player.x, bestEnemy.y - player.y) < 620)) {
+    } else if (bestEnemy && (squadStance === 'AGGRESSIVE' || bestEnemyDist <= enemyEngageLimit || Math.hypot(bestEnemy.x - player.x, bestEnemy.y - player.y) < 760)) {
       this.currentTask = 'COMBAT';
       combatTarget = bestEnemy;
 
@@ -1666,9 +1729,10 @@ export class AllyTank {
         const retreatDist = isRammer ? 240 : 210;
         moveGoalX = safeAnchorX + Math.cos(awayFromEnemy) * retreatDist;
         moveGoalY = safeAnchorY + Math.sin(awayFromEnemy) * retreatDist;
-        if (Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < 360) {
-          moveGoalX = bestEnemy.x + Math.cos(awayFromEnemy) * 380;
-          moveGoalY = bestEnemy.y + Math.sin(awayFromEnemy) * 380;
+        const minRetreatEnemyDist = bestEnemy.isBoss ? (getBossDangerRadius(this, bestEnemy) + 90) : 360;
+        if (Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < minRetreatEnemyDist) {
+          moveGoalX = bestEnemy.x + Math.cos(awayFromEnemy) * (minRetreatEnemyDist + 25);
+          moveGoalY = bestEnemy.y + Math.sin(awayFromEnemy) * (minRetreatEnemyDist + 25);
         }
         if (this.moraleCommentCooldown <= 0) {
           this.moraleCommentCooldown = 6.5;
@@ -1685,21 +1749,27 @@ export class AllyTank {
         }
 
         const radiusPad = Math.max(0, (bestEnemy.radius || 25) - 25);
-        const idealDist = (isSniper ? 440 : (isDrone ? 350 : (isRammer ? 310 : (this.currentRole === 'skirmisher' ? 245 : 310)))) + radiusPad;
+        let idealDist = (isLongRange ? 490 : (isDrone ? 350 : (isRammer ? 310 : (this.currentRole === 'skirmisher' ? 245 : 310)))) + radiusPad;
+        if (bestEnemy.isBoss) {
+          const bossSafeDist = getBossDangerRadius(this, bestEnemy);
+          const bossExtra = isLongRange ? 185 : (isDrone ? 120 : 85);
+          idealDist = Math.max(idealDist, bossSafeDist + bossExtra);
+        }
         const awayAngle = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
         const weave = Math.sin(this.strafePhase) * 0.35 + this.orbitDir * 0.32;
         const strafeAngle = awayAngle + weave;
         moveGoalX = bestEnemy.x + Math.cos(strafeAngle) * idealDist;
         moveGoalY = bestEnemy.y + Math.sin(strafeAngle) * idealDist;
 
+        const maxPlayerLeash = (bestEnemy.isBoss || isLongRange) ? 860 : 580;
         const distFromPlayer = Math.hypot(moveGoalX - player.x, moveGoalY - player.y);
-        if (distFromPlayer > 580) {
-          const blend = Math.min(0.65, (distFromPlayer - 580) / 420);
+        if (distFromPlayer > maxPlayerLeash) {
+          const blend = Math.min(0.65, (distFromPlayer - maxPlayerLeash) / 420);
           moveGoalX = moveGoalX * (1 - blend) + escortX * blend;
           moveGoalY = moveGoalY * (1 - blend) + escortY * blend;
         }
       }
-    } else if (searchTarget && (squadStance === 'AGGRESSIVE' || searchTarget.distToMe < 820 || Math.hypot(searchTarget.x - player.x, searchTarget.y - player.y) < 620)) {
+    } else if (searchTarget && (squadStance === 'AGGRESSIVE' || searchTarget.distToMe <= searchEngageLimit || Math.hypot(searchTarget.x - player.x, searchTarget.y - player.y) < 760)) {
       this.currentTask = 'COMBAT';
       activeSearchTarget = searchTarget;
 
@@ -1710,24 +1780,29 @@ export class AllyTank {
         const retreatDist = isRammer ? 240 : 210;
         moveGoalX = safeAnchorX + Math.cos(awayFromLastSeen) * retreatDist;
         moveGoalY = safeAnchorY + Math.sin(awayFromLastSeen) * retreatDist;
-        if (Math.hypot(moveGoalX - searchTarget.x, moveGoalY - searchTarget.y) < 340) {
-          moveGoalX = searchTarget.x + Math.cos(awayFromLastSeen) * 360;
-          moveGoalY = searchTarget.y + Math.sin(awayFromLastSeen) * 360;
+        const minRetreatDist = searchTarget.enemy?.isBoss ? (getBossDangerRadius(this, searchTarget.enemy) + 80) : 340;
+        if (Math.hypot(moveGoalX - searchTarget.x, moveGoalY - searchTarget.y) < minRetreatDist) {
+          moveGoalX = searchTarget.x + Math.cos(awayFromLastSeen) * (minRetreatDist + 20);
+          moveGoalY = searchTarget.y + Math.sin(awayFromLastSeen) * (minRetreatDist + 20);
         }
-      } else if (isRammer && hpRatio >= 0.45) {
+      } else if (isRammer && hpRatio >= 0.45 && !searchTarget.enemy?.isBoss) {
         moveGoalX = searchTarget.navX;
         moveGoalY = searchTarget.navY;
       } else {
-        const searchDist = isSniper ? 380 : (isDrone ? 300 : (this.currentRole === 'skirmisher' ? 225 : 265));
+        let searchDist = isLongRange ? 430 : (isDrone ? 300 : (this.currentRole === 'skirmisher' ? 225 : 265));
+        if (searchTarget.enemy?.isBoss) {
+          searchDist = Math.max(searchDist, getBossDangerRadius(this, searchTarget.enemy) + 95);
+        }
         const awayAngle = Math.atan2(this.y - searchTarget.y, this.x - searchTarget.x);
         const weave = Math.sin(this.strafePhase * 1.1) * 0.42 + this.orbitDir * 0.36;
         const sweepAngle = awayAngle + weave;
         moveGoalX = searchTarget.x + Math.cos(sweepAngle) * searchDist;
         moveGoalY = searchTarget.y + Math.sin(sweepAngle) * searchDist;
 
+        const maxPlayerLeash = (searchTarget.enemy?.isBoss || isLongRange) ? 860 : 580;
         const distFromPlayer = Math.hypot(moveGoalX - player.x, moveGoalY - player.y);
-        if (distFromPlayer > 580) {
-          const blend = Math.min(0.65, (distFromPlayer - 580) / 420);
+        if (distFromPlayer > maxPlayerLeash) {
+          const blend = Math.min(0.65, (distFromPlayer - maxPlayerLeash) / 420);
           moveGoalX = moveGoalX * (1 - blend) + escortX * blend;
           moveGoalY = moveGoalY * (1 - blend) + escortY * blend;
         }
@@ -1748,11 +1823,16 @@ export class AllyTank {
       this.currentTask = 'ESCORT';
       moveGoalX = escortX;
       moveGoalY = escortY;
-      if (bestShape && bestShapeDist < 420) combatTarget = bestShape;
+      if (bestEnemy && bestEnemyDist <= enemyEngageLimit) combatTarget = bestEnemy;
+      else if (bestShape && bestShapeDist < 420) combatTarget = bestShape;
       if (this.banterCooldown <= 0) {
         this.banterCooldown = 12 + Math.random() * 10;
         AllyCommunicationSystem.tryBroadcast(this, allies, 'BANTER_SQUAD', false, 2.2, false, chatCtx);
       }
+    }
+
+    if (!reviveTarget && activeBossList.length > 0) {
+      [moveGoalX, moveGoalY] = pushGoalOutOfBossZone(moveGoalX, moveGoalY);
     }
 
     // ====================================================
@@ -1881,7 +1961,7 @@ export class AllyTank {
       const enemySafePad = this.isRetreatingToHeal ? 145 : (hpRatio < 0.55 ? 125 : 100);
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
-        if (!e || e.dead || e.isDying || e.destroyed) continue;
+        if (!e || e.dead || e.isDying || e.destroyed || e.isBoss) continue;
         if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
         const ex = e.x + (e.vx || 0) * 0.2;
         const ey = e.y + (e.vy || 0) * 0.2;
@@ -1896,6 +1976,42 @@ export class AllyTank {
           rawMoveX += (edx / eDist) * pushWeight;
           rawMoveY += (edy / eDist) * pushWeight;
           hazardUrgency = Math.max(hazardUrgency, prox);
+        }
+      }
+    }
+
+    // Unconditional Boss Exclusion Zone (all allies, including rammers/smashers, must stay well away from bosses)
+    if (activeBossList.length > 0) {
+      for (let i = 0; i < activeBossList.length; i++) {
+        const boss = activeBossList[i];
+        const bx = boss.x + (boss.vx || 0) * 0.22;
+        const by = boss.y + (boss.vy || 0) * 0.22;
+        const bdx = this.x - bx;
+        const bdy = this.y - by;
+        const safeBossDist = getBossDangerRadius(this, boss);
+        const orbitBand = safeBossDist + 90;
+        const bDist = Math.hypot(bdx, bdy) || 0.001;
+        if (bDist < orbitBand) {
+          const outX = bdx / bDist;
+          const outY = bdy / bDist;
+          const inwardDot = -(rawMoveX * outX + rawMoveY * outY);
+          if (inwardDot > 0) {
+            const suppressFactor = bDist < safeBossDist ? 1.0 : Math.min(1.0, (orbitBand - bDist) / 90);
+            rawMoveX += outX * inwardDot * suppressFactor;
+            rawMoveY += outY * inwardDot * suppressFactor;
+            // Convert suppressed inward intent into smooth tangential skirting around the boss
+            const tangX = -outY * this.orbitDir;
+            const tangY = outX * this.orbitDir;
+            rawMoveX += tangX * inwardDot * 0.55 * suppressFactor;
+            rawMoveY += tangY * inwardDot * 0.55 * suppressFactor;
+          }
+          if (bDist < safeBossDist) {
+            const prox = (safeBossDist - bDist) / safeBossDist;
+            const pushWeight = 2.6 + prox * 3.8;
+            rawMoveX += outX * pushWeight;
+            rawMoveY += outY * pushWeight;
+            hazardUrgency = Math.max(hazardUrgency, Math.min(1.0, 0.55 + prox * 0.75));
+          }
         }
       }
     }
@@ -2137,7 +2253,7 @@ export class AllyTank {
       // Widen sweeping spray over the predicted last-seen position as time since losing sight grows
       const dist = Math.hypot(intercept.x - this.x, intercept.y - this.y);
       const baseSweep = Math.min(185, 22 + activeSearchTarget.lostAge * 36 + dist * 0.06);
-      const sweepAmp = isSniper ? baseSweep * 0.72 : baseSweep;
+      const sweepAmp = isLongRange ? baseSweep * 0.72 : baseSweep;
       const targetAimX = intercept.x + Math.sin(this.searchSweepPhase) * sweepAmp;
       const targetAimY = intercept.y + Math.cos(this.searchSweepPhase * 0.63) * sweepAmp;
 
@@ -2385,14 +2501,14 @@ export class AllyTank {
     const { x, y, angle, radius } = this;
     const sizeScale = radius / (CONFIG.PLAYER.baseRadius || 25);
 
-    if (!this.isDying && !this.isDowned && this.iFrameTimer > 0 && Math.floor(performance.now() / 50) % 2 === 0) {
-      return;
-    }
+    const iFrameAlpha = (!this.isDying && !this.isDowned && this.iFrameTimer > 0)
+      ? (0.72 + 0.14 * Math.sin(performance.now() * 0.011))
+      : 1.0;
 
     const deathAlpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1.0;
     const downedDim = this.isDowned ? 0.62 : 1.0;
     const cloakAlpha = this.isDowned ? 1.0 : (this.cloakAlpha !== undefined ? this.cloakAlpha : 1.0);
-    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * downedDim));
+    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * downedDim * iFrameAlpha));
     if (this.isDying && deathAlpha <= 0.002) return;
 
     if (unitAlpha > 0.002) {
@@ -2531,9 +2647,6 @@ export class AllyTank {
 
   drawOverlays(canvasMgr) {
     if (this.isDying) return;
-    if (!this.isDowned && this.iFrameTimer > 0 && Math.floor(performance.now() / 50) % 2 === 0) {
-      return;
-    }
 
     const ctx = canvasMgr.ctx;
     const chassis = CONFIG.CHASSIS[this.activeChassis] || CONFIG.CHASSIS.basic;

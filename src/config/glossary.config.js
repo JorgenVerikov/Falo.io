@@ -162,6 +162,22 @@ export const ENEMY_MASTERY_REWARDS = {
     perkSummary: '+5% Damage',
     perkLabel: '+5% Damage vs Betas',
     perkDesc: 'Deals 5% extra damage against Beta bosses.'
+  },
+  mirage: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Mirages',
+    perkDesc: 'Deals 5% extra damage against Mirage bosses.'
+  },
+  ares: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Ares',
+    perkDesc: 'Deals 5% extra damage against Ares bosses.'
   }
 };
 

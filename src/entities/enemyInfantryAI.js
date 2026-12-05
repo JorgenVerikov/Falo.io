@@ -116,7 +116,8 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
     }
   }
 
-  if (mySquadCount >= mergeThreshold) {
+  const isFearless = Boolean(unit.neverRetreat || unit.config?.neverRetreat || aiCfg.neverRetreat);
+  if (isFearless || mySquadCount >= mergeThreshold) {
     unit.squadRetreatLastCheckedRemaining = null;
   } else if (!hasOtherOperativeSquad) {
     const retreatMaxSize = aiCfg.squadRetreatMaxSize || 2;
@@ -166,9 +167,47 @@ export function updateInfantryEnemyBehavior(unit, dt, ctx, out) {
   } = ctx;
 
   const aiCfg = unit.config.ai || {};
+  const isAggressive = Boolean(unit.aggressiveAI);
+  const isFearless = Boolean(unit.neverRetreat || unit.config?.neverRetreat || aiCfg.neverRetreat);
   let kitingDist = aiCfg.kitingDistance || 375;
 
-  if (unit.isRetreating) {
+  if (unit.isBossMinion && unit.owner && !unit.owner.dead && !unit.owner.destroyed) {
+    const owner = unit.owner;
+    const ownerR = owner.radius || 150;
+    const ownerToPlayerAng = Math.atan2(player.y - owner.y, player.x - owner.x);
+    const slotIdx = unit.unitId % 12;
+    const weave = Math.sin(((nowMs || 0) * 0.0014) + unit.unitId) * 0.22;
+    const targetAng = ownerToPlayerAng + ((slotIdx - 5.5) * 0.30) + weave;
+    const escortDist = ownerR * 1.72;
+
+    const curAng = Math.atan2(unit.y - owner.y, unit.x - owner.x);
+    const angDiff = Math.atan2(Math.sin(targetAng - curAng), Math.cos(targetAng - curAng));
+    const waypointAng = Math.abs(angDiff) > Math.PI * 0.48
+      ? (curAng + Math.sign(angDiff) * 0.72)
+      : targetAng;
+
+    const wpX = owner.x + Math.cos(waypointAng) * escortDist;
+    const wpY = owner.y + Math.sin(waypointAng) * escortDist;
+    const toWpX = wpX - unit.x;
+    const toWpY = wpY - unit.y;
+    const wpDist = Math.hypot(toWpX, toWpY);
+
+    if (wpDist > 16) {
+      out.dirX = toWpX / wpDist;
+      out.dirY = toWpY / wpDist;
+    } else {
+      const tangX = -Math.sin(waypointAng) * (unit.orbitDir || 1) * 0.40;
+      const tangY = Math.cos(waypointAng) * (unit.orbitDir || 1) * 0.40;
+      const mX = tangX + (owner.vx || 0) * 0.002;
+      const mY = tangY + (owner.vy || 0) * 0.002;
+      const mMag = Math.hypot(mX, mY) || 1;
+      out.dirX = mX / mMag;
+      out.dirY = mY / mMag;
+    }
+    return;
+  }
+
+  if (unit.isRetreating && !isFearless) {
     out.dirX = -dx / dist;
     out.dirY = -dy / dist;
     if (Math.random() < 0.07) {
@@ -177,7 +216,7 @@ export function updateInfantryEnemyBehavior(unit, dt, ctx, out) {
     return;
   }
 
-  if (mergeTargetId !== -1) {
+  if (!isAggressive && mergeTargetId !== -1) {
     if (mergeTargetDist <= 185) {
       unit.squadId = mergeTargetId;
       unit.squadRetreatLastCheckedRemaining = null;
@@ -201,6 +240,7 @@ export function updateInfantryEnemyBehavior(unit, dt, ctx, out) {
   }
 
   if (
+    !isAggressive &&
     bestCoverTank &&
     (unit.isReloadingMag || isLowHealth || isInPlayerFiringCone || bestCoverTankDist <= (aiCfg.tankCoverEngageDist || 380))
   ) {
@@ -240,14 +280,16 @@ export function updateInfantryEnemyBehavior(unit, dt, ctx, out) {
     return;
   }
 
-  if (unit.moraleState === 'HIGH' || isPlayerWounded) {
+  if (isAggressive) {
+    kitingDist = aiCfg.aggressiveKitingDistance || 215;
+  } else if (unit.moraleState === 'HIGH' || isPlayerWounded) {
     kitingDist = aiCfg.highMoraleKitingDistance || 305;
-  } else if (unit.moraleState === 'LOW') {
+  } else if (unit.moraleState === 'LOW' && !isFearless) {
     kitingDist = aiCfg.lowMoraleKitingDistance || 450;
   }
 
   if (unit.isReloadingMag) {
-    kitingDist += 70;
+    kitingDist += isAggressive ? 25 : 70;
   }
 
   const squadCentroidX = mySquadSumX / mySquadCount;
@@ -270,7 +312,7 @@ export function updateInfantryEnemyBehavior(unit, dt, ctx, out) {
     radialY = toPlayerFromCentroidY / centroidDist;
   }
 
-  const orbitSpeed = aiCfg.orbitSpeed || 0.78;
+  const orbitSpeed = (aiCfg.orbitSpeed || 0.78) * (isAggressive ? 1.25 : 1.0);
   const tangentX = -Math.sin(centroidAngle) * squadOrbitDir * orbitSpeed;
   const tangentY = Math.cos(centroidAngle) * squadOrbitDir * orbitSpeed;
 

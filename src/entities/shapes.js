@@ -1,5 +1,24 @@
 import { CONFIG } from '../core/config.js';
 
+export function tintHexColor(hex, amount = 0.22) {
+  if (typeof hex !== 'string' || !hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) {
+    return hex;
+  }
+  let full = hex;
+  if (hex.length === 4) {
+    full = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+  }
+  const t = Math.max(0, Math.min(1, amount));
+  const r = parseInt(full.slice(1, 3), 16);
+  const g = parseInt(full.slice(3, 5), 16);
+  const b = parseInt(full.slice(5, 7), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return hex;
+  const nr = Math.round(r + (255 - r) * t);
+  const ng = Math.round(g + (255 - g) * t);
+  const nb = Math.round(b + (255 - b) * t);
+  return `rgb(${nr}, ${ng}, ${nb})`;
+}
+
 export class Particle {
   constructor(x, y, color) {
     this.x = x;
@@ -73,6 +92,7 @@ export class ResourceShape {
     this.deathDuration = 0.28;
     this.destroyed = false;
     this.flashTimer = 0;
+    this.flashCooldown = 0;
 
     // Egg evolution / maturation timer
     this.age = 0;
@@ -97,7 +117,7 @@ export class ResourceShape {
     this.ramDamage = targetCfg.ramDamage;
     this.color = targetCfg.color;
     this.stroke = targetCfg.stroke;
-    this.flashTimer = 0.28;
+    this.flashTimer = 0.22;
 
     if (waveMgr && typeof waveMgr.spawnShatterParticles === 'function') {
       waveMgr.spawnShatterParticles(this.x, this.y, targetCfg.color, 8);
@@ -149,6 +169,9 @@ export class ResourceShape {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
     }
+    if (this.flashCooldown > 0) {
+      this.flashCooldown = Math.max(0, this.flashCooldown - dt);
+    }
 
     if (this.isDying) {
       this.deathTimer += dt;
@@ -181,7 +204,10 @@ export class ResourceShape {
   takeDamage(amount) {
     if (this.dead) return;
     this.hp -= amount;
-    this.flashTimer = 0.12;
+    if (amount > 0 && this.flashCooldown <= 0) {
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
+    }
     if (this.hp <= 0) {
       this.kill();
     }
@@ -194,10 +220,12 @@ export class ResourceShape {
       const alpha = Math.max(0, 1.0 - (this.deathTimer / this.deathDuration));
       ctx.globalAlpha = alpha;
     }
-    const isFlashing = this.flashTimer > 0;
+    const flashStrength = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.12) : 0;
     const cfg = CONFIG.SHAPES.types[this.type] || this.config;
-    const fillColor = isFlashing ? '#f14e54' : (cfg.color || this.color);
-    const strokeColor = isFlashing ? '#b82a30' : (cfg.stroke || this.stroke);
+    const baseFill = cfg.color || this.color;
+    const baseStroke = cfg.stroke || this.stroke;
+    const fillColor = flashStrength > 0.005 ? tintHexColor(baseFill, flashStrength * 0.22) : baseFill;
+    const strokeColor = flashStrength > 0.005 ? tintHexColor(baseStroke, flashStrength * 0.18) : baseStroke;
     const strokeWidth = cfg.strokeWidth || 3.5;
     canvasMgr.drawPolygon(this.x, this.y, this.radius, cfg.sides || this.sides, this.angle, fillColor, strokeColor, strokeWidth);
     ctx.restore();

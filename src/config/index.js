@@ -4,7 +4,7 @@
  */
 
 import { PLAYER_CONFIG, CHASSIS_CONFIG, EVOLUTION_CONFIG, getXPRequiredForLevel, FALO_LEVEL_SCORES, getTotalXPForLevel } from './player.config.js';
-import { ENEMY_CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave } from './enemy.config.js';
+import { ENEMY_CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave, getEnemyGrowthScale } from './enemy.config.js';
 import {
   GLOSSARY_MILESTONES,
   ENEMY_MASTERY_REWARDS,
@@ -24,6 +24,7 @@ export {
   ENEMY_CONFIG,
   ENEMY_UPGRADE_CONFIG,
   getEnemyUpgradesForWave,
+  getEnemyGrowthScale,
   GLOSSARY_MILESTONES,
   ENEMY_MASTERY_REWARDS,
   getEnemyMasteryReward,

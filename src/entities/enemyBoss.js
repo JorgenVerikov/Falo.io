@@ -1,7 +1,8 @@
 import { CONFIG, ENEMY_UPGRADE_CONFIG } from '../core/config.js';
-import { WEAPON_TYPE } from '../config/weapons.config.js';
+import { WEAPON_TYPE, getOrbitShieldNodes } from '../config/weapons.config.js';
 import { Projectile, extractBulletOptions } from './weapons.js';
 import { getShapeManeuverVector, solveBallisticIntercept } from './enemyMath.js';
+import { tintHexColor } from './shapes.js';
 
 let nextBossDroneId = 1;
 
@@ -64,16 +65,16 @@ export class BossDrone {
     this.cloakAlpha = 1.0;
     this.flashTimer = 0;
     this.flashElapsed = 0;
+    this.flashCooldown = 0;
   }
 
   takeDamage(amount) {
     if (this.dead) return;
     this.hp -= amount;
-    if (amount > 0) {
-      if (this.flashTimer <= 0) {
-        this.flashElapsed = 0;
-      }
-      this.flashTimer = 0.11;
+    if (amount > 0 && this.flashCooldown <= 0) {
+      this.flashElapsed = 0;
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
     }
     if (this.hp <= 0) {
       this.kill();
@@ -97,6 +98,9 @@ export class BossDrone {
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
       this.flashElapsed += dt;
+    }
+    if (this.flashCooldown > 0) {
+      this.flashCooldown = Math.max(0, this.flashCooldown - dt);
     }
 
     if (this.isDying) {
@@ -236,9 +240,9 @@ export class BossDrone {
     if (deathAlpha <= 0.005) return;
 
     const ctx = canvasMgr.ctx;
-    const isDamageFlash = !this.isDying && this.flashTimer > 0 && (Math.floor(this.flashElapsed / 0.045) % 2 === 0);
-    const fillColor = isDamageFlash ? '#ffffff' : this.color;
-    const strokeColor = isDamageFlash ? '#9ca3af' : this.stroke;
+    const flashRatio = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.09) : 0;
+    const fillColor = flashRatio > 0.005 ? tintHexColor(this.color, flashRatio * 0.22) : this.color;
+    const strokeColor = flashRatio > 0.005 ? tintHexColor(this.stroke, flashRatio * 0.18) : this.stroke;
     ctx.save();
     ctx.globalAlpha = deathAlpha;
     canvasMgr.drawPolygon(
@@ -274,6 +278,270 @@ export class BossDrone {
   }
 }
 
+function pickMirageRepositionPoint(unit, ctx, ai) {
+  const fromPlayerAngle = Math.atan2(unit.y - ctx.player.y, unit.x - ctx.player.x);
+  unit.orbitDir = (Math.random() < 0.5 ? 1 : -1) * (unit.orbitDir ? -1 : 1) || (Math.random() < 0.5 ? 1 : -1);
+  const panicDist = ai.panicRepositionDist ?? 410;
+  const minR = ai.repositionMinDist ?? 650;
+  const maxR = ai.repositionMaxDist ?? 860;
+  const targetR = minR + Math.random() * Math.max(40, maxR - minR);
+
+  // Swing to a fresh lateral/retreating flank angle without cutting straight through the player
+  const angleSpread = (ctx.dist < panicDist)
+    ? unit.orbitDir * (Math.PI * (0.16 + Math.random() * 0.28))
+    : unit.orbitDir * (Math.PI * (0.32 + Math.random() * 0.30));
+
+  const destAngle = fromPlayerAngle + angleSpread;
+  unit.mirageRepositionX = ctx.player.x + Math.cos(destAngle) * targetR;
+  unit.mirageRepositionY = ctx.player.y + Math.sin(destAngle) * targetR;
+}
+
+function updateMirageBehavior(unit, dt, ctx, out, ai) {
+  const prefMinDist = ai.preferredMinDist ?? 560;
+  const prefMaxDist = ai.preferredMaxDist ?? 860;
+  const idealDist = ai.idealDistance ?? 720;
+  const panicDist = ai.panicRepositionDist ?? 410;
+
+  if (!unit.mirageState) {
+    unit.mirageState = 'HUNT_AIM';
+    unit.mirageStateTimer = 0;
+    unit.mirageThrusterShotsInRepo = 0;
+  }
+
+  // Track sniper firing -> immediately enter REPOSITION phase
+  if (unit.mirageShotJustFired) {
+    unit.mirageShotJustFired = false;
+    unit.mirageState = 'REPOSITION';
+    unit.mirageStateTimer = 0;
+    unit.mirageThrusterShotsInRepo = 0;
+    pickMirageRepositionPoint(unit, ctx, ai);
+  }
+
+  if (unit.mirageThrusterJustFired) {
+    unit.mirageThrusterJustFired = false;
+    if (unit.mirageState === 'REPOSITION') {
+      unit.mirageThrusterShotsInRepo = (unit.mirageThrusterShotsInRepo || 0) + 1;
+    }
+  }
+
+  // If player gets too close during long sniper reload or Mirage is way out of range, reposition via thruster
+  if (unit.mirageState === 'HUNT_AIM') {
+    const sniperIdx = (unit.config.turrets || []).findIndex(t => t && t.bossSlot === 'mirage_sniper');
+    const sniperState = sniperIdx >= 0 && unit.turretStates ? unit.turretStates[sniperIdx] : null;
+    const sniperRate = sniperIdx >= 0 ? (unit.config.turrets[sniperIdx].fireRateSec ?? 4.8) : 4.8;
+    const sniperRemaining = sniperState ? Math.max(0, sniperRate - (sniperState.fireTimer || 0)) : sniperRate;
+
+    if ((ctx.dist < panicDist && sniperRemaining > 0.45) || ctx.dist > 1250) {
+      unit.mirageState = 'REPOSITION';
+      unit.mirageStateTimer = 0;
+      unit.mirageThrusterShotsInRepo = 0;
+      pickMirageRepositionPoint(unit, ctx, ai);
+    }
+  }
+
+  unit.mirageStateTimer += dt;
+
+  if (unit.mirageState === 'REPOSITION') {
+    if (unit.mirageRepositionX === undefined || unit.mirageRepositionY === undefined) {
+      pickMirageRepositionPoint(unit, ctx, ai);
+    }
+
+    const toDestX = unit.mirageRepositionX - unit.x;
+    const toDestY = unit.mirageRepositionY - unit.y;
+    const toDestDist = Math.hypot(toDestX, toDestY) || 1;
+    let desiredHeading = Math.atan2(toDestY, toDestX);
+
+    // If closer than safe sniper distance and heading cuts toward the player, deflect tangentially away
+    if (ctx.dist < prefMinDist) {
+      const awayAngle = Math.atan2(unit.y - ctx.player.y, unit.x - ctx.player.x);
+      const diffFromAway = Math.atan2(Math.sin(desiredHeading - awayAngle), Math.cos(desiredHeading - awayAngle));
+      if (Math.abs(diffFromAway) > Math.PI * 0.48) {
+        desiredHeading = awayAngle + Math.sign(diffFromAway || 1) * (Math.PI * 0.36);
+      }
+    }
+
+    const angleDiff = Math.atan2(Math.sin(desiredHeading - unit.angle), Math.cos(desiredHeading - unit.angle));
+    const repoTurnRate = ai.repositionTurnRate ?? 6.2;
+    unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), repoTurnRate * dt);
+    const headingErr = Math.abs(Math.atan2(Math.sin(desiredHeading - unit.angle), Math.cos(desiredHeading - unit.angle)));
+
+    unit.mirageShouldFireSniper = false;
+    unit.mirageShouldFireThruster = (headingErr < 0.48) && (toDestDist > 120 || ctx.dist < prefMinDist);
+
+    out.dirX = toDestX / toDestDist;
+    out.dirY = toDestY / toDestDist;
+    out.targetWaypointX = unit.mirageRepositionX;
+    out.targetWaypointY = unit.mirageRepositionY;
+
+    const isClearDist = ctx.dist >= prefMinDist;
+    const arrivedClear = toDestDist < 175 && isClearDist;
+    const burstClear = (unit.mirageThrusterShotsInRepo >= 2) && (unit.mirageStateTimer >= 1.1) && (ctx.dist >= idealDist * 0.88);
+    const timedOut = (unit.mirageStateTimer >= 2.5 && ctx.dist >= 480) || unit.mirageStateTimer >= 3.5;
+
+    if (arrivedClear || burstClear || timedOut) {
+      unit.mirageState = 'HUNT_AIM';
+      unit.mirageStateTimer = 0;
+      unit.mirageShouldFireThruster = false;
+    }
+    return;
+  }
+
+  // HUNT_AIM: Cloak, hold fair distance, lead-aim front Stalker barrel, fire when aligned
+  unit.mirageShouldFireThruster = false;
+
+  let aimAngle = ctx.directAngle;
+  if (ai.leadBulletSpeed && !ctx.playerCloaked) {
+    const intercept = solveBallisticIntercept(
+      unit.x,
+      unit.y,
+      ctx.player.x,
+      ctx.player.y,
+      ctx.pVx || 0,
+      ctx.pVy || 0,
+      ai.leadBulletSpeed
+    );
+    aimAngle = Math.atan2(intercept.y - unit.y, intercept.x - unit.x);
+  }
+  const angleDiff = Math.atan2(Math.sin(aimAngle - unit.angle), Math.cos(aimAngle - unit.angle));
+  const turnRate = ai.turnRate ?? 3.4;
+  unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
+  const aimErr = Math.abs(Math.atan2(Math.sin(aimAngle - unit.angle), Math.cos(aimAngle - unit.angle)));
+
+  unit.orbitTimer = (unit.orbitTimer ?? 3.0) - dt;
+  if (unit.orbitTimer <= 0) {
+    unit.orbitDir = (unit.orbitDir || 1) * -1;
+    unit.orbitTimer = 2.6 + Math.random() * 1.8;
+  }
+
+  const dirX = Math.cos(ctx.directAngle);
+  const dirY = Math.sin(ctx.directAngle);
+  const orbitSign = unit.orbitDir || 1;
+  const tangX = -dirY * orbitSign;
+  const tangY = dirX * orbitSign;
+
+  let moveX;
+  let moveY;
+  if (ctx.dist < prefMinDist) {
+    moveX = -dirX * 0.76 + tangX * 0.65;
+    moveY = -dirY * 0.76 + tangY * 0.65;
+  } else if (ctx.dist > prefMaxDist) {
+    moveX = dirX * 0.72 + tangX * 0.69;
+    moveY = dirY * 0.72 + tangY * 0.69;
+  } else {
+    const radialErr = Math.max(-1, Math.min(1, (ctx.dist - idealDist) / 140));
+    moveX = tangX * 0.90 + dirX * radialErr * 0.44;
+    moveY = tangY * 0.90 + dirY * radialErr * 0.44;
+  }
+  const mag = Math.hypot(moveX, moveY) || 1;
+  out.dirX = moveX / mag;
+  out.dirY = moveY / mag;
+  out.targetWaypointX = ctx.player.x;
+  out.targetWaypointY = ctx.player.y;
+
+  unit.mirageShouldFireSniper = !ctx.playerCloaked && ctx.dist <= 1350 && aimErr <= 0.055;
+}
+
+function updateAresBehavior(unit, dt, ctx, out, ai) {
+  let targetAngle = ctx.directAngle;
+  if (ai.leadBulletSpeed && !ctx.playerCloaked) {
+    const intercept = solveBallisticIntercept(
+      unit.x,
+      unit.y,
+      ctx.player.x,
+      ctx.player.y,
+      ctx.pVx || 0,
+      ctx.pVy || 0,
+      ai.leadBulletSpeed
+    );
+    targetAngle = Math.atan2(intercept.y - unit.y, intercept.x - unit.x);
+  }
+  const angleDiff = Math.atan2(Math.sin(targetAngle - unit.angle), Math.cos(targetAngle - unit.angle));
+  const turnRate = ai.turnRate ?? 2.3;
+  unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
+
+  unit.orbitTimer = (unit.orbitTimer ?? 2.0) - dt;
+  if (unit.orbitTimer <= 0) {
+    unit.orbitDir = (unit.orbitDir || 1) * -1;
+    unit.orbitTimer = 2.0 + Math.random() * 1.5;
+  }
+
+  const dashCfg = unit.config.dashAbility;
+  if (dashCfg) {
+    unit.dashCooldownTimer = Math.max(0, (unit.dashCooldownTimer ?? 0) - dt);
+    if (unit.dashCooldownTimer <= 0 && (unit.dashTimer || 0) <= 0) {
+      const minAtk = dashCfg.minAttackDist ?? 175;
+      const maxAtk = dashCfg.maxAttackDist ?? 440;
+      const repoMin = dashCfg.repositionMinDist ?? 460;
+      const force = dashCfg.force ?? 470;
+      const dur = dashCfg.duration ?? 0.34;
+      let dashAngle = null;
+
+      if (!ctx.playerCloaked && ctx.dist >= minAtk && ctx.dist <= maxAtk) {
+        // Attack lunge: close into smasher/shield range or intercept target
+        const intercept = solveBallisticIntercept(
+          unit.x,
+          unit.y,
+          ctx.player.x,
+          ctx.player.y,
+          ctx.pVx || 0,
+          ctx.pVy || 0,
+          Math.max(260, force * 0.75)
+        );
+        const attackAngle = Math.atan2(intercept.y - unit.y, intercept.x - unit.x);
+        const flankChoice = Math.random() < 0.35;
+        dashAngle = flankChoice
+          ? attackAngle + (unit.orbitDir || 1) * (Math.PI * 0.24)
+          : attackAngle;
+      } else if (ctx.dist > repoMin || ctx.dist < minAtk) {
+        // Maneuver / reposition dash: close gap diagonally or flank around target
+        const sign = unit.orbitDir || 1;
+        const offset = ctx.dist > repoMin ? (sign * 0.42) : (sign * 1.05);
+        dashAngle = ctx.directAngle + offset;
+        unit.orbitDir = -sign;
+      }
+
+      if (dashAngle !== null) {
+        unit.dashDuration = dur;
+        unit.dashTimer = dur;
+        unit.dashCooldownTimer = dashCfg.cooldown ?? 4.0;
+        unit.vx += Math.cos(dashAngle) * force;
+        unit.vy += Math.sin(dashAngle) * force;
+      }
+    }
+  }
+
+  const pref = ai.preferredRange ?? 250;
+  const buffer = ai.strafeBuffer ?? 45;
+  const minRange = ai.minRange ?? Math.max(150, (unit.radius || 150) + 30);
+  const dirX = Math.cos(ctx.directAngle);
+  const dirY = Math.sin(ctx.directAngle);
+  const orbitSign = unit.orbitDir || 1;
+  const tangX = -dirY * orbitSign;
+  const tangY = dirX * orbitSign;
+
+  let moveX;
+  let moveY;
+  if (ctx.dist > pref + 90) {
+    moveX = dirX;
+    moveY = dirY;
+  } else if (ctx.dist > pref + buffer) {
+    moveX = dirX * 0.90 + tangX * 0.44;
+    moveY = dirY * 0.90 + tangY * 0.44;
+  } else if (ctx.dist < minRange) {
+    moveX = tangX * 0.94 + dirX * 0.34;
+    moveY = tangY * 0.94 + dirY * 0.34;
+  } else {
+    moveX = tangX * 0.72 + dirX * 0.69;
+    moveY = tangY * 0.72 + dirY * 0.69;
+  }
+
+  const mag = Math.hypot(moveX, moveY) || 1;
+  out.dirX = moveX / mag;
+  out.dirY = moveY / mag;
+  out.targetWaypointX = ctx.player.x;
+  out.targetWaypointY = ctx.player.y;
+}
+
 /**
  * Updates Boss movement & steering. Bosses are always aggressive and never retreat.
  */
@@ -282,6 +550,16 @@ export function updateBossBehavior(unit, dt, ctx, out) {
   unit.isRetreating = false;
   unit.isLastStand = false;
   unit.isEvading = false;
+
+  if (ai.role === 'boss_mirage') {
+    updateMirageBehavior(unit, dt, ctx, out, ai);
+    return;
+  }
+
+  if (ai.role === 'boss_ares') {
+    updateAresBehavior(unit, dt, ctx, out, ai);
+    return;
+  }
 
   if (ai.autoSpinSpeed) {
     unit.angle += ai.autoSpinSpeed * dt;
@@ -389,7 +667,8 @@ export function updateBossBehavior(unit, dt, ctx, out) {
 export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies = []) {
   if (!unit || unit.dead || unit.isDying || unit.destroyed) return;
   const turrets = unit.config?.turrets || [];
-  if (turrets.length === 0) return;
+  const shieldTurret = unit.config?.orbitShield?.turret || null;
+  if (turrets.length === 0 && !shieldTurret) return;
 
   if (!Array.isArray(unit.turretStates) || unit.turretStates.length !== turrets.length) {
     unit.turretStates = turrets.map((t) => ({
@@ -498,7 +777,13 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       }
     } else {
       state.worldAngle = mountAngle;
-      state.shouldFire = true;
+      if (t.bossSlot === 'mirage_sniper') {
+        state.shouldFire = Boolean(unit.mirageShouldFireSniper);
+      } else if (t.bossSlot === 'mirage_thruster') {
+        state.shouldFire = Boolean(unit.mirageShouldFireThruster);
+      } else {
+        state.shouldFire = true;
+      }
     }
 
     const baseFireRateSec = t.fireRateSec ?? wCfg.fireRateSec ?? 0.7;
@@ -544,6 +829,21 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
     if (!state.shouldFire || state.fireTimer < fireRateSec) continue;
 
     state.fireTimer -= fireRateSec;
+
+    if (t.revealAlpha !== undefined && typeof unit.triggerFireReveal === 'function') {
+      unit.triggerFireReveal(t.revealAlpha);
+    } else if (t.revealBump && typeof unit.triggerStealthBump === 'function') {
+      unit.triggerStealthBump(t.revealBump);
+    } else if (unit.config?.stealth && typeof unit.triggerFireReveal === 'function') {
+      unit.triggerFireReveal();
+    }
+
+    if (t.triggerReposition) {
+      unit.mirageShotJustFired = true;
+    }
+    if (t.bossSlot === 'mirage_thruster') {
+      unit.mirageThrusterJustFired = true;
+    }
 
     if (t.playsRecoil !== false && unit.barrelRecoilOffsets && tIdx < unit.barrelRecoilOffsets.length) {
       const recoilVal = t.barrelRecoilAmount ?? 1.4;
@@ -619,6 +919,102 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       );
     }
   }
+
+  if (shieldTurret && unit.config?.orbitShield) {
+    const shieldNodes = getOrbitShieldNodes(unit.config, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
+    if (!Array.isArray(unit.shieldTurretStates) || unit.shieldTurretStates.length !== shieldNodes.length) {
+      unit.shieldTurretStates = shieldNodes.map((node, i) => ({
+        worldAngle: node.orbitAngle,
+        fireTimer: -((shieldTurret.initialFireDelay || 0) + i * (shieldTurret.staggerDelay || 0)),
+        recoilOffset: 0,
+        shouldFire: false
+      }));
+    }
+
+    const sRange = shieldTurret.autoRange ?? 980;
+    const sTurnSpeed = shieldTurret.autoTurnSpeed ?? 7.0;
+    const sSpeed = (shieldTurret.bulletSpeed ?? 310) * bSpeedMult;
+    const sRate = Math.max(shieldTurret.minFireRateSec ?? 0, (shieldTurret.fireRateSec ?? 0.95) / reloadMult);
+    const sDmg = (shieldTurret.bulletDamage ?? 22) * bDmgMult;
+    const sPen = (shieldTurret.bulletPenetration ?? 45) * bPenMult;
+    const sLifetime = shieldTurret.bulletLifetime ?? 3.0;
+    const sSpread = shieldTurret.bulletSpread ?? 0.04;
+    const sColor = shieldTurret.bulletColor || unit.color || '#843d3d';
+    const sStroke = shieldTurret.bulletStroke || unit.stroke || '#652e2e';
+    const sWidth = shieldTurret.width !== undefined ? shieldTurret.width : 5.5;
+    const sBaseRad = shieldTurret.bulletRadius !== undefined
+      ? shieldTurret.bulletRadius
+      : (0.9 * (sWidth / 20));
+    const sRad = sBaseRad * (shieldTurret.bulletSize ?? 1.0) * globalSizeMult * sizeScale;
+    const sTipLen = ((shieldTurret.length || 12.5) * sizeScale) + 2;
+    const sOpts = { ...(extractBulletOptions(wCfg, shieldTurret) || {}), owner: unit };
+
+    for (let i = 0; i < shieldNodes.length; i++) {
+      const node = shieldNodes[i];
+      const sState = unit.shieldTurretStates[i];
+
+      let bestTarget = null;
+      let bestDist = Infinity;
+      for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+        const cand = candidates[cIdx];
+        const d = Math.hypot(cand.x - node.x, cand.y - node.y);
+        if (d <= sRange && d < bestDist) {
+          bestDist = d;
+          bestTarget = cand;
+        }
+      }
+
+      if (bestTarget) {
+        const intercept = solveBallisticIntercept(
+          node.x,
+          node.y,
+          bestTarget.x,
+          bestTarget.y,
+          bestTarget.vx || 0,
+          bestTarget.vy || 0,
+          sSpeed
+        );
+        const desiredAngle = Math.atan2(intercept.y - node.y, intercept.x - node.x);
+        const diff = Math.atan2(Math.sin(desiredAngle - sState.worldAngle), Math.cos(desiredAngle - sState.worldAngle));
+        sState.worldAngle += Math.sign(diff) * Math.min(Math.abs(diff), sTurnSpeed * dt);
+        const aimErr = Math.abs(Math.atan2(Math.sin(desiredAngle - sState.worldAngle), Math.cos(desiredAngle - sState.worldAngle)));
+        sState.shouldFire = aimErr < 0.35;
+      } else {
+        const diff = Math.atan2(Math.sin(node.orbitAngle - sState.worldAngle), Math.cos(node.orbitAngle - sState.worldAngle));
+        sState.worldAngle += Math.sign(diff) * Math.min(Math.abs(diff), sTurnSpeed * 0.65 * dt);
+        sState.shouldFire = false;
+      }
+
+      sState.fireTimer += dt;
+      if (!sState.shouldFire && sState.fireTimer > sRate) {
+        sState.fireTimer = sRate;
+      }
+      if (!sState.shouldFire || sState.fireTimer < sRate) continue;
+
+      sState.fireTimer -= sRate;
+      sState.recoilOffset = shieldTurret.barrelRecoilAmount ?? 1.5;
+
+      const shotAngle = sState.worldAngle + (sSpread ? (Math.random() - 0.5) * sSpread : 0);
+      const sx = node.x + Math.cos(shotAngle) * sTipLen;
+      const sy = node.y + Math.sin(shotAngle) * sTipLen;
+
+      enemyBullets.push(
+        new Projectile(
+          sx,
+          sy,
+          Math.cos(shotAngle) * sSpeed,
+          Math.sin(shotAngle) * sSpeed,
+          sRad,
+          sLifetime,
+          sDmg,
+          sPen,
+          sColor,
+          sStroke,
+          sOpts
+        )
+      );
+    }
+  }
 }
 
 /**
@@ -674,11 +1070,12 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
     const { turretIdx, turret, cfg } = entry;
     const maxDrones = cfg.maxDrones ?? 22;
     if (unit.ownedDrones.length >= maxDrones) return false;
+    const typeKey = cfg.droneKey || cfg.spawnArchetype || (unit.archetypeKey ? `${unit.archetypeKey}_drone` : 'boss_drone');
     if (cfg.maxDronesForType != null) {
-      const typeKey = cfg.droneKey || (unit.archetypeKey ? `${unit.archetypeKey}_drone` : 'boss_drone');
       let typeCount = 0;
       for (let i = 0; i < unit.ownedDrones.length; i++) {
-        if (unit.ownedDrones[i].archetypeKey === typeKey) typeCount++;
+        const d = unit.ownedDrones[i];
+        if ((d.minionGroupKey || d.archetypeKey) === typeKey) typeCount++;
       }
       if (typeCount >= cfg.maxDronesForType) return false;
     }
@@ -696,10 +1093,28 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
     const dvx = Math.cos(ejectAngle) * launchSpeed;
     const dvy = Math.sin(ejectAngle) * launchSpeed;
 
-    const drone = new BossDrone(sx, sy, dvx, dvy, unit, cfg);
-    unit.ownedDrones.push(drone);
+    let spawnedUnit;
+    if (cfg.spawnArchetype) {
+      if (!unit.bossMinionSquadId) {
+        unit.bossMinionSquadId = 900000 + (unit.unitId || 1);
+      }
+      const spawnOpts = {
+        ...(cfg.spawnOpts || {}),
+        owner: unit,
+        isBossMinion: true,
+        minionGroupKey: typeKey,
+        squadId: unit.bossMinionSquadId
+      };
+      spawnedUnit = new unit.constructor(sx, sy, cfg.spawnArchetype, unit.waveNumber || 1, spawnOpts);
+      spawnedUnit.angle = ejectAngle;
+      spawnedUnit.vx = dvx;
+      spawnedUnit.vy = dvy;
+    } else {
+      spawnedUnit = new BossDrone(sx, sy, dvx, dvy, unit, cfg);
+    }
+    unit.ownedDrones.push(spawnedUnit);
     if (Array.isArray(allEnemies)) {
-      allEnemies.push(drone);
+      allEnemies.push(spawnedUnit);
     }
 
     if (turret.playsRecoil !== false && unit.barrelRecoilOffsets && turretIdx < unit.barrelRecoilOffsets.length) {

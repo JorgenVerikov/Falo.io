@@ -191,8 +191,7 @@ export class WaveManager {
       this.graceTimer = 0;
     }
 
-    const maxEnemies = (CONFIG.WAVE && CONFIG.WAVE.maxEnemyCount !== undefined) ? CONFIG.WAVE.maxEnemyCount : 1000;
-    const totalEnemies = Math.min(maxEnemies, Math.floor(CONFIG.WAVE.baseEnemyCount * Math.pow(CONFIG.WAVE.growthFactor, this.waveNumber - 1)));
+    const totalEnemies = this.getWaveTotalEnemies(this.waveNumber);
 
     // Dynamic enemy eligibility check reading directly from CONFIG.ENEMIES (excluding bosses)
     const availableArchetypes = Object.keys(CONFIG.ENEMIES).filter(key => {
@@ -240,10 +239,31 @@ export class WaveManager {
     }
   }
 
+  getWaveTotalEnemies(waveNum = this.waveNumber) {
+    const cfg = CONFIG.WAVE || {};
+    const w = Math.max(1, waveNum || 1);
+    const base = cfg.baseEnemyCount ?? 4;
+    const linear = cfg.enemiesPerWaveLinear ?? 2.2;
+    const curveCoef = cfg.enemiesWaveCurveCoef ?? 0.45;
+    const curveExp = cfg.enemiesWaveCurveExponent ?? 1.15;
+    const maxEnemies = cfg.maxEnemyCount ?? 250;
+    const rawTotal = Math.round(base + (w - 1) * linear + Math.pow(w - 1, curveExp) * curveCoef);
+    return Math.min(maxEnemies, Math.max(1, rawTotal));
+  }
+
+  getMaxActiveEnemies(waveNum = this.waveNumber) {
+    const cfg = CONFIG.WAVE || {};
+    const w = Math.max(1, waveNum || 1);
+    const baseActive = cfg.baseMaxActiveEnemies ?? 14;
+    const perWave = cfg.maxActivePerWave ?? 0.85;
+    const cap = cfg.maxActiveCap ?? 45;
+    return Math.min(cap, Math.max(baseActive, Math.round(baseActive + (w - 1) * perWave)));
+  }
+
   getSpawnInterval(waveNum = this.waveNumber) {
-    const base = (CONFIG.WAVE && CONFIG.WAVE.spawnInterval !== undefined) ? CONFIG.WAVE.spawnInterval : 1.1;
-    const minInterval = (CONFIG.WAVE && CONFIG.WAVE.minSpawnInterval !== undefined) ? CONFIG.WAVE.minSpawnInterval : 0.2;
-    const decay = (CONFIG.WAVE && CONFIG.WAVE.spawnIntervalDecay !== undefined) ? CONFIG.WAVE.spawnIntervalDecay : 0.91;
+    const base = (CONFIG.WAVE && CONFIG.WAVE.spawnInterval !== undefined) ? CONFIG.WAVE.spawnInterval : 1.45;
+    const minInterval = (CONFIG.WAVE && CONFIG.WAVE.minSpawnInterval !== undefined) ? CONFIG.WAVE.minSpawnInterval : 0.55;
+    const decay = (CONFIG.WAVE && CONFIG.WAVE.spawnIntervalDecay !== undefined) ? CONFIG.WAVE.spawnIntervalDecay : 0.96;
     const w = Math.max(1, waveNum || 1);
     return Math.max(minInterval, base * Math.pow(decay, w - 1));
   }
@@ -254,6 +274,9 @@ export class WaveManager {
     if (extraCtx) this._lastExtraCtx = extraCtx;
     if (this.isPaused) return;
 
+    let activeEnemies = this.enemies.filter(e => !e.dead && !e.isBossMinion);
+    const maxActiveOnField = this.getMaxActiveEnemies(this.waveNumber);
+
     if (this.graceTimer > 0) {
       this.graceTimer -= dt;
     } else if (!this.isBreak) {
@@ -263,21 +286,24 @@ export class WaveManager {
       }
       if (this.enemyQueue.length > 0) {
         const spawnInterval = this.getSpawnInterval();
-        this.spawnTimer += dt;
-        if (this.spawnTimer >= spawnInterval) {
-          this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
-          const archetype = this.enemyQueue.shift();
-          const cfg = CONFIG.ENEMIES[archetype];
-          if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
-            this.spawnEnemySquad(player, archetype);
-          } else {
-            this.spawnSingleEnemy(player, archetype);
+        if (activeEnemies.length < maxActiveOnField) {
+          this.spawnTimer += dt;
+          if (this.spawnTimer >= spawnInterval) {
+            this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
+            const archetype = this.enemyQueue.shift();
+            const cfg = CONFIG.ENEMIES[archetype];
+            if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
+              this.spawnEnemySquad(player, archetype);
+            } else {
+              this.spawnSingleEnemy(player, archetype);
+            }
+            activeEnemies = this.enemies.filter(e => !e.dead && !e.isBossMinion);
           }
+        } else {
+          this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
         }
       }
     }
-
-    const activeEnemies = this.enemies.filter(e => !e.dead && !e.isBossMinion);
 
     if (!this.isBreak && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemies.length === 0) {
       this.isBreak = true;
@@ -320,7 +346,10 @@ export class WaveManager {
     for (const s of this.shapes) s.update(dt, this);
     const totalRemainingEnemies = this.getRemainingEnemyCount();
     for (const e of this.enemies) e.update(dt, player, this.enemyBullets, playerStats.moveSpeed || 0, this.enemies, playerProjectiles, totalRemainingEnemies, this.shapes, this.allies);
-    for (const b of this.enemyBullets) b.update(dt);
+    const enemyBulletCount = this.enemyBullets.length;
+    for (let i = 0; i < enemyBulletCount; i++) {
+      this.enemyBullets[i].update(dt, this.enemyBullets);
+    }
 
     // Despawn retreating enemies when they reach or exceed distance threshold from the player so wave does not get stuck
     const retreatThreshold = (CONFIG.WAVE && CONFIG.WAVE.retreatDespawnThreshold) ? CONFIG.WAVE.retreatDespawnThreshold : 1200;

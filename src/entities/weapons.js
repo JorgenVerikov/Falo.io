@@ -138,10 +138,11 @@ export function extractBulletOptions(source, extra = null) {
         }
       }
     };
-    pick('shape', obj.bulletShape, obj.shape);
-    pick('sides', obj.bulletSides, obj.sides);
-    pick('innerRadiusRatio', obj.bulletInnerRadius, obj.innerRadiusRatio);
-    pick('angleOffset', obj.bulletAngleOffset, obj.angleOffset);
+    const isTurretObj = obj.length !== undefined || obj.shootsBullet !== undefined || obj.width !== undefined;
+    pick('shape', obj.bulletShape, isTurretObj ? undefined : obj.shape);
+    pick('sides', obj.bulletSides, isTurretObj ? undefined : obj.sides);
+    pick('innerRadiusRatio', obj.bulletInnerRadius, isTurretObj ? undefined : obj.innerRadiusRatio);
+    pick('angleOffset', obj.bulletAngleOffset, isTurretObj ? undefined : obj.angleOffset);
     pick('spinSpeed', obj.bulletSpinSpeed, obj.spinSpeed);
     pick('strokeWidth', obj.bulletStrokeWidth, obj.strokeWidth);
     pick('lineJoin', obj.bulletLineJoin, obj.lineJoin);
@@ -422,6 +423,12 @@ export class Projectile {
       this.waveElapsed = 0;
     }
 
+    this.isParried = Boolean(options.isParried);
+    this.hasParryBoost = Boolean(options.hasParryBoost);
+    this.parryCount = options.parryCount ?? 0;
+    this.parryGraceTimer = options.parryGraceTimer ?? 0;
+    this.lastParryOwner = options.lastParryOwner || null;
+
     this.dead = false; // When true, ceases active collision
     this.isDying = false;
     this.deathTimer = 0;
@@ -534,6 +541,8 @@ export class Projectile {
         const baseSpd = stats ? stats.baseSpeed : 160;
         const baseAngle = this.renderAngle ?? this.currentAngle ?? 0;
 
+        const childOpts = bulletOpts ? { ...bulletOpts } : (this.owner ? { owner: this.owner } : undefined);
+
         for (let r = 0; r < rings; r++) {
           const spdMult = ringSpeeds[r] ?? ringSpeeds[ringSpeeds.length - 1] ?? 0.5;
           const ringSpd = baseSpd * spdMult;
@@ -553,7 +562,7 @@ export class Projectile {
                 basePen * penMult,
                 this.color,
                 this.strokeColor,
-                bulletOpts ? { ...bulletOpts } : undefined
+                childOpts ? { ...childOpts } : undefined
               )
             );
           }
@@ -582,6 +591,10 @@ export class Projectile {
         this.destroyed = true;
       }
       return;
+    }
+
+    if (this.parryGraceTimer > 0) {
+      this.parryGraceTimer = Math.max(0, this.parryGraceTimer - dt);
     }
 
     if (this.isBoomerang) {

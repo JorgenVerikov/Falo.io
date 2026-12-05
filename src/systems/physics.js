@@ -265,7 +265,7 @@ export class PhysicsSystem {
   }
 
   static recordEnemyKill(waveMgr, enemy, killerInfo = null) {
-    if (!enemy || enemy.glossaryKillRecorded || enemy.isBossMinion || enemy.config?.noGlossaryRecord) return;
+    if (!enemy || enemy.glossaryKillRecorded || enemy.isBossMinion || enemy.noGlossaryRecord || enemy.config?.noGlossaryRecord) return;
     enemy.glossaryKillRecorded = true;
     const enemyKey = enemy.archetypeKey || enemy.config?.key;
     const kills = waveMgr.storage?.recordEnemyKill?.(enemyKey);
@@ -381,18 +381,58 @@ export class PhysicsSystem {
     return nearest;
   }
 
-  static parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, fallbackNx, fallbackNy) {
-    if (!bullet || bullet.dead) return false;
+  static findNearestLivingFriendly(player, allies, x, y) {
+    let nearest = null;
+    let bestDistSq = Infinity;
+    const checkCand = (cand) => {
+      if (!cand || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
+      if (cand.cloakAlpha !== undefined && cand.cloakAlpha < 0.25) return;
+      const dx = cand.x - x;
+      const dy = cand.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        nearest = cand;
+      }
+    };
+    checkCand(player);
+    if (Array.isArray(allies)) {
+      for (let i = 0; i < allies.length; i++) {
+        checkCand(allies[i]);
+      }
+    }
+    return nearest;
+  }
 
-    const enemies = waveMgr?.enemies || [];
-    const nearestEnemy = this.findNearestLivingEnemy(enemies, spawnX, spawnY);
+  static parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, fallbackNx, fallbackNy, options = {}) {
+    if (!bullet || bullet.dead) return false;
+    if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
+
+    const nextParryCount = (bullet.parryCount || 0) + 1;
+    const maxParries = 3;
+    const fillColor = options.fillColor || unit?.fillColor || unit?.color || '#00b2e1';
+    const strokeColor = options.strokeColor || unit?.strokeColor || unit?.stroke || '#0083a8';
+
+    // Cap repeated shield/dash ping-ponging so trapped bullets shatter cleanly instead of flinging
+    if (nextParryCount > maxParries) {
+      bullet.hasDetonated = true;
+      bullet.dead = true;
+      bullet.isDying = false;
+      bullet.destroyed = true;
+      waveMgr?.spawnShatterParticles?.(spawnX, spawnY, fillColor, 4);
+      return true;
+    }
+
+    const targetUnit = options.targetMode === 'friendly'
+      ? this.findNearestLivingFriendly(options.player, options.allies, spawnX, spawnY)
+      : this.findNearestLivingEnemy(waveMgr?.enemies || [], spawnX, spawnY);
 
     let dirX;
     let dirY;
     let targetDist = 600;
-    if (nearestEnemy) {
-      const tdx = nearestEnemy.x - spawnX;
-      const tdy = nearestEnemy.y - spawnY;
+    if (targetUnit) {
+      const tdx = targetUnit.x - spawnX;
+      const tdy = targetUnit.y - spawnY;
       const dist = Math.hypot(tdx, tdy);
       if (dist > 0.001) {
         dirX = tdx / dist;
@@ -414,15 +454,31 @@ export class PhysicsSystem {
     }
 
     const origSpeed = Math.max(bullet.speed || 0, Math.hypot(bullet.vx || 0, bullet.vy || 0));
-    const parrySpeed = Math.max(320, origSpeed * 1.75);
+    const preserveSpeed = Boolean(options.preserveSpeed);
+    const isFirstParry = !bullet.isParried && (bullet.parryCount || 0) === 0;
+    const canApplyBoost = !preserveSpeed && !bullet.hasParryBoost;
+    const maxParryBoostedSpeed = 760;
+
+    let parrySpeed;
+    if (!canApplyBoost) {
+      parrySpeed = Math.max(80, origSpeed);
+    } else if (origSpeed >= maxParryBoostedSpeed) {
+      parrySpeed = origSpeed;
+    } else {
+      parrySpeed = Math.min(maxParryBoostedSpeed, Math.max(320, origSpeed * 1.75));
+    }
+
     const radius = bullet.baseRadius || bullet.radius || 7;
     const minTravelTime = (targetDist / parrySpeed) + 0.85;
-    const lifetime = Math.max(bullet.lifetime || 0, Math.min(4.5, Math.max(2.4, minTravelTime)));
-    const damage = Math.max(8, (bullet.damage || 10) * 1.35);
-    const penetration = Math.max(2.5, (bullet.penetration || 1.5) * 1.25);
-
-    const fillColor = unit?.fillColor || '#00b2e1';
-    const strokeColor = unit?.strokeColor || '#0083a8';
+    const lifetime = isFirstParry
+      ? Math.max(bullet.lifetime || 0, Math.min(4.0, Math.max(2.0, minTravelTime)))
+      : Math.min(2.2, Math.max(0.6, bullet.lifetime || 1.2));
+    const damage = canApplyBoost
+      ? Math.max(8, (bullet.damage || 10) * 1.35)
+      : Math.max(4, bullet.damage || 10);
+    const penetration = canApplyBoost
+      ? Math.max(2.5, (bullet.penetration || 1.5) * 1.25)
+      : Math.max(1.5, bullet.penetration || 1.5);
 
     if (Array.isArray(targetProjectiles)) {
       const parried = new Projectile(
@@ -438,6 +494,11 @@ export class PhysicsSystem {
         strokeColor,
         {
           owner: unit || null,
+          isParried: true,
+          hasParryBoost: Boolean(bullet.hasParryBoost || canApplyBoost),
+          parryCount: nextParryCount,
+          parryGraceTimer: 0.14,
+          lastParryOwner: unit || null,
           isTrap: false,
           isSetTrap: false,
           isHealing: false,
@@ -465,8 +526,9 @@ export class PhysicsSystem {
     return true;
   }
 
-  static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, targetProjectiles) {
+  static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, targetProjectiles, options = {}) {
     if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
+    if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
     const shieldNodes = getOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
     if (shieldNodes.length === 0) return false;
 
@@ -486,7 +548,7 @@ export class PhysicsSystem {
       const spawnX = node.x + nx * (minDist + 1.5);
       const spawnY = node.y + ny * (minDist + 1.5);
 
-      return this.parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, nx, ny);
+      return this.parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, nx, ny, options);
     }
 
     return false;
@@ -506,6 +568,7 @@ export class PhysicsSystem {
     const playerProjectiles = playerWeapon.projectiles;
     const playerDrones = playerWeapon.drones || [];
     const enemyBullets = waveMgr.enemyBullets;
+    const preCollisionEnemyBulletLen = enemyBullets.length;
     const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 2.0;
     const enemyPenDrain = CONFIG.WEAPONS.enemyPenetrationDrain ?? 4.5;
     const bulletVsBulletDrain = CONFIG.WEAPONS.bulletVsBulletDrain ?? 3.0;
@@ -789,7 +852,38 @@ export class PhysicsSystem {
         const enemy = enemies[j];
         if (enemy.dead || proj.dead) continue;
 
+        const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
+        if (canBossParryProj && enemy.config?.orbitShield) {
+          const bossParryOpts = {
+            targetMode: 'friendly',
+            player,
+            allies,
+            preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+            fillColor: enemy.color,
+            strokeColor: enemy.stroke
+          };
+          if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, bossParryOpts)) {
+            break;
+          }
+        }
+
         if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
+
+        if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
+          const nx = _colOut.nx || 1;
+          const ny = _colOut.ny || 0;
+          const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
+          const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
+          this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
+            targetMode: 'friendly',
+            player,
+            allies,
+            preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+            fillColor: enemy.color,
+            strokeColor: enemy.stroke
+          });
+          break;
+        }
 
         const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
         enemy.takeDamage(proj.damage * masteryDmgMult);
@@ -919,6 +1013,8 @@ export class PhysicsSystem {
           if (bullet.isTrap) {
             bullet.applyCenterRepulsion(ally.x, ally.y, dt, repelStrength + 10);
             if ((ally.iFrameTimer || 0) <= 0 && (ally.dashTimer || 0) <= 0) {
+              const allyBodyDmgStat = ally.stats?.bodyDamage || 0;
+              const allyRamTank = (CONFIG.PLAYER.baseBodyDamageTanks + (allyBodyDmgStat * CONFIG.PLAYER.bodyDmgPerPointTank)) * (allyCfg?.bodyDamageMultiplier || 1.0);
               bullet.takePenetrationDamage(enemyPenDrain + allyRamTank * bulletVsBodyDmgScale);
               ally.takeDamage(bullet.damage, bullet.owner || null, waveMgr, allies);
               waveMgr.spawnShatterParticles(ally.x, ally.y, '#f14e54', CONFIG.VFX.playerDamageParticleCount);
@@ -1148,7 +1244,38 @@ export class PhysicsSystem {
           const enemy = enemies[j];
           if (enemy.dead || proj.dead) continue;
 
+          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
+          if (canBossParryProj && enemy.config?.orbitShield) {
+            const bossParryOpts = {
+              targetMode: 'friendly',
+              player,
+              allies,
+              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+              fillColor: enemy.color,
+              strokeColor: enemy.stroke
+            };
+            if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, bossParryOpts)) {
+              break;
+            }
+          }
+
           if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
+
+          if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
+            const nx = _colOut.nx || 1;
+            const ny = _colOut.ny || 0;
+            const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
+            const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
+            this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
+              targetMode: 'friendly',
+              player,
+              allies,
+              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+              fillColor: enemy.color,
+              strokeColor: enemy.stroke
+            });
+            break;
+          }
 
           const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
           enemy.takeDamage(proj.damage * masteryDmgMult);
@@ -1197,6 +1324,14 @@ export class PhysicsSystem {
         if (p && p.dead && !p.hasDetonated && p.detonateConfig?.onDestroy) {
           p.detonate(aProjs, { allowDead: true });
         }
+      }
+    }
+
+    // Trigger detonation for enemy missiles destroyed during collisions (e.g., Howitzer Firework)
+    for (let i = 0; i < preCollisionEnemyBulletLen; i++) {
+      const ep = enemyBullets[i];
+      if (ep && ep.dead && !ep.hasDetonated && ep.detonateConfig?.onDestroy) {
+        ep.detonate(enemyBullets, { allowDead: true });
       }
     }
   }

@@ -1,5 +1,5 @@
-import { CONFIG, GLOSSARY_MILESTONES, getEnemyResearchState, getTankRenderParts } from '../core/config.js';
-import { generateEnemySvg, drawPreviewPolygon } from './uiPreviews.js';
+import { CONFIG, GLOSSARY_MILESTONES, getEnemyResearchState, getTankRenderParts, getOrbitShieldNodes } from '../core/config.js';
+import { generateEnemySvg, drawPreviewPolygon, drawPreviewBodyEmblem } from './uiPreviews.js';
 import { enhanceCustomSelect } from './uiShop.js';
 
 export const ENEMY_GLOSSARY_KILL_THRESHOLD = GLOSSARY_MILESTONES.IDENTIFIED;
@@ -17,13 +17,13 @@ const ENEMY_DESCRIPTIONS = {
   chaser: 'Fast triangular unit that closes distance and flanks from multiple angles.',
   ranged: 'Mobile ranged unit that maintains distance while firing standard shells.',
   heavy: 'Reinforced hexagonal rammer with spinning outer armor and a boost dash.',
-  howitzer: 'Heavy artillery unit firing high-damage shells at long range with strong recoil.',
-  watcher: 'Cloaked long-range sniper that becomes visible briefly when firing.',
-  suppressor: 'Rapid-fire unit with a flared barrel that heats up under sustained fire.',
+  howitzer: 'Heavy artillery Firework unit launching propelled hexagon missiles that detonate into 16 fragments on expiry or destruction.',
+  watcher: 'Cloaked long-range sniper with a Stalker-style tapered barrel that becomes visible briefly when firing.',
+  suppressor: 'Rapid-fire Machine Gunner unit streaming Gunner-sized bullets in a staggered spread from five stepped cannons.',
   operative: 'Small infantry unit operating in squads with magazine-fed burst fire.',
   phantom: 'Cloaked thruster unit that accelerates into a direct ramming charge at close range.',
   auto_hex: 'Reinforced hexagonal rammer with spinning outer armor, a boost dash, and a 360-degree top auto turret.',
-  sapper: 'Combat-engineer Mega Trapper unit that launches massive, highly durable trap barricades between threats and allies to shield friendly squads.',
+  sapper: 'Combat-engineer Constructor unit that launches massive four-pointed Block barricades between threats and allies to shield friendly squads.',
   guardian: 'Massive pink triangular boss carrying a rear spawner that deploys swarms of fast pink drones.',
   summoner: 'Massive yellow square boss carrying four side spawners that deploy swarms of peach square drones.',
   defender: 'Massive red triangular boss with three high-reload side trap launchers and three corner-mounted auto turrets.',
@@ -31,7 +31,9 @@ const ENEMY_DESCRIPTIONS = {
   fallen_overlord: 'Massive light-gray circular boss modeled after the Overlord, slowly deploying up to 24 powerful gray drones from four wide spawners.',
   hivemind: 'Massive green hexagonal boss armed with three Drone spawners, six paired Small Drone spawners across three sides, and a spinning three-barrel center auto cannon.',
   alpha: 'Massive blue circular boss armed with a front Destroyer cannon, inner twin auto-cannons, two angled side cannons, and two rear drone spawners.',
-  beta: 'Massive red circular boss built on a Gunner chassis, driven forward by three alternating rear propulsion cannons and topped with a spinning three-barrel auto cannon.'
+  beta: 'Massive red circular boss built on a Gunner chassis, driven forward by three alternating rear propulsion cannons and topped with a spinning three-barrel auto cannon.',
+  mirage: 'Massive stealth sniper boss modeled after the Stalker with a rear Destroyer thruster. Cloaks completely at range, reveals on sniper fire for 0.7s, then repositions rapidly with high-recoil rear blasts.',
+  ares: 'Massive crimson Revolutioner-class boss with slower-spinning hexagonal armor, four slow-orbiting turret-armed shields that parry projectiles without speeding them up, a twin top auto cannon, kinetic dash maneuvers, and rear spawners deploying aggressive Light Tanks and Infantries.'
 };
 
 const ROLE_LABELS = {
@@ -52,7 +54,9 @@ const ROLE_LABELS = {
   boss_fallen_overlord: 'Boss · Heavy Drone Carrier',
   boss_hivemind: 'Boss · Swarm Carrier',
   boss_alpha: 'Boss · Assault Carrier',
-  boss_beta: 'Boss · Thruster Gunner'
+  boss_beta: 'Boss · Thruster Gunner',
+  boss_mirage: 'Boss · Stealth Sniper',
+  boss_ares: 'Boss · Vanguard Fortress'
 };
 
 function escapeHtml(value) {
@@ -805,6 +809,13 @@ export class EnemyGlossaryController {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
 
+    if (cfg.orbitShield) {
+      const s = cfg.orbitShield;
+      const turretExtra = s.turret ? ((s.turret.length || 12) * bodyMult) / baseUnitR : 0;
+      const shieldExtent = bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
+      maxUnitExtent = Math.max(maxUnitExtent, shieldExtent, bodyMult * (s.ringRadiusMultiplier ?? 1.88) + turretExtra * 0.45);
+    }
+
     if (cfg.turrets && cfg.turrets.length > 0) {
       cfg.turrets.forEach((turret) => {
         const bxUnit = ((turret.xOffset || 0) * bodyMult) / baseUnitR;
@@ -889,6 +900,19 @@ export class EnemyGlossaryController {
       ? cfg.outerArmor
       : (cfg.outerArmor ? [cfg.outerArmor] : []);
 
+    if (cfg.orbitShield) {
+      const shield = cfg.orbitShield;
+      const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+      const ringThickness = Math.max(2, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = isSilhouette ? '#181c24' : (shield.ringColor || '#343444');
+      ctx.lineWidth = ringThickness;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (let i = 0; i < armorLayers.length; i++) {
       const layer = armorLayers[i];
       const outerRadius = bodyRadius * (layer.radiusMultiplier || 1.4);
@@ -965,8 +989,8 @@ export class EnemyGlossaryController {
       const bx = (turret.xOffset || 0) * sizeScale;
       const tY = (turret.yOffset || 0) * sizeScale;
 
-      ctx.fillStyle = turretFill;
-      ctx.strokeStyle = turretStroke;
+      ctx.fillStyle = isSilhouette ? turretFill : (turret.fillColor || turretFill);
+      ctx.strokeStyle = isSilhouette ? turretStroke : (turret.strokeColor || turretStroke);
       ctx.lineWidth = strokeWidth * 0.9;
 
       ctx.beginPath();
@@ -995,10 +1019,75 @@ export class EnemyGlossaryController {
           strokeColor,
           strokeWidth
         );
+        if (cfg.bodyEmblem && !isSilhouette) {
+          drawPreviewBodyEmblem(
+            ctx,
+            0,
+            0,
+            bodyRadius,
+            this.enemyAngle + (cfg.bodyAngleOffset || 0),
+            cfg.bodyEmblem,
+            strokeWidth * 0.85
+          );
+        }
       } else {
         drawPreviewTurret(part.turret);
       }
     });
+
+    if (cfg.orbitShield) {
+      const shield = cfg.orbitShield;
+      const shieldTime = this.swayTime * 1.1;
+      const shieldNodes = getOrbitShieldNodes({ orbitShield: shield }, 0, 0, bodyRadius, shieldTime);
+      for (let i = 0; i < shieldNodes.length; i++) {
+        const n = shieldNodes[i];
+        drawPreviewPolygon(
+          ctx,
+          n.x,
+          n.y,
+          n.radius,
+          n.sides ?? 6,
+          n.angle || 0,
+          isSilhouette ? '#1f242e' : (n.color || '#5c5c64'),
+          isSilhouette ? '#0d1016' : (n.stroke || '#343444'),
+          strokeWidth * 0.85
+        );
+
+        if (shield.turret) {
+          const st = shield.turret;
+          let stAim = n.orbitAngle;
+          if (this.hasPointer && this.previewCanvas) {
+            const rect = this.previewCanvas.getBoundingClientRect();
+            const worldX = rect.left + cx + n.x;
+            const worldY = rect.top + cy + n.y;
+            stAim = Math.atan2(this.mouseY - worldY, this.mouseX - worldX);
+          }
+          const stBackW = (st.width || 5.5) * sizeScale;
+          const stFrontW = (st.frontWidth || st.width || 5.5) * sizeScale;
+          const stLen = (st.length || 12) * sizeScale;
+          const stMountR = (st.mountRadius || 5.5) * sizeScale;
+
+          ctx.save();
+          ctx.translate(n.x, n.y);
+          ctx.rotate(stAim);
+          ctx.fillStyle = turretFill;
+          ctx.strokeStyle = turretStroke;
+          ctx.lineWidth = strokeWidth * 0.78;
+          ctx.beginPath();
+          ctx.moveTo(0, -stBackW / 2);
+          ctx.lineTo(stLen, -stFrontW / 2);
+          ctx.lineTo(stLen, stFrontW / 2);
+          ctx.lineTo(0, stBackW / 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+          ctx.restore();
+
+          drawPreviewPolygon(ctx, n.x, n.y, stMountR, 0, 0, turretFill, turretStroke, strokeWidth * 0.78);
+        }
+      }
+    }
 
     ctx.restore();
   }

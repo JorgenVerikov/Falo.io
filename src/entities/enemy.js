@@ -1,7 +1,7 @@
-import { CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave } from '../core/config.js';
-import { getTankRenderParts } from '../config/weapons.config.js';
+import { CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave, getEnemyGrowthScale } from '../core/config.js';
+import { getTankRenderParts, getOrbitShieldNodes } from '../config/weapons.config.js';
 import { Projectile, extractBulletOptions, WEAPON_TYPE } from './weapons.js';
-import { Particle, ResourceShape } from './shapes.js';
+import { Particle, ResourceShape, tintHexColor } from './shapes.js';
 import { ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem } from './enemyComms.js';
 import { solveBallisticIntercept, getBulletEvasionVector, getShapeManeuverVector } from './enemyMath.js';
 import { updateNormalEnemyBehavior } from './enemyNormalAI.js';
@@ -74,6 +74,13 @@ export class EnemyUnit {
     this.waveNumber = Math.max(1, parseInt(waveNumber, 10) || 1);
     this.config = CONFIG.ENEMIES[archetypeKey];
     this.isBoss = Boolean(this.config && this.config.isBoss);
+    this.owner = opts?.owner || null;
+    this.ownerId = this.owner ? this.owner.unitId : 0;
+    this.isBossMinion = Boolean(opts?.isBossMinion);
+    this.minionGroupKey = opts?.minionGroupKey || null;
+    this.noGlossaryRecord = Boolean(opts?.noGlossaryRecord);
+    this.neverRetreat = Boolean(opts?.neverRetreat || this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat);
+    this.aggressiveAI = Boolean(opts?.aggressiveAI);
     this.ownedDrones = this.isBoss ? [] : null;
     this.bossSpawnTimer = 0;
     this.bossInitialBurstDone = false;
@@ -100,13 +107,15 @@ export class EnemyUnit {
     const inc = ENEMY_UPGRADE_CONFIG.increments;
 
     this.sides = this.config.sides;
+    this.level = this.waveNumber;
+    this.growthScale = getEnemyGrowthScale(archetypeKey, this.level);
 
     const baseStatRadius = (CONFIG.PLAYER && CONFIG.PLAYER.baseRadius) ? CONFIG.PLAYER.baseRadius : 25;
     const mult = (this.config && this.config.radiusMultiplier !== undefined && this.config.radiusMultiplier !== null)
       ? this.config.radiusMultiplier
       : 1.0;
     this.baseRadius = baseStatRadius * mult;
-    this.radius = this.baseRadius;
+    this.radius = this.baseRadius * this.growthScale;
 
     const hpMult = 1.0 + (this.upgrades.stats.maxHp * inc.maxHp);
     this.maxHp = Math.round(this.config.hp * hpMult);
@@ -125,14 +134,20 @@ export class EnemyUnit {
     this.speedMultiplier = baseMult * speedMult;
     this.boostForceMult = speedMult;
 
-    this.xp = this.config.xp;
-    this.color = this.config.color;
-    this.stroke = this.config.stroke;
+    this.xp = (opts?.xp !== undefined) ? opts.xp : this.config.xp;
+    this.color = opts?.color || this.config.color;
+    this.stroke = opts?.stroke || this.config.stroke;
 
     this.angle = 0;
     this.vx = 0;
     this.vy = 0;
     this.outerArmorAngle = Math.random() * Math.PI * 2;
+    this.outerArmorTime = 0;
+    this.dashTimer = 0;
+    this.dashDuration = this.config.dashAbility?.duration ?? 0.34;
+    this.dashCooldownTimer = this.config.dashAbility
+      ? Math.min(1.6, (this.config.dashAbility.cooldown ?? 4.0) * 0.4)
+      : 0;
     this.dead = false;
     this.isDying = false;
     this.deathTimer = 0;
@@ -140,6 +155,7 @@ export class EnemyUnit {
     this.destroyed = false;
     this.flashTimer = 0;
     this.flashElapsed = 0;
+    this.flashCooldown = 0;
 
     this.fireTimer = 0;
     this.boostTimer = 0;
@@ -168,7 +184,7 @@ export class EnemyUnit {
     this.chatCooldown = 2.5 + Math.random() * 3.5;
     this.allEnemiesRef = null;
 
-    const isFearless = this.isBoss || Boolean(this.config?.neverRetreat || this.config?.ai?.neverRetreat);
+    const isFearless = this.isBoss || this.neverRetreat;
     this.morale = isFearless ? 100 : 55;
     this.moraleState = isFearless ? 'HIGH' : 'NORMAL';
     this.moraleCommentCooldown = 2.0 + Math.random() * 3.0;
@@ -181,6 +197,22 @@ export class EnemyUnit {
       fireTimer: -(t.initialFireDelay || 0),
       shouldFire: false
     }));
+    const shieldTurretCfg = this.config.orbitShield?.turret || null;
+    if (shieldTurretCfg) {
+      const sCount = Math.max(1, this.config.orbitShield.count || 4);
+      const sInit = this.config.orbitShield.initialAngle ?? (-Math.PI * 0.75);
+      this.shieldTurretStates = Array.from({ length: sCount }, (_, i) => ({
+        worldAngle: sInit + (i * 2 * Math.PI) / sCount,
+        fireTimer: -((shieldTurretCfg.initialFireDelay || 0) + (i * (shieldTurretCfg.staggerDelay || 0))),
+        recoilOffset: 0,
+        shouldFire: false
+      }));
+    } else {
+      this.shieldTurretStates = null;
+    }
+    this._alternatingPhaseInit = false;
+    this._wasAlternatingFiring = false;
+    this._barricadePlaceDist = 220;
 
     this.isRetreating = false;
     this.isLastStand = false;
@@ -195,6 +227,7 @@ export class EnemyUnit {
     this.cloakAlpha = stealthCfg ? (stealthCfg.idleAlpha ?? 0.24) : 1.0;
     this.stealthState = 'IDLE';
     this.stealthTimer = 0;
+    this.stealthBumpAlpha = 0;
 
     this.weaponHeat = 0;
     this.isOverheated = false;
@@ -263,27 +296,58 @@ export class EnemyUnit {
     }
   }
 
-  triggerFireReveal() {
+  triggerFireReveal(overrideAlpha = null) {
     const sCfg = this.config.stealth;
     if (!sCfg) return;
-    const activeAlpha = sCfg.activeAlpha ?? 1.0;
-    this.cloakAlpha = Math.max(this.cloakAlpha, activeAlpha * 0.85);
-    this.stealthState = 'REVEALING';
-    this.stealthTimer = 0;
+    const activeAlpha = overrideAlpha ?? (sCfg.activeAlpha ?? 1.0);
+    if ((sCfg.fadeInDuration ?? 0.10) <= 0.02 || overrideAlpha !== null) {
+      this.cloakAlpha = Math.max(this.cloakAlpha, activeAlpha);
+      this.stealthState = 'VISIBLE';
+      this.stealthTimer = 0;
+    } else {
+      this.cloakAlpha = Math.max(this.cloakAlpha, activeAlpha * 0.85);
+      this.stealthState = 'REVEALING';
+      this.stealthTimer = 0;
+    }
   }
 
-  updateStealth(dt) {
+  triggerStealthBump(bumpAmount = 0.01) {
+    const sCfg = this.config.stealth;
+    if (!sCfg || !bumpAmount) return;
+    this.stealthBumpAlpha = Math.min(1.0, (this.stealthBumpAlpha || 0) + bumpAmount);
+    this.cloakAlpha = Math.min(1.0, Math.max(this.cloakAlpha ?? 0, 0) + bumpAmount);
+  }
+
+  updateStealth(dt, nearViewerDist = Infinity) {
     const sCfg = this.config.stealth;
     if (!sCfg) {
       this.cloakAlpha = 1.0;
+      this.stealthBumpAlpha = 0;
       return;
     }
 
-    const idleAlpha = sCfg.idleAlpha ?? 0.24;
+    const idleBase = sCfg.idleAlpha ?? 0.24;
+    let idleAlpha = idleBase;
+    if (sCfg.nearAlpha !== undefined && Number.isFinite(nearViewerDist)) {
+      const nearD = sCfg.nearDistance ?? 460;
+      const fadeBand = Math.max(1, sCfg.nearFadeBand ?? 110);
+      if (nearViewerDist <= nearD) {
+        idleAlpha = Math.max(idleBase, sCfg.nearAlpha);
+      } else if (nearViewerDist < nearD + fadeBand) {
+        const t = 1 - (nearViewerDist - nearD) / fadeBand;
+        idleAlpha = idleBase + (Math.max(idleBase, sCfg.nearAlpha) - idleBase) * t;
+      }
+    }
+
     const activeAlpha = sCfg.activeAlpha ?? 1.0;
     const fadeInDur = Math.max(0.01, sCfg.fadeInDuration ?? 0.10);
     const holdDur = Math.max(0, sCfg.holdVisibleSec ?? 0.55);
     const fadeOutDur = Math.max(0.05, sCfg.fadeOutDuration ?? 1.15);
+
+    if (this.stealthBumpAlpha > 0) {
+      const bumpDecay = sCfg.bumpDecayPerSec ?? 0.04;
+      this.stealthBumpAlpha = Math.max(0, this.stealthBumpAlpha - bumpDecay * dt);
+    }
 
     if (this.isPhantomCharging) {
       if (this.stealthState !== 'REVEALING' && this.stealthState !== 'VISIBLE') {
@@ -292,17 +356,18 @@ export class EnemyUnit {
       }
     }
 
+    let baseCloakAlpha = idleAlpha;
     if (this.stealthState === 'REVEALING') {
       this.stealthTimer += dt;
       const p = Math.min(1.0, this.stealthTimer / fadeInDur);
-      this.cloakAlpha = Math.max(this.cloakAlpha, idleAlpha + (activeAlpha - idleAlpha) * p);
+      baseCloakAlpha = Math.max(idleAlpha, idleAlpha + (activeAlpha - idleAlpha) * p);
       if (p >= 1.0) {
-        this.cloakAlpha = activeAlpha;
+        baseCloakAlpha = activeAlpha;
         this.stealthState = 'VISIBLE';
         this.stealthTimer = 0;
       }
     } else if (this.stealthState === 'VISIBLE') {
-      this.cloakAlpha = activeAlpha;
+      baseCloakAlpha = activeAlpha;
       if (!this.isPhantomCharging) {
         this.stealthTimer += dt;
         if (this.stealthTimer >= holdDur) {
@@ -313,25 +378,27 @@ export class EnemyUnit {
     } else if (this.stealthState === 'FADING') {
       this.stealthTimer += dt;
       const p = Math.min(1.0, this.stealthTimer / fadeOutDur);
-      this.cloakAlpha = activeAlpha + (idleAlpha - activeAlpha) * p;
+      baseCloakAlpha = Math.max(idleAlpha, activeAlpha + (idleAlpha - activeAlpha) * p);
       if (p >= 1.0) {
-        this.cloakAlpha = idleAlpha;
+        baseCloakAlpha = idleAlpha;
         this.stealthState = 'IDLE';
         this.stealthTimer = 0;
       }
     } else {
-      this.cloakAlpha = idleAlpha;
+      baseCloakAlpha = idleAlpha;
     }
+
+    this.cloakAlpha = Math.min(1.0, Math.max(idleAlpha, baseCloakAlpha + (this.stealthBumpAlpha || 0)));
   }
 
   decideDesperationState(remainingInWave = 99) {
-    if (this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat) return;
+    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) return;
     if (this.isRetreating || this.isLastStand) return;
 
     const retreatChanceMultiplier = getRetreatChanceMultiplier(remainingInWave);
     if (retreatChanceMultiplier <= 0) return;
 
-    const neverRetreat = Boolean(this.config.neverRetreat || (this.config.ai && this.config.ai.neverRetreat));
+    const neverRetreat = Boolean(this.neverRetreat || this.config.neverRetreat || (this.config.ai && this.config.ai.neverRetreat));
 
     if (remainingInWave <= 2) {
       const retreatChance = (neverRetreat ? 0
@@ -362,7 +429,7 @@ export class EnemyUnit {
   }
 
   addMorale(delta) {
-    if (this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
+    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
       this.morale = 100;
       this.moraleState = 'HIGH';
       return;
@@ -404,6 +471,7 @@ export class EnemyUnit {
     this.dead = true;
     this.isDying = true;
     this.deathTimer = 0;
+    this.deathStartRadius = this.radius;
     if (this.isBoss && this.ownedDrones) {
       for (let i = 0; i < this.ownedDrones.length; i++) {
         this.ownedDrones[i]?.kill();
@@ -433,13 +501,20 @@ export class EnemyUnit {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
       this.flashElapsed += dt;
     }
+    if (this.flashCooldown > 0) {
+      this.flashCooldown = Math.max(0, this.flashCooldown - dt);
+    }
 
     if (this.isDying) {
       this.deathTimer += dt;
       const progress = Math.min(1.0, this.deathTimer / this.deathDuration);
-      this.radius = this.baseRadius * (1.0 + progress * 0.35);
+      const startRadius = this.deathStartRadius || (this.baseRadius * (this.growthScale || 1.0));
+      this.radius = startRadius * (1.0 + progress * 0.35);
       if (this.config.outerArmor) {
         this.outerArmorAngle += (this.config.outerArmor.spinSpeed || 1.0) * dt * 1.5;
+      }
+      if (this.config.orbitShield) {
+        this.outerArmorTime = (this.outerArmorTime || 0) + dt * 0.7;
       }
       this.x += this.vx * dt;
       this.y += this.vy * dt;
@@ -448,6 +523,11 @@ export class EnemyUnit {
       if (this.deathTimer >= this.deathDuration) {
         this.destroyed = true;
       }
+      return;
+    }
+
+    if (this.isBossMinion && (!this.owner || this.owner.dead || this.owner.destroyed)) {
+      this.kill();
       return;
     }
 
@@ -478,7 +558,20 @@ export class EnemyUnit {
     }
 
     const nowMs = performance.now();
-    this.updateStealth(dt);
+    let nearViewerDist = Infinity;
+    if (this.config.stealth && this.config.stealth.nearAlpha !== undefined) {
+      if (playerArg && !playerArg.dead && !playerArg.destroyed && !playerArg.isDowned) {
+        nearViewerDist = Math.min(nearViewerDist, Math.hypot(playerArg.x - this.x, playerArg.y - this.y));
+      }
+      if (Array.isArray(allies)) {
+        for (let i = 0; i < allies.length; i++) {
+          const al = allies[i];
+          if (!al || al.dead || al.destroyed || al.isDowned) continue;
+          nearViewerDist = Math.min(nearViewerDist, Math.hypot(al.x - this.x, al.y - this.y));
+        }
+      }
+    }
+    this.updateStealth(dt, nearViewerDist);
     this.updateThermal(dt);
     this.updateMagazine(dt);
 
@@ -576,12 +669,16 @@ export class EnemyUnit {
           const wallY = protectAlly.y + (apY / apDist) * wallDist;
           const toWallX = wallX - this.x;
           const toWallY = wallY - this.y;
-          if (Math.hypot(toWallX, toWallY) > 18) {
+          const toWallDist = Math.hypot(toWallX, toWallY);
+          this._barricadePlaceDist = Math.max(95, Math.min(420, toWallDist));
+          if (toWallDist > 18) {
             const candAngle = Math.atan2(toWallY, toWallX);
             if (Math.cos(candAngle - directAngle) > 0.35) {
               baseAngle = candAngle;
             }
           }
+        } else {
+          this._barricadePlaceDist = Math.max(75, Math.min(340, dist * 0.55));
         }
         const sweepAmp = (dist > 240) ? (this.config.ai?.barricadeSweepAmp ?? 0.44) : 0.18;
         const sweepOffset = Math.sin(nowMs * 0.0026 + this.unitId * 1.7) * sweepAmp;
@@ -589,7 +686,9 @@ export class EnemyUnit {
       } else {
         const inc = ENEMY_UPGRADE_CONFIG.increments;
         const bSpeedMult = 1.0 + (this.upgrades.stats.bulletSpeed * inc.bulletSpeed);
-        const bSpeed = (this.config.weapon.bulletSpeed || 180) * bSpeedMult;
+        const wCfgAim = this.config.weapon;
+        const aimBaseSpeed = wCfgAim.missileAimSpeed ?? (wCfgAim.missileProfile ? (wCfgAim.missileBaseSpeed || 195) * 0.95 : (wCfgAim.bulletSpeed || 180));
+        const bSpeed = aimBaseSpeed * bSpeedMult;
 
         const smoothWindow = (this.config.ai && this.config.ai.aimSmoothingTime) ? this.config.ai.aimSmoothingTime : 0.12;
         const filterAlpha = Math.min(1.0, dt / smoothWindow);
@@ -614,8 +713,20 @@ export class EnemyUnit {
       const decay = recoilTurrets[i]?.barrelRecoilDecay ?? spawnerRecoilDecay ?? CONFIG.WEAPONS.barrelRecoilDecay;
       this.barrelRecoilOffsets[i] = Math.max(0, this.barrelRecoilOffsets[i] - dt * decay);
     }
+    if (this.shieldTurretStates) {
+      const sDecay = this.config.orbitShield?.turret?.barrelRecoilDecay ?? CONFIG.WEAPONS.barrelRecoilDecay;
+      for (let i = 0; i < this.shieldTurretStates.length; i++) {
+        this.shieldTurretStates[i].recoilOffset = Math.max(0, (this.shieldTurretStates[i].recoilOffset || 0) - dt * sDecay);
+      }
+    }
     if (this.config.outerArmor) {
       this.outerArmorAngle += (this.config.outerArmor.spinSpeed || 1.0) * dt;
+    }
+    if (this.config.orbitShield || this.config.outerArmor) {
+      this.outerArmorTime = (this.outerArmorTime || 0) + dt;
+    }
+    if ((this.dashTimer || 0) > 0) {
+      this.dashTimer = Math.max(0, this.dashTimer - dt);
     }
 
     // 2. Ally Awareness & Flocking Separation (Zero-allocation pass)
@@ -716,7 +827,7 @@ export class EnemyUnit {
     const isInPlayerFiringCone = (aimDiffWithPlayer < 0.52 && dist < 480);
     const isStranded = (livingAlliesTotal > 0 && minAllyDist > 420);
 
-    if (this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
+    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
       this.morale = 100;
       this.moraleState = 'HIGH';
       this.isRetreating = false;
@@ -793,6 +904,7 @@ export class EnemyUnit {
     _aiCtx.sepX = sepX;
     _aiCtx.sepY = sepY;
     _aiCtx.nowMs = nowMs;
+    _aiCtx.playerCloaked = playerCloaked;
 
     _moveOut.dirX = 0;
     _moveOut.dirY = 0;
@@ -973,6 +1085,49 @@ export class EnemyUnit {
       dirY = blendedY / finalMag;
     }
 
+    if (this.isBossMinion && this.owner && !this.owner.dead && !this.owner.destroyed) {
+      const ownerR = this.owner.radius || 150;
+      const minLeash = ownerR + (this.radius || 25) + 18;
+      const maxLeash = ownerR * 2.20;
+      const fromOx = this.x - this.owner.x;
+      const fromOy = this.y - this.owner.y;
+      const oDist = Math.hypot(fromOx, fromOy) || 1;
+      const radOutX = fromOx / oDist;
+      const radOutY = fromOy / oDist;
+
+      if (oDist > maxLeash) {
+        const excess = oDist - maxLeash;
+        const outDot = dirX * radOutX + dirY * radOutY;
+        if (outDot > 0) {
+          dirX -= radOutX * outDot;
+          dirY -= radOutY * outDot;
+        }
+        const pull = Math.min(2.8, 0.65 + excess / 50);
+        dirX -= radOutX * pull;
+        dirY -= radOutY * pull;
+        const mag = Math.hypot(dirX, dirY) || 1;
+        dirX /= mag;
+        dirY /= mag;
+
+        if (excess > 30) {
+          const catchUp = Math.min(300, excess * 1.35);
+          this.vx -= radOutX * catchUp * dt * 4.0;
+          this.vy -= radOutY * catchUp * dt * 4.0;
+        }
+      } else if (oDist < minLeash) {
+        const inDot = dirX * (-radOutX) + dirY * (-radOutY);
+        if (inDot > 0) {
+          dirX += radOutX * inDot;
+          dirY += radOutY * inDot;
+        }
+        dirX += radOutX * 0.45;
+        dirY += radOutY * 0.45;
+        const mag = Math.hypot(dirX, dirY) || 1;
+        dirX /= mag;
+        dirY /= mag;
+      }
+    }
+
     // 7. Integrate Physics
     const accel = this.accel || ((CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500);
     const drag = this.config.drag || 4.0;
@@ -991,7 +1146,7 @@ export class EnemyUnit {
       if (this.config.spawner || this.config.turrets?.some(t => t.type === WEAPON_TYPE.DRONE_SPAWNER)) {
         updateBossSpawner(this, dt, allEnemies);
       }
-      if (this.config.turrets?.some(t => t.shootsBullet !== false && t.type !== WEAPON_TYPE.DRONE_SPAWNER)) {
+      if (this.config.turrets?.some(t => t.shootsBullet !== false && t.type !== WEAPON_TYPE.DRONE_SPAWNER) || this.config.orbitShield?.turret) {
         updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
       }
     } else if (this.config.turrets?.some(t => t.isAutoTurret && t.shootsBullet !== false)) {
@@ -1002,41 +1157,14 @@ export class EnemyUnit {
     const shouldFireProbe = !playerCloaked || this.hasReachedLastSeen || distToLastSeen < 480;
     if (shouldFireProbe && (isRanged || this.archetypeKey === 'phantom') && this.config.weapon) {
       this.updateWeaponFiring(dt, enemyBullets);
+    } else {
+      this._wasAlternatingFiring = false;
     }
   }
 
-  updateWeaponFiring(dt, enemyBullets) {
-    const wCfg = this.config.weapon;
-    this.fireTimer += dt;
-
+  fireTurretSlot(tIdx, turret, turrets, wCfg, fireRateMult, enemyBullets) {
     const inc = ENEMY_UPGRADE_CONFIG.increments;
-    const fireRateMult = 1.0 + (this.upgrades.stats.reloadSpeed * inc.reloadSpeed);
-    const baseFireRate = wCfg.fireRateSec || 1.9;
-    const minRate = (wCfg.minFireRateSec !== undefined) ? wCfg.minFireRateSec : 0.65;
-    const fireRateSec = Math.max(minRate, baseFireRate / fireRateMult);
-
-    if (this.fireTimer < fireRateSec) return;
-
-    const needsLock = Boolean(this.config.ai && this.config.ai.requireAimLock);
-    const hasAimLock = !needsLock || (this.aimError <= 0.035);
-    const chargeGateOk = !wCfg.onlyFireWhenCharging || this.isPhantomCharging;
-    const ammoOk = !this.isReloadingMag && (this.magCapacity <= 0 || this.magAmmo > 0);
-
-    if (this.isOverheated || !hasAimLock || !chargeGateOk || !ammoOk) {
-      this.fireTimer = fireRateSec;
-      return;
-    }
-
-    this.fireTimer = wCfg.asyncJitter
-      ? -((Math.random() * 2 - 1) * (fireRateSec * wCfg.asyncJitter))
-      : 0;
-    this.timeSinceShot = 0;
-    this.triggerFireReveal();
-
     const sizeScale = this.radius / (CONFIG.PLAYER.baseRadius || 25);
-    const turrets = (this.config.turrets && this.config.turrets.length > 0)
-      ? this.config.turrets
-      : [{ length: 48, width: 20, angleOffset: 0, xOffset: 0, yOffset: 0, shootsBullet: true }];
 
     const bSpeedMult = 1.0 + (this.upgrades.stats.bulletSpeed * inc.bulletSpeed);
     const defaultBaseSpeed = (wCfg.bulletSpeed !== undefined) ? wCfg.bulletSpeed : 180;
@@ -1052,89 +1180,248 @@ export class EnemyUnit {
     const defaultColor = wCfg.bulletColor || '#f14e54';
     const defaultStroke = wCfg.bulletStroke || '#b82a30';
 
-    for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
-      const turret = turrets[tIdx];
-      if (turret.shootsBullet === false) continue;
-
-      if (tIdx < this.barrelRecoilOffsets.length) {
-        const recoilVal = (turret.barrelRecoilAmount !== undefined)
-          ? turret.barrelRecoilAmount
-          : ((wCfg.barrelRecoilAmount !== undefined) ? wCfg.barrelRecoilAmount : 10);
-        this.barrelRecoilOffsets[tIdx] = recoilVal;
-        if ((turret.xOffset || 0) > 0 && !turret.isAutoTurret) {
-          for (let oIdx = 0; oIdx < turrets.length; oIdx++) {
-            if (oIdx === tIdx) continue;
-            const other = turrets[oIdx];
-            if (other && !other.isAutoTurret && other.shootsBullet === false && other.playsRecoil !== false
-              && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.001
-              && oIdx < this.barrelRecoilOffsets.length) {
-              this.barrelRecoilOffsets[oIdx] = recoilVal;
-            }
+    if (tIdx < this.barrelRecoilOffsets.length) {
+      const recoilVal = (turret.barrelRecoilAmount !== undefined)
+        ? turret.barrelRecoilAmount
+        : ((wCfg.barrelRecoilAmount !== undefined) ? wCfg.barrelRecoilAmount : 10);
+      this.barrelRecoilOffsets[tIdx] = recoilVal;
+      if ((turret.xOffset || 0) > 0 && !turret.isAutoTurret) {
+        for (let oIdx = 0; oIdx < turrets.length; oIdx++) {
+          if (oIdx === tIdx) continue;
+          const other = turrets[oIdx];
+          if (other && !other.isAutoTurret && other.shootsBullet === false && other.playsRecoil !== false
+            && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.001
+            && Math.abs((other.yOffset || 0) - (turret.yOffset || 0)) < 0.001
+            && oIdx < this.barrelRecoilOffsets.length) {
+            this.barrelRecoilOffsets[oIdx] = recoilVal;
           }
         }
       }
+    }
 
-      const tb = (turret.bullet && typeof turret.bullet === 'object') ? turret.bullet : null;
-      const tSpeed = (turret.shellSpeed !== undefined)
-        ? turret.shellSpeed * bSpeedMult
-        : (defaultBaseSpeed * (turret.bulletSpeed ?? tb?.speed ?? 1.0) * bSpeedMult);
-      const tPen = ((turret.bulletPenetration !== undefined)
-        ? turret.bulletPenetration
-        : (defaultBasePen * (turret.penetration ?? tb?.penetration ?? 1.0))) * penMult;
-      const tBaseDmg = (turret.bulletDamage !== undefined)
-        ? turret.bulletDamage
-        : (defaultBaseDmg * (turret.damage ?? tb?.damage ?? 1.0));
-      const tDmg = (tBaseDmg === 0) ? 0 : (tBaseDmg * dmgMult);
-      const tLifetime = turret.bulletLifetime ?? turret.lifetime ?? tb?.lifetime ?? defaultLifetime;
-      const tColor = turret.bulletColor || tb?.color || tb?.fillColor || defaultColor;
-      const tStroke = turret.bulletStroke || turret.bulletStrokeColor || tb?.stroke || tb?.strokeColor || defaultStroke;
-      const tSpread = turret.bulletSpread ?? tb?.spread ?? ((wCfg.bulletSpread || 0) * (turret.spread ?? 1.0));
-      const tShots = Math.max(1, turret.bulletsPerShot ?? tb?.bulletsPerShot ?? wCfg.bulletsPerShot ?? 1);
-      const tRecoil = turret.recoilForce ?? wCfg.recoilForce ?? 0;
+    const tb = (turret.bullet && typeof turret.bullet === 'object') ? turret.bullet : null;
+    const tSpeed = (turret.shellSpeed !== undefined)
+      ? turret.shellSpeed * bSpeedMult
+      : (defaultBaseSpeed * (turret.bulletSpeed ?? tb?.speed ?? 1.0) * bSpeedMult);
+    const tPen = ((turret.bulletPenetration !== undefined)
+      ? turret.bulletPenetration
+      : (defaultBasePen * (turret.penetration ?? tb?.penetration ?? 1.0))) * penMult;
+    const tBaseDmg = (turret.bulletDamage !== undefined)
+      ? turret.bulletDamage
+      : (defaultBaseDmg * (turret.damage ?? tb?.damage ?? 1.0));
+    const tDmg = (tBaseDmg === 0) ? 0 : (tBaseDmg * dmgMult);
+    const tLifetime = turret.bulletLifetime ?? turret.lifetime ?? tb?.lifetime ?? defaultLifetime;
+    const tColor = turret.bulletColor || tb?.color || tb?.fillColor || defaultColor;
+    const tStroke = turret.bulletStroke || turret.bulletStrokeColor || tb?.stroke || tb?.strokeColor || defaultStroke;
+    const tSpread = turret.bulletSpread ?? tb?.spread ?? ((wCfg.bulletSpread || 0) * (turret.spread ?? 1.0));
+    const tShots = Math.max(1, turret.bulletsPerShot ?? tb?.bulletsPerShot ?? wCfg.bulletsPerShot ?? 1);
+    const tRecoil = turret.recoilForce ?? wCfg.recoilForce ?? 0;
 
-      const baseTurretAngle = this.angle + (turret.angleOffset || 0);
-      const tx = (turret.xOffset || 0) * sizeScale;
-      const ty = (turret.yOffset || 0) * sizeScale;
-      const barrelTipOffset = ((turret.length || 48) * sizeScale) + 2;
-      const cosT = Math.cos(baseTurretAngle);
-      const sinT = Math.sin(baseTurretAngle);
-      const spawnX = this.x + cosT * (tx + barrelTipOffset) - sinT * ty;
-      const spawnY = this.y + sinT * (tx + barrelTipOffset) + cosT * ty;
+    const baseTurretAngle = this.angle + (turret.angleOffset || 0);
+    const tx = (turret.xOffset || 0) * sizeScale;
+    const ty = (turret.yOffset || 0) * sizeScale;
+    const barrelTipOffset = ((turret.length || 48) * sizeScale) + 2;
+    const cosT = Math.cos(baseTurretAngle);
+    const sinT = Math.sin(baseTurretAngle);
+    const spawnX = this.x + cosT * (tx + barrelTipOffset) - sinT * ty;
+    const spawnY = this.y + sinT * (tx + barrelTipOffset) + cosT * ty;
 
-      const cannonBaseWidth = (turret.width !== undefined) ? turret.width : 20;
-      const turretSizeMult = (turret.bulletSize !== undefined) ? turret.bulletSize : (tb?.size ?? 1.0);
-      const cfgSizeMult = (wCfg.bulletSize !== undefined) ? wCfg.bulletSize : 1.0;
-      const globalSizeMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.bulletSizeMultiplier !== undefined) ? CONFIG.WEAPONS.bulletSizeMultiplier : 1.0;
-      const tBaseRad = (turret.bulletRadius !== undefined || tb?.radius !== undefined)
-        ? (turret.bulletRadius ?? tb.radius)
-        : (baseBulletRad * (cannonBaseWidth / 20));
-      const bRad = (tBaseRad * turretSizeMult * cfgSizeMult * globalSizeMult) * sizeScale;
+    const cannonBaseWidth = (turret.width !== undefined) ? turret.width : 20;
+    const turretSizeMult = (turret.bulletSize !== undefined) ? turret.bulletSize : (tb?.size ?? 1.0);
+    const cfgSizeMult = (wCfg.bulletSize !== undefined) ? wCfg.bulletSize : 1.0;
+    const globalSizeMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.bulletSizeMultiplier !== undefined) ? CONFIG.WEAPONS.bulletSizeMultiplier : 1.0;
+    const tBaseRad = (turret.bulletRadius !== undefined || tb?.radius !== undefined)
+      ? (turret.bulletRadius ?? tb.radius)
+      : (baseBulletRad * (cannonBaseWidth / 20));
+    const bRad = (tBaseRad * turretSizeMult * cfgSizeMult * globalSizeMult) * sizeScale;
 
-      const bulletOpts = extractBulletOptions(wCfg, turret);
+    const bulletOpts = extractBulletOptions(wCfg, turret) || {};
+    const missileProfile = turret.missileProfile || wCfg.missileProfile || null;
+    if (missileProfile) {
+      const mBaseDmg = (wCfg.missileBaseDamage ?? defaultBaseDmg) * dmgMult;
+      const mBasePen = (wCfg.missileBasePenetration ?? defaultBasePen) * penMult;
+      const mBaseSpd = (wCfg.missileBaseSpeed ?? 195) * bSpeedMult;
+      bulletOpts.missile = {
+        ...missileProfile,
+        stats: {
+          baseDamage: mBaseDmg,
+          basePenetration: mBasePen,
+          baseSpeed: mBaseSpd,
+          reloadFireRateMult: fireRateMult,
+          loaderCrewMult: 1.0,
+          maxSpeed: mBaseSpd * (missileProfile.maxSpeedMultiplier || 1.0)
+        },
+        maxSpeed: mBaseSpd * (missileProfile.maxSpeedMultiplier || 1.0),
+        spinDirection: 1
+      };
+    }
 
-      for (let b = 0; b < tShots; b++) {
-        const spreadOffset = tSpread ? (Math.random() - 0.5) * tSpread : 0;
-        const shotAngle = baseTurretAngle + spreadOffset;
+    const isSetTrap = Boolean(turret.isSetTrap ?? wCfg.isSetTrap);
 
-        if (tRecoil) {
-          this.vx -= Math.cos(shotAngle) * tRecoil;
-          this.vy -= Math.sin(shotAngle) * tRecoil;
-        }
+    for (let b = 0; b < tShots; b++) {
+      const spreadOffset = tSpread ? (Math.random() - 0.5) * tSpread : 0;
+      const shotAngle = baseTurretAngle + spreadOffset;
 
-        const bVx = Math.cos(shotAngle) * tSpeed;
-        const bVy = Math.sin(shotAngle) * tSpeed;
-
-        enemyBullets.push(
-          new Projectile(
-            spawnX, spawnY,
-            bVx, bVy,
-            bRad, tLifetime,
-            tDmg, tPen,
-            tColor, tStroke,
-            { ...(bulletOpts || {}), owner: this }
-          )
-        );
+      if (tRecoil) {
+        this.vx -= Math.cos(shotAngle) * tRecoil;
+        this.vy -= Math.sin(shotAngle) * tRecoil;
       }
+
+      const bVx = Math.cos(shotAngle) * tSpeed;
+      const bVy = Math.sin(shotAngle) * tSpeed;
+
+      const projOpts = { ...bulletOpts, owner: this };
+      if (projOpts.isTrap && projOpts.trapAngle === undefined) {
+        projOpts.trapAngle = shotAngle + (projOpts.angleOffset || 0);
+      }
+      if (isSetTrap) {
+        projOpts.isSetTrap = true;
+        projOpts.setTrapClingDuration = turret.setTrapClingDuration ?? wCfg.setTrapClingDuration ?? 2.4;
+        const placeDist = this._barricadePlaceDist ?? 220;
+        projOpts.anchorX = this.x + Math.cos(shotAngle) * placeDist;
+        projOpts.anchorY = this.y + Math.sin(shotAngle) * placeDist;
+      }
+
+      enemyBullets.push(
+        new Projectile(
+          spawnX, spawnY,
+          bVx, bVy,
+          bRad, tLifetime,
+          tDmg, tPen,
+          tColor, tStroke,
+          projOpts
+        )
+      );
+    }
+  }
+
+  updateWeaponFiring(dt, enemyBullets) {
+    const wCfg = this.config.weapon;
+    const inc = ENEMY_UPGRADE_CONFIG.increments;
+    const fireRateMult = 1.0 + (this.upgrades.stats.reloadSpeed * inc.reloadSpeed);
+    const baseFireRate = wCfg.fireRateSec || 1.9;
+    const minRate = (wCfg.minFireRateSec !== undefined) ? wCfg.minFireRateSec : 0.65;
+    const fireRateSec = Math.max(minRate, baseFireRate / fireRateMult);
+
+    const needsLock = Boolean(this.config.ai && this.config.ai.requireAimLock);
+    const hasAimLock = !needsLock || (this.aimError <= 0.035);
+    const chargeGateOk = !wCfg.onlyFireWhenCharging || this.isPhantomCharging;
+    const ammoOk = !this.isReloadingMag && (this.magCapacity <= 0 || this.magAmmo > 0);
+    const canFireNow = !this.isOverheated && hasAimLock && chargeGateOk && ammoOk;
+
+    const turrets = (this.config.turrets && this.config.turrets.length > 0)
+      ? this.config.turrets
+      : [{ length: 48, width: 20, angleOffset: 0, xOffset: 0, yOffset: 0, shootsBullet: true }];
+
+    const isAlternating = this.config.firingMode === 'alternating'
+      || turrets.some(t => !t.isAutoTurret && t.shootsBullet !== false && (t.fireDelay || 0) > 0);
+
+    if (isAlternating) {
+      if (!Array.isArray(this.turretStates) || this.turretStates.length !== turrets.length) {
+        this.turretStates = turrets.map((t) => ({
+          worldAngle: this.angle + (t.angleOffset || 0),
+          fireTimer: -(t.initialFireDelay || 0),
+          shouldFire: false
+        }));
+      }
+
+      if (!this._alternatingPhaseInit) {
+        this._alternatingPhaseInit = true;
+        for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
+          const turret = turrets[tIdx];
+          if (!turret || turret.isAutoTurret || turret.shootsBullet === false) continue;
+          const tRate = Math.max(minRate, (turret.fireRateSec ?? baseFireRate) / fireRateMult);
+          this.turretStates[tIdx].fireTimer = (1 - (turret.fireDelay || 0)) * tRate;
+        }
+      }
+
+      let allReady = true;
+      for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
+        const turret = turrets[tIdx];
+        if (!turret || turret.isAutoTurret || turret.shootsBullet === false) continue;
+        const state = this.turretStates[tIdx];
+        const tRate = Math.max(minRate, (turret.fireRateSec ?? baseFireRate) / fireRateMult);
+        state.fireTimer += dt;
+        if (!canFireNow && state.fireTimer > tRate) {
+          state.fireTimer = tRate;
+        }
+        if (state.fireTimer < tRate) {
+          allReady = false;
+        }
+      }
+
+      if (!canFireNow) {
+        this._wasAlternatingFiring = false;
+        return;
+      }
+
+      if (!this._wasAlternatingFiring && allReady) {
+        for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
+          const turret = turrets[tIdx];
+          if (!turret || turret.isAutoTurret || turret.shootsBullet === false) continue;
+          const tRate = Math.max(minRate, (turret.fireRateSec ?? baseFireRate) / fireRateMult);
+          this.turretStates[tIdx].fireTimer = (1 - (turret.fireDelay || 0)) * tRate;
+        }
+      }
+      this._wasAlternatingFiring = true;
+
+      let firedAny = false;
+      for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
+        const turret = turrets[tIdx];
+        if (!turret || turret.isAutoTurret || turret.shootsBullet === false) continue;
+        const state = this.turretStates[tIdx];
+        const tRate = Math.max(minRate, (turret.fireRateSec ?? baseFireRate) / fireRateMult);
+        if (state.fireTimer < tRate) continue;
+
+        state.fireTimer -= tRate;
+        firedAny = true;
+        this.fireTurretSlot(tIdx, turret, turrets, wCfg, fireRateMult, enemyBullets);
+      }
+
+      if (firedAny) {
+        this.timeSinceShot = 0;
+        this.triggerFireReveal();
+        if (this.magCapacity > 0) {
+          this.magAmmo = Math.max(0, this.magAmmo - 1);
+          if (this.magAmmo <= 0) {
+            this.isReloadingMag = true;
+            this.magReloadTimer = this.magReloadDuration;
+            if (Math.random() < 0.45) {
+              EnemyCommunicationSystem.tryBroadcast(this, 'SQUAD_RELOAD', false, 1.8);
+            }
+          }
+        }
+        if (wCfg.thermal) {
+          const maxHeat = wCfg.thermal.maxHeat ?? 100;
+          this.weaponHeat = Math.min(maxHeat, this.weaponHeat + (wCfg.thermal.heatPerShot ?? 6.5));
+          if (this.weaponHeat >= maxHeat) {
+            this.isOverheated = true;
+            this.chatTimer = 0;
+            EnemyCommunicationSystem.tryBroadcast(this, 'OVERHEATED', true, 2.6);
+          }
+        }
+      }
+      return;
+    }
+
+    this.fireTimer += dt;
+    if (this.fireTimer < fireRateSec) return;
+
+    if (!canFireNow) {
+      this.fireTimer = fireRateSec;
+      return;
+    }
+
+    this.fireTimer = wCfg.asyncJitter
+      ? -((Math.random() * 2 - 1) * (fireRateSec * wCfg.asyncJitter))
+      : 0;
+    this.timeSinceShot = 0;
+    this.triggerFireReveal();
+
+    for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
+      const turret = turrets[tIdx];
+      if (!turret || turret.shootsBullet === false || turret.isAutoTurret) continue;
+      this.fireTurretSlot(tIdx, turret, turrets, wCfg, fireRateMult, enemyBullets);
     }
 
     if (this.magCapacity > 0) {
@@ -1163,11 +1450,10 @@ export class EnemyUnit {
     if (this.dead) return;
     this.hp -= amount;
     this.timeSinceLastDamage = 0;
-    if (amount > 0) {
-      if (this.flashTimer <= 0) {
-        this.flashElapsed = 0;
-      }
-      this.flashTimer = 0.11;
+    if (amount > 0 && this.flashCooldown <= 0) {
+      this.flashElapsed = 0;
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
     }
     this.addMorale(-0.5);
     if (this.hp <= 0) {
@@ -1184,11 +1470,13 @@ export class EnemyUnit {
       return;
     }
 
-    const isDamageFlash = !this.isDying && this.flashTimer > 0 && (Math.floor(this.flashElapsed / 0.045) % 2 === 0);
+    const flashRatio = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.09) : 0;
+    const bodyFlashTint = flashRatio * 0.22;
+    const detailFlashTint = flashRatio * 0.14;
 
     const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
     if (useOffscreen) {
-      const halfExtent = Math.max(90, this.radius * 3.6);
+      const halfExtent = Math.max(90, this.radius * 3.8);
       canvasMgr.beginOffscreenLayer(this.x, this.y, halfExtent, 2);
     } else {
       canvasMgr.ctx.save();
@@ -1197,22 +1485,33 @@ export class EnemyUnit {
 
     const sizeScale = this.radius / (CONFIG.PLAYER.baseRadius || 25);
 
+    if (this.config.orbitShield) {
+      const shieldCfg = detailFlashTint > 0.005
+        ? {
+            ...this.config.orbitShield,
+            ringColor: tintHexColor(this.config.orbitShield.ringColor || '#343444', detailFlashTint),
+            ringStroke: tintHexColor(this.config.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
+          }
+        : this.config.orbitShield;
+      canvasMgr.drawOrbitShieldRing(this.x, this.y, this.radius, shieldCfg);
+    }
+
     if (this.config.outerArmor) {
       canvasMgr.drawPolygon(
         this.x, this.y,
         this.radius * this.config.outerArmor.radiusMultiplier,
         this.config.outerArmor.sides,
         this.outerArmorAngle,
-        isDamageFlash ? '#e2e8f0' : this.config.outerArmor.color,
-        isDamageFlash ? '#94a3b8' : this.config.outerArmor.stroke,
+        detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.color, detailFlashTint) : this.config.outerArmor.color,
+        detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.stroke, detailFlashTint * 0.85) : this.config.outerArmor.stroke,
         3
       );
     }
 
-    let barrelFill = isDamageFlash ? '#e2e8f0' : '#999999';
-    let barrelStroke = isDamageFlash ? '#94a3b8' : '#727272';
+    let barrelFill = detailFlashTint > 0.005 ? tintHexColor('#999999', detailFlashTint) : '#999999';
+    let barrelStroke = detailFlashTint > 0.005 ? tintHexColor('#727272', detailFlashTint * 0.85) : '#727272';
     const thermalCfg = this.config.weapon && this.config.weapon.thermal;
-    if (!isDamageFlash && thermalCfg) {
+    if (thermalCfg) {
       const heatRatio = Math.max(0, Math.min(1.0, this.weaponHeat / (thermalCfg.maxHeat || 100)));
       if (this.isOverheated) {
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
@@ -1228,8 +1527,8 @@ export class EnemyUnit {
       }
     }
 
-    const bodyFill = isDamageFlash ? '#ffffff' : this.color;
-    const bodyStroke = isDamageFlash ? '#9ca3af' : this.stroke;
+    const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(this.color, bodyFlashTint) : this.color;
+    const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(this.stroke, bodyFlashTint * 0.85) : this.stroke;
     const renderParts = getTankRenderParts(this.config, this.config.turrets);
 
     for (let pIdx = 0; pIdx < renderParts.length; pIdx++) {
@@ -1245,6 +1544,22 @@ export class EnemyUnit {
           bodyStroke,
           3
         );
+        if (this.config.bodyEmblem) {
+          canvasMgr.drawBodyEmblem(
+            this.x,
+            this.y,
+            this.radius,
+            this.angle + (this.config.bodyAngleOffset || 0),
+            detailFlashTint > 0.005
+              ? {
+                  ...this.config.bodyEmblem,
+                  color: tintHexColor(this.config.bodyEmblem.color || '#ffffff', detailFlashTint),
+                  stroke: tintHexColor(this.config.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+                }
+              : this.config.bodyEmblem,
+            3
+          );
+        }
         continue;
       }
 
@@ -1287,6 +1602,15 @@ export class EnemyUnit {
         const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
         const yOff = (turret.yOffset || 0) * sizeScale;
 
+        const baseTFill = turret.fillColor || '#999999';
+        const baseTStroke = turret.strokeColor || '#727272';
+        const tFill = turret.fillColor
+          ? (detailFlashTint > 0.005 ? tintHexColor(baseTFill, detailFlashTint) : baseTFill)
+          : barrelFill;
+        const tStroke = turret.strokeColor
+          ? (detailFlashTint > 0.005 ? tintHexColor(baseTStroke, detailFlashTint * 0.85) : baseTStroke)
+          : barrelStroke;
+
         canvasMgr.drawTurretBarrel(
           this.x, this.y,
           barrelWidth, barrelLen,
@@ -1294,10 +1618,55 @@ export class EnemyUnit {
           xOff,
           yOff,
           frontWidth,
-          barrelFill,
-          barrelStroke,
+          tFill,
+          tStroke,
           3.5
         );
+      }
+    }
+
+    if (this.config.orbitShield) {
+      const shieldNodes = getOrbitShieldNodes(this.config, this.x, this.y, this.radius, this.outerArmorTime || 0);
+      const drawNodes = detailFlashTint > 0.005
+        ? shieldNodes.map(n => ({
+            ...n,
+            color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+            stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+          }))
+        : shieldNodes;
+      canvasMgr.drawOrbitShieldNodes(drawNodes, 3.2);
+
+      const sTurret = this.config.orbitShield.turret;
+      if (sTurret) {
+        const mountR = (sTurret.mountRadius || 5.5) * sizeScale;
+        const sBaseLen = (sTurret.length || 12) * sizeScale;
+        const sWidth = (sTurret.width || 5.5) * sizeScale;
+        const sFront = (sTurret.frontWidth || sTurret.width || 5.5) * sizeScale;
+        const sBaseFill = sTurret.fillColor || '#999999';
+        const sBaseStroke = sTurret.strokeColor || '#727272';
+        const sFill = detailFlashTint > 0.005 ? tintHexColor(sBaseFill, detailFlashTint) : sBaseFill;
+        const sStroke = detailFlashTint > 0.005 ? tintHexColor(sBaseStroke, detailFlashTint * 0.85) : sBaseStroke;
+
+        for (let i = 0; i < drawNodes.length; i++) {
+          const node = drawNodes[i];
+          const sState = this.shieldTurretStates && this.shieldTurretStates[i];
+          const aimAngle = (sState && sState.worldAngle !== undefined && sState.worldAngle !== null)
+            ? sState.worldAngle
+            : node.orbitAngle;
+          const sRecoil = (sState ? (sState.recoilOffset || 0) : 0) * sizeScale;
+          const sLen = Math.max(4, sBaseLen - sRecoil);
+
+          canvasMgr.drawTurretBarrel(
+            node.x, node.y,
+            sWidth, sLen,
+            aimAngle,
+            0, 0,
+            sFront,
+            sFill, sStroke,
+            3.0
+          );
+          canvasMgr.drawPolygon(node.x, node.y, mountR, 0, 0, sFill, sStroke, 2.8);
+        }
       }
     }
 
@@ -1315,6 +1684,20 @@ export class EnemyUnit {
   drawOverlays(ctx) {
     const cloakAlpha = (this.cloakAlpha !== undefined) ? this.cloakAlpha : 1.0;
     if (this.isDying || cloakAlpha <= 0.002) return;
+
+    if ((this.dashTimer || 0) > 0) {
+      const dur = Math.max(0.05, this.dashDuration || 0.34);
+      const dashProgress = Math.max(0, Math.min(1, this.dashTimer / dur));
+      const ringRadius = this.radius * (1.35 + (1.0 - dashProgress) * 0.65);
+      ctx.save();
+      ctx.globalAlpha = dashProgress * 0.78 * cloakAlpha;
+      ctx.strokeStyle = this.color || '#843d3d';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (this.isReloadingMag && this.magReloadDuration > 0) {
       this.drawReloadBar(ctx, cloakAlpha);
