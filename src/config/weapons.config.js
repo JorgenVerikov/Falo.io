@@ -52,6 +52,9 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const playsRecoil = geom.playsRecoil !== false;
   const vertices = Array.isArray(geom.vertices) ? geom.vertices : (Array.isArray(weaponExtra.vertices) ? weaponExtra.vertices : (Array.isArray(multipliers.vertices) ? multipliers.vertices : undefined));
   const lineJoin = geom.lineJoin ?? weaponExtra.lineJoin ?? multipliers.lineJoin;
+  const fillColor = geom.fillColor ?? weaponExtra.fillColor ?? multipliers.fillColor;
+  const strokeColor = geom.strokeColor ?? weaponExtra.strokeColor ?? multipliers.strokeColor;
+  const strokeWidth = geom.strokeWidth ?? weaponExtra.strokeWidth ?? multipliers.strokeWidth;
 
   const mergedBullet = (geom.bullet || geom.bulletOptions || multipliers.bullet || multipliers.bulletOptions || weaponExtra.bullet || weaponExtra.bulletOptions)
     ? {
@@ -98,6 +101,19 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
   const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
   const setTrapTurnRate = weaponExtra.setTrapTurnRate ?? multipliers.setTrapTurnRate ?? geom.setTrapTurnRate;
+  const maxActiveSetTraps = weaponExtra.maxActiveSetTraps ?? multipliers.maxActiveSetTraps ?? geom.maxActiveSetTraps;
+  const setTrapGroup = weaponExtra.setTrapGroup ?? multipliers.setTrapGroup ?? geom.setTrapGroup;
+  const trapAutoTurret = weaponExtra.trapAutoTurret ?? multipliers.trapAutoTurret ?? geom.trapAutoTurret;
+  const canMergeTraps = Boolean(weaponExtra.canMergeTraps ?? multipliers.canMergeTraps ?? geom.canMergeTraps);
+  const maxTrapMergeLevel = weaponExtra.maxTrapMergeLevel ?? multipliers.maxTrapMergeLevel ?? geom.maxTrapMergeLevel;
+  const trapMergeRadiusGrowth = weaponExtra.trapMergeRadiusGrowth ?? multipliers.trapMergeRadiusGrowth ?? geom.trapMergeRadiusGrowth;
+  const trapMergeDamageGrowth = weaponExtra.trapMergeDamageGrowth ?? multipliers.trapMergeDamageGrowth ?? geom.trapMergeDamageGrowth;
+  const bulletCenterProp = weaponExtra.bulletCenterProp ?? multipliers.bulletCenterProp ?? geom.bulletCenterProp;
+  const isBoomerang = Boolean(weaponExtra.isBoomerang ?? multipliers.isBoomerang ?? geom.isBoomerang);
+  const boomerangMaxRange = weaponExtra.boomerangMaxRange ?? multipliers.boomerangMaxRange ?? geom.boomerangMaxRange;
+  const boomerangSpeedLifeDecay = weaponExtra.boomerangSpeedLifeDecay ?? multipliers.boomerangSpeedLifeDecay ?? geom.boomerangSpeedLifeDecay;
+  const boomerangMinHoverSec = weaponExtra.boomerangMinHoverSec ?? multipliers.boomerangMinHoverSec ?? geom.boomerangMinHoverSec;
+  const boomerangMaxHoverSec = weaponExtra.boomerangMaxHoverSec ?? multipliers.boomerangMaxHoverSec ?? geom.boomerangMaxHoverSec;
 
   const bulletShape = weaponExtra.bulletShape ?? multipliers.bulletShape ?? geom.bulletShape;
   const bulletSides = weaponExtra.bulletSides ?? multipliers.bulletSides ?? geom.bulletSides;
@@ -157,7 +173,20 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(missileProfile !== undefined ? { missileProfile } : {}),
     ...(waveProfile !== undefined ? { waveProfile } : {}),
     ...(fireTrigger !== undefined ? { fireTrigger } : {}),
-    ...(pelletGroups !== undefined ? { pelletGroups } : {})
+    ...(pelletGroups !== undefined ? { pelletGroups } : {}),
+    ...(maxActiveSetTraps !== undefined ? { maxActiveSetTraps } : {}),
+    ...(setTrapGroup !== undefined ? { setTrapGroup } : {}),
+    ...(trapAutoTurret !== undefined ? { trapAutoTurret } : {}),
+    ...(canMergeTraps ? { canMergeTraps } : {}),
+    ...(maxTrapMergeLevel !== undefined ? { maxTrapMergeLevel } : {}),
+    ...(trapMergeRadiusGrowth !== undefined ? { trapMergeRadiusGrowth } : {}),
+    ...(trapMergeDamageGrowth !== undefined ? { trapMergeDamageGrowth } : {}),
+    ...(bulletCenterProp !== undefined ? { bulletCenterProp } : {}),
+    ...(isBoomerang ? { isBoomerang } : {}),
+    ...(boomerangMaxRange !== undefined ? { boomerangMaxRange } : {}),
+    ...(boomerangSpeedLifeDecay !== undefined ? { boomerangSpeedLifeDecay } : {}),
+    ...(boomerangMinHoverSec !== undefined ? { boomerangMinHoverSec } : {}),
+    ...(boomerangMaxHoverSec !== undefined ? { boomerangMaxHoverSec } : {})
   };
 
   // Construct calibrated weapon payload if turret discharges projectiles
@@ -212,6 +241,9 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(setTrapTurnRate !== undefined ? { setTrapTurnRate } : {}),
     ...(vertices !== undefined ? { vertices } : {}),
     ...(lineJoin !== undefined ? { lineJoin } : {}),
+    ...(fillColor !== undefined ? { fillColor } : {}),
+    ...(strokeColor !== undefined ? { strokeColor } : {}),
+    ...(strokeWidth !== undefined ? { strokeWidth } : {}),
 
     // Falo.io Tank Editor barrel configuration (all turrets have these matching the editor)
     damage,

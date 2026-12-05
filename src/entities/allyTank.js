@@ -82,8 +82,8 @@ export function inferChassisRole(chassisKey) {
   if (['underseer', 'necromancer', 'maleficitor'].includes(chassisKey)) return 'necromancer';
   if (['director', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'].includes(chassisKey)) return 'drone';
   if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
-  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
-  if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'architect'].includes(chassisKey)) return 'trapper';
+  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
+  if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'].includes(chassisKey)) return 'trapper';
   if (['triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'surfer', 'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
 
   const cfg = CONFIG.CHASSIS[chassisKey];
@@ -2444,6 +2444,10 @@ export class AllyTank {
         const tState = this.weaponSys.turretStates[index];
         const recoil = tState ? tState.recoilOffset : 0;
 
+        const barrelFill = turret.fillColor || '#999999';
+        const barrelStroke = turret.strokeColor || '#727272';
+        const barrelStrokeW = turret.strokeWidth ?? 3.5;
+
         if (turret.isAutoTurret) {
           const mountAngle = angle + turret.angleOffset;
           const xOff = (turret.xOffset || 0) * sizeScale;
@@ -2464,9 +2468,9 @@ export class AllyTank {
             ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
             : null;
 
-          canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+          canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
           if (!turret.hideMount) {
-            canvasMgr.drawPolygon(mx, my, mountR, 0, 0, '#999999', '#727272', CONFIG.PLAYER.strokeWidth);
+            canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
           }
           return;
         }
@@ -2484,7 +2488,7 @@ export class AllyTank {
           ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
           : null;
 
-        canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+        canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
       };
 
       const renderParts = getTankRenderParts(chassis, turrets);

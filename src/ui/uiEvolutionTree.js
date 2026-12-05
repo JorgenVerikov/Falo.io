@@ -105,34 +105,41 @@ const RADIAL_SLOTS = [
   ['autofactory', 'director', 'overseer', -4.5, 1205],
   ['overtrapper', 'director', 'overseer', -4.2, 1020],
 
-  // Trapper (0 .. +28)
+  // Trapper (0 .. +29)
   ['trapper', 'trapper', 'basic', 13, 345],
   ['tritrapper', 'trapper', 'trapper', 6, 670],
   ['hexatrapper', 'trapper', 'tritrapper', 1, 1020],
   ['fortress', 'trapper', 'tritrapper', 2.5, 1205],
   ['autotrapper', 'trapper', 'trapper', 9, 1205],
-  ['megatrapper', 'trapper', 'trapper', 17, 1020],
-  ['septatrapper', 'trapper', 'tritrapper', 17, 1205],
-  ['architect', 'trapper', 'builder', 21, 1205],
-  ['gunnertrapper', 'trapper', 'trapper', 25, 1205],
+  ['megatrapper', 'trapper', 'trapper', 11.5, 1020],
+  ['septatrapper', 'trapper', 'tritrapper', 14.5, 1205],
+  ['autobuilder', 'trapper', 'builder', 16, 1020],
+  ['architect', 'trapper', 'builder', 18.6, 1205],
+  ['gunnertrapper', 'trapper', 'trapper', 22.7, 1205],
   ['builder', 'trapper', 'trapper', 22, 735],
+  ['constructor', 'trapper', 'builder', 20.2, 1020],
+  ['boomer', 'trapper', 'builder', 24.3, 1020],
+  ['assembler', 'trapper', 'builder', 26.8, 1205],
+  ['engineer', 'trapper', 'builder', 31.0, 1205],
 
-  // Pounder (+32 .. +84)
-  ['pounder', 'pounder', 'basic', 56, 345],
-  ['launcher', 'pounder', 'pounder', 37, 670],
-  ['fieldgun', 'pounder', 'launcher', 28, 1020],
-  ['destroyer', 'pounder', 'pounder', 54, 745],
-  ['conqueror', 'pounder', 'destroyer', 32.5, 1205],
-  ['hybrid', 'pounder', 'destroyer', 33, 1020],
-  ['skimmer', 'pounder', 'destroyer', 40, 1205],
-  ['rocketeer', 'pounder', 'destroyer', 47, 1020],
-  ['annihilator', 'pounder', 'destroyer', 54, 1205],
-  ['gustav', 'pounder', 'annihilator', 54, 1390],
-  ['glider', 'pounder', 'destroyer', 61, 1020],
-  ['firework', 'pounder', 'destroyer', 68, 1205],
-  ['shotgun', 'pounder', 'pounder', 73, 670],
-  ['pelletshot', 'pounder', 'shotgun', 75, 1020],
-  ['dualbarrel', 'pounder', 'shotgun', 82, 1205],
+  // Pounder (+30 .. +80)
+  ['pounder', 'pounder', 'basic', 58, 345],
+  ['launcher', 'pounder', 'pounder', 39, 670],
+  ['fieldgun', 'pounder', 'launcher', 30.5, 1020],
+  ['beehive', 'pounder', 'launcher', 35.5, 1205],
+  ['twister', 'pounder', 'launcher', 39.0, 1020],
+  ['rocketeer', 'pounder', 'launcher', 43.0, 1205],
+  ['glider', 'pounder', 'launcher', 46.5, 1020],
+  ['firework', 'pounder', 'launcher', 50.5, 1205],
+  ['destroyer', 'pounder', 'pounder', 60, 745],
+  ['hybrid', 'pounder', 'destroyer', 54.5, 1020],
+  ['conqueror', 'pounder', 'destroyer', 58.0, 1205],
+  ['skimmer', 'pounder', 'destroyer', 62.5, 1020],
+  ['annihilator', 'pounder', 'destroyer', 66.0, 1205],
+  ['gustav', 'pounder', 'annihilator', 66.0, 1390],
+  ['shotgun', 'pounder', 'pounder', 75, 670],
+  ['pelletshot', 'pounder', 'shotgun', 73.0, 1020],
+  ['dualbarrel', 'pounder', 'shotgun', 78.5, 1205],
 
   // Machine Gun & Gunner (+83 .. +115)
   ['machinegun', 'machinegun', 'basic', 102, 345],
@@ -208,7 +215,7 @@ function getNodeRadius(tier) {
 }
 
 function buildTreeLayout() {
-  const positions = {};
+  const positions = Object.create(null);
   const placed = new Set();
 
   RADIAL_SLOTS.forEach(([key, clade, primaryParent, angleDeg, radius]) => {
@@ -255,8 +262,8 @@ function buildTreeLayout() {
   });
 
   const edges = [];
-  const childrenMap = {};
-  const parentsMap = {};
+  const childrenMap = Object.create(null);
+  const parentsMap = Object.create(null);
 
   Object.keys(CONFIG.CHASSIS).forEach(childKey => {
     const cfg = CONFIG.CHASSIS[childKey];
@@ -389,10 +396,10 @@ export class EvolutionTreeController {
     this.hoverEnterTimer = null;
     this.hoverLeaveTimer = null;
     this.activeClade = 'all';
-    this.positions = {};
+    this.positions = Object.create(null);
     this.edges = [];
-    this.childrenMap = {};
-    this.parentsMap = {};
+    this.childrenMap = Object.create(null);
+    this.parentsMap = Object.create(null);
 
     this.worldWidth = WORLD_WIDTH;
     this.worldHeight = WORLD_HEIGHT;
@@ -1523,9 +1530,13 @@ export class EvolutionTreeController {
       const tY = (turret.yOffset || 0) * scale;
       const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
-      ctx.fillStyle = '#999999';
-      ctx.strokeStyle = '#666666';
-      ctx.lineWidth = strokeWidth * 0.9;
+      const tFill = turret.fillColor || '#999999';
+      const tStroke = turret.strokeColor || '#666666';
+      const tStrokeW = turret.strokeWidth !== undefined ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5) : strokeWidth * 0.9;
+
+      ctx.fillStyle = tFill;
+      ctx.strokeStyle = tStroke;
+      ctx.lineWidth = tStrokeW;
 
       ctx.beginPath();
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
@@ -1551,10 +1562,10 @@ export class EvolutionTreeController {
         const mountR = (turret.mountRadius || 11) * scale;
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = '#999999';
+        ctx.fillStyle = tFill;
         ctx.fill();
-        ctx.lineWidth = strokeWidth * 0.85;
-        ctx.strokeStyle = '#666666';
+        ctx.lineWidth = tStrokeW * 0.94;
+        ctx.strokeStyle = tStroke;
         ctx.stroke();
       }
 

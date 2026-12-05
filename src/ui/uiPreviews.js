@@ -205,9 +205,12 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     const tY = (turret.yOffset || 0) * turretScale;
     const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * turretScale;
 
-    ctx.fillStyle = '#999999';
-    ctx.strokeStyle = '#727272';
-    ctx.lineWidth = 2.5;
+    const tFill = turret.fillColor || '#999999';
+    const tStroke = turret.strokeColor || '#727272';
+    const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.6, turret.strokeWidth * turretScale) : 2.5;
+    ctx.fillStyle = tFill;
+    ctx.strokeStyle = tStroke;
+    ctx.lineWidth = tStrokeW;
 
     ctx.beginPath();
     if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
@@ -233,10 +236,10 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       const mountR = (turret.mountRadius || 11) * turretScale;
       ctx.beginPath();
       ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-      ctx.fillStyle = '#999999';
+      ctx.fillStyle = tFill;
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#727272';
+      ctx.lineWidth = tStrokeW;
+      ctx.strokeStyle = tStroke;
       ctx.stroke();
     }
 
@@ -356,11 +359,15 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     const yOff = (t.yOffset || 0) * turretScale;
     const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
+    const tFill = t.fillColor || '#999999';
+    const tStroke = t.strokeColor || '#555555';
+    const tStrokeW = (t.strokeWidth !== undefined ? 2.5 * (t.strokeWidth / 3.5) : 2.5) * dpr;
+
     ctx.save();
     ctx.rotate(angle);
-    ctx.fillStyle = '#999999';
-    ctx.strokeStyle = '#555555';
-    ctx.lineWidth = 2.5 * dpr;
+    ctx.fillStyle = tFill;
+    ctx.strokeStyle = tStroke;
+    ctx.lineWidth = tStrokeW;
     ctx.lineJoin = t.lineJoin || 'round';
 
     ctx.beginPath();
@@ -385,7 +392,10 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
       const mountR = (t.mountRadius || 11) * turretScale;
       ctx.beginPath();
       ctx.arc(xOff, yOff, mountR, 0, Math.PI * 2);
+      ctx.fillStyle = tFill;
       ctx.fill();
+      ctx.lineWidth = tStrokeW;
+      ctx.strokeStyle = tStroke;
       ctx.stroke();
     }
     ctx.restore();
@@ -568,11 +578,14 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
           `${bX + tLen},${bY + tFront / 2}`,
           `${bX},${bY + tWidth / 2}`
         ].join(' ');
+    const tFill = t.fillColor || '#999999';
+    const tStroke = t.strokeColor || '#555555';
+    const tStrokeW = t.strokeWidth !== undefined ? Math.max(1.2, Math.round(t.strokeWidth * turretScale * 10) / 10) : turretStroke;
     const mountSvg = (t.isAutoTurret && !t.hideMount)
-      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}"/>`
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}"/>`
       : '';
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="#999999" stroke="#555555" stroke-width="${turretStroke}" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>
       ${mountSvg}
     </g>`;
   }).join('');

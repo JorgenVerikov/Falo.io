@@ -103,7 +103,19 @@ export function syncUnitChassisAndStats({
     turret.bulletsPerShot = baseW.bulletsPerShot ?? turretConfig.bulletsPerShot ?? 1;
     const baseLifetime = baseW.lifetime ?? turretConfig.lifetime ?? baseCfg.lifetime ?? 3.0;
     const lifePenScale = baseW.droneLifetimePenScale ?? turretConfig.droneLifetimePenScale ?? 0;
-    turret.lifetime = lifePenScale > 0 ? baseLifetime * (1 + penStat * lifePenScale) : baseLifetime;
+    const boomerLifeDecay = turret.isBoomerang ? (turret.boomerangSpeedLifeDecay ?? baseW.boomerangSpeedLifeDecay ?? 0) : 0;
+    const speedRatio = Math.max(0, Math.min(1, speedStat / 7));
+    if (lifePenScale > 0) {
+      turret.lifetime = baseLifetime * (1 + penStat * lifePenScale);
+    } else if (boomerLifeDecay > 0) {
+      turret.lifetime = baseLifetime * Math.max(0.35, 1 - boomerLifeDecay * speedRatio);
+    } else {
+      turret.lifetime = baseLifetime;
+    }
+    if (turret.isBoomerang) {
+      const baseMaxRange = turret.boomerangMaxRange ?? baseW.boomerangMaxRange ?? 820;
+      turret.boomerangMaxReach = baseMaxRange * (0.58 + 0.42 * speedRatio);
+    }
 
     const baseFireRateTicks = (baseW.fireRateTicks !== undefined) ? baseW.fireRateTicks : Math.round(baseCfg.fireRateTicks * mReload);
     const reloadFireRateMult = 1.0 + (reloadStat * (rCfg.fireRateScalePerPoint || 0.08));
@@ -182,6 +194,19 @@ export function syncUnitChassisAndStats({
         reloadFireRateMult,
         loaderCrewMult,
         maxSpeed: mSpdBase * (turret.missileProfile.maxSpeedMultiplier || 1.0)
+      };
+    }
+
+    if (turret.trapAutoTurret) {
+      const tDmgBase = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * gunnerCrewMult;
+      const tPenBase = (baseCfg.penetration + (penStat * inc.shellPenMult)) * gunnerCrewMult;
+      const tSpdBase = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * gunnerCrewMult;
+      turret.trapAutoTurretStats = {
+        baseDamage: tDmgBase,
+        basePenetration: tPenBase,
+        baseSpeed: tSpdBase,
+        reloadFireRateMult,
+        loaderCrewMult
       };
     }
   });

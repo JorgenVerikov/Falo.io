@@ -1112,13 +1112,15 @@ function updatePlayer(dt) {
   const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
   const mobileFiring = Boolean(mobileControls && mobileControls.aimState.isFiring);
   const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
+  const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
   const hasRightClickDetonate = !isMobileMode && Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
   const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
   const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
   const isScopeHeld = hasCameraScope && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
+  const isAimLocked = hasRightClickAimLock && input.mouse.isRightDown;
   const detonatePressed = hasRightClickDetonate && input.mouse.isRightDown && !input.mouse.wasRightDown;
   input.mouse.wasRightDown = input.mouse.isRightDown;
-  const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && input.mouse.isRightDown));
+  const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && input.mouse.isRightDown));
   const primarySharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
   const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
   const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed) || mobileFiring;
@@ -1316,6 +1318,8 @@ function updatePlayer(dt) {
     player.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
     if (player.angle > Math.PI) player.angle -= Math.PI * 2;
     else if (player.angle < -Math.PI) player.angle += Math.PI * 2;
+  } else if (isAimLocked) {
+    // Hold right-click to lock launcher facing direction while moving cursor controls boomerang reach
   } else {
     let targetAngle = null;
     if (isMobileMode) {
@@ -1425,6 +1429,10 @@ function renderPlayerChassis(showOverlays = true) {
     const tState = weaponSys.turretStates[index];
     const recoil = tState ? tState.recoilOffset : 0;
 
+    const barrelFill = turret.fillColor || '#999999';
+    const barrelStroke = turret.strokeColor || '#727272';
+    const barrelStrokeW = turret.strokeWidth ?? 3.5;
+
     if (turret.isAutoTurret) {
       const mountAngle = angle + turret.angleOffset;
       const xOff = (turret.xOffset || 0) * sizeScale;
@@ -1445,9 +1453,9 @@ function renderPlayerChassis(showOverlays = true) {
         ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
         : null;
 
-      canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+      canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
       if (!turret.hideMount) {
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, '#999999', '#727272', CONFIG.PLAYER.strokeWidth);
+        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
       }
       return;
     }
@@ -1465,7 +1473,7 @@ function renderPlayerChassis(showOverlays = true) {
       ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
       : null;
 
-    canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, '#999999', '#727272', 3.5, barrelOptions);
+    canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
   };
 
   const renderParts = getTankRenderParts(chassis, turrets);

@@ -235,9 +235,13 @@ export class MainMenuController {
       const tY = (turret.yOffset || 0) * scale;
       const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
-      ctx.fillStyle = '#999999';
-      ctx.strokeStyle = '#666666';
-      ctx.lineWidth = strokeWidth * 0.9;
+      const tFill = turret.fillColor || '#999999';
+      const tStroke = turret.strokeColor || '#666666';
+      const tStrokeW = turret.strokeWidth !== undefined ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5) : strokeWidth * 0.9;
+
+      ctx.fillStyle = tFill;
+      ctx.strokeStyle = tStroke;
+      ctx.lineWidth = tStrokeW;
 
       ctx.beginPath();
       if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
@@ -263,10 +267,10 @@ export class MainMenuController {
         const mountR = (turret.mountRadius || 11) * scale;
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = '#999999';
+        ctx.fillStyle = tFill;
         ctx.fill();
-        ctx.lineWidth = strokeWidth * 0.85;
-        ctx.strokeStyle = '#666666';
+        ctx.lineWidth = tStrokeW * 0.94;
+        ctx.strokeStyle = tStroke;
         ctx.stroke();
       }
 

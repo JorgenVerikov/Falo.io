@@ -6820,7 +6820,7 @@ export const TIER4_CHASSIS_CONFIG = {
   },
 
   autooverseer: {
-    name: 'Auto-Overseer',
+    name: 'Auto Overseer',
     desc: 'Overseer crowned with an uncontrolled, free-rotating top Auto Turret that farms polygons and shoots nearby enemies while keeping full Overseer drone stats and 8-drone capacity.',
     reqLevel: 45,
     tier: 3,
@@ -7182,7 +7182,7 @@ export const TIER4_CHASSIS_CONFIG = {
   },
 
   autocruiser: {
-    name: 'Auto-Cruiser',
+    name: 'Auto Cruiser',
     desc: 'Cruiser equipped with an uncontrolled, free-rotating top Auto Turret that farms shapes and shoots nearby enemies while keeping full Cruiser Swarm Spawner stats.',
     reqLevel: 45,
     tier: 3,
@@ -7429,11 +7429,11 @@ export const TIER4_CHASSIS_CONFIG = {
   },
 
   autofactory: {
-    name: 'Auto-Factory',
+    name: 'Auto Factory',
     desc: 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['director', 'overseer'],
+    upgradesFrom: ['overseer'],
     shopCost: 1500,
     cameraZoom: 0.76,
     sides: 0,
@@ -9685,7 +9685,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   architect: {
     name: 'Architect',
-    desc: 'Builder, Tri-Trapper, and Auto-3 evolution mounting three smaller rotating Block Launchers on semi-circular bases with involuntary Auto Spin; automatically targets and deploys 12-second Blocks at nearby enemies and shapes, and lets you steer them manually with Override (R) or cursor fire.',
+    desc: 'Builder, Tri-Trapper, and Auto 3 evolution mounting three smaller rotating Block Launchers on semi-circular bases with involuntary Auto Spin; automatically targets and deploys 12-second Blocks at nearby enemies and shapes, and lets you steer them manually with Override (R) or cursor fire.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['builder', 'tritrapper', 'auto3'],
@@ -9784,6 +9784,599 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       )
     ])
+  },
+
+  constructor: {
+    name: 'Constructor',
+    desc: 'Destroyer and Builder evolution mounting a massive front Launcher that fires oversized, Destroyer-grade four-pointed Set Traps (Blocks) that anchor to your cursor position.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['builder', 'destroyer'],
+    shopCost: 1500,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 38,
+          length: 37,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1.45,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 24,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 38,
+          length: 9,
+          frontWidth: 48,
+          angleOffset: 0,
+          xOffset: 37,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 2.8,
+          penetration: 7.0,
+          bulletSpeed: 0.9,
+          bulletSize: 1.45,
+          reload: 1.45,
+          spread: 0.25,
+          recoil: 1.6,
+          knockback: 1.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 24,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 4,
+          bulletInnerRadius: 0.58,
+          bulletAngleOffset: Math.PI / 4
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 3,
+          refillSpeed: 0.9,
+          isTrap: true,
+          isSetTrap: true,
+          setTrapClingDuration: 2.4,
+          setTrapMaxRange: 760
+        }
+      )
+    ]
+  },
+
+  autobuilder: {
+    name: 'Auto Builder',
+    desc: 'Builder crowned with an uncontrolled, free-rotating top Auto Turret while keeping full Builder Block Launcher stats.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['builder'],
+    shopCost: 1500,
+    cameraZoom: 0.75,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 36,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1.15,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 24,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 9,
+          frontWidth: 37,
+          angleOffset: 0,
+          xOffset: 36,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          damage: 1.7,
+          penetration: 5.8,
+          bulletSpeed: 0.8,
+          bulletSize: 1.25,
+          reload: 1.15,
+          spread: 0.35,
+          recoil: 0.65,
+          knockback: 1.35,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 24,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 4,
+          bulletInnerRadius: 0.58,
+          bulletAngleOffset: Math.PI / 4
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 4,
+          refillSpeed: 0.95,
+          isTrap: true,
+          isSetTrap: true,
+          setTrapClingDuration: 2.4,
+          setTrapMaxRange: 760
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 15,
+          length: 26,
+          frontWidth: 15,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountRadius: 11
+        },
+
+        {
+          damage: 0.70,
+          penetration: 1.0,
+          bulletSpeed: 1.25,
+          bulletSize: 1.0,
+          reload: 0.85,
+          spread: 0.5,
+          recoil: 0.08,
+          knockback: 0.85,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.5,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          autoFov: 360,
+          autoRange: 780
+        }
+      )
+    ]
+  },
+
+  engineer: {
+    name: 'Engineer',
+    desc: 'Builder evolution with a bisected Factory-style flared Launcher that deploys up to 6 armed Pillbox Set Traps crowned with autonomous Auto Turrets.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['builder'],
+    shopCost: 1500,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      // Recessed middle neck visible inside the launcher groove
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 43,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 1.30
+        }
+      ),
+
+      // Wide base collar emerging from chassis circle
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 29,
+          frontWidth: 34,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 1.30
+        }
+      ),
+
+      // Outer wide collar ring ahead of the bisecting groove
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 6.5,
+          frontWidth: 34,
+          angleOffset: 0,
+          xOffset: 34,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 1.30
+        }
+      ),
+
+      // Flared Builder-style muzzle lip firing armed Pillboxes
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 8.5,
+          frontWidth: 43,
+          angleOffset: 0,
+          xOffset: 40.5,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18,
+          bulletRadius: 13.2
+        },
+
+        {
+          damage: 1.55,
+          penetration: 5.5,
+          bulletSpeed: 0.80,
+          bulletSize: 1.25,
+          reload: 1.30,
+          spread: 0.30,
+          recoil: 0.65,
+          knockback: 1.35,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 20,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 4,
+          bulletInnerRadius: 0.58,
+          bulletAngleOffset: Math.PI / 4
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 4,
+          refillSpeed: 0.90,
+          isTrap: true,
+          isSetTrap: true,
+          setTrapClingDuration: 2.4,
+          setTrapMaxRange: 760,
+          maxActiveSetTraps: 6,
+          setTrapGroup: 'engineer_pillbox',
+          trapAutoTurret: {
+            isAutoTurret: true,
+            uncontrolled: true,
+            hideMount: false,
+            layer: 1,
+            mountRadiusScale: 0.38,
+            widthScale: 0.44,
+            frontWidthScale: 0.44,
+            lengthScale: 0.92,
+            angleOffset: 0,
+            recoilDistance: 3,
+            maxRecoilRatio: 0.22,
+            shotKick: 0,
+            turnSpeed: 9.5,
+            autoRange: 460,
+            autoFov: 360,
+            strokeWidth: 2.3,
+            damage: 0.34,
+            penetration: 0.40,
+            bulletSpeed: 0.90,
+            bulletRadius: 4.8,
+            fireRateTicks: 75,
+            lifetime: 1.3
+          }
+        }
+      )
+    ]
+  },
+
+  boomer: {
+    name: 'Boomer',
+    desc: 'Builder evolution with a tapered, Single-style flared Launcher firing concave pentagonal Boomerang traps that fly out, hover near your cursor distance, rebound, and gravitate back to you; hold right-click to lock Launcher direction.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['builder'],
+    shopCost: 1500,
+    cameraZoom: 0.75,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    rightClickAimLock: true,
+    turrets: [
+      // Tapered Single-style trapezoid base emerging from chassis circle
+      createBarrelTurret(
+        {
+          width: 44,
+          length: 32,
+          frontWidth: 27,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 0.56
+        }
+      ),
+
+      // Straight rectangular extension
+      createBarrelTurret(
+        {
+          width: 27,
+          length: 8,
+          frontWidth: 27,
+          angleOffset: 0,
+          xOffset: 32,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 0.56
+        }
+      ),
+
+      // Flared Trapper-style muzzle firing returning pentagonal Boomerangs
+      createBarrelTurret(
+        {
+          width: 27,
+          length: 8.5,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 40,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18,
+          bulletRadius: 11.2
+        },
+
+        {
+          damage: 1.35,
+          penetration: 4.4,
+          bulletSpeed: 1.25,
+          bulletSize: 1.0,
+          reload: 0.56,
+          spread: 0.25,
+          recoil: 0.55,
+          knockback: 1.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 5.2,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 5,
+          bulletInnerRadius: 0.74,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 2.1,
+          minRefillSec: 0.46,
+          isTrap: true,
+          isBoomerang: true,
+          boomerangMaxRange: 840,
+          boomerangSpeedLifeDecay: 0.28,
+          boomerangMinHoverSec: 0.16,
+          boomerangMaxHoverSec: 0.5
+        }
+      )
+    ]
+  },
+
+  assembler: {
+    name: 'Assembler',
+    desc: 'Builder evolution with a square-badged Launcher firing Set Traps (Assemblents) that merge together on contact up to Level 10, resetting their lifespan while growing in size, health, and body damage.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['builder'],
+    shopCost: 1500,
+    cameraZoom: 0.75,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      // Rectangular Launcher neck extending out past chassis circle
+      createBarrelTurret(
+        {
+          width: 32,
+          length: 40,
+          frontWidth: 32,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18
+        },
+
+        {
+          reload: 0.92
+        }
+      ),
+
+      // Flared Builder-style muzzle firing merging Assemblent blocks
+      createBarrelTurret(
+        {
+          width: 32,
+          length: 8.5,
+          frontWidth: 41,
+          angleOffset: 0,
+          xOffset: 40,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18,
+          bulletRadius: 11.4
+        },
+
+        {
+          damage: 1.15,
+          penetration: 3.4,
+          bulletSpeed: 0.85,
+          bulletSize: 1.25,
+          reload: 0.92,
+          spread: 0.30,
+          recoil: 0.65,
+          knockback: 1.35,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 20,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 4,
+          bulletInnerRadius: 0.58,
+          bulletAngleOffset: Math.PI / 4
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 1.15,
+          isTrap: true,
+          isSetTrap: true,
+          setTrapClingDuration: 2.2,
+          setTrapMaxRange: 760,
+          canMergeTraps: true,
+          maxTrapMergeLevel: 10,
+          trapMergeRadiusGrowth: 0.72,
+          trapMergeDamageGrowth: 0.28,
+          bulletCenterProp: {
+            shape: 'polygon',
+            sides: 4,
+            fillColor: '#737373',
+            strokeColor: '#505050',
+            baseRadius: 5.4,
+            levelGrowth: 0.085,
+            strokeWidth: 2.6,
+            strokeGrowth: 0.045
+          }
+        }
+      ),
+
+      // Distinctive darker grey straight square prop mounted on the center of the Launcher
+      createBarrelTurret(
+        {
+          width: 9.6,
+          length: 9.6,
+          frontWidth: 9.6,
+          angleOffset: 0,
+          xOffset: 32.5,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 18,
+          fillColor: '#6d6d6d',
+          strokeColor: '#4c4c4c',
+          strokeWidth: 3.4,
+          lineJoin: 'round',
+          vertices: [[-4.8, -4.8], [4.8, -4.8], [4.8, 4.8], [-4.8, 4.8]]
+        },
+
+        {
+          reload: 0.92
+        }
+      )
+    ]
   },
 
   hybrid: {
@@ -9937,9 +10530,9 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 18,
+          width: 30,
           length: 45,
-          frontWidth: 24,
+          frontWidth: 36,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0
@@ -10005,9 +10598,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 30,
+          width: 42,
           length: 40,
-          frontWidth: 30,
+          frontWidth: 42,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -10024,10 +10617,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   rocketeer: {
     name: 'Rocketeer',
-    desc: 'Modified Deployer launching ultra-high-penetration missiles propelled forward by a rear Machine Gun thruster.',
+    desc: 'Modified Launcher firing ultra-high-penetration missiles propelled forward by a rear Machine Gun thruster.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['destroyer'],
+    upgradesFrom: ['launcher'],
     shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,
@@ -10112,10 +10705,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   glider: {
     name: 'Glider',
-    desc: 'Deployer firing slower missiles propelled by two rear side thrusters angled 35 degrees apart.',
+    desc: 'Launcher firing slower missiles propelled by two rear side thrusters angled 35 degrees apart.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['destroyer'],
+    upgradesFrom: ['launcher'],
     shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,
@@ -10212,10 +10805,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   firework: {
     name: 'Firework',
-    desc: 'Deployer firing a propelled hexagon missile that detonates into 16 fragments in an all-directional circle on right-click, expiry, or destruction.',
+    desc: 'Launcher firing a propelled hexagon missile that detonates into 16 fragments in an all-directional circle on right-click, expiry, or destruction.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['destroyer'],
+    upgradesFrom: ['launcher'],
     shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,
@@ -10497,6 +11090,220 @@ export const TIER4_CHASSIS_CONFIG = {
                 lifetime: 0.85
               }
             ]
+          }
+        }
+      )
+    ]
+  },
+
+  twister: {
+    name: 'Twister',
+    desc: 'Launcher evolution firing Flank-Guard-style dual-cannon Missiles that spin clockwise to unleash spiraling bullet streams; hold right-click to spin counter-clockwise.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['launcher'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 45.5,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.85
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 50,
+          length: 41.5,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16,
+          bulletRadius: 14.8
+        },
+
+        {
+          damage: 1.10,
+          penetration: 3.8,
+          bulletSpeed: 0.58,
+          bulletSize: 1.0,
+          reload: 1.85,
+          spread: 0.12,
+          recoil: 1.25,
+          knockback: 1.4,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.05,
+          missileProfile: {
+            spinSpeed: 6.8,
+            maxSpeedMultiplier: 1.0,
+            turrets: [
+              {
+                width: 11,
+                frontWidth: 11,
+                protrudeLength: 8.5,
+                angleOffset: 0,
+                initialFireDelay: 0.10,
+                fireRateTicks: 15,
+                spread: 0.06,
+                damage: 0.55,
+                penetration: 0.42,
+                bulletSpeed: 0.95,
+                bulletRadius: 5.4,
+                lifetime: 1.1
+              },
+
+              {
+                width: 11,
+                frontWidth: 11,
+                protrudeLength: 8.5,
+                angleOffset: 180,
+                initialFireDelay: 0.10,
+                fireRateTicks: 15,
+                spread: 0.06,
+                damage: 0.55,
+                penetration: 0.42,
+                bulletSpeed: 0.95,
+                bulletRadius: 5.4,
+                lifetime: 1.1
+              }
+            ]
+          }
+        }
+      )
+    ]
+  },
+
+  beehive: {
+    name: 'Beehive',
+    desc: 'Launcher evolution firing slow Hives with five equidistant spawners that deploy about 11 fast, square Hive Drones to swarm visible enemies and shapes, with reduced Hive penetration and lower recoil.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['launcher'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 45,
+          length: 39,
+          frontWidth: 37.5,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.9
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 43,
+          frontWidth: 34,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 16,
+          bulletRadius: 15.0
+        },
+
+        {
+          damage: 1.05,
+          penetration: 2.35,
+          bulletSpeed: 0.34,
+          bulletSize: 1.0,
+          reload: 1.9,
+          spread: 0.12,
+          recoil: 0.90,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.55,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.0,
+          missileProfile: {
+            spinSpeed: 2.1,
+            maxSpeedMultiplier: 1.0,
+            turrets: [0, 1, 2, 3, 4].map(i => ({
+              width: 7.5,
+              frontWidth: 12.5,
+              protrudeLength: 6.8,
+              angleOffset: i * 72,
+              turretFillColor: '#999999',
+              turretStrokeColor: '#727272',
+              strokeWidth: 2.4,
+              initialFireDelay: 0.12 + i * 0.32,
+              fireRateTicks: 96,
+              spread: 0.16,
+              damage: 0.24,
+              penetration: 0.48,
+              bulletSpeed: 1.55,
+              bulletRadius: 5.4,
+              lifetime: 2.1,
+              shape: 'polygon',
+              sides: 4,
+              bulletAngleOffset: Math.PI / 4,
+              bulletStrokeWidth: 2.4,
+              isHoming: true,
+              homingRange: 820,
+              homingTurnSpeed: 6.4,
+              homingDelay: 0.06
+            }))
           }
         }
       )
@@ -12487,7 +13294,7 @@ export const TIER4_CHASSIS_CONFIG = {
   },
 
   autotriangle: {
-    name: 'Auto-Tri-Angle',
+    name: 'Auto Tri-Angle',
     desc: 'Tri-Angle crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and chips slower rivals while keeping full Tri-Angle thruster stats.',
     reqLevel: 45,
     tier: 3,
