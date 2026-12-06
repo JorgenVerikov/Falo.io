@@ -7,6 +7,7 @@ const MAX_EXTRAPOLATION_MS = 250;
 const MAX_SNAPSHOT_BUFFER = 20;
 const MAX_LOCAL_PARTICLES = 360;
 const MAX_PENDING_INPUTS = 180;
+const DEFAULT_RENDER_COOP_WS_URL = 'wss://falo-io.onrender.com/ws';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -229,46 +230,61 @@ export class CoopClient {
   }
 
   getWsUrl() {
-    if (window.COOP_WS_URL) {
-      return window.COOP_WS_URL;
+    if (typeof window.COOP_WS_URL === 'string' && window.COOP_WS_URL.trim()) {
+      return window.COOP_WS_URL.trim();
     }
-    const saved = localStorage.getItem('falo_coop_ws_url');
-    if (saved) {
-      return saved;
+    try {
+      const paramUrl = new URLSearchParams(window.location.search).get('coopServer');
+      if (paramUrl && /^wss?:\/\//i.test(paramUrl.trim())) {
+        return paramUrl.trim();
+      }
+    } catch {
+      // ignore invalid URL search
+    }
+    try {
+      const saved = (localStorage.getItem('falo_coop_ws_url') || '').trim();
+      if (saved && /^wss?:\/\//i.test(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore storage access issues
+    }
+    if (window.location.hostname.endsWith('.vercel.app')) {
+      return DEFAULT_RENDER_COOP_WS_URL;
     }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
   }
 
-  connect() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      return Promise.resolve();
+  _wakeHttpServer(wsUrl) {
+    try {
+      const parsed = new URL(wsUrl);
+      const httpProto = parsed.protocol === 'wss:' ? 'https:' : 'http:';
+      const healthUrl = `${httpProto}//${parsed.host}/health`;
+      fetch(healthUrl, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+    } catch {
+      // ignore invalid URL
     }
-    if (this._connectPromise) {
-      return this._connectPromise;
-    }
+  }
 
-    this.connecting = true;
-    this._connectPromise = new Promise((resolve, reject) => {
+  _connectOnce(wsUrl, suppressInitialCloseEvent = false) {
+    return new Promise((resolve, reject) => {
       let settled = false;
       const finishResolve = () => {
         if (settled) return;
         settled = true;
-        this._connectPromise = null;
         resolve();
       };
       const finishReject = (err) => {
         if (settled) return;
         settled = true;
-        this._connectPromise = null;
         reject(err);
       };
 
       try {
-        this.ws = new WebSocket(this.getWsUrl());
+        this.ws = new WebSocket(wsUrl);
       } catch (err) {
         this.connecting = false;
-        this.onError?.('Unable to connect to co-op server.');
         finishReject(err);
         return;
       }
@@ -307,7 +323,9 @@ export class CoopClient {
         this.ws = null;
         this._stopPingLoop();
         this.pingMs = null;
-        this.onClose?.({ wasConnected });
+        if (wasConnected || !suppressInitialCloseEvent) {
+          this.onClose?.({ wasConnected });
+        }
         finishReject(new Error('WebSocket closed before opening'));
       });
 
@@ -317,11 +335,58 @@ export class CoopClient {
         finishReject(new Error('WebSocket error'));
       });
     });
+  }
+
+  connect() {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      return Promise.resolve();
+    }
+    if (this._connectPromise) {
+      return this._connectPromise;
+    }
+
+    const wsUrl = this.getWsUrl();
+    const isRenderHost = /\.onrender\.com/i.test(wsUrl);
+    const maxAttempts = isRenderHost ? 12 : 1;
+    this._connectCancelled = false;
+    this.connecting = true;
+
+    this._connectPromise = (async () => {
+      try {
+        if (isRenderHost) {
+          this._wakeHttpServer(wsUrl);
+        }
+        let lastErr = null;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          if (this._connectCancelled) {
+            throw new Error('Connection cancelled');
+          }
+          const isLastAttempt = attempt >= maxAttempts - 1;
+          try {
+            await this._connectOnce(wsUrl, !isLastAttempt);
+            return;
+          } catch (err) {
+            lastErr = err;
+            if (isLastAttempt || this._connectCancelled) {
+              throw lastErr;
+            }
+            if (attempt === 0) {
+              this._wakeHttpServer(wsUrl);
+            }
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+        }
+        throw lastErr || new Error('Unable to connect to co-op server.');
+      } finally {
+        this._connectPromise = null;
+      }
+    })();
 
     return this._connectPromise;
   }
 
   disconnect() {
+    this._connectCancelled = true;
     this._stopPingLoop();
     this.pingMs = null;
     if (!this.ws) return;

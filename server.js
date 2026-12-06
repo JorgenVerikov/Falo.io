@@ -18,6 +18,10 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get('/health', (req, res) => {
+  res.status(200).json({ ok: true });
+});
+
 // Serve static assets from project root
 app.use(express.static(__dirname, {
   index: 'index.html',

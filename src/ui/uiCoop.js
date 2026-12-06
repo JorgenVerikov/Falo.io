@@ -166,6 +166,10 @@ export class CoopLobbyUI {
 
     this.refreshRoomsBtn?.addEventListener('click', () => {
       this.clearStatus();
+      if (!this.client?.connected) {
+        this.connectToServer();
+        return;
+      }
       this.client?.requestRooms();
     });
 
@@ -400,6 +404,36 @@ export class CoopLobbyUI {
     this.slantedThumb.style.transform = `translateY(${thumbTop}px)`;
   }
 
+  connectToServer() {
+    if (!this.client) return;
+    this.setConnectionState('connecting');
+    const isRender = /\.onrender\.com/i.test(this.client.getWsUrl());
+    let wakeHintTimer = null;
+    if (isRender && !this.client.connected) {
+      wakeHintTimer = setTimeout(() => {
+        if (this.isOpen && !this.client?.connected) {
+          this.setStatus('Waking Co-op server (may take up to 30-50s on free tier)...', false);
+        }
+      }, 2200);
+    }
+
+    this.client.connect().then(() => {
+      if (wakeHintTimer) clearTimeout(wakeHintTimer);
+      if (!this.isOpen) return;
+      this.clearStatus();
+      this.setConnectionState('online');
+      this.client?.requestRooms();
+      if (this.currentRoom) {
+        this.client?.updateProfile(this.getLocalProfile());
+      }
+    }).catch(() => {
+      if (wakeHintTimer) clearTimeout(wakeHintTimer);
+      if (!this.isOpen) return;
+      this.setConnectionState('offline');
+      this.setStatus('Unable to reach Co-op server.', true);
+    });
+  }
+
   open() {
     this.refreshPilotHeader();
     this.clearStatus();
@@ -420,16 +454,7 @@ export class CoopLobbyUI {
     });
     this.startLoop();
 
-    this.client?.connect().then(() => {
-      this.setConnectionState('online');
-      this.client?.requestRooms();
-      if (this.currentRoom) {
-        this.client?.updateProfile(this.getLocalProfile());
-      }
-    }).catch(() => {
-      this.setConnectionState('offline');
-      this.setStatus('Unable to reach Co-op server.', true);
-    });
+    this.connectToServer();
     this.renderView();
   }
 
