@@ -1,6 +1,7 @@
 import {
   CONFIG,
   getXPRequiredForLevel,
+  getTotalXPForLevel,
   computeStrokeColor,
   getOuterArmorLayers
 } from '../src/core/config.js';
@@ -11,6 +12,7 @@ import {
 } from '../src/core/progression.js';
 import { WeaponSystem } from '../src/entities/weapons.js';
 import { syncUnitChassisAndStats } from '../src/entities/unitModifiers.js';
+import { inferChassisRole, getDesiredStatMapForRole } from '../src/entities/allyTank.js';
 import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
 
@@ -188,6 +190,7 @@ export class CoopPlayer {
     this.respawnAtWave = 0;
 
     this.kills = 0;
+    this.godMode = false;
     this.lastInputSeq = 0;
     this.weaponSys = new WeaponSystem('basic');
 
@@ -229,7 +232,7 @@ export class CoopPlayer {
       level: this.level,
       stats: this.stats,
       crewLevels: this.profile.crewLevels,
-      godMode: false
+      godMode: Boolean(this.godMode)
     });
     const growthCfg = CONFIG.PLAYER.growthScaling;
     const growthLevel = Math.min(growthCfg.maxGrowthLevel, this.level);
@@ -242,6 +245,7 @@ export class CoopPlayer {
 
   takeDamage(amount, chassisKey, attacker = null) {
     if (
+      this.godMode ||
       this.isDying ||
       this.isDowned ||
       this.isSpectating ||
@@ -294,6 +298,7 @@ export class CoopWorld {
     this.isGameOver = false;
     this.started = false;
     this.squadStance = 'AUTO';
+    this.allyGodMode = false;
     this.tickSeq = 0;
     this.simTime = 0;
 
@@ -430,6 +435,7 @@ export class CoopWorld {
     this.isGameOver = false;
     this.started = true;
     this.squadStance = 'AUTO';
+    this.allyGodMode = false;
     this.waveMgr.clearAll();
     this.waveMgr.score = 0;
 
@@ -865,7 +871,10 @@ export class CoopWorld {
       const oldPoints = getSkillPointsEarnedUpToLevel(player.level);
       player.level++;
       const newPoints = getSkillPointsEarnedUpToLevel(player.level);
-      player.statPoints += Math.max(0, newPoints - oldPoints);
+      const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+      const spent = Object.values(player.stats).reduce((sum, v) => sum + (Number(v) || 0), 0);
+      const earned = Math.max(0, newPoints - oldPoints);
+      player.statPoints = Math.max(0, Math.min(maxTotalPoints - spent, player.statPoints + earned));
       player.xpToNext = getXPRequiredForLevel(player.level);
       leveledUp = true;
     }
@@ -1025,6 +1034,574 @@ export class CoopWorld {
     });
     this._eliminatePlayer(p, true);
     return true;
+  }
+
+  _recomputePlayerStatPoints(p) {
+    if (!p) return 0;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const totalEarned = getSkillPointsEarnedUpToLevel(p.level);
+    const spent = Object.values(p.stats || {}).reduce((sum, v) => sum + (Number(v) || 0), 0);
+    p.statPoints = Math.max(0, Math.min(maxTotalPoints, totalEarned) - spent);
+    return p.statPoints;
+  }
+
+  _getChassisStatMeta(chassisKey) {
+    const smasherCfg = CONFIG.PLAYER.smasherRules;
+    const chassisCfg = CONFIG.CHASSIS[chassisKey] || {};
+    const statRules = chassisCfg.statRules || null;
+    const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (chassisKey === 'smasher');
+    const maxCap = statRules?.maxStatLevel
+      ? statRules.maxStatLevel
+      : ((chassisKey === 'smasher') ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel);
+    return {
+      blockBullets,
+      maxCap,
+      blockedStats: smasherCfg.blockedStats || []
+    };
+  }
+
+  _resolveAdminAllyTargets(targetId) {
+    const allies = Array.isArray(this.waveMgr.allies) ? this.waveMgr.allies.filter(Boolean) : [];
+    if (allies.length === 0) return [];
+    if (!targetId || targetId === 'all') return allies.slice();
+    const match = allies.find(a => String(a.unitId) === String(targetId) || String(a.id) === String(targetId));
+    return match ? [match] : [];
+  }
+
+  _getMaxHumanLevel() {
+    let maxLvl = 1;
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      if ((this.playersOrder[i].level || 1) > maxLvl) {
+        maxLvl = this.playersOrder[i].level || 1;
+      }
+    }
+    return maxLvl;
+  }
+
+  _getAnchorChassis() {
+    const host = this.playersOrder.find(x => x.isHost) || this.playersOrder[0];
+    return host?.activeChassis || 'basic';
+  }
+
+  handleAdminAction(playerId, msg = {}) {
+    const p = this.players.get(playerId);
+    if (!p || !msg || typeof msg !== 'object') return false;
+
+    const action = msg.action;
+    if (typeof action !== 'string') return false;
+
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const statDefs = CONFIG.PLAYER.statDefinitions || [];
+    const statKeys = statDefs.map(d => d.key);
+    const unlocked = this.hostProfile?.unlockedChassis || ['basic'];
+    const crew = this.hostProfile?.crewLevels || {};
+    const spawnAnchor = !p.isSpectating
+      ? p
+      : (this.getStandingHumans()[0] || this.playersOrder[0] || { x: 0, y: 0, radius: 25 });
+
+    switch (action) {
+      case 'grant_levels': {
+        const levelsToAdd = Math.max(1, Math.min(CONFIG.PLAYER.maxLevel, Math.floor(Number(msg.levelsToAdd) || 10)));
+        if (p.level >= CONFIG.PLAYER.maxLevel) {
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `ADMIN: ALREADY AT MAX LEVEL ${CONFIG.PLAYER.maxLevel}`
+          });
+          return true;
+        }
+        const startLevel = p.level;
+        const targetLevel = Math.min(CONFIG.PLAYER.maxLevel, startLevel + levelsToAdd);
+        this.waveMgr.score = Math.max(this.waveMgr.score || 0, getTotalXPForLevel(targetLevel));
+        p.level = targetLevel;
+        p.xp = 0;
+        p.xpToNext = getXPRequiredForLevel(targetLevel);
+        this._recomputePlayerStatPoints(p);
+        p.syncModifiers();
+        this._syncAlliesProgression();
+        const levelsGained = targetLevel - startLevel;
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: +${levelsGained} LEVELS GRANTED (NOW LVL ${targetLevel})`
+        });
+        return true;
+      }
+
+      case 'grant_max_level': {
+        const maxLvl = CONFIG.PLAYER.maxLevel;
+        const maxScore = getTotalXPForLevel(maxLvl);
+        if ((this.waveMgr.score || 0) < maxScore) {
+          this.waveMgr.score = maxScore;
+        }
+        p.level = maxLvl;
+        p.xp = 0;
+        p.xpToNext = getXPRequiredForLevel(maxLvl);
+        this._recomputePlayerStatPoints(p);
+        p.syncModifiers();
+        this._syncAlliesProgression();
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: MAX LEVEL ${maxLvl} GRANTED (${p.statPoints} SKILL PTS)`
+        });
+        return true;
+      }
+
+      case 'set_chassis': {
+        const chassisKey = typeof msg.chassisKey === 'string' ? msg.chassisKey : '';
+        if (!chassisKey || !CONFIG.CHASSIS?.[chassisKey]) return false;
+        p.activeChassis = chassisKey;
+        const meta = this._getChassisStatMeta(chassisKey);
+        if (meta.blockBullets) {
+          meta.blockedStats.forEach(k => {
+            if (p.stats[k] > 0) p.stats[k] = 0;
+          });
+        }
+        statKeys.forEach(k => {
+          if ((p.stats[k] || 0) > meta.maxCap) {
+            p.stats[k] = meta.maxCap;
+          }
+        });
+        this._recomputePlayerStatPoints(p);
+        p.weaponSys.loadChassisConfig(chassisKey);
+        p.sonarTimer = 0;
+        p.syncModifiers();
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: SWITCHED TO ${chassisKey.toUpperCase()}`
+        });
+        return true;
+      }
+
+      case 'revive_player': {
+        if (this.isGameOver) return false;
+        const wasDownedOrDying = Boolean(p.isDowned || p.isDying || p.isSpectating);
+        if (p.isSpectating) {
+          this._deployPlayerIntoArena(p, 1.0, CONFIG.ALLIES?.iFrameAfterRevive || 2.0);
+        } else {
+          p.isDying = false;
+          p.deathTimer = 0;
+          p.deathScale = 1.0;
+          p.deathAlpha = 1.0;
+          p.isDowned = false;
+          p.downedTimer = 0;
+          p.reviveProgress = 0;
+          p.isBeingRevived = false;
+          p.syncModifiers();
+          if (wasDownedOrDying) {
+            p.iFrameTimer = CONFIG.ALLIES?.iFrameAfterRevive || 2.0;
+          }
+        }
+        p.hp = p.godMode ? Infinity : p.maxHp;
+        p.timeSinceLastDamage = CONFIG.PLAYER.regenDelay || 30.0;
+        this.waveMgr.spawnShatterParticles(p.x, p.y, '#34d399', wasDownedOrDying ? 16 : 10);
+        if (wasDownedOrDying && this.waveMgr.allies?.length > 0) {
+          AllyCommunicationSystem.onUnitRevived(p, this.waveMgr.allies, true);
+        }
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: wasDownedOrDying ? 'ADMIN: PLAYER REVIVED & FULL HEALED' : 'ADMIN: PLAYER FULL HEALED'
+        });
+        return true;
+      }
+
+      case 'set_player_stat': {
+        const statKey = typeof msg.statKey === 'string' ? msg.statKey : '';
+        if (!statKeys.includes(statKey)) return false;
+        const meta = this._getChassisStatMeta(p.activeChassis || 'basic');
+        if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
+          p.stats[statKey] = 0;
+          this._recomputePlayerStatPoints(p);
+          p.syncModifiers();
+          return true;
+        }
+        const curVal = p.stats[statKey] || 0;
+        const rawTarget = Number.isFinite(Number(msg.delta))
+          ? curVal + Math.round(Number(msg.delta))
+          : Math.round(Number(msg.value) || 0);
+        const otherSpent = statKeys.reduce(
+          (sum, k) => sum + (k === statKey ? 0 : (p.stats[k] || 0)),
+          0
+        );
+        const maxAllowed = Math.max(0, Math.min(meta.maxCap, maxTotalPoints - otherSpent));
+        p.stats[statKey] = Math.max(0, Math.min(maxAllowed, rawTarget));
+        this._recomputePlayerStatPoints(p);
+        p.syncModifiers();
+        return true;
+      }
+
+      case 'set_all_player_stats': {
+        const mode = msg.mode === 'zero' ? 'zero' : 'max';
+        const meta = this._getChassisStatMeta(p.activeChassis || 'basic');
+
+        statKeys.forEach((statKey) => {
+          if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
+            p.stats[statKey] = 0;
+          } else if (mode === 'zero') {
+            p.stats[statKey] = 0;
+          }
+        });
+
+        if (mode !== 'zero') {
+          let currentSpent = statKeys.reduce((sum, k) => sum + (p.stats[k] || 0), 0);
+          if (currentSpent > maxTotalPoints) {
+            for (const k of statKeys) {
+              if (currentSpent <= maxTotalPoints) break;
+              const cur = p.stats[k] || 0;
+              const trim = Math.min(cur, currentSpent - maxTotalPoints);
+              p.stats[k] = cur - trim;
+              currentSpent -= trim;
+            }
+          }
+
+          let remaining = Math.max(0, maxTotalPoints - currentSpent);
+          const role = inferChassisRole(p.activeChassis || 'basic');
+          const { map: targetMap, priority } = getDesiredStatMapForRole(role);
+
+          let safety = 0;
+          while (remaining > 0 && safety < 120) {
+            safety++;
+            let invested = false;
+            for (const statKey of priority) {
+              if (remaining <= 0) break;
+              if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+              const desired = Math.min(meta.maxCap, targetMap[statKey] || 0);
+              if ((p.stats[statKey] || 0) < desired) {
+                p.stats[statKey] = (p.stats[statKey] || 0) + 1;
+                remaining--;
+                invested = true;
+              }
+            }
+            if (!invested) break;
+          }
+
+          const fallbackOrder = meta.blockBullets
+            ? ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
+            : ['maxHp', 'bodyDamage', 'reloadSpeed', 'moveSpeed', 'shellPenetration', 'shellDamage', 'shellSpeed', 'regenRate'];
+
+          while (remaining > 0) {
+            let invested = false;
+            for (const statKey of fallbackOrder) {
+              if (remaining <= 0) break;
+              if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+              if ((p.stats[statKey] || 0) < meta.maxCap) {
+                p.stats[statKey] = (p.stats[statKey] || 0) + 1;
+                remaining--;
+                invested = true;
+              }
+            }
+            if (!invested) break;
+          }
+        }
+
+        this._recomputePlayerStatPoints(p);
+        p.syncModifiers();
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: mode === 'zero'
+            ? 'ADMIN: PLAYER UPGRADES ZEROED'
+            : `ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`
+        });
+        return true;
+      }
+
+      case 'set_god_mode': {
+        p.godMode = Boolean(msg.enabled);
+        if (p.godMode) {
+          if (p.isSpectating) {
+            this._deployPlayerIntoArena(p, 1.0, 2.0);
+          }
+          p.isDowned = false;
+          p.downedTimer = 0;
+          p.reviveProgress = 0;
+          p.isBeingRevived = false;
+          p.isDying = false;
+          p.maxHp = Infinity;
+          p.hp = Infinity;
+        } else {
+          p.maxHp = 0;
+          p.syncModifiers();
+          p.hp = p.maxHp;
+        }
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: GOD MODE ${p.godMode ? 'ENABLED' : 'DISABLED'}`
+        });
+        return true;
+      }
+
+      case 'ally_set_chassis': {
+        const chassisKey = typeof msg.chassisKey === 'string' ? msg.chassisKey : '';
+        const targets = this._resolveAdminAllyTargets(msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        if (!CONFIG.CHASSIS?.[chassisKey]) return false;
+
+        const anchorChassis = this._getAnchorChassis();
+        targets.forEach((ally) => {
+          if (ally.dead || ally.destroyed || ally.isDying) {
+            ally.adminLockedChassis = chassisKey;
+          } else {
+            ally.setAdminChassis(
+              chassisKey,
+              unlocked,
+              crew,
+              Boolean(this.allyGodMode || ally.godMode),
+              anchorChassis,
+              this.waveMgr.allies,
+              this.waveMgr.waveNumber
+            );
+          }
+        });
+        const chassisName = CONFIG.CHASSIS[chassisKey]?.name || chassisKey;
+        const targetLabel = targets.length > 1
+          ? 'ALL TEAMMATES'
+          : String(targets[0].name || 'TEAMMATE').toUpperCase();
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: ${targetLabel} SWITCHED TO ${chassisName.toUpperCase()}`
+        });
+        return true;
+      }
+
+      case 'ally_randomize_chassis': {
+        const targets = this._resolveAdminAllyTargets(msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        const chassisKeys = Object.keys(CONFIG.CHASSIS || {});
+        if (chassisKeys.length === 0) return false;
+        const anchorChassis = this._getAnchorChassis();
+        let firstPickedKey = null;
+
+        targets.forEach((ally) => {
+          const pool = chassisKeys.length > 1
+            ? chassisKeys.filter(k => k !== ally.activeChassis)
+            : chassisKeys;
+          const randomKey = pool[Math.floor(Math.random() * pool.length)] || chassisKeys[0];
+          if (!firstPickedKey) firstPickedKey = randomKey;
+          if (ally.dead || ally.destroyed || ally.isDying) {
+            ally.adminLockedChassis = randomKey;
+          } else {
+            ally.setAdminChassis(
+              randomKey,
+              unlocked,
+              crew,
+              Boolean(this.allyGodMode || ally.godMode),
+              anchorChassis,
+              this.waveMgr.allies,
+              this.waveMgr.waveNumber
+            );
+          }
+        });
+
+        const msgText = targets.length > 1
+          ? 'ADMIN: RANDOMIZED CHASSIS FOR ALL TEAMMATES'
+          : `ADMIN: ${String(targets[0].name || 'TEAMMATE').toUpperCase()} RANDOMIZED TO ${(CONFIG.CHASSIS[firstPickedKey]?.name || firstPickedKey).toUpperCase()}`;
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: msgText });
+        return true;
+      }
+
+      case 'ally_revive': {
+        const targets = this._resolveAdminAllyTargets(msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        const maxHumanLvl = this._getMaxHumanLevel();
+        const anchorChassis = this._getAnchorChassis();
+        targets.forEach((ally, idx) => {
+          if (ally.dead || ally.destroyed || ally.isDying) {
+            const angle = ((idx - (targets.length - 1) / 2) * 0.95) + Math.PI * 0.85;
+            const ax = (spawnAnchor.x || 0) + Math.cos(angle) * 125;
+            const ay = (spawnAnchor.y || 0) + Math.sin(angle) * 125;
+            ally.godMode = Boolean(this.allyGodMode || ally.godMode);
+            ally.respawn(
+              ax,
+              ay,
+              this.waveMgr,
+              unlocked,
+              crew,
+              maxHumanLvl,
+              anchorChassis,
+              this.waveMgr.allies
+            );
+          } else if (ally.isDowned) {
+            ally.revive(this.waveMgr, this.waveMgr.allies);
+            ally.hp = ally.godMode ? Infinity : ally.maxHp;
+          } else {
+            ally.hp = ally.godMode ? Infinity : ally.maxHp;
+            ally.isRetreatingToHeal = false;
+          }
+        });
+        const label = targets.length > 1
+          ? 'ALL TEAMMATES REVIVED & HEALED'
+          : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} REVIVED & HEALED`;
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: ${label}` });
+        return true;
+      }
+
+      case 'ally_set_stat': {
+        const statKey = typeof msg.statKey === 'string' ? msg.statKey : '';
+        if (!statKeys.includes(statKey)) return false;
+        const targets = this._resolveAdminAllyTargets(msg.targetId);
+        if (targets.length === 0) return false;
+        targets.forEach((ally) => {
+          const cur = ally.stats?.[statKey] || 0;
+          const nextVal = Number.isFinite(Number(msg.delta))
+            ? cur + Math.round(Number(msg.delta))
+            : Math.round(Number(msg.value) || 0);
+          ally.setAdminStat(statKey, nextVal, crew, Boolean(this.allyGodMode || ally.godMode));
+        });
+        return true;
+      }
+
+      case 'ally_set_all_stats': {
+        const mode = msg.mode === 'zero' ? 'zero' : 'max';
+        const targets = this._resolveAdminAllyTargets(msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        targets.forEach((ally) => {
+          ally.setAllAdminStats(mode, crew, Boolean(this.allyGodMode || ally.godMode));
+        });
+        const label = mode === 'zero'
+          ? (targets.length > 1 ? 'ALL TEAMMATES UPGRADES ZEROED' : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} UPGRADES ZEROED`)
+          : (targets.length > 1 ? `ALL TEAMMATES FILLED TO ${maxTotalPoints} PTS` : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} FILLED TO ${maxTotalPoints} PTS`);
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: ${label}` });
+        return true;
+      }
+
+      case 'set_ally_god_mode': {
+        this.allyGodMode = Boolean(msg.enabled);
+        this.waveMgr._lastExtraCtx = {
+          ...(this.waveMgr._lastExtraCtx || {}),
+          allyGodMode: this.allyGodMode
+        };
+        if (Array.isArray(this.waveMgr.allies)) {
+          const maxHumanLvl = this._getMaxHumanLevel();
+          const anchorChassis = this._getAnchorChassis();
+          this.waveMgr.allies.forEach((ally) => {
+            if (!ally) return;
+            ally.godMode = this.allyGodMode;
+            if (this.allyGodMode) {
+              if (!ally.dead && !ally.destroyed && !ally.isDying) {
+                if (ally.isDowned) {
+                  ally.isDowned = false;
+                  ally.downedTimer = 0;
+                  ally.reviveProgress = 0;
+                  ally.isBeingRevived = false;
+                  ally.currentTask = 'ESCORT';
+                }
+                ally.maxHp = Infinity;
+                ally.hp = Infinity;
+                ally.isRetreatingToHeal = false;
+              }
+            } else if (!ally.dead && !ally.destroyed && !ally.isDying) {
+              ally.syncLevelAndProgression(
+                maxHumanLvl,
+                unlocked,
+                crew,
+                false,
+                anchorChassis,
+                this.waveMgr.allies,
+                this.waveMgr.waveNumber
+              );
+            }
+          });
+        }
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: TEAMMATE GOD MODE ${this.allyGodMode ? 'ENABLED' : 'DISABLED'}`
+        });
+        return true;
+      }
+
+      case 'set_wave': {
+        const targetWave = Math.max(1, Math.min(999, Math.floor(Number(msg.waveNumber) || 1)));
+        this.waveMgr.setWaveNumber(targetWave);
+        if (!msg.silent) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: WAVE SET TO ${targetWave}` });
+        }
+        return true;
+      }
+
+      case 'toggle_pause': {
+        this.waveMgr.isPaused = !this.waveMgr.isPaused;
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `ADMIN: WAVE ${this.waveMgr.isPaused ? 'PAUSED' : 'RESUMED'}`
+        });
+        return true;
+      }
+
+      case 'spawn_shape': {
+        const shapeType = typeof msg.shapeType === 'string' && CONFIG.SHAPES?.types?.[msg.shapeType]
+          ? msg.shapeType
+          : 'square';
+        const count = Math.max(1, Math.min(50, Math.floor(Number(msg.count) || 1)));
+        this.waveMgr.spawnShape(spawnAnchor, shapeType, count, true);
+        const shapeName = CONFIG.SHAPES.types[shapeType]?.name || shapeType.toUpperCase();
+        if (msg.showToast !== false) {
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `ADMIN: SPAWNED ${count}x ${shapeName.toUpperCase()}`
+          });
+        }
+        return true;
+      }
+
+      case 'clear_shapes': {
+        this.waveMgr.clearShapes();
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: ALL SHAPES CLEARED' });
+        return true;
+      }
+
+      case 'spawn_enemy': {
+        const enemyType = typeof msg.enemyType === 'string' && CONFIG.ENEMIES?.[msg.enemyType]
+          ? msg.enemyType
+          : 'chaser';
+        const count = Math.max(1, Math.min(50, Math.floor(Number(msg.count) || 1)));
+        const spawnedCount = this.waveMgr.spawnEnemy(spawnAnchor, enemyType, count) ?? count;
+        if (msg.showToast !== false) {
+          const enemyName = CONFIG.ENEMIES[enemyType]?.name || enemyType.toUpperCase();
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `ADMIN: SPAWNED ${spawnedCount}x ${enemyName.toUpperCase()}`
+          });
+        }
+        return true;
+      }
+
+      case 'clear_enemies': {
+        this.waveMgr.clearEnemies();
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: ALL ENEMIES CLEARED' });
+        return true;
+      }
+
+      case 'clear_all': {
+        this.waveMgr.clearAll();
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: ALL ENTITIES CLEARED' });
+        return true;
+      }
+
+      default:
+        return false;
+    }
   }
 
   _updatePlayer(p, dt) {
@@ -1437,7 +2014,7 @@ export class CoopWorld {
         squadStance: this.squadStance,
         crewLevels: anchor.profile.crewLevels,
         playerLevel: maxHumanLevel,
-        allyGodMode: false,
+        allyGodMode: this.allyGodMode,
         humanEntries,
         hostStorageData: this.hostProfile
       }
@@ -1686,8 +2263,9 @@ export class CoopWorld {
         vy: roundNum(p.vy, 1),
         a: roundNum(p.angle, 3),
         r: roundNum(p.radius, 1),
-        hp: roundNum(p.hp, 1),
-        mhp: Math.round(p.maxHp),
+        hp: Number.isFinite(p.hp) ? roundNum(p.hp, 1) : 999999,
+        mhp: Number.isFinite(p.maxHp) ? Math.round(p.maxHp) : 999999,
+        gm: p.godMode ? 1 : 0,
         ch: p.activeChassis,
         lvl: p.level,
         fc: p.fillColor,
@@ -1734,8 +2312,9 @@ export class CoopWorld {
           y: roundNum(a.y, 1),
           a: roundNum(a.angle, 3),
           r: roundNum(a.radius, 1),
-          hp: roundNum(a.hp, 1),
-          mhp: Math.round(a.maxHp),
+          hp: Number.isFinite(a.hp) ? roundNum(a.hp, 1) : 999999,
+          mhp: Number.isFinite(a.maxHp) ? Math.round(a.maxHp) : 999999,
+          gm: a.godMode ? 1 : 0,
           ch: a.activeChassis,
           lvl: a.level,
           fc: a.fillColor,
@@ -1753,7 +2332,7 @@ export class CoopWorld {
           da: a.isDying ? roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2) : 1,
           respW: a.respawnAtWave || 0,
           task: a.currentTask || 'IDLE',
-          stats: a.stats,
+          stats: { ...a.stats },
           ct: a.chatTimer > 0 ? a.chatText : null,
           ctm: roundNum(a.chatTimer || 0, 2),
           cd: roundNum(a.chatDuration || 2.1, 2),
@@ -1855,6 +2434,8 @@ export class CoopWorld {
       score: Math.floor(this.waveMgr.score || 0),
       squadStance: this.squadStance,
       allowAI: this.allowAI,
+      isPaused: Boolean(this.waveMgr.isPaused),
+      allyGodMode: Boolean(this.allyGodMode),
       players,
       allies,
       shapes,
@@ -1878,6 +2459,7 @@ export class CoopWorld {
       statPoints: p.statPoints,
       stats: { ...p.stats },
       activeChassis: p.activeChassis,
+      godMode: Boolean(p.godMode),
       lastEvolvedMilestone: p.lastEvolvedMilestone,
       ignoredMilestone: p.ignoredMilestone,
       isDowned: p.isDowned,

@@ -222,6 +222,7 @@ const coopSpectator = {
 let coopLastInputSentAt = 0;
 let coopLastInputSig = '';
 let coopLastUiSyncSig = '';
+let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
 
 async function initGame() {
@@ -286,6 +287,7 @@ async function initGame() {
     waveMgr,
     storageMgr,
     uiMgr,
+    coopClient,
     setActiveChassis,
     addXP,
     getSkillPointsEarnedUpToLevel,
@@ -392,6 +394,7 @@ function unloadGame() {
   state.isCoopMode = false;
   state.coopSelfId = null;
   coopLastUiSyncSig = '';
+  coopLastAdminSyncSig = '';
   coopLastSpectatorSig = '';
   const restartBtn = document.getElementById('restart-btn');
   if (restartBtn) restartBtn.textContent = 'REDEPLOY';
@@ -632,6 +635,7 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
   state.xp = self.xp || 0;
   state.xpToNext = self.xpToNext || getXPRequiredForLevel(state.level);
   state.statPoints = self.statPoints || 0;
+  state.godMode = Boolean(self.godMode);
   state.lastEvolvedMilestone = self.lastEvolvedMilestone || 0;
   state.ignoredMilestone = self.ignoredMilestone || 0;
   if (self.stats) {
@@ -639,8 +643,16 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
       state.stats[k] = self.stats[k] || 0;
     });
   }
-  if (world?.squadStance) {
-    state.squadStance = world.squadStance;
+  if (world) {
+    if (world.squadStance) {
+      state.squadStance = world.squadStance;
+    }
+    if ('allyGodMode' in world) {
+      state.allyGodMode = Boolean(world.allyGodMode);
+    }
+    if ('isPaused' in world) {
+      waveMgr.isPaused = Boolean(world.isPaused);
+    }
   }
 
   player.fillColor = self.fillColor || player.fillColor;
@@ -673,6 +685,25 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
       mobileControls.setInGameVisible(!player.isSpectating);
     }
   }
+
+  if (uiMgr?.adminModal?.classList.contains('active')) {
+    const allies = Array.isArray(world?.allies) ? world.allies : [];
+    const allySig = allies.map(a => {
+      const s = a.stats || {};
+      const sVals = CONFIG.PLAYER.statDefinitions.map(d => s[d.key] || 0).join(',');
+      return `${a.id}:${a.ch}:${a.lvl}:${a.dn ? 1 : 0}:${a.dy ? 1 : 0}:${a.dead ? 1 : 0}:${a.gm ? 1 : 0}:${sVals}`;
+    }).join(';');
+    const adminSig = `${state.activeChassis}|${state.level}|${state.godMode ? 1 : 0}|${state.allyGodMode ? 1 : 0}|${waveMgr.isPaused ? 1 : 0}|${world?.wave || 1}|${statSig}|${allySig}`;
+    if (forceUi || adminSig !== coopLastAdminSyncSig) {
+      coopLastAdminSyncSig = adminSig;
+      uiMgr.refreshAdminPlayerControls?.();
+      uiMgr.refreshAdminAllyControls?.();
+      const waveInput = document.getElementById('adm-wave-input');
+      if (waveInput && document.activeElement !== waveInput) {
+        waveInput.value = world?.wave || 1;
+      }
+    }
+  }
 }
 
 function enterCoopMatch(msg) {
@@ -698,6 +729,7 @@ function enterCoopMatch(msg) {
   coopLastInputSentAt = 0;
   coopLastInputSig = '';
   coopLastUiSyncSig = '';
+  coopLastAdminSyncSig = '';
   coopLastSpectatorSig = '';
 
   coopSpectator.mode = 'follow';
@@ -1189,8 +1221,10 @@ function addXP(amount, isDirect = false) {
     const oldPoints = getSkillPointsEarnedUpToLevel(state.level);
     state.level++;
     const newPoints = getSkillPointsEarnedUpToLevel(state.level);
-    const earned = newPoints - oldPoints;
-    state.statPoints += earned;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const spent = Object.values(state.stats).reduce((sum, v) => sum + (Number(v) || 0), 0);
+    const earned = Math.max(0, newPoints - oldPoints);
+    state.statPoints = Math.max(0, Math.min(maxTotalPoints - spent, state.statPoints + earned));
 
     state.xpToNext = getXPRequiredForLevel(state.level);
     leveledUp = true;

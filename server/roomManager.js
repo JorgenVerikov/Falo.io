@@ -505,6 +505,11 @@ export class RoomManager {
       room.world.handleCycleStance(client.id);
     } else if (type === 'self_destruct') {
       room.world.handleSelfDestruct(client.id);
+    } else if (type === 'admin_action') {
+      const ok = room.world.handleAdminAction(client.id, msg);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
     }
   }
 

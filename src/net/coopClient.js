@@ -1034,4 +1034,8 @@ export class CoopClient {
   selfDestruct() {
     this._send({ type: 'self_destruct' });
   }
+
+  sendAdminAction(action, payload = {}) {
+    this._send({ type: 'admin_action', action, ...payload });
+  }
 }
