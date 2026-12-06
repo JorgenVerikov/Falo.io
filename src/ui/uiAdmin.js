@@ -1,4 +1,5 @@
 import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { isUserAdmin } from '../core/adminWhitelist.js';
 
 export function initAdminMenuUI(ui) {
   ui.adminSecretPass = '180807';
@@ -10,8 +11,20 @@ export function initAdminMenuUI(ui) {
   const passCancelBtn = document.getElementById('admin-pass-cancel-btn');
   const closeUserDataBtn = document.getElementById('close-admin-user-data-btn');
 
+  const checkAdminAuthorized = () => {
+    const user = ui.storage?.currentUser;
+    if (user && !isUserAdmin(user)) {
+      return false;
+    }
+    return true;
+  };
+
   if (openAdminBtn) {
     openAdminBtn.addEventListener('click', () => {
+      if (!checkAdminAuthorized()) {
+        ui.showToast('ACCESS DENIED: ADMIN PRIVILEGES REQUIRED');
+        return;
+      }
       showAdminPassModal(ui);
     });
   }
@@ -21,6 +34,11 @@ export function initAdminMenuUI(ui) {
     const checkHiddenInput = () => {
       const val = hiddenAdminInput.value.trim();
       if (val === ui.adminSecretPass) {
+        if (!checkAdminAuthorized()) {
+          hiddenAdminInput.value = '';
+          ui.showToast('ACCESS DENIED: ADMIN PRIVILEGES REQUIRED');
+          return;
+        }
         hiddenAdminInput.value = '';
         hiddenAdminInput.blur();
         ui.hideSettings();
@@ -37,6 +55,10 @@ export function initAdminMenuUI(ui) {
         if (val === ui.adminSecretPass) {
           checkHiddenInput();
         } else if (val.length === 0) {
+          if (!checkAdminAuthorized()) {
+            ui.showToast('ACCESS DENIED: ADMIN PRIVILEGES REQUIRED');
+            return;
+          }
           showAdminPassModal(ui);
         } else {
           ui.showToast('ACCESS DENIED: INCORRECT PASSKEY');
@@ -51,6 +73,14 @@ export function initAdminMenuUI(ui) {
   }
 
   const verifyAndUnlock = () => {
+    if (!checkAdminAuthorized()) {
+      if (passError) {
+        passError.textContent = 'ACCESS DENIED: ACCOUNT NOT WHITELISTED';
+        passError.classList.remove('hidden');
+      }
+      ui.showToast('ACCESS DENIED: ADMIN PRIVILEGES REQUIRED');
+      return;
+    }
     const entered = passInput ? passInput.value.trim() : '';
     if (entered === ui.adminSecretPass) {
       if (passError) passError.classList.add('hidden');

@@ -1428,7 +1428,6 @@ function setupInputs() {
     }
 
     if (e.key === '`' || e.key === 'F2') {
-      if (state.isCoopMode && state.isPlaying && !state.inMenu) return;
       uiMgr.toggleAdminPanel();
       return;
     }
