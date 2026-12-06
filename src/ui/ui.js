@@ -1023,14 +1023,14 @@ export class UIManager {
 
       pill.innerHTML = `
         <div class="stat-bar-main">
-          <div class="stat-bar-fill-level" style="width: ${fillWidthPct}%; background-color: ${s.color};"></div>
+          <div class="stat-bar-fill-level" style="width: ${fillWidthPct}%; background: ${s.gradient || s.color};"></div>
           <div class="stat-bar-content">
             <span class="stat-bar-label">${label}</span>
             <span class="stat-bar-hotkey">[${hotkey}]</span>
           </div>
         </div>
         ${statPoints > 0 ? `
-          <button class="stat-btn-plus" style="background-color: ${s.color};" ${canUpgrade ? '' : 'disabled style="opacity: 0.35; cursor: default;"'}>
+          <button class="stat-btn-plus" style="background: ${s.gradient || s.color};${canUpgrade ? '' : ' opacity: 0.35; cursor: default;'}" ${canUpgrade ? '' : 'disabled'}>
             <span class="stat-plus-symbol">+</span>
           </button>
         ` : ''}
@@ -1191,7 +1191,11 @@ export class UIManager {
   }
 
   updateAllAdminPreviews() {
-    this.updateAdminTankPreview();
+    if (this.refreshAdminPlayerControls) {
+      this.refreshAdminPlayerControls();
+    } else {
+      this.updateAdminTankPreview();
+    }
     if (this.refreshAdminAllyControls) {
       this.refreshAdminAllyControls();
     } else {

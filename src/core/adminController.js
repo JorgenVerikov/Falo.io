@@ -1,4 +1,6 @@
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel } from './config.js';
+import { inferChassisRole, getDesiredStatMapForRole } from '../entities/allyTank.js';
+import { AllyCommunicationSystem } from '../entities/allyComms.js';
 
 /**
  * Battle Admin Panel & Spawner Controls
@@ -178,10 +180,12 @@ export function renderAdminAllyUpgrades(waveMgr, uiMgr) {
       row.className = 'admin-ally-stat-row';
       row.innerHTML = `
         <button class="admin-btn btn-grey admin-ally-stat-step-btn" type="button" disabled>-</button>
-        <div class="admin-ally-stat-bar" style="opacity: 0.45;">
-          <div class="admin-ally-stat-fill" style="width: 0%; background-color: ${def.color};"></div>
-          <span class="admin-ally-stat-name">${def.label}</span>
-          <span class="admin-ally-stat-val">0/${defaultCap}</span>
+        <div class="admin-ally-stat-bar is-disabled">
+          <div class="admin-ally-stat-fill" style="width: 0%; background: ${def.gradient || def.color};"></div>
+          <div class="admin-ally-stat-content">
+            <span class="admin-ally-stat-name">${def.label}</span>
+            <span class="admin-ally-stat-val">0/${defaultCap}</span>
+          </div>
         </div>
         <button class="admin-btn admin-ally-stat-step-btn" type="button" disabled>+</button>
       `;
@@ -246,9 +250,11 @@ export function renderAdminAllyUpgrades(waveMgr, uiMgr) {
     row.innerHTML = `
       <button class="admin-btn btn-grey admin-ally-stat-step-btn" type="button" data-stat-key="${def.key}" data-delta="-1" ${canDec ? '' : 'disabled'} title="Decrease ${label}">-</button>
       <div class="admin-ally-stat-bar">
-        <div class="admin-ally-stat-fill" style="width: ${fillPct}%; background-color: ${def.color};"></div>
-        <span class="admin-ally-stat-name">${label}</span>
-        <span class="admin-ally-stat-val">${displayValText}</span>
+        <div class="admin-ally-stat-fill" style="width: ${fillPct}%; background: ${def.gradient || def.color};"></div>
+        <div class="admin-ally-stat-content">
+          <span class="admin-ally-stat-name">${label}</span>
+          <span class="admin-ally-stat-val">${displayValText}</span>
+        </div>
       </div>
       <button class="admin-btn admin-ally-stat-step-btn" type="button" data-stat-key="${def.key}" data-delta="1" ${canInc ? '' : 'disabled'} title="Increase ${label}">+</button>
     `;
@@ -266,6 +272,167 @@ export function renderAdminAllyUpgrades(waveMgr, uiMgr) {
 
     grid.appendChild(row);
   });
+}
+
+function syncPlayerStatsFromAdmin(deps) {
+  const {
+    state, uiMgr,
+    getSkillPointsEarnedUpToLevel, applyCrewAndStatModifiers,
+    handleStatUpgrade
+  } = deps;
+  if (!state || !uiMgr) return;
+
+  const statDefs = CONFIG.PLAYER.statDefinitions || [];
+  const totalEarned = getSkillPointsEarnedUpToLevel(state.level);
+  const spent = statDefs.reduce((sum, d) => sum + (state.stats?.[d.key] || 0), 0);
+  state.statPoints = Math.max(0, totalEarned - spent);
+
+  applyCrewAndStatModifiers();
+  uiMgr.updateXPBar(state.level, state.xp, state.xpToNext, state.statPoints, state.activeChassis);
+  uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+  renderAdminPlayerUpgrades(deps);
+}
+
+export function renderAdminPlayerUpgrades(deps) {
+  const { state } = deps || {};
+  const grid = document.getElementById('adm-player-upgrades-grid');
+  const pointsBadge = document.getElementById('adm-player-upgrades-points');
+  if (!grid || !state) return;
+  grid.innerHTML = '';
+
+  const statDefs = CONFIG.PLAYER.statDefinitions || [];
+  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+  const spent = statDefs.reduce((sum, d) => sum + (state.stats?.[d.key] || 0), 0);
+
+  if (pointsBadge) {
+    pointsBadge.textContent = `${spent} / ${maxTotalPoints} PTS`;
+  }
+
+  const meta = getChassisStatMeta(state.activeChassis || 'basic');
+  const visibleDefs = meta.blockBullets
+    ? statDefs.filter(d => !meta.blockedStats.includes(d.key))
+    : statDefs;
+
+  visibleDefs.forEach((def) => {
+    const label = meta.labelOverrides[def.key] || def.label;
+    const val = state.stats?.[def.key] || 0;
+    const cap = meta.maxCap;
+    const fillPct = Math.min(100, (val / Math.max(1, cap)) * 100);
+    const canDec = val > 0;
+    const canInc = val < cap && spent < maxTotalPoints;
+
+    const row = document.createElement('div');
+    row.className = 'admin-ally-stat-row';
+    row.innerHTML = `
+      <button class="admin-btn btn-grey admin-ally-stat-step-btn" type="button" data-stat-key="${def.key}" data-delta="-1" ${canDec ? '' : 'disabled'} title="Decrease ${label}">-</button>
+      <div class="admin-ally-stat-bar">
+        <div class="admin-ally-stat-fill" style="width: ${fillPct}%; background: ${def.gradient || def.color};"></div>
+        <div class="admin-ally-stat-content">
+          <span class="admin-ally-stat-name">${label}</span>
+          <span class="admin-ally-stat-val">${val}/${cap}</span>
+        </div>
+      </div>
+      <button class="admin-btn admin-ally-stat-step-btn" type="button" data-stat-key="${def.key}" data-delta="1" ${canInc ? '' : 'disabled'} title="Increase ${label}">+</button>
+    `;
+
+    row.querySelectorAll('.admin-ally-stat-step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const statKey = btn.dataset.statKey;
+        const delta = parseInt(btn.dataset.delta, 10) || 0;
+        if (!statKey || !delta) return;
+
+        const curVal = state.stats?.[statKey] || 0;
+        const curMeta = getChassisStatMeta(state.activeChassis || 'basic');
+        if (curMeta.blockBullets && curMeta.blockedStats.includes(statKey)) {
+          state.stats[statKey] = 0;
+          syncPlayerStatsFromAdmin(deps);
+          return;
+        }
+
+        const otherSpent = statDefs.reduce(
+          (sum, d) => sum + (d.key === statKey ? 0 : (state.stats?.[d.key] || 0)),
+          0
+        );
+        const maxAllowed = Math.max(0, Math.min(curMeta.maxCap, maxTotalPoints - otherSpent));
+        state.stats[statKey] = Math.max(0, Math.min(maxAllowed, curVal + delta));
+        syncPlayerStatsFromAdmin(deps);
+      });
+    });
+
+    grid.appendChild(row);
+  });
+}
+
+function setAllPlayerAdminStats(mode, deps) {
+  const { state } = deps || {};
+  if (!state || !state.stats) return;
+
+  const statDefs = CONFIG.PLAYER.statDefinitions || [];
+  const statKeys = statDefs.map(d => d.key);
+  const meta = getChassisStatMeta(state.activeChassis || 'basic');
+  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+
+  statKeys.forEach((statKey) => {
+    if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
+      state.stats[statKey] = 0;
+    } else if (mode === 'zero') {
+      state.stats[statKey] = 0;
+    }
+  });
+
+  if (mode !== 'zero') {
+    let currentSpent = statKeys.reduce((sum, k) => sum + (state.stats[k] || 0), 0);
+    if (currentSpent > maxTotalPoints) {
+      for (const k of statKeys) {
+        if (currentSpent <= maxTotalPoints) break;
+        const cur = state.stats[k] || 0;
+        const trim = Math.min(cur, currentSpent - maxTotalPoints);
+        state.stats[k] = cur - trim;
+        currentSpent -= trim;
+      }
+    }
+
+    let remaining = Math.max(0, maxTotalPoints - currentSpent);
+    const role = inferChassisRole(state.activeChassis || 'basic');
+    const { map: targetMap, priority } = getDesiredStatMapForRole(role);
+
+    let safety = 0;
+    while (remaining > 0 && safety < 120) {
+      safety++;
+      let invested = false;
+      for (const statKey of priority) {
+        if (remaining <= 0) break;
+        if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+        const desired = Math.min(meta.maxCap, targetMap[statKey] || 0);
+        if ((state.stats[statKey] || 0) < desired) {
+          state.stats[statKey] = (state.stats[statKey] || 0) + 1;
+          remaining--;
+          invested = true;
+        }
+      }
+      if (!invested) break;
+    }
+
+    const fallbackOrder = meta.blockBullets
+      ? ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
+      : ['maxHp', 'bodyDamage', 'reloadSpeed', 'moveSpeed', 'shellPenetration', 'shellDamage', 'shellSpeed', 'regenRate'];
+
+    while (remaining > 0) {
+      let invested = false;
+      for (const statKey of fallbackOrder) {
+        if (remaining <= 0) break;
+        if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+        if ((state.stats[statKey] || 0) < meta.maxCap) {
+          state.stats[statKey] = (state.stats[statKey] || 0) + 1;
+          remaining--;
+          invested = true;
+        }
+      }
+      if (!invested) break;
+    }
+  }
+
+  syncPlayerStatsFromAdmin(deps);
 }
 
 export function populateAdminShapeSelect(uiMgr) {
@@ -359,6 +526,7 @@ export function grantLevels(levelsToAdd, deps) {
   checkEvolutionProgression();
   uiMgr.updateXPBar(state.level, state.xp, state.xpToNext, state.statPoints, state.activeChassis);
   uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+  renderAdminPlayerUpgrades(deps);
 
   const levelsGained = targetLevel - startLevel;
   uiMgr.showToast(`ADMIN: +${levelsGained} LEVELS GRANTED (NOW LVL ${targetLevel})`);
@@ -390,6 +558,7 @@ export function grantMaxLevel(deps) {
   checkEvolutionProgression();
   uiMgr.updateXPBar(state.level, state.xp, state.xpToNext, state.statPoints, state.activeChassis);
   uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+  renderAdminPlayerUpgrades(deps);
 
   uiMgr.showToast(`ADMIN: MAX LEVEL ${maxLvl} GRANTED (${state.statPoints} SKILL PTS)`);
 }
@@ -431,6 +600,14 @@ export function setupAdminPanelListeners(deps) {
   };
 
   if (uiMgr) {
+    uiMgr.refreshAdminPlayerControls = () => {
+      const chassisSelect = document.getElementById('adm-chassis-select');
+      if (chassisSelect && state?.activeChassis && CONFIG.CHASSIS[state.activeChassis]) {
+        chassisSelect.value = state.activeChassis;
+      }
+      uiMgr.updateAdminTankPreview(state?.activeChassis || 'basic');
+      renderAdminPlayerUpgrades(deps);
+    };
     uiMgr.refreshAdminAllyControls = () => {
       populateAdminAllySelect(waveMgr, uiMgr, true);
       syncToggleUI();
@@ -473,8 +650,53 @@ export function setupAdminPanelListeners(deps) {
 
   document.getElementById('adm-chassis-select')?.addEventListener('change', (e) => {
     setActiveChassis(e.target.value);
+    renderAdminPlayerUpgrades(deps);
     uiMgr.showToast(`ADMIN: SWITCHED TO ${e.target.value.toUpperCase()}`);
   });
+
+  document.getElementById('adm-player-revive-btn')?.addEventListener('click', () => {
+    if (!player || state.isGameOver) {
+      uiMgr.showToast('ADMIN: PLAYER NOT IN ACTIVE RUN');
+      return;
+    }
+    const wasDownedOrDying = Boolean(player.isDowned || player.isDying);
+    player.isDying = false;
+    player.deathTimer = 0;
+    player.deathScale = 1.0;
+    player.deathAlpha = 1.0;
+    player.isDowned = false;
+    player.downedTimer = 0;
+    player.reviveProgress = 0;
+    player.isBeingRevived = false;
+
+    applyCrewAndStatModifiers();
+    player.hp = state.godMode ? Infinity : player.maxHp;
+    player.timeSinceLastDamage = CONFIG.PLAYER.regenDelay || 30.0;
+    if (wasDownedOrDying) {
+      player.iFrameTimer = CONFIG.ALLIES?.iFrameAfterRevive || 2.0;
+    }
+
+    if (waveMgr?.spawnShatterParticles) {
+      waveMgr.spawnShatterParticles(player.x, player.y, '#34d399', wasDownedOrDying ? 16 : 10);
+    }
+    if (wasDownedOrDying && waveMgr?.allies) {
+      AllyCommunicationSystem.onUnitRevived(player, waveMgr.allies, true);
+    }
+    uiMgr.showToast(wasDownedOrDying ? 'ADMIN: PLAYER REVIVED & FULL HEALED' : 'ADMIN: PLAYER FULL HEALED');
+  });
+
+  document.getElementById('adm-player-upgrades-max')?.addEventListener('click', () => {
+    setAllPlayerAdminStats('max', deps);
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    uiMgr.showToast(`ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`);
+  });
+
+  document.getElementById('adm-player-upgrades-reset')?.addEventListener('click', () => {
+    setAllPlayerAdminStats('zero', deps);
+    uiMgr.showToast('ADMIN: PLAYER UPGRADES ZEROED');
+  });
+
+  renderAdminPlayerUpgrades(deps);
 
   if (uiMgr) {
     uiMgr.onAdminAllyStatStep = (statKey, delta) => {

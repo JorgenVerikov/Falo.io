@@ -911,7 +911,7 @@
                 <div class="falo-section-title">
                   PLAYER MODIFICATION
                 </div>
-                <div class="falo-section-subtitle">Hot-swap tank chassis and adjust pilot levels</div>
+                <div class="falo-section-subtitle">Hot-swap tank chassis, adjust pilot levels, revive, and customize stat upgrades</div>
               </div>
             </div>
 
@@ -926,9 +926,20 @@
 
                 <div class="admin-btn-row">
                   <button id="adm-lvl-10" class="admin-btn">+10 PILOT LEVELS</button>
-                  <button id="adm-lvl-max" class="admin-btn">MAX LEVEL 150</button>
+                  <button id="adm-lvl-max" class="admin-btn" type="button">MAX LEVEL 150</button>
+                  <button id="adm-player-revive-btn" class="admin-btn" type="button">REVIVE / FULL HEAL</button>
                 </div>
               </div>
+            </div>
+            <div class="admin-ally-upgrades-section" id="adm-player-upgrades-section">
+              <div class="admin-ally-upgrades-header">
+                <span class="admin-ally-upgrades-title">PLAYER UPGRADES <span id="adm-player-upgrades-points" class="admin-ally-upgrades-points">0 / 33 PTS</span></span>
+                <div class="admin-ally-upgrades-actions">
+                  <button id="adm-player-upgrades-max" class="admin-btn" type="button">MAX ALL</button>
+                  <button id="adm-player-upgrades-reset" class="admin-btn btn-grey" type="button">ZERO ALL</button>
+                </div>
+              </div>
+              <div id="adm-player-upgrades-grid" class="admin-ally-upgrades-grid"></div>
             </div>
           </div>
 

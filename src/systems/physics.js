@@ -805,9 +805,12 @@ export class PhysicsSystem {
         continue;
       }
 
+      let bouncedThisFrame = false;
+
       for (let j = 0; j < shapes.length; j++) {
         const shape = shapes[j];
         if (shape.dead || proj.dead) continue;
+        if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
 
         const dx = proj.x - shape.x;
         const dy = proj.y - shape.y;
@@ -818,8 +821,11 @@ export class PhysicsSystem {
           const isNecroInfectHit = canNecromancerInfect && proj.isNecromancerDrone && shape.type === infectShapeType;
           shape.takeDamage(proj.damage);
 
-          if (!(shape.config && shape.config.noBulletDrain)) {
-            const drain = isNecroInfectHit ? 1.0 : shapePenDrain;
+          const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
+          const drain = noDrain ? 0 : (isNecroInfectHit ? 1.0 : shapePenDrain);
+          if (proj.isChainBounce) {
+            bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, drain);
+          } else if (!noDrain) {
             proj.takePenetrationDamage(drain);
             proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
           }
@@ -843,14 +849,17 @@ export class PhysicsSystem {
               waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
             }
           }
+
+          if (bouncedThisFrame) break;
         }
       }
 
-      if (proj.dead) continue;
+      if (proj.dead || bouncedThisFrame) continue;
 
       for (let j = 0; j < enemies.length; j++) {
         const enemy = enemies[j];
         if (enemy.dead || proj.dead) continue;
+        if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
 
         const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
         if (canBossParryProj && enemy.config?.orbitShield) {
@@ -887,11 +896,16 @@ export class PhysicsSystem {
 
         const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
         enemy.takeDamage(proj.damage * masteryDmgMult);
-        proj.takePenetrationDamage(enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale);
-        if (isPolygonBoss(enemy)) {
-          proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+        const enemyHitDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
+        if (proj.isChainBounce) {
+          bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, enemyHitDrain);
         } else {
-          proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+          proj.takePenetrationDamage(enemyHitDrain);
+          if (isPolygonBoss(enemy)) {
+            proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+          } else {
+            proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+          }
         }
 
         if (Math.random() < 0.35) {
@@ -907,6 +921,8 @@ export class PhysicsSystem {
           waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
           AllyCommunicationSystem.onPlayerKilledEnemy(player, enemy, waveMgr.allies);
         }
+
+        if (bouncedThisFrame) break;
       }
     }
 
@@ -1207,9 +1223,12 @@ export class PhysicsSystem {
           continue;
         }
 
+        let allyBouncedThisFrame = false;
+
         for (let j = 0; j < shapes.length; j++) {
           const shape = shapes[j];
           if (shape.dead || proj.dead) continue;
+          if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
           const dx = proj.x - shape.x;
           const dy = proj.y - shape.y;
           const minDist = proj.radius + shape.radius;
@@ -1217,8 +1236,12 @@ export class PhysicsSystem {
           if (dx * dx + dy * dy < minDist * minDist) {
             const isNecroHit = allyCanInfect && proj.isNecromancerDrone && shape.type === allyInfectShapeType;
             shape.takeDamage(proj.damage);
-            if (!(shape.config && shape.config.noBulletDrain)) {
-              proj.takePenetrationDamage(isNecroHit ? 1.0 : shapePenDrain);
+            const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
+            const aShapeDrain = noDrain ? 0 : (isNecroHit ? 1.0 : shapePenDrain);
+            if (proj.isChainBounce) {
+              allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, aShapeDrain);
+            } else if (!noDrain) {
+              proj.takePenetrationDamage(aShapeDrain);
               proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
             }
             const shapeWeight = shape.config.weight || 1.0;
@@ -1235,14 +1258,17 @@ export class PhysicsSystem {
                 waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
               }
             }
+
+            if (allyBouncedThisFrame) break;
           }
         }
 
-        if (proj.dead) continue;
+        if (proj.dead || allyBouncedThisFrame) continue;
 
         for (let j = 0; j < enemies.length; j++) {
           const enemy = enemies[j];
           if (enemy.dead || proj.dead) continue;
+          if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
 
           const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
           if (canBossParryProj && enemy.config?.orbitShield) {
@@ -1279,11 +1305,16 @@ export class PhysicsSystem {
 
           const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
           enemy.takeDamage(proj.damage * masteryDmgMult);
-          proj.takePenetrationDamage(enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale);
-          if (isPolygonBoss(enemy)) {
-            proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+          const aEnemyDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
+          if (proj.isChainBounce) {
+            allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, aEnemyDrain);
           } else {
-            proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+            proj.takePenetrationDamage(aEnemyDrain);
+            if (isPolygonBoss(enemy)) {
+              proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+            } else {
+              proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+            }
           }
           if (Math.random() < 0.3) {
             waveMgr.spawnShatterParticles(proj.x, proj.y, enemy.color, CONFIG.VFX.impactParticleCount);
@@ -1297,6 +1328,8 @@ export class PhysicsSystem {
             waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
             AllyCommunicationSystem.onEnemyKilled(ally, allies, player, enemy);
           }
+
+          if (allyBouncedThisFrame) break;
         }
 
         if (proj.dead) continue;
@@ -1400,5 +1433,62 @@ export class PhysicsSystem {
         waveMgr.spawnShatterParticles(obj.x, obj.y, '#4ade80', 2);
       }
     }
+  }
+
+  static findNextChainTarget(proj, originX, originY, enemies, shapes) {
+    if (proj && typeof proj.findNextChainTarget === 'function') {
+      return proj.findNextChainTarget(originX, originY, enemies, shapes);
+    }
+    return null;
+  }
+
+  static handleChainBounceImpact(waveMgr, proj, target, impactX, impactY, enemies, shapes, fallbackDrain) {
+    if (!proj || proj.dead) return false;
+    const hitSet = proj._chainHitSet || (proj._chainHitSet = new Set());
+    hitSet.add(target);
+    proj._chainHasBounced = true;
+    proj._lastChainTarget = target;
+    if (proj.chainTarget === target) {
+      proj.chainTarget = null;
+    }
+
+    if (fallbackDrain > 0) {
+      const bounceDrain = fallbackDrain * (proj.chainPenDrainMult ?? 0.22);
+      proj.takePenetrationDamage(bounceDrain);
+    }
+    if (proj.dead) {
+      return false;
+    }
+
+    const canKeepBouncing = proj.chainUnlimitedBounces || proj.chainBouncesRemaining > 0;
+    if (canKeepBouncing) {
+      const nextTarget = this.findNextChainTarget(proj, impactX, impactY, enemies, shapes);
+      if (nextTarget) {
+        if (!proj.chainUnlimitedBounces) {
+          proj.chainBouncesRemaining -= 1;
+        }
+        proj.chainTarget = nextTarget;
+
+        const minBounceSpd = proj.chainMinBounceSpeed || 620;
+        const maxChainSpd = proj.chainMaxSpeed || Math.max(1150, (proj.initialSpeed || proj.speed || 300) * 1.9);
+        const nextSpeed = Math.min(maxChainSpd, Math.max(minBounceSpd, (proj.speed || 300) * (proj.chainSpeedBoost || 1.16)));
+        proj.speed = nextSpeed;
+        proj.damage = Math.max(proj.chainMinDamage || 1, proj.damage * (proj.chainDamageRetain || 0.94));
+        proj.lifetime = Math.max(proj.lifetime, 1.35);
+
+        const dx = nextTarget.x - proj.x;
+        const dy = nextTarget.y - proj.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        proj.currentAngle = Math.atan2(dy, dx);
+        proj.targetAngle = proj.currentAngle;
+        proj.vx = (dx / dist) * nextSpeed;
+        proj.vy = (dy / dist) * nextSpeed;
+        return true;
+      }
+    }
+
+    proj.chainTarget = null;
+    proj.kill();
+    return false;
   }
 }

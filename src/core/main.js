@@ -645,6 +645,9 @@ function handleStatUpgrade(statKey) {
     applyCrewAndStatModifiers();
     uiMgr.updateXPBar(state.level, state.xp, state.xpToNext, state.statPoints, state.activeChassis);
     uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+    if (uiMgr?.adminModal?.classList.contains('active')) {
+      uiMgr.refreshAdminPlayerControls?.();
+    }
   }
 }
 
@@ -934,6 +937,9 @@ function setActiveChassis(chassisKey) {
 
   checkEvolutionProgression();
   uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+  if (uiMgr?.adminModal?.classList.contains('active')) {
+    uiMgr.refreshAdminPlayerControls?.();
+  }
 }
 
 function getCurrentMilestone(level) {
@@ -1163,6 +1169,7 @@ function updatePlayer(dt) {
     }
   }
 
+  const manualPrimaryHeld = (!isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']))) || mobileFiring;
   const recoilImpulse = weaponSys.update(
     dt,
     player,
@@ -1174,6 +1181,7 @@ function updatePlayer(dt) {
       spinReverse: Boolean(!isMobileMode && input.mouse.isRightDown),
       waveInvert: Boolean(!isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))),
       overrideAuto: Boolean(state.overrideAuto),
+      autoCycleCharge: Boolean(state.autoFire && !manualPrimaryHeld),
       detonatePressed
     },
     waveMgr.enemies,

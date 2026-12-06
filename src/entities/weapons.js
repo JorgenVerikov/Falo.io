@@ -429,12 +429,79 @@ export class Projectile {
     this.parryGraceTimer = options.parryGraceTimer ?? 0;
     this.lastParryOwner = options.lastParryOwner || null;
 
+    const chainCfg = options.chainBounce || null;
+    this.isChainBounce = Boolean(chainCfg && chainCfg.enabled !== false);
+    if (this.isChainBounce) {
+      this.chainUnlimitedBounces = Boolean(chainCfg.unlimitedBounces);
+      this.maxChainBounces = this.chainUnlimitedBounces ? Infinity : Math.max(1, chainCfg.maxBounces ?? 4);
+      this.chainBouncesRemaining = this.maxChainBounces;
+      this.chainBounceRange = chainCfg.bounceRange ?? 460;
+      this.chainSpeedBoost = chainCfg.speedBoost ?? 1.16;
+      this.chainMinBounceSpeed = chainCfg.minBounceSpeed ?? 620;
+      this.chainMaxSpeed = Math.max(this.chainMinBounceSpeed, this.speed * (chainCfg.maxSpeedMult ?? 1.9));
+      this.chainDamageRetain = chainCfg.damageRetain ?? 0.94;
+      this.chainMinDamage = this.damage * (chainCfg.minDamageRatio ?? 0.45);
+      this.chainPenDrainMult = chainCfg.penDrainMult ?? 0.22;
+      this.chainTarget = null;
+      this._chainHasBounced = false;
+      this._lastChainTarget = null;
+      this._chainHitSet = new Set();
+    }
+
     this.dead = false; // When true, ceases active collision
     this.isDying = false;
     this.deathTimer = 0;
-    this.deathDuration = options.deathDuration ?? 0.20; // 200ms expand and fade
+    this.deathDuration = options.deathDuration ?? 0.20; // expand and fade
     this.deathExpandScale = options.deathExpandScale ?? 0.9;
     this.destroyed = false; // When true, completely removed
+  }
+
+  findNextChainTarget(originX, originY, enemies, shapes) {
+    if (!this.isChainBounce) return null;
+    const range = this.chainBounceRange || 460;
+    const rangeSq = range * range;
+    const hitSet = this._chainHitSet || (this._chainHitSet = new Set());
+    const lastTarget = this._lastChainTarget || null;
+
+    const scanNearest = (allowAlreadyHit) => {
+      let bestDistSq = rangeSq;
+      let bestTarget = null;
+
+      if (enemies && enemies.length > 0) {
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (!e || e.dead || e.isDying || e.destroyed || e === lastTarget) continue;
+          if (!allowAlreadyHit && hitSet.has(e)) continue;
+          if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
+          const dx = e.x - originX;
+          const dy = e.y - originY;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestTarget = e;
+          }
+        }
+      }
+
+      if (shapes && shapes.length > 0) {
+        for (let i = 0; i < shapes.length; i++) {
+          const s = shapes[i];
+          if (!s || s.dead || s.destroyed || s === lastTarget) continue;
+          if (!allowAlreadyHit && hitSet.has(s)) continue;
+          const dx = s.x - originX;
+          const dy = s.y - originY;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestTarget = s;
+          }
+        }
+      }
+
+      return bestTarget;
+    };
+
+    return scanNearest(false) || scanNearest(true);
   }
 
   kill() {
@@ -747,72 +814,118 @@ export class Projectile {
         this.renderAngle = this.currentAngle + this.angleOffset;
       }
     } else {
-      if (this.isHoming && !this.dead) {
-        if (this.homingDelay > 0) {
-          this.homingDelay -= dt;
-        } else if (autoTargetContext) {
-          const autoEnemies = autoTargetContext.enemies || [];
-          const autoShapes = autoTargetContext.shapes || [];
-          const range = this.homingRange || 780;
-          const rangeSq = range * range;
-          let bestDistSq = rangeSq;
-          let targetEntity = null;
-
-          for (let j = 0; j < autoEnemies.length; j++) {
-            const e = autoEnemies[j];
-            if (!e || e.dead || e.isDying || e.destroyed) continue;
-            if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
-            const dx = e.x - this.x;
-            const dy = e.y - this.y;
-            const dSq = dx * dx + dy * dy;
-            if (dSq < bestDistSq) {
-              bestDistSq = dSq;
-              targetEntity = e;
-            }
+      if (this.isChainBounce && !this.dead) {
+        if (this.chainTarget && (this.chainTarget.dead || this.chainTarget.isDying || this.chainTarget.destroyed)) {
+          this.chainTarget = null;
+        }
+        if (this._chainHasBounced && !this.chainTarget) {
+          if (autoTargetContext) {
+            this.chainTarget = this.findNextChainTarget(this.x, this.y, autoTargetContext.enemies, autoTargetContext.shapes);
           }
-
-          if (!targetEntity && autoShapes.length > 0) {
-            let bestShapeScore = -Infinity;
-            const pxPerFrame = Math.max(2.5, this.speed / 60);
-            const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-            const penHits = Math.max(1, Math.ceil((this.penetration || 1) / shapePenDrain));
-            for (let j = 0; j < autoShapes.length; j++) {
-              const s = autoShapes[j];
-              if (!s || s.dead || s.destroyed) continue;
-              const dx = s.x - this.x;
-              const dy = s.y - this.y;
-              const dSq = dx * dx + dy * dy;
-              if (dSq > rangeSq) continue;
-              const overlapFrames = Math.max(1, Math.floor(((s.radius || 30) * 2 + this.radius * 2) / pxPerFrame));
-              const effHits = Math.min(penHits, overlapFrames);
-              const estDps = Math.max(8, (this.damage || 3) * effHits * 3);
-              const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), estDps, false);
-              if (shapeScore > bestShapeScore) {
-                bestShapeScore = shapeScore;
-                targetEntity = s;
-              }
-            }
-          }
-
-          if (targetEntity) {
-            this.targetAngle = Math.atan2(targetEntity.y - this.y, targetEntity.x - this.x);
+          if (!this.chainTarget) {
+            this.kill();
+            return;
           }
         }
-      }
 
-      const angleDiff = Math.atan2(Math.sin(this.targetAngle - this.currentAngle), Math.cos(this.targetAngle - this.currentAngle));
-      this.currentAngle += angleDiff * Math.min(1.0, this.turnSpeed * dt);
-
-      this.vx = Math.cos(this.currentAngle) * this.speed;
-      this.vy = Math.sin(this.currentAngle) * this.speed;
-
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
-
-      if (this.spinSpeed) {
-        this.renderAngle += this.spinSpeed * dt;
+        if (this.chainTarget) {
+          const cdx = this.chainTarget.x - this.x;
+          const cdy = this.chainTarget.y - this.y;
+          const cDist = Math.hypot(cdx, cdy);
+          if (cDist > 0.001) {
+            this.currentAngle = Math.atan2(cdy, cdx);
+            this.targetAngle = this.currentAngle;
+            this.vx = (cdx / cDist) * this.speed;
+            this.vy = (cdy / cDist) * this.speed;
+          }
+          const stepDist = this.speed * dt;
+          const contactDist = this.radius + (this.chainTarget.radius || 16);
+          if (cDist > 0.001 && stepDist >= Math.max(0, cDist - contactDist * 0.5)) {
+            const clampedStep = Math.max(0, cDist - contactDist * 0.25);
+            this.x += (cdx / cDist) * Math.min(stepDist, clampedStep);
+            this.y += (cdy / cDist) * Math.min(stepDist, clampedStep);
+          } else {
+            this.x += this.vx * dt;
+            this.y += this.vy * dt;
+          }
+          this.renderAngle = this.spinSpeed ? (this.renderAngle + this.spinSpeed * dt) : (this.currentAngle + this.angleOffset);
+        } else {
+          const angleDiff = Math.atan2(Math.sin(this.targetAngle - this.currentAngle), Math.cos(this.targetAngle - this.currentAngle));
+          this.currentAngle += angleDiff * Math.min(1.0, this.turnSpeed * dt);
+          this.vx = Math.cos(this.currentAngle) * this.speed;
+          this.vy = Math.sin(this.currentAngle) * this.speed;
+          this.x += this.vx * dt;
+          this.y += this.vy * dt;
+          this.renderAngle = this.spinSpeed ? (this.renderAngle + this.spinSpeed * dt) : (this.currentAngle + this.angleOffset);
+        }
       } else {
-        this.renderAngle = this.currentAngle + this.angleOffset;
+        if (this.isHoming && !this.dead) {
+          if (this.homingDelay > 0) {
+            this.homingDelay -= dt;
+          } else if (autoTargetContext) {
+            const autoEnemies = autoTargetContext.enemies || [];
+            const autoShapes = autoTargetContext.shapes || [];
+            const range = this.homingRange || 780;
+            const rangeSq = range * range;
+            let bestDistSq = rangeSq;
+            let targetEntity = null;
+
+            for (let j = 0; j < autoEnemies.length; j++) {
+              const e = autoEnemies[j];
+              if (!e || e.dead || e.isDying || e.destroyed) continue;
+              if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
+              const dx = e.x - this.x;
+              const dy = e.y - this.y;
+              const dSq = dx * dx + dy * dy;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                targetEntity = e;
+              }
+            }
+
+            if (!targetEntity && autoShapes.length > 0) {
+              let bestShapeScore = -Infinity;
+              const pxPerFrame = Math.max(2.5, this.speed / 60);
+              const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
+              const penHits = Math.max(1, Math.ceil((this.penetration || 1) / shapePenDrain));
+              for (let j = 0; j < autoShapes.length; j++) {
+                const s = autoShapes[j];
+                if (!s || s.dead || s.destroyed) continue;
+                const dx = s.x - this.x;
+                const dy = s.y - this.y;
+                const dSq = dx * dx + dy * dy;
+                if (dSq > rangeSq) continue;
+                const overlapFrames = Math.max(1, Math.floor(((s.radius || 30) * 2 + this.radius * 2) / pxPerFrame));
+                const effHits = Math.min(penHits, overlapFrames);
+                const estDps = Math.max(8, (this.damage || 3) * effHits * 3);
+                const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), estDps, false);
+                if (shapeScore > bestShapeScore) {
+                  bestShapeScore = shapeScore;
+                  targetEntity = s;
+                }
+              }
+            }
+
+            if (targetEntity) {
+              this.targetAngle = Math.atan2(targetEntity.y - this.y, targetEntity.x - this.x);
+            }
+          }
+        }
+
+        const angleDiff = Math.atan2(Math.sin(this.targetAngle - this.currentAngle), Math.cos(this.targetAngle - this.currentAngle));
+        this.currentAngle += angleDiff * Math.min(1.0, this.turnSpeed * dt);
+
+        this.vx = Math.cos(this.currentAngle) * this.speed;
+        this.vy = Math.sin(this.currentAngle) * this.speed;
+
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+
+        if (this.spinSpeed) {
+          this.renderAngle += this.spinSpeed * dt;
+        } else {
+          this.renderAngle = this.currentAngle + this.angleOffset;
+        }
       }
     }
 
@@ -2204,6 +2317,16 @@ export class WeaponSystem {
         maxEnergy: w.maxEnergy || 100,
         costPerShot: w.costPerShot || 25,
         rechargeRate: w.rechargeRate || 20,
+        baseRechargeDelaySec: w.rechargeDelaySec ?? t.rechargeDelaySec ?? 0,
+        rechargeDelaySec: w.rechargeDelaySec ?? t.rechargeDelaySec ?? 0,
+        minRechargeDelaySec: w.minRechargeDelaySec ?? t.minRechargeDelaySec ?? 0,
+        chargeWeapon: Boolean(w.chargeWeapon || t.chargeWeapon || chassis.chargeWeapon),
+        baseChargeDurationSec: w.chargeDurationSec ?? t.chargeDurationSec ?? 1.7,
+        chargeDurationSec: w.chargeDurationSec ?? t.chargeDurationSec ?? 1.7,
+        minChargeDurationSec: w.minChargeDurationSec ?? t.minChargeDurationSec ?? 0.85,
+        minChargeCostRatio: w.minChargeCostRatio ?? t.minChargeCostRatio ?? 0.10,
+        chargeScale: (w.chargeScale || t.chargeScale) ? { ...(w.chargeScale || t.chargeScale) } : null,
+        chainBounce: (w.chainBounce || t.chainBounce || chassis.chainBounce) ? { ...(w.chainBounce || t.chainBounce || chassis.chainBounce) } : null,
         fireIntervalSec: Math.max(rCfg.minFireIntervalSec || 0.20, (w.fireRateTicks || 80) / 60),
         reloadIntervalSec: Math.max(minInitialReloadSec, initialReloadSec)
       };
@@ -2227,7 +2350,12 @@ export class WeaponSystem {
 
       // Energy State
       energy: t.maxEnergy,
+      energyRechargeDelayTimer: 0,
       isRechargingEnergy: false,
+
+      // Charge State
+      chargeRatio: 0,
+      isCharging: false,
 
       // Auto Turret State
       worldAngle: null,
@@ -2247,8 +2375,15 @@ export class WeaponSystem {
     const pTurret = shootingTurrets[0] || null;
     const thermalTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.THERMAL) || null;
     const energyTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.ENERGY) || null;
+    const chargeTurret = shootingTurrets.find(t => t.chargeWeapon) || null;
     const readyRackTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.READY_RACK) || null;
     const droneTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || null;
+
+    this.hasChargeWeapon = Boolean(chargeTurret);
+    this.chargeRatio = 0;
+    this.isCharging = false;
+    this.chargeCostPerFullShot = chargeTurret ? (chargeTurret.costPerShot || 50) : 50;
+    this.minChargeCostRatio = chargeTurret ? (chargeTurret.minChargeCostRatio ?? 0.10) : 0.10;
 
     if (pTurret) {
       this.type = pTurret.type;
@@ -2391,8 +2526,13 @@ export class WeaponSystem {
         // Individual thermal cooling is managed tank-wide below
       } else if (turret.type === WEAPON_TYPE.ENERGY) {
         const turretFiring = turret.isAutoTurret ? state.autoShouldFire : isTurretManualFiring(turret);
-        if (!turretFiring) {
-          state.energy = Math.min(turret.maxEnergy, state.energy + turret.rechargeRate * dt);
+        const blockingRecharge = turret.chargeWeapon ? state.isCharging : turretFiring;
+        if (!blockingRecharge) {
+          if (state.energyRechargeDelayTimer > 0) {
+            state.energyRechargeDelayTimer = Math.max(0, state.energyRechargeDelayTimer - dt);
+          } else {
+            state.energy = Math.min(turret.maxEnergy, state.energy + turret.rechargeRate * dt);
+          }
         }
       }
     });
@@ -2701,9 +2841,68 @@ export class WeaponSystem {
     this.wasFiring = anyManualFiring;
 
     // Each turret fires as fast as its own firerate (no bottlenecking queue)
+    const autoCycleCharge = Boolean(controlState && controlState.autoCycleCharge);
     shootingTurrets.forEach(turret => {
       const state = this.turretStates[turret.index];
       const wantsToFire = turret.isAutoTurret ? state.autoShouldFire : isTurretManualFiring(turret);
+
+      if (turret.type === WEAPON_TYPE.ENERGY && turret.chargeWeapon) {
+        const fullCost = turret.costPerShot || 50;
+        const minCostFrac = turret.minChargeCostRatio ?? 0.10;
+        const minCost = fullCost * minCostFrac;
+        const maxChargeRatio = (state.energy < minCost)
+          ? 0
+          : Math.max(0, Math.min(1, ((state.energy / fullCost) - minCostFrac) / Math.max(0.001, 1 - minCostFrac)));
+
+        if (state.isCharging && state.energy < minCost) {
+          state.isCharging = false;
+          state.chargeRatio = 0;
+        }
+
+        if (wantsToFire) {
+          if (state.cooldownTimer <= 0) {
+            if (!state.isCharging) {
+              const requiredStartEnergy = autoCycleCharge ? Math.min(turret.maxEnergy, fullCost) : minCost;
+              if (state.energy >= requiredStartEnergy) {
+                state.isCharging = true;
+                state.chargeRatio = 0;
+              }
+            }
+            if (state.isCharging) {
+              const chargeDur = Math.max(0.25, turret.chargeDurationSec || 1.7);
+              state.chargeRatio = Math.min(maxChargeRatio, state.chargeRatio + (dt / chargeDur));
+              if (autoCycleCharge && state.chargeRatio >= maxChargeRatio - 0.001 && state.energy >= minCost) {
+                const releaseRatio = Math.max(0, Math.min(maxChargeRatio, state.chargeRatio));
+                const shotCost = Math.min(state.energy, fullCost * (minCostFrac + (1 - minCostFrac) * releaseRatio));
+                state.energy = Math.max(0, state.energy - shotCost);
+                state.energyRechargeDelayTimer = turret.rechargeDelaySec || 0;
+                state.cooldownTimer = turret.fireIntervalSec;
+                this.firedThisFrame = true;
+                const impulse = this.executeTurretShot(player, turret, state, releaseRatio);
+                totalRecoilImpulse.x += impulse.x;
+                totalRecoilImpulse.y += impulse.y;
+                state.isCharging = false;
+                state.chargeRatio = 0;
+              }
+            }
+          }
+        } else if (state.isCharging) {
+          if (state.energy >= minCost) {
+            const releaseRatio = Math.max(0, Math.min(maxChargeRatio, state.chargeRatio));
+            const shotCost = Math.min(state.energy, fullCost * (minCostFrac + (1 - minCostFrac) * releaseRatio));
+            state.energy = Math.max(0, state.energy - shotCost);
+            state.energyRechargeDelayTimer = turret.rechargeDelaySec || 0;
+            state.cooldownTimer = turret.fireIntervalSec;
+            this.firedThisFrame = true;
+            const impulse = this.executeTurretShot(player, turret, state, releaseRatio);
+            totalRecoilImpulse.x += impulse.x;
+            totalRecoilImpulse.y += impulse.y;
+          }
+          state.isCharging = false;
+          state.chargeRatio = 0;
+        }
+        return;
+      }
 
       if (wantsToFire && state.cooldownTimer <= 0) {
         let canFire = false;
@@ -2732,6 +2931,7 @@ export class WeaponSystem {
           canFire = true;
         } else if (turret.type === WEAPON_TYPE.ENERGY && state.energy >= turret.costPerShot) {
           state.energy -= turret.costPerShot;
+          state.energyRechargeDelayTimer = turret.rechargeDelaySec || 0;
           canFire = true;
         }
 
@@ -2805,9 +3005,26 @@ export class WeaponSystem {
         });
         this.energy = repEnergyState.energy;
         this.maxEnergy = repEnergyTurret.maxEnergy;
+
+        const chargeTurret = energyTurrets.find(t => t.chargeWeapon) || null;
+        if (chargeTurret) {
+          const cState = this.turretStates[chargeTurret.index];
+          this.hasChargeWeapon = true;
+          this.chargeRatio = cState ? (cState.chargeRatio || 0) : 0;
+          this.isCharging = Boolean(cState && cState.isCharging);
+          this.chargeCostPerFullShot = chargeTurret.costPerShot || 50;
+          this.minChargeCostRatio = chargeTurret.minChargeCostRatio ?? 0.10;
+        } else {
+          this.hasChargeWeapon = false;
+          this.chargeRatio = 0;
+          this.isCharging = false;
+        }
       } else {
         this.energy = hudState.energy;
         this.maxEnergy = hudTurret.maxEnergy;
+        this.hasChargeWeapon = false;
+        this.chargeRatio = 0;
+        this.isCharging = false;
       }
     }
 
@@ -3103,7 +3320,7 @@ export class WeaponSystem {
     let pWrite = 0;
     for (let i = 0; i < initialProjCount; i++) {
       const p = this.projectiles[i];
-      p.update(dt, this.projectiles, (p.autoTurret || p.isHoming) ? projAutoCtx : null);
+      p.update(dt, this.projectiles, (p.autoTurret || p.isHoming || p.isChainBounce) ? projAutoCtx : null);
       if (!p.destroyed) {
         this.projectiles[pWrite++] = p;
         if (p.isSetTrap && !p.dead) {
@@ -3344,12 +3561,30 @@ export class WeaponSystem {
     return true;
   }
 
-  executeTurretShot(player, turret, turretState) {
+  executeTurretShot(player, turret, turretState, chargeRatio = null) {
     const angle = player.angle;
     const sizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
 
+    let dmgScale = 1.0;
+    let penScale = 1.0;
+    let spdScale = 1.0;
+    let radScale = 1.0;
+    let recoilScale = 1.0;
+    let resolvedChargeRatio = null;
+    if (turret.chargeWeapon && chargeRatio !== null && chargeRatio !== undefined) {
+      const c = Math.max(0, Math.min(1, chargeRatio));
+      resolvedChargeRatio = c;
+      const cs = turret.chargeScale || {};
+      const lerp = (lo, hi) => lo + (hi - lo) * c;
+      dmgScale = lerp(cs.minDamageMult ?? 0.35, cs.maxDamageMult ?? 2.4);
+      penScale = lerp(cs.minPenMult ?? 0.35, cs.maxPenMult ?? 2.2);
+      spdScale = lerp(cs.minSpeedMult ?? 0.45, cs.maxSpeedMult ?? 1.55);
+      radScale = lerp(cs.minSizeMult ?? 0.70, cs.maxSizeMult ?? 1.45);
+      recoilScale = lerp(cs.minRecoilMult ?? 0.35, cs.maxRecoilMult ?? 1.40);
+    }
+
     if (turret.playsRecoil) {
-      const kick = turret.barrelRecoilAmount ?? 10;
+      const kick = (turret.barrelRecoilAmount ?? 10) * recoilScale;
       turretState.recoilOffset = kick;
       if (!turret.isAutoTurret) {
         this.turrets.forEach((other, idx) => {
@@ -3360,13 +3595,13 @@ export class WeaponSystem {
             Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01 &&
             Math.abs((other.yOffset || 0) - (turret.yOffset || 0)) < 0.01
           ) {
-            this.turretStates[idx].recoilOffset = other.barrelRecoilAmount ?? kick;
+            this.turretStates[idx].recoilOffset = (other.barrelRecoilAmount ?? kick);
           }
         });
       } else if (turret.autoGroup) {
         this.turrets.forEach((other, idx) => {
           if (!other.shootsBullet && other.playsRecoil && other.autoGroup === turret.autoGroup) {
-            this.turretStates[idx].recoilOffset = other.barrelRecoilAmount ?? kick;
+            this.turretStates[idx].recoilOffset = (other.barrelRecoilAmount ?? kick);
           }
         });
       }
@@ -3382,8 +3617,8 @@ export class WeaponSystem {
     if (turret.recoil > 0) {
       const recoilMultiplier = CONFIG.WEAPONS.recoilForceMultiplier || 1.35;
       const recoilAngle = fireAngle + Math.PI;
-      impulse.x = Math.cos(recoilAngle) * turret.recoil * recoilMultiplier;
-      impulse.y = Math.sin(recoilAngle) * turret.recoil * recoilMultiplier;
+      impulse.x = Math.cos(recoilAngle) * turret.recoil * recoilScale * recoilMultiplier;
+      impulse.y = Math.sin(recoilAngle) * turret.recoil * recoilScale * recoilMultiplier;
     }
 
     if (turret.shootsBullet) {
@@ -3408,13 +3643,37 @@ export class WeaponSystem {
 
       const bulletFill = player.fillColor || '#00b2e1';
       const bulletStroke = player.strokeColor || '#0083a8';
-      const bulletRadius = turret.shellRadius * sizeScale;
+      const bulletRadius = turret.shellRadius * sizeScale * radScale;
       const bulletLifetime = turret.lifetime || CONFIG.WEAPONS.defaultLifetime || 3.0;
+      const bulletDamage = turret.damage * dmgScale;
+      const bulletPenetration = turret.penetration * penScale;
+      const bulletSpeed = turret.shellSpeed * spdScale;
 
       const buildBaseProjOpts = (shotAngle) => {
         const baseProjOpts = turret.bulletOptions ? { ...turret.bulletOptions } : {};
         if (player) {
           baseProjOpts.owner = player;
+        }
+        if (turret.chainBounce && turret.chainBounce.enabled !== false) {
+          const cb = turret.chainBounce;
+          const c = resolvedChargeRatio !== null ? resolvedChargeRatio : 1.0;
+          const unlimited = Boolean(cb.unlimitedBounces);
+          const minB = cb.minBounces ?? 2;
+          const maxB = cb.maxBounces ?? 8;
+          const minR = cb.minRange ?? 360;
+          const maxR = cb.maxRange ?? 540;
+          baseProjOpts.chainBounce = {
+            enabled: true,
+            unlimitedBounces: unlimited,
+            maxBounces: unlimited ? Infinity : Math.max(1, Math.round(minB + (maxB - minB) * c)),
+            bounceRange: (minR + (maxR - minR) * c) * sizeScale,
+            speedBoost: cb.speedBoost ?? 1.16,
+            minBounceSpeed: (cb.minBounceSpeed ?? 620) * (0.75 + 0.45 * c),
+            maxSpeedMult: cb.maxSpeedMult ?? 1.9,
+            damageRetain: cb.damageRetain ?? 0.94,
+            minDamageRatio: cb.minDamageRatio ?? 0.45,
+            penDrainMult: cb.penDrainMult ?? 0.22
+          };
         }
         if (turret.isTrap) {
           baseProjOpts.isTrap = true;
@@ -3525,8 +3784,8 @@ export class WeaponSystem {
         const chassisCfg = CONFIG.CHASSIS[this.chassisKey] || {};
         const globalSizeMult = (CONFIG.WEAPONS.bulletSizeMultiplier !== undefined) ? CONFIG.WEAPONS.bulletSizeMultiplier : 1.0;
         const chassisSizeMult = (chassisCfg.bulletSizeMultiplier !== undefined) ? chassisCfg.bulletSizeMultiplier : 1.0;
-        const baseSpeedUnit = turret.shellSpeed / Math.max(0.01, turret.bulletSpeedMult || 1.0);
-        const baseRadUnit = (baseCfg.bulletSize || 9) * sizeScale * chassisSizeMult * globalSizeMult;
+        const baseSpeedUnit = (turret.shellSpeed / Math.max(0.01, turret.bulletSpeedMult || 1.0)) * spdScale;
+        const baseRadUnit = (baseCfg.bulletSize || 9) * sizeScale * chassisSizeMult * globalSizeMult * radScale;
         const baseSpreadUnit = baseCfg.spread || 0.04;
 
         for (let g = 0; g < turret.pelletGroups.length; g++) {
@@ -3536,8 +3795,8 @@ export class WeaponSystem {
           const grpRadius = Math.round(baseRadUnit * (grp.bulletSize ?? turret.bulletSizeMult ?? 1.0) * 10) / 10;
           const grpSpread = baseSpreadUnit * (grp.spread ?? turret.spreadMult ?? 1.0);
           const grpLife = grp.lifetime ?? bulletLifetime;
-          const grpDamage = turret.damage * (grp.damage ?? 1.0);
-          const grpPen = turret.penetration * (grp.penetration ?? 1.0);
+          const grpDamage = bulletDamage * (grp.damage ?? 1.0);
+          const grpPen = bulletPenetration * (grp.penetration ?? 1.0);
 
           for (let b = 0; b < grpCount; b++) {
             const shotAngle = fireAngle + (Math.random() - 0.5) * grpSpread;
@@ -3584,8 +3843,8 @@ export class WeaponSystem {
             }
           }
           const shotAngle = fireAngle + (Math.random() - 0.5) * turret.spread;
-          const vx = Math.cos(shotAngle) * turret.shellSpeed;
-          const vy = Math.sin(shotAngle) * turret.shellSpeed;
+          const vx = Math.cos(shotAngle) * bulletSpeed;
+          const vy = Math.sin(shotAngle) * bulletSpeed;
           const baseProjOpts = buildBaseProjOpts(shotAngle);
 
           this.projectiles.push(
@@ -3594,8 +3853,8 @@ export class WeaponSystem {
               vx, vy,
               bulletRadius,
               bulletLifetime,
-              turret.damage,
-              turret.penetration,
+              bulletDamage,
+              bulletPenetration,
               bulletFill,
               bulletStroke,
               Object.keys(baseProjOpts).length > 0 ? baseProjOpts : undefined

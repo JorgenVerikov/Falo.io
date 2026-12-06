@@ -884,6 +884,8 @@ body.theme-light .enemy-upgrade-pill {
 .gauge-bar-fill.heat-high { background: #c4702b; }
 .gauge-bar-fill.heat-critical { background: #d93838; }
 .gauge-bar-fill.energy { background: #c2942c; }
+.gauge-bar-fill.energy-charge { background: linear-gradient(90deg, #0284c7 0%, #38bdf8 60%, #a5f3fc 100%); transition: width 0.04s linear; }
+.gauge-bar-fill.energy-charge.is-full { box-shadow: 0 0 12px rgba(125, 211, 252, 0.72); }
 .gauge-bar-fill.cooldown { background: #475569; }
 .gauge-bar-fill.ready { background: #00c4f4; }
 
@@ -4892,6 +4894,8 @@ body.theme-light .falo-admin-window select.setting-input:focus {
 .falo-admin-window #adm-unlock-all-colors-btn,
 .falo-admin-window #adm-lvl-10,
 .falo-admin-window #adm-lvl-max,
+.falo-admin-window #adm-player-revive-btn,
+.falo-admin-window #adm-player-upgrades-max,
 .falo-admin-window #adm-ally-randomize-chassis,
 .falo-admin-window #adm-ally-revive-btn,
 .falo-admin-window #adm-ally-upgrades-max,
@@ -4956,6 +4960,7 @@ body.theme-light .falo-admin-window select.setting-input:focus {
 .falo-admin-window button.btn-grey,
 .falo-admin-window #adm-preset-reset,
 .falo-admin-window #adm-revert-custom-color-btn,
+.falo-admin-window #adm-player-upgrades-reset,
 .falo-admin-window #adm-ally-upgrades-reset,
 .falo-admin-window #adm-wave-prev,
 .falo-admin-window #adm-clear-all,
@@ -4985,6 +4990,7 @@ body.theme-light .falo-admin-window select.setting-input:focus {
 .falo-admin-window .btn-grey:hover:not(:disabled),
 .falo-admin-window #adm-preset-reset:hover:not(:disabled),
 .falo-admin-window #adm-revert-custom-color-btn:hover:not(:disabled),
+.falo-admin-window #adm-player-upgrades-reset:hover:not(:disabled),
 .falo-admin-window #adm-ally-upgrades-reset:hover:not(:disabled),
 .falo-admin-window #adm-wave-prev:hover:not(:disabled),
 .falo-admin-window #adm-clear-all:hover:not(:disabled),
@@ -5000,6 +5006,7 @@ body.theme-light .falo-admin-window select.setting-input:focus {
 .falo-admin-window .btn-grey:active:not(:disabled),
 .falo-admin-window #adm-preset-reset:active:not(:disabled),
 .falo-admin-window #adm-revert-custom-color-btn:active:not(:disabled),
+.falo-admin-window #adm-player-upgrades-reset:active:not(:disabled),
 .falo-admin-window #adm-ally-upgrades-reset:active:not(:disabled),
 .falo-admin-window #adm-wave-prev:active:not(:disabled),
 .falo-admin-window #adm-clear-all:active:not(:disabled),
@@ -5605,69 +5612,104 @@ body.theme-light .admin-ally-upgrades-points {
 .admin-ally-stat-row {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--ui-scale));
+  gap: calc(8px * var(--ui-scale));
 }
 
 .admin-ally-stat-bar {
   position: relative;
   flex: 1;
   min-width: 0;
-  height: calc(28px * var(--ui-scale));
-  background: #11151f;
-  border: 1.5px solid #2e3647;
-  border-radius: calc(5px * var(--ui-scale));
+  height: calc(27px * var(--ui-scale));
+  background: linear-gradient(130deg, #252a34 0%, #171a21 100%);
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(3.8px * var(--ui-scale));
+  border-bottom-color: #090b0e;
+  border-radius: calc(3px * var(--ui-scale));
   overflow: hidden;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 calc(9px * var(--ui-scale));
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+  transform: skewX(-11deg);
+  box-shadow: 3px 4px 0 rgba(0, 0, 0, 0.38);
+}
+
+.admin-ally-stat-bar.is-disabled {
+  opacity: 0.45;
 }
 
 body.theme-light .admin-ally-stat-bar {
-  background: #1e293b;
-  border-color: #475569;
+  background: linear-gradient(135deg, #3c434f 0%, #2b303a 100%);
+  border-color: #161a22;
+  border-bottom-color: #0e1116;
+  box-shadow: 3px 4px 0 rgba(15, 23, 42, 0.24);
 }
 
 .admin-ally-stat-fill {
   position: absolute;
   left: 0;
   top: 0;
-  bottom: 0;
-  opacity: 0.84;
-  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 0%, transparent 55%, rgba(0, 0, 0, 0.18) 100%);
+  height: 100%;
+  opacity: 0.96;
   transition: width 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
+  z-index: 1;
+}
+
+.admin-ally-stat-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 calc(10px * var(--ui-scale));
+  transform: skewX(11deg);
+  pointer-events: none;
+  user-select: none;
 }
 
 .admin-ally-stat-name {
-  position: relative;
-  z-index: 1;
-  font-size: calc(10.5px * var(--ui-scale));
-  font-weight: 800;
+  font-family: 'Ubuntu', sans-serif;
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 900;
   color: #ffffff;
+  letter-spacing: 0.25px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 1px 1.5px 0 rgba(15, 23, 42, 0.85);
+  text-shadow:
+    -1.2px -1.2px 0 #0e1116,
+     1.2px -1.2px 0 #0e1116,
+    -1.2px  1.2px 0 #0e1116,
+     1.2px  1.2px 0 #0e1116,
+     0px   -1.2px 0 #0e1116,
+     0px    1.2px 0 #0e1116,
+    -1.2px  0px   0 #0e1116,
+     1.2px  0px   0 #0e1116;
 }
 
 .admin-ally-stat-val {
-  position: relative;
-  z-index: 1;
-  margin-left: calc(6px * var(--ui-scale));
+  margin-left: calc(8px * var(--ui-scale));
   flex-shrink: 0;
-  font-size: calc(10.5px * var(--ui-scale));
+  font-family: 'Ubuntu', sans-serif;
+  font-size: calc(11.5px * var(--ui-scale));
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #f8fafc;
-  text-shadow: 1px 1.5px 0 rgba(15, 23, 42, 0.85);
+  color: #ffffff;
+  text-shadow:
+    -1.2px -1.2px 0 #0e1116,
+     1.2px -1.2px 0 #0e1116,
+    -1.2px  1.2px 0 #0e1116,
+     1.2px  1.2px 0 #0e1116,
+     0px   -1.2px 0 #0e1116,
+     0px    1.2px 0 #0e1116,
+    -1.2px  0px   0 #0e1116,
+     1.2px  0px   0 #0e1116;
 }
 
 .falo-admin-window .admin-ally-stat-step-btn {
-  width: calc(28px * var(--ui-scale)) !important;
-  height: calc(28px * var(--ui-scale)) !important;
-  min-width: calc(28px * var(--ui-scale)) !important;
+  width: calc(27px * var(--ui-scale)) !important;
+  height: calc(27px * var(--ui-scale)) !important;
+  min-width: calc(27px * var(--ui-scale)) !important;
   padding: 0 !important;
   display: inline-flex !important;
   align-items: center;

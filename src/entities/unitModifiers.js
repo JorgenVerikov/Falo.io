@@ -182,6 +182,20 @@ export function syncUnitChassisAndStats({
     turret.coolRate = (baseW.coolRate || 22) * (1.0 + (reloadStat * (rCfg.thermalCoolRateStatScaling || 0.12))) / loaderCrewMult;
     turret.heatPerShot = (baseW.heatPerShot || 6) / (1.0 + (reloadStat * (rCfg.thermalHeatReductionStatScaling || 0.05)));
     turret.rechargeRate = (baseW.rechargeRate || 20) * (1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10))) / loaderCrewMult;
+    const baseDelaySec = turret.baseRechargeDelaySec ?? baseW.rechargeDelaySec ?? 0;
+    if (baseDelaySec > 0) {
+      const minDelaySec = turret.minRechargeDelaySec ?? baseW.minRechargeDelaySec ?? (baseDelaySec * 0.55);
+      const delaySpeedScale = 1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10) * 0.5);
+      turret.rechargeDelaySec = Math.max(minDelaySec, (baseDelaySec / delaySpeedScale) * loaderCrewMult);
+    } else {
+      turret.rechargeDelaySec = 0;
+    }
+    if (turret.chargeWeapon) {
+      const baseChargeDur = turret.baseChargeDurationSec ?? baseW.chargeDurationSec ?? 1.7;
+      const minChargeDur = baseW.minChargeDurationSec ?? Math.max(0.7, baseChargeDur * 0.5);
+      const chargeSpeedScale = 1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10) * 0.7);
+      turret.chargeDurationSec = Math.max(minChargeDur, (baseChargeDur / chargeSpeedScale) * loaderCrewMult);
+    }
 
     if (turret.missileProfile) {
       const mDmgBase = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * gunnerCrewMult;

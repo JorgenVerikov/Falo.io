@@ -527,7 +527,7 @@ export class HUDUpdater {
       const pipsHtml = statDefs.map((def) => `
         <div class="ally-stat-pip" style="--stat-color: ${def.color};">
           <span class="ally-stat-val">0</span>
-          <span class="ally-stat-bar-track"><span class="ally-stat-bar-fill" style="background: ${def.color};"></span></span>
+          <span class="ally-stat-bar-track"><span class="ally-stat-bar-fill" style="background: ${def.gradient || def.color};"></span></span>
         </div>
       `).join('');
       item.innerHTML = `
@@ -952,6 +952,46 @@ export class HUDUpdater {
         txt: `${roundedEnergy} / ${maxEnergy} PWR`,
         hideOverheat: true
       });
+
+      const chargeTurret = energyTurrets.find(t => t.chargeWeapon) || null;
+      if (chargeTurret || weaponSys.hasChargeWeapon) {
+        const cState = chargeTurret ? turretStates[chargeTurret.index] : null;
+        const chargeRatio = Math.max(0, Math.min(1, cState ? (cState.chargeRatio || 0) : (weaponSys.chargeRatio || 0)));
+        const isCharging = Boolean(cState ? cState.isCharging : weaponSys.isCharging);
+        const fullCost = chargeTurret ? (chargeTurret.costPerShot || 50) : (weaponSys.chargeCostPerFullShot || 50);
+        const minCostFrac = chargeTurret ? (chargeTurret.minChargeCostRatio ?? 0.10) : (weaponSys.minChargeCostRatio ?? 0.10);
+        const minCost = fullCost * minCostFrac;
+        const chargePctNum = Math.round(chargeRatio * 100);
+        const projectedCost = Math.round(fullCost * (minCostFrac + (1 - minCostFrac) * chargeRatio));
+        const hasMinPower = curEnergy >= minCost;
+
+        let chargeBg = 'linear-gradient(90deg, #0284c7 0%, #38bdf8 60%, #a5f3fc 100%)';
+        let chargeCls = 'gauge-bar-fill energy-charge';
+        let chargeTxt = 'HOLD M1 TO CHARGE (0%)';
+        if (isCharging) {
+          if (chargePctNum >= 100) {
+            chargeBg = 'linear-gradient(90deg, #00b2e1 0%, #7dd3fc 52%, #f0f9ff 100%)';
+            chargeCls = 'gauge-bar-fill energy-charge is-full';
+            chargeTxt = `FULL CHARGE (${fullCost} PWR) · RELEASE`;
+          } else {
+            chargeTxt = `CHARGING: ${chargePctNum}% · ${projectedCost} PWR`;
+          }
+        } else if (!hasMinPower) {
+          chargeBg = 'linear-gradient(90deg, #475569 0%, #64748b 100%)';
+          chargeTxt = 'LOW POWER';
+        }
+
+        gauges.push({
+          kind: 'bar',
+          mode: 'energy-charge',
+          title: 'ARC CHARGE',
+          pctStr: `${(chargeRatio * 100).toFixed(1)}%`,
+          cls: chargeCls,
+          bg: chargeBg,
+          txt: chargeTxt,
+          hideOverheat: true
+        });
+      }
     }
 
     // 4. Drone Count Gauge (Square Swarm / Swarm Stream / Drone Swarm)

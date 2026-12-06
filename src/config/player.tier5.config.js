@@ -7,7 +7,7 @@ import { createBarrelTurret } from './weapons.config.js';
 export const TIER5_CHASSIS_CONFIG = {
   tesla: {
     name: 'Tesla Surge',
-    desc: 'High-energy arc capacitor chassis with pentagonal frame.',
+    desc: 'High-energy arc capacitor chassis with pentagonal frame; hold fire to charge slow-building bolts that chain-bounce across nearby shapes and enemies until spent.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['basic'],
@@ -31,7 +31,7 @@ export const TIER5_CHASSIS_CONFIG = {
           penetration: 2.5,
           bulletSpeed: 2,
           bulletSize: 0.7,
-          reload: 0.2,
+          reload: 0.25,
           spread: 0,
           recoil: 0.5,
           knockback: 1,
@@ -49,8 +49,39 @@ export const TIER5_CHASSIS_CONFIG = {
         {
           type: 'ENERGY',
           maxEnergy: 100,
-          costPerShot: 10,
-          rechargeRate: 20
+          costPerShot: 50,
+          rechargeRate: 7.5,
+          rechargeDelaySec: 1.6,
+          minRechargeDelaySec: 1.0,
+          fireRateTicks: 14,
+          chargeWeapon: true,
+          chargeDurationSec: 2.35,
+          minChargeDurationSec: 1.25,
+          minChargeCostRatio: 0.10,
+          chargeScale: {
+            minDamageMult: 0.35,
+            maxDamageMult: 2.4,
+            minPenMult: 0.35,
+            maxPenMult: 2.2,
+            minSpeedMult: 0.45,
+            maxSpeedMult: 1.55,
+            minSizeMult: 0.42,
+            maxSizeMult: 1.50,
+            minRecoilMult: 0.35,
+            maxRecoilMult: 1.40
+          },
+          chainBounce: {
+            enabled: true,
+            unlimitedBounces: true,
+            minRange: 360,
+            maxRange: 540,
+            speedBoost: 1.16,
+            minBounceSpeed: 620,
+            maxSpeedMult: 1.9,
+            damageRetain: 0.94,
+            minDamageRatio: 0.45,
+            penDrainMult: 0.22
+          }
         }
       )
     ]

@@ -2433,6 +2433,7 @@ export class AllyTank {
         targetY: droneTargetY,
         attackTarget: droneAttackTarget,
         spinReverse: false,
+        autoCycleCharge: true,
         detonatePressed
       },
       enemies,

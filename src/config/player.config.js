@@ -82,14 +82,14 @@ export const PLAYER_CONFIG = {
   },
 
   statDefinitions: [
-    { key: 'regenRate', keyNum: '1', label: 'Health Regen', name: 'Health Regen', color: '#f0b58e', physical: true },
-    { key: 'maxHp', keyNum: '2', label: 'Max Health', name: 'Max Health', color: '#eb64d8', physical: true },
-    { key: 'bodyDamage', keyNum: '3', label: 'Body Damage', name: 'Body Damage', color: '#8f61f2', physical: true },
-    { key: 'shellSpeed', keyNum: '4', label: 'Bullet Speed', name: 'Bullet Speed', color: '#5b8fed', physical: false },
-    { key: 'shellPenetration', keyNum: '5', label: 'Bullet Penetration', name: 'Bullet Penetration', color: '#f5d450', physical: false },
-    { key: 'shellDamage', keyNum: '6', label: 'Bullet Damage', name: 'Bullet Damage', color: '#ea5454', physical: false },
-    { key: 'reloadSpeed', keyNum: '7', label: 'Reload', name: 'Reload', color: '#88e33c', physical: false, description: 'Upgrades cyclic firerate and shell reload speed (reload is tuned slower to prevent spam)' },
-    { key: 'moveSpeed', keyNum: '8', label: 'Movement Speed', name: 'Movement Speed', color: '#4be3e3', physical: true }
+    { key: 'regenRate', keyNum: '1', label: 'Health Regen', name: 'Health Regen', color: '#f0b58e', gradient: 'linear-gradient(90deg, #e07b42 0%, #ffc499 100%)', physical: true },
+    { key: 'maxHp', keyNum: '2', label: 'Max Health', name: 'Max Health', color: '#eb64d8', gradient: 'linear-gradient(90deg, #d136b8 0%, #ff8cf2 100%)', physical: true },
+    { key: 'bodyDamage', keyNum: '3', label: 'Body Damage', name: 'Body Damage', color: '#8f61f2', gradient: 'linear-gradient(90deg, #6d38e0 0%, #b594ff 100%)', physical: true },
+    { key: 'shellSpeed', keyNum: '4', label: 'Bullet Speed', name: 'Bullet Speed', color: '#5b8fed', gradient: 'linear-gradient(90deg, #2d66d6 0%, #7cb3ff 100%)', physical: false },
+    { key: 'shellPenetration', keyNum: '5', label: 'Bullet Penetration', name: 'Bullet Penetration', color: '#f5d450', gradient: 'linear-gradient(90deg, #f59e0b 0%, #ffe869 100%)', physical: false },
+    { key: 'shellDamage', keyNum: '6', label: 'Bullet Damage', name: 'Bullet Damage', color: '#ea5454', gradient: 'linear-gradient(90deg, #d62d36 0%, #ff7a7a 100%)', physical: false },
+    { key: 'reloadSpeed', keyNum: '7', label: 'Reload', name: 'Reload', color: '#88e33c', gradient: 'linear-gradient(90deg, #4bbd15 0%, #a8f759 100%)', physical: false, description: 'Upgrades cyclic firerate and shell reload speed (reload is tuned slower to prevent spam)' },
+    { key: 'moveSpeed', keyNum: '8', label: 'Movement Speed', name: 'Movement Speed', color: '#4be3e3', gradient: 'linear-gradient(90deg, #00a8d6 0%, #6cf5f5 100%)', physical: true }
   ]
 };
 
