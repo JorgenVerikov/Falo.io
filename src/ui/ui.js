@@ -513,7 +513,14 @@ export class UIManager {
       if (this.onIgnoreEvolutionCallback) this.onIgnoreEvolutionCallback();
     });
 
-    [this.statPanel, this.statCornerTab, this.faloPanel].forEach(panel => {
+    [
+      this.statPanel,
+      this.statCornerTab,
+      this.faloPanel,
+      document.getElementById('ally-squad-hud'),
+      document.getElementById('ally-squad-corner-tab'),
+      document.getElementById('spectator-hud-banner')
+    ].forEach(panel => {
       if (!panel) return;
       panel.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -906,15 +913,30 @@ export class UIManager {
     this.onIgnoreEvolutionCallback = onIgnore;
 
     const grid = document.getElementById('upgrade-grid');
-    grid.innerHTML = '';
-    this.previewCanvases = [];
+    if (!grid) return;
 
     if (!availableChassisKeys || availableChassisKeys.length === 0) {
+      grid.innerHTML = '';
+      this.previewCanvases = [];
+      this._renderedFaloSig = '';
       this.hasEvolutionsAvailable = false;
       this.evolutionPanelVisible = false;
       this.updatePanelVisibilities();
       return;
     }
+
+    const nextFaloSig = availableChassisKeys
+      .map(key => `${key}:${this.storage.data.unlockedChassis.includes(key) ? 1 : 0}`)
+      .join('|');
+    if (this._renderedFaloSig === nextFaloSig && grid.children.length > 0) {
+      this.hasEvolutionsAvailable = true;
+      this.updatePanelVisibilities();
+      return;
+    }
+    this._renderedFaloSig = nextFaloSig;
+
+    grid.innerHTML = '';
+    this.previewCanvases = [];
 
     const headerEl = this.faloPanel?.querySelector('.falo-panel-header');
     if (headerEl) headerEl.textContent = 'Upgrades';
@@ -941,13 +963,13 @@ export class UIManager {
       }
 
       card.addEventListener('click', () => {
-        if (!isShopUnlocked) {
+        if (!this.storage.data.unlockedChassis.includes(key)) {
           this.showToast(`BUY ${chassis.name.toUpperCase()} IN THE SHOP FIRST TO EVOLVE!`);
         } else {
           this.hasEvolutionsAvailable = false;
           this.evolutionPanelVisible = false;
           this.updatePanelVisibilities();
-          if (onEvolve) onEvolve(key);
+          if (this.onEvolutionSelectCallback) this.onEvolutionSelectCallback(key);
         }
       });
 
@@ -1035,7 +1057,7 @@ export class UIManager {
   }
 
   renderStatUpgrades(stats, statPoints, onUpgrade, activeChassis = 'basic') {
-    this.statList.innerHTML = '';
+    this.onStatUpgradeCallback = onUpgrade;
     this.statPointsAvailable = statPoints;
 
     const smasherCfg = CONFIG.PLAYER.smasherRules;
@@ -1051,47 +1073,92 @@ export class UIManager {
       statDefs = statDefs.filter(s => smasherCfg.allowedStats.includes(s.key));
     }
 
+    const defSignature = statDefs.map(s => s.key).join('|');
+    if (this._renderedStatSignature !== defSignature || !this._statRowViews) {
+      this.statList.innerHTML = '';
+      this._statRowViews = new Map();
+      this._renderedStatSignature = defSignature;
+
+      statDefs.forEach(s => {
+        const pill = document.createElement('div');
+        pill.className = 'stat-bar-pill';
+        pill.setAttribute('data-stat-key', s.key);
+        if (s.description) pill.title = s.description;
+
+        const barMain = document.createElement('div');
+        barMain.className = 'stat-bar-main';
+
+        const fillEl = document.createElement('div');
+        fillEl.className = 'stat-bar-fill-level';
+
+        const contentEl = document.createElement('div');
+        contentEl.className = 'stat-bar-content';
+
+        const labelEl = document.createElement('span');
+        labelEl.className = 'stat-bar-label';
+
+        const hotkeyEl = document.createElement('span');
+        hotkeyEl.className = 'stat-bar-hotkey';
+
+        contentEl.appendChild(labelEl);
+        contentEl.appendChild(hotkeyEl);
+        barMain.appendChild(fillEl);
+        barMain.appendChild(contentEl);
+
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.className = 'stat-btn-plus';
+        const plusSymbol = document.createElement('span');
+        plusSymbol.className = 'stat-plus-symbol';
+        plusSymbol.textContent = '+';
+        plusBtn.appendChild(plusSymbol);
+
+        plusBtn.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+        });
+        plusBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          plusBtn.blur();
+          if (!plusBtn.disabled && this.onStatUpgradeCallback) {
+            this.onStatUpgradeCallback(s.key);
+          }
+        });
+
+        pill.appendChild(barMain);
+        pill.appendChild(plusBtn);
+        this.statList.appendChild(pill);
+
+        this._statRowViews.set(s.key, {
+          pill,
+          fillEl,
+          labelEl,
+          hotkeyEl,
+          plusBtn
+        });
+      });
+    }
+
     statDefs.forEach(s => {
+      const view = this._statRowViews.get(s.key);
+      if (!view) return;
       const level = stats[s.key] || 0;
-
-      const pill = document.createElement('div');
-      pill.className = 'stat-bar-pill';
-      if (s.description) pill.title = s.description;
-
       const fillWidthPct = Math.min(100, (level / maxCap) * 100);
       const canUpgrade = statPoints > 0 && level < maxCap;
       const label = labelOverrides[s.key] || s.label || s.name.replace(/\[\d+\]\s*/, '');
       const hotkey = s.keyNum || '1';
+      const fillBg = s.gradient || s.color;
 
-      pill.innerHTML = `
-        <div class="stat-bar-main">
-          <div class="stat-bar-fill-level" style="width: ${fillWidthPct}%; background: ${s.gradient || s.color};"></div>
-          <div class="stat-bar-content">
-            <span class="stat-bar-label">${label}</span>
-            <span class="stat-bar-hotkey">[${hotkey}]</span>
-          </div>
-        </div>
-        ${statPoints > 0 ? `
-          <button class="stat-btn-plus" style="background: ${s.gradient || s.color};${canUpgrade ? '' : ' opacity: 0.35; cursor: default;'}" ${canUpgrade ? '' : 'disabled'}>
-            <span class="stat-plus-symbol">+</span>
-          </button>
-        ` : ''}
-      `;
+      if (s.description) view.pill.title = s.description;
+      view.fillEl.style.width = `${fillWidthPct}%`;
+      view.fillEl.style.background = fillBg;
+      view.labelEl.textContent = label;
+      view.hotkeyEl.textContent = `[${hotkey}]`;
 
-      const plusBtn = pill.querySelector('.stat-btn-plus');
-      if (plusBtn) {
-        plusBtn.addEventListener('mousedown', (e) => {
-          e.stopPropagation();
-        });
-        if (canUpgrade) {
-          plusBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            onUpgrade(s.key);
-          });
-        }
-      }
-
-      this.statList.appendChild(pill);
+      view.plusBtn.style.display = statPoints > 0 ? '' : 'none';
+      view.plusBtn.style.background = fillBg;
+      view.plusBtn.style.opacity = canUpgrade ? '' : '0.35';
+      view.plusBtn.style.cursor = canUpgrade ? 'pointer' : 'default';
+      view.plusBtn.disabled = !canUpgrade;
     });
 
     this.updatePanelVisibilities();

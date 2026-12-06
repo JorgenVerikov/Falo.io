@@ -1725,7 +1725,6 @@ export class EvolutionTreeController {
     this.curNx += (this.targetNx - this.curNx) * lerp;
     this.curNy += (this.targetNy - this.curNy) * lerp;
 
-    const isDesktop = window.innerWidth > 820;
     const swayCfg = CONFIG.CAMERA?.menuSway || {};
 
     if (!this.reducedMotion) {
@@ -1734,16 +1733,21 @@ export class EvolutionTreeController {
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
 
+      const isCompact = window.innerWidth <= 820;
       if (this.headerLeft) {
-        this.headerLeft.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
+        this.headerLeft.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
       }
-
       if (this.headerRight) {
-        this.headerRight.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
+        this.headerRight.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+      }
+      if (this.previewInfo) {
+        this.previewInfo.style.transform = isCompact
+          ? ''
+          : `perspective(920px) translate3d(${(-effNx * 6).toFixed(2)}px, ${(-effNy * 4.5).toFixed(2)}px, 0) rotateY(${(-5 + effNx * 1.8).toFixed(2)}deg) rotateX(${(1 - effNy * 1.4).toFixed(2)}deg)`;
       }
 
       if (this.selectedKey) {
@@ -1752,19 +1756,6 @@ export class EvolutionTreeController {
           const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
           this.previewStage.style.transform =
             `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
-        }
-
-        if (this.previewInfo) {
-          if (isDesktop) {
-            const infoRy = -5.0 - effNx * 1.3;
-            const infoRx = 1.0 + effNy * 1.2;
-            const infoTx = -effNx * 3.5;
-            const infoTy = effNy * 2;
-            this.previewInfo.style.transform =
-              `perspective(920px) translate3d(${infoTx.toFixed(2)}px, ${infoTy.toFixed(2)}px, 0) rotateY(${infoRy.toFixed(2)}deg) rotateX(${infoRx.toFixed(2)}deg)`;
-          } else {
-            this.previewInfo.style.transform = '';
-          }
         }
 
         const bgTarget = this.previewBackdrop || this.previewPane;

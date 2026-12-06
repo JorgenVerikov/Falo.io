@@ -1,4 +1,6 @@
 import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { generateTankSvg } from './uiPreviews.js';
+import { enhanceCustomSelect } from './uiShop.js';
 
 export class CoopLobbyUI {
   constructor(uiMgr, coopClient) {
@@ -7,11 +9,26 @@ export class CoopLobbyUI {
     this.modal = document.getElementById('coop-lobby-modal');
     this.statusEl = document.getElementById('coop-lobby-status');
     this.connPill = document.getElementById('coop-conn-pill');
+    this.connLabel = document.getElementById('coop-conn-label');
     this.pilotNameEl = document.getElementById('coop-pilot-name');
     this.pilotSwatchEl = document.getElementById('coop-pilot-swatch');
 
+    this.body = document.getElementById('coop-lobby-body');
+    this.headerLeft = this.modal?.querySelector('.falo-shop-header-left') || null;
+    this.headerRight = this.modal?.querySelector('.falo-shop-header-right') || null;
+    this.catalogPane = document.getElementById('coop-catalog-pane');
+    this.unifiedPlane = document.getElementById('coop-unified-plane');
+
     this.browserView = document.getElementById('coop-browser-view');
     this.stagingView = document.getElementById('coop-staging-view');
+    this.createPane = document.getElementById('coop-create-pane');
+    this.stagingControlsPane = document.getElementById('coop-staging-controls-pane');
+
+    this.previewPane = document.getElementById('coop-preview-pane');
+    this.previewBackdrop = document.getElementById('coop-preview-backdrop');
+    this.slantedScrollbar = document.getElementById('coop-slanted-scrollbar');
+    this.slantedThumb = document.getElementById('coop-slanted-thumb');
+    this.dragScrollState = null;
 
     this.roomsListEl = document.getElementById('coop-rooms-list');
     this.joinCodeInput = document.getElementById('coop-join-code-input');
@@ -43,11 +60,109 @@ export class CoopLobbyUI {
     this.currentRoom = null;
     this.selfId = null;
 
+    this.isOpen = false;
+    this.rafId = null;
+    this.lastTime = performance.now();
+    this.swayTime = 0;
+    this.targetNx = 0;
+    this.targetNy = 0;
+    this.curNx = 0;
+    this.curNy = 0;
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+
+    this.customRoomCapSelect = enhanceCustomSelect(this.roomCapSelect);
+    this.customRoomVisSelect = enhanceCustomSelect(this.roomVisSelect);
+    this.customStagingVisSelect = enhanceCustomSelect(this.stagingVisSelect);
+
     this._bindEvents();
   }
 
   _bindEvents() {
     this.closeBtn?.addEventListener('click', () => this.close(true));
+
+    if (this.modal) {
+      this.modal.addEventListener('pointermove', (e) => {
+        if (!this.isOpen) return;
+        const rect = this.modal.getBoundingClientRect();
+        const w = rect.width || window.innerWidth || 1;
+        const h = rect.height || window.innerHeight || 1;
+        this.targetNx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / w - 0.5) * 2));
+        this.targetNy = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / h - 0.5) * 2));
+      }, { passive: true });
+
+      this.modal.addEventListener('mouseleave', () => {
+        this.targetNx = 0;
+        this.targetNy = 0;
+      });
+    }
+
+    if (this.catalogPane) {
+      this.catalogPane.addEventListener('scroll', () => {
+        this.syncScrollPivot();
+        this.syncSlantedScrollbar();
+      }, { passive: true });
+    }
+
+    if (this.slantedScrollbar) {
+      this.slantedScrollbar.addEventListener('pointerdown', (e) => {
+        if (!this.catalogPane) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const isThumb = e.target === this.slantedThumb;
+        const trackRect = this.slantedScrollbar.getBoundingClientRect();
+        const trackH = Math.max(1, trackRect.height);
+        const scrollH = this.catalogPane.scrollHeight;
+        const clientH = this.catalogPane.clientHeight;
+        const maxScroll = Math.max(0, scrollH - clientH);
+        const thumbH = Math.max(36, Math.round((clientH / Math.max(1, scrollH)) * trackH));
+        const usableTrack = Math.max(1, trackH - thumbH);
+
+        if (!isThumb) {
+          const clickY = e.clientY - trackRect.top - thumbH * 0.5;
+          const ratio = Math.max(0, Math.min(1, clickY / usableTrack));
+          this.catalogPane.scrollTop = ratio * maxScroll;
+          this.syncScrollPivot();
+          this.syncSlantedScrollbar();
+        }
+
+        this.dragScrollState = {
+          startY: e.clientY,
+          startScrollTop: this.catalogPane.scrollTop,
+          maxScroll,
+          usableTrack
+        };
+        this.slantedScrollbar.classList.add('is-dragging');
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!this.dragScrollState || !this.catalogPane) return;
+        const dy = e.clientY - this.dragScrollState.startY;
+        const scrollDelta = (dy / this.dragScrollState.usableTrack) * this.dragScrollState.maxScroll;
+        this.catalogPane.scrollTop = Math.max(
+          0,
+          Math.min(this.dragScrollState.maxScroll, this.dragScrollState.startScrollTop + scrollDelta)
+        );
+        this.syncScrollPivot();
+        this.syncSlantedScrollbar();
+      }, { passive: true });
+
+      const endDrag = () => {
+        if (!this.dragScrollState) return;
+        this.dragScrollState = null;
+        this.slantedScrollbar?.classList.remove('is-dragging');
+      };
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    }
+
+    window.addEventListener('resize', () => {
+      if (this.isOpen) {
+        this.syncSlantGeometry();
+        this.syncScrollPivot();
+        this.syncSlantedScrollbar();
+      }
+    });
 
     this.refreshRoomsBtn?.addEventListener('click', () => {
       this.clearStatus();
@@ -163,10 +278,148 @@ export class CoopLobbyUI {
     }
   }
 
+  update(dt) {
+    if (!this.isOpen) return;
+
+    this.swayTime += dt;
+
+    const lerp = 1 - Math.exp(-10 * dt);
+    this.curNx += (this.targetNx - this.curNx) * lerp;
+    this.curNy += (this.targetNy - this.curNy) * lerp;
+
+    const swayCfg = CONFIG.CAMERA?.menuSway || {};
+
+    if (!this.reducedMotion) {
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
+      const effNx = this.curNx + swayNx;
+      const effNy = this.curNy + swayNy;
+      const isCompact = window.innerWidth <= 820;
+
+      if (this.headerLeft) {
+        this.headerLeft.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+      }
+      if (this.headerRight) {
+        this.headerRight.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+      }
+      if (this.unifiedPlane) {
+        if (isCompact) {
+          this.unifiedPlane.style.transformOrigin = '';
+          this.unifiedPlane.style.transform = '';
+        } else {
+          this.unifiedPlane.style.transform =
+            `perspective(960px) translate3d(${(-effNx * 5).toFixed(2)}px, ${(-effNy * 4).toFixed(2)}px, 0) rotateY(${(6 + effNx * 1.8).toFixed(2)}deg) rotateX(${(-effNy * 1.4).toFixed(2)}deg)`;
+        }
+      }
+      const infoTransform = isCompact
+        ? ''
+        : `perspective(920px) translate3d(${(-effNx * 6).toFixed(2)}px, ${(-effNy * 4.5).toFixed(2)}px, 0) rotateY(${(-5 + effNx * 1.8).toFixed(2)}deg) rotateX(${(1 - effNy * 1.4).toFixed(2)}deg)`;
+      if (this.createPane) this.createPane.style.transform = infoTransform;
+      if (this.stagingControlsPane) this.stagingControlsPane.style.transform = infoTransform;
+
+      const bgTarget = this.previewBackdrop || this.previewPane;
+      if (bgTarget) {
+        const bgX = -effNx * 16;
+        const bgY = -effNy * 14;
+        bgTarget.style.backgroundPosition = `${bgX.toFixed(1)}px ${bgY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px`;
+      }
+    }
+  }
+
+  startLoop() {
+    if (this.rafId) return;
+    this.lastTime = performance.now();
+    const tick = (now) => {
+      if (!this.isOpen) {
+        this.rafId = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      this.update(dt);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stopLoop() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.headerLeft) this.headerLeft.style.transform = '';
+    if (this.headerRight) this.headerRight.style.transform = '';
+    if (this.unifiedPlane) {
+      this.unifiedPlane.style.transform = '';
+      this.unifiedPlane.style.transformOrigin = '';
+    }
+    if (this.createPane) this.createPane.style.transform = '';
+    if (this.stagingControlsPane) this.stagingControlsPane.style.transform = '';
+  }
+
+  syncSlantGeometry() {
+    if (!this.body) return;
+    const bodyH = Math.max(200, this.body.clientHeight || window.innerHeight || 720);
+    const slantDeg = 3.5;
+    const slantPx = +(bodyH * Math.tan((slantDeg * Math.PI) / 180)).toFixed(2);
+    this.body.style.setProperty('--shop-slant', `${slantPx}px`);
+    this.body.style.setProperty('--shop-slant-deg', `${slantDeg}deg`);
+  }
+
+  syncScrollPivot() {
+    if (!this.catalogPane || !this.unifiedPlane) return;
+    if (window.innerWidth <= 820) {
+      this.unifiedPlane.style.transformOrigin = '';
+      return;
+    }
+    const centerY = Math.round(this.catalogPane.scrollTop + (this.catalogPane.clientHeight || 400) * 0.5);
+    this.unifiedPlane.style.transformOrigin = `50% ${centerY}px`;
+  }
+
+  syncSlantedScrollbar() {
+    if (!this.catalogPane || !this.slantedScrollbar || !this.slantedThumb) return;
+    const scrollH = this.catalogPane.scrollHeight;
+    const clientH = this.catalogPane.clientHeight;
+    if (scrollH <= clientH + 2 || window.innerWidth <= 820) {
+      this.slantedScrollbar.classList.add('is-hidden');
+      return;
+    }
+
+    this.slantedScrollbar.classList.remove('is-hidden');
+    const trackH = Math.max(1, this.slantedScrollbar.clientHeight || clientH);
+    const thumbH = Math.max(36, Math.round((clientH / scrollH) * trackH));
+    const maxScroll = Math.max(1, scrollH - clientH);
+    const usableTrack = Math.max(0, trackH - thumbH);
+    const thumbTop = Math.round((this.catalogPane.scrollTop / maxScroll) * usableTrack);
+
+    this.slantedThumb.style.height = `${thumbH}px`;
+    this.slantedThumb.style.transform = `translateY(${thumbTop}px)`;
+  }
+
   open() {
     this.refreshPilotHeader();
     this.clearStatus();
+    this.targetNx = 0;
+    this.targetNy = 0;
+    this.lastTime = performance.now();
+    this.isOpen = true;
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
     this.ui.openModal(this.modal);
+    this.syncSlantGeometry();
+    this.syncScrollPivot();
+    this.syncSlantedScrollbar();
+    requestAnimationFrame(() => {
+      if (!this.isOpen) return;
+      this.syncSlantGeometry();
+      this.syncScrollPivot();
+      this.syncSlantedScrollbar();
+    });
+    this.startLoop();
+
     this.client?.connect().then(() => {
       this.setConnectionState('online');
       this.client?.requestRooms();
@@ -185,21 +438,27 @@ export class CoopLobbyUI {
       this.client?.leaveRoom();
       this.currentRoom = null;
     }
+    this.customRoomCapSelect?._setOpen?.(false);
+    this.customRoomVisSelect?._setOpen?.(false);
+    this.customStagingVisSelect?._setOpen?.(false);
+    this.isOpen = false;
+    this.stopLoop();
     this.ui.closeModal(this.modal);
   }
 
   setConnectionState(state) {
     if (!this.connPill) return;
     this.connPill.classList.remove('is-online', 'is-offline', 'is-connecting');
+    const targetTextEl = this.connLabel || this.connPill;
     if (state === 'online') {
       this.connPill.classList.add('is-online');
-      this.connPill.textContent = 'ONLINE';
+      targetTextEl.textContent = 'ONLINE';
     } else if (state === 'offline') {
       this.connPill.classList.add('is-offline');
-      this.connPill.textContent = 'DISCONNECTED';
+      targetTextEl.textContent = 'DISCONNECTED';
     } else {
       this.connPill.classList.add('is-connecting');
-      this.connPill.textContent = 'CONNECTING';
+      targetTextEl.textContent = 'CONNECTING';
     }
   }
 
@@ -239,13 +498,21 @@ export class CoopLobbyUI {
 
   renderView() {
     const inStaging = Boolean(this.currentRoom);
+    this.customRoomCapSelect?._setOpen?.(false);
+    this.customRoomVisSelect?._setOpen?.(false);
+    this.customStagingVisSelect?._setOpen?.(false);
     if (this.browserView) this.browserView.classList.toggle('hidden', inStaging);
     if (this.stagingView) this.stagingView.classList.toggle('hidden', !inStaging);
+    if (this.createPane) this.createPane.classList.toggle('hidden', inStaging);
+    if (this.stagingControlsPane) this.stagingControlsPane.classList.toggle('hidden', !inStaging);
+
     if (inStaging) {
       this.renderStagingRoom();
     } else {
       this.renderRoomsList();
     }
+    this.syncScrollPivot();
+    this.syncSlantedScrollbar();
   }
 
   renderRoomsList() {
@@ -257,13 +524,21 @@ export class CoopLobbyUI {
       empty.className = 'coop-empty-state';
       empty.textContent = 'No public rooms open yet. Create a room or enter a private code.';
       this.roomsListEl.appendChild(empty);
+      this.syncScrollPivot();
+      this.syncSlantedScrollbar();
       return;
     }
 
     for (let i = 0; i < this.rooms.length; i++) {
       const r = this.rooms[i];
       const card = document.createElement('div');
-      card.className = 'coop-room-card';
+      card.className = 'falo-card falo-shop-tilt-card coop-room-card';
+
+      const visual = document.createElement('div');
+      visual.className = 'coop-room-visual';
+      const fillColor = r.hostFillColor || '#00b2e1';
+      const strokeColor = r.hostStrokeColor || computeStrokeColor(fillColor);
+      visual.innerHTML = generateTankSvg('basic', fillColor, strokeColor, 52);
 
       const main = document.createElement('div');
       main.className = 'coop-room-main';
@@ -276,19 +551,14 @@ export class CoopLobbyUI {
       nameEl.textContent = r.name || 'Squad Room';
       titleRow.appendChild(nameEl);
 
-      const statusBadge = document.createElement('span');
-      statusBadge.className = `coop-badge ${r.state === 'playing' ? 'is-playing' : 'is-waiting'}`;
-      statusBadge.textContent = r.status || (r.state === 'playing' ? `Wave ${r.wave || 1}` : 'Waiting');
-      titleRow.appendChild(statusBadge);
-
-      const aiBadge = document.createElement('span');
-      aiBadge.className = `coop-badge ${r.allowAI ? 'is-ai-on' : ''}`;
-      aiBadge.textContent = r.allowAI ? 'AI ON' : 'AI OFF';
-      titleRow.appendChild(aiBadge);
+      const stateText = document.createElement('span');
+      stateText.className = `coop-room-state-text ${r.state === 'playing' ? 'is-playing' : ''}`;
+      stateText.textContent = r.status || (r.state === 'playing' ? `Wave ${r.wave || 1}` : 'Waiting');
+      titleRow.appendChild(stateText);
 
       const meta = document.createElement('div');
       meta.className = 'coop-room-meta';
-      meta.textContent = `Host: ${r.hostName || 'Host'} · Code: ${r.code}`;
+      meta.textContent = `Host: ${r.hostName || 'Host'} · Code: ${r.code} · ${r.allowAI ? 'AI On' : 'AI Off'}`;
 
       main.appendChild(titleRow);
       main.appendChild(meta);
@@ -303,7 +573,7 @@ export class CoopLobbyUI {
 
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
-      joinBtn.className = 'modal-btn primary coop-small-btn';
+      joinBtn.className = 'falo-card-action-btn coop-room-join-btn';
       const isFull = r.playerCount >= r.maxPlayers;
       joinBtn.textContent = isFull ? 'FULL' : (r.state === 'playing' ? 'SPECTATE / JOIN' : 'JOIN');
       joinBtn.disabled = isFull;
@@ -313,10 +583,13 @@ export class CoopLobbyUI {
       });
       actions.appendChild(joinBtn);
 
+      card.appendChild(visual);
       card.appendChild(main);
       card.appendChild(actions);
       this.roomsListEl.appendChild(card);
     }
+    this.syncScrollPivot();
+    this.syncSlantedScrollbar();
   }
 
   renderStagingRoom() {
@@ -335,10 +608,16 @@ export class CoopLobbyUI {
     if (this.stagingCountEl) this.stagingCountEl.textContent = `${members.length} / ${room.maxPlayers} PLAYERS`;
 
     if (this.stagingAiToggle) this.stagingAiToggle.checked = Boolean(room.allowAI);
-    if (this.stagingVisSelect) this.stagingVisSelect.value = room.visibility === 'private' ? 'private' : 'public';
+    if (this.stagingVisSelect) {
+      this.stagingVisSelect.value = room.visibility === 'private' ? 'private' : 'public';
+      this.stagingVisSelect.disabled = !isHost;
+    }
+    if (this.customStagingVisSelect && this.stagingVisSelect) {
+      this.customStagingVisSelect.value = this.stagingVisSelect.value;
+      this.customStagingVisSelect.disabled = !isHost;
+    }
     if (this.hostSettingsBox) this.hostSettingsBox.classList.toggle('is-disabled', !isHost);
     if (this.stagingAiToggle) this.stagingAiToggle.disabled = !isHost;
-    if (this.stagingVisSelect) this.stagingVisSelect.disabled = !isHost;
 
     if (this.stagingRoleNoteEl) {
       this.stagingRoleNoteEl.textContent = isHost
@@ -366,37 +645,43 @@ export class CoopLobbyUI {
       for (let i = 0; i < members.length; i++) {
         const m = members[i];
         const row = document.createElement('div');
-        row.className = 'coop-member-row';
+        row.className = `falo-card falo-shop-tilt-card coop-member-row${m.id === this.selfId ? ' is-equipped' : ''}`;
 
         const left = document.createElement('div');
         left.className = 'coop-member-left';
 
-        const swatch = document.createElement('span');
-        swatch.className = 'coop-member-swatch';
-        swatch.style.backgroundColor = m.fillColor || '#00b2e1';
-        swatch.style.borderColor = m.strokeColor || '#0083a8';
-        left.appendChild(swatch);
+        const visual = document.createElement('div');
+        visual.className = 'coop-member-visual';
+        const fill = m.fillColor || '#00b2e1';
+        const stroke = m.strokeColor || computeStrokeColor(fill);
+        visual.innerHTML = generateTankSvg('basic', fill, stroke, 52);
+        left.appendChild(visual);
+
+        const info = document.createElement('div');
+        info.className = 'coop-member-info';
 
         const nameEl = document.createElement('span');
         nameEl.className = 'coop-member-name';
         nameEl.textContent = m.id === this.selfId ? `${m.name} (You)` : m.name;
-        left.appendChild(nameEl);
+        info.appendChild(nameEl);
 
-        const badges = document.createElement('div');
-        badges.className = 'coop-member-badges';
-        if (m.isHost) {
-          const hostBadge = document.createElement('span');
-          hostBadge.className = 'coop-badge is-host';
-          hostBadge.textContent = 'HOST';
-          badges.appendChild(hostBadge);
-        }
-        const readyBadge = document.createElement('span');
-        readyBadge.className = `coop-badge ${m.isHost || m.ready ? 'is-ready' : ''}`;
-        readyBadge.textContent = m.isHost ? 'LEADER' : (m.ready ? 'READY' : 'STANDBY');
-        badges.appendChild(readyBadge);
+        const subEl = document.createElement('span');
+        subEl.className = 'coop-member-sub';
+        subEl.textContent = m.isHost ? 'Squad Host · Leader' : 'Squad Member';
+        info.appendChild(subEl);
+
+        left.appendChild(info);
+
+        const statusWrap = document.createElement('div');
+        statusWrap.className = 'coop-member-status';
+
+        const statusLabel = document.createElement('span');
+        statusLabel.className = `coop-member-state-label ${m.isHost ? 'is-host' : (m.ready ? 'is-ready' : '')}`;
+        statusLabel.textContent = m.isHost ? 'HOST' : (m.ready ? 'READY' : 'STANDBY');
+        statusWrap.appendChild(statusLabel);
 
         row.appendChild(left);
-        row.appendChild(badges);
+        row.appendChild(statusWrap);
         this.stagingMembersEl.appendChild(row);
       }
     }

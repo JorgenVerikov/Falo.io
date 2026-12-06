@@ -118,8 +118,10 @@ export function createCustomSelect({
     });
   };
 
+  let isDisabled = false;
+
   const setOpen = (nextOpen, { restoreFocus = false } = {}) => {
-    const isOpen = Boolean(nextOpen);
+    const isOpen = Boolean(nextOpen) && !isDisabled;
     if (isOpen) {
       if (activeCustomSelect && activeCustomSelect !== root) {
         closeActiveCustomSelect();
@@ -130,11 +132,11 @@ export function createCustomSelect({
 
       // Decide drop direction & horizontal alignment based on available container/viewport space
       const triggerRect = trigger.getBoundingClientRect();
-      const scrollPane = root.closest('.falo-shop-scroll-area');
+      const scrollPane = root.closest('.falo-shop-scroll-area, .falo-shop-preview-pane, .falo-coop-window');
       const paneRect = scrollPane ? scrollPane.getBoundingClientRect() : null;
       const bottomLimit = paneRect ? Math.min(window.innerHeight, paneRect.bottom) : window.innerHeight;
       const topLimit = paneRect ? Math.max(0, paneRect.top) : 0;
-      const estMenuH = Math.min(260, normalizedOptions.length * 36 + 16);
+      const estMenuH = Math.min(240, normalizedOptions.length * 34 + 16);
       const spaceBelow = bottomLimit - triggerRect.bottom;
       const spaceAbove = triggerRect.top - topLimit;
       root.classList.toggle('is-dropup', spaceBelow < estMenuH && spaceAbove > spaceBelow);
@@ -153,6 +155,14 @@ export function createCustomSelect({
     if (parentSection) {
       parentSection.classList.toggle('has-open-dropdown', isOpen);
     }
+    const parentScroll = root.closest('.coop-preview-scroll');
+    if (parentScroll) {
+      parentScroll.classList.toggle('has-open-dropdown', isOpen);
+    }
+    const parentFormGroup = root.closest('.coop-form-group');
+    if (parentFormGroup) {
+      parentFormGroup.classList.toggle('has-open-dropdown', isOpen);
+    }
 
     if (!isOpen && restoreFocus) {
       trigger.focus();
@@ -162,6 +172,7 @@ export function createCustomSelect({
   root._setOpen = setOpen;
 
   const selectValue = (nextVal, { emit = true } = {}) => {
+    if (isDisabled) return;
     const strVal = String(nextVal);
     if (!normalizedOptions.some(o => o.value === strVal)) return;
     const changed = currentValue !== strVal;
@@ -198,11 +209,13 @@ export function createCustomSelect({
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (isDisabled) return;
     const willOpen = !root.classList.contains('is-open');
     setOpen(willOpen);
   });
 
   trigger.addEventListener('keydown', (e) => {
+    if (isDisabled) return;
     const isOpen = root.classList.contains('is-open');
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -238,6 +251,20 @@ export function createCustomSelect({
         currentValue = strVal;
         focusedIdx = Math.max(0, normalizedOptions.findIndex(o => o.value === currentValue));
         syncSelectionUI();
+      }
+    }
+  });
+
+  Object.defineProperty(root, 'disabled', {
+    get() {
+      return isDisabled;
+    },
+    set(v) {
+      isDisabled = Boolean(v);
+      trigger.disabled = isDisabled;
+      root.classList.toggle('is-disabled', isDisabled);
+      if (isDisabled) {
+        setOpen(false);
       }
     }
   });
@@ -828,32 +855,27 @@ export class ShopPreviewController {
       const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
-      const isDesktop = window.innerWidth > 820;
-
-      if (this.headerLeft) {
-        this.headerLeft.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
-      }
-
-      if (this.headerRight) {
-        this.headerRight.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
-      }
-
+      const isCompact = window.innerWidth <= 820;
       const plane = this.unifiedPlane || document.getElementById('shop-unified-plane');
+      if (this.headerLeft) {
+        this.headerLeft.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+      }
+      if (this.headerRight) {
+        this.headerRight.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+      }
       if (plane) {
-        if (isDesktop) {
-          const ctx = effNx * 6;
-          const cty = effNy * 4;
-          const cry = 6.0 - effNx * 2.2;
-          const crx = effNy * 1.6;
-          plane.style.transform =
-            `perspective(960px) translate3d(${ctx.toFixed(2)}px, ${cty.toFixed(2)}px, 0) rotateY(${cry.toFixed(2)}deg) rotateX(${crx.toFixed(2)}deg)`;
-        } else {
-          plane.style.transform = '';
-        }
+        plane.style.transform = isCompact
+          ? ''
+          : `perspective(960px) translate3d(${(-effNx * 5).toFixed(2)}px, ${(-effNy * 4).toFixed(2)}px, 0) rotateY(${(6 + effNx * 1.8).toFixed(2)}deg) rotateX(${(-effNy * 1.4).toFixed(2)}deg)`;
+      }
+      if (this.previewInfo) {
+        this.previewInfo.style.transform = isCompact
+          ? ''
+          : `perspective(920px) translate3d(${(-effNx * 6).toFixed(2)}px, ${(-effNy * 4.5).toFixed(2)}px, 0) rotateY(${(-5 + effNx * 1.8).toFixed(2)}deg) rotateX(${(1 - effNy * 1.4).toFixed(2)}deg)`;
       }
 
       if (this.previewStage) {
@@ -861,19 +883,6 @@ export class ShopPreviewController {
         const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
         this.previewStage.style.transform =
           `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
-      }
-
-      if (this.previewInfo) {
-        if (isDesktop) {
-          const infoRy = -5.0 - effNx * 1.3;
-          const infoRx = 1.0 + effNy * 1.2;
-          const infoTx = -effNx * 3.5;
-          const infoTy = effNy * 2;
-          this.previewInfo.style.transform =
-            `perspective(920px) translate3d(${infoTx.toFixed(2)}px, ${infoTy.toFixed(2)}px, 0) rotateY(${infoRy.toFixed(2)}deg) rotateX(${infoRx.toFixed(2)}deg)`;
-        } else {
-          this.previewInfo.style.transform = '';
-        }
       }
 
       const bgTarget = this.previewBackdrop || this.previewPane;

@@ -338,33 +338,34 @@ export class MainMenuController {
       const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
-      const isDesktop = window.innerWidth > 820;
       const isPortraitNarrow = window.innerWidth <= 820 && window.innerHeight > 460;
-      const isCompactLandscape = window.innerHeight <= 460;
 
       if (this.rightPanel) {
         if (isPortraitNarrow) {
-          const panelRy = -effNx * 2.5;
-          const panelRx = 8 + effNy * 2.5;
-          const panelRz = -effNx * 0.6;
-          const panelTx = -effNx * 14;
-          const panelTy = -effNy * 9;
-          const panelTz = effNy * 12;
-          this.rightPanel.style.transform =
-            `perspective(880px) translate3d(${panelTx.toFixed(2)}px, ${panelTy.toFixed(2)}px, ${panelTz.toFixed(2)}px) rotateY(${panelRy.toFixed(2)}deg) rotateX(${panelRx.toFixed(2)}deg) rotateZ(${panelRz.toFixed(2)}deg)`;
+          if (this.rightPanel.style.transform) this.rightPanel.style.transform = '';
         } else {
-          const baseRy = isCompactLandscape ? -9.5 : -11.0;
-          const rightProximity = Math.max(0, Math.min(1, (effNx + 0.15) / 1.15));
-          const easedProximity = rightProximity * rightProximity * (3 - 2 * rightProximity);
-          const panelRy = baseRy - effNx * 2.6;
-          const panelRx = 0.6 + effNy * 3.4;
-          const panelRz = -0.5 - effNx * 1.15 + effNy * 0.45;
-          const panelTx = -effNx * 28;
-          const panelTy = -effNy * 17;
-          const panelTz = effNx * 22 + easedProximity * 18;
+          const rpTx = -effNx * 7;
+          const rpTy = -effNy * 5;
+          const rpRy = -11 + effNx * 2.2;
+          const rpRx = 0.6 - effNy * 1.8;
+          const rpRz = -0.5 + effNx * 0.35;
           this.rightPanel.style.transform =
-            `perspective(900px) translate3d(${panelTx.toFixed(2)}px, ${panelTy.toFixed(2)}px, ${panelTz.toFixed(2)}px) rotateY(${panelRy.toFixed(2)}deg) rotateX(${panelRx.toFixed(2)}deg) rotateZ(${panelRz.toFixed(2)}deg)`;
+            `perspective(900px) translate3d(${rpTx.toFixed(2)}px, ${rpTy.toFixed(2)}px, 0) rotateY(${rpRy.toFixed(2)}deg) rotateX(${rpRx.toFixed(2)}deg) rotateZ(${rpRz.toFixed(2)}deg)`;
         }
+      }
+
+      if (this.authContainer) {
+        this.authContainer.style.setProperty('--auth-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.authContainer.style.setProperty('--auth-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.authContainer.style.setProperty('--auth-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.authContainer.style.setProperty('--auth-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.fullscreenBtn) {
+        this.fullscreenBtn.style.setProperty('--fs-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.fullscreenBtn.style.setProperty('--fs-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.fullscreenBtn.style.setProperty('--fs-rx', `${(-5 - effNy * 1.5).toFixed(2)}deg`);
+        this.fullscreenBtn.style.setProperty('--fs-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
       if (this.tankWrap) {
@@ -376,48 +377,6 @@ export class MainMenuController {
         const tankRz = -effNx * 0.7;
         this.tankWrap.style.transform =
           `perspective(900px) translate3d(${tankTx.toFixed(2)}px, ${tankTy.toFixed(2)}px, ${tankTz.toFixed(2)}px) rotateY(${tankRy.toFixed(2)}deg) rotateX(${tankRx.toFixed(2)}deg) rotateZ(${tankRz.toFixed(2)}deg)`;
-      }
-
-      if (this.authContainer) {
-        if (isDesktop) {
-          const authTx = -effNx * 12;
-          const authTy = -effNy * 8;
-          const authTz = -effNx * 12;
-          const authRy = 12.5 - effNx * 2.6;
-          const authRx = 5 + effNy * 2.6;
-          this.authContainer.style.setProperty('--auth-tx', `${authTx.toFixed(2)}px`);
-          this.authContainer.style.setProperty('--auth-ty', `${authTy.toFixed(2)}px`);
-          this.authContainer.style.setProperty('--auth-tz', `${authTz.toFixed(2)}px`);
-          this.authContainer.style.setProperty('--auth-rx', `${authRx.toFixed(2)}deg`);
-          this.authContainer.style.setProperty('--auth-ry', `${authRy.toFixed(2)}deg`);
-        } else {
-          this.authContainer.style.setProperty('--auth-tx', '0px');
-          this.authContainer.style.setProperty('--auth-ty', '0px');
-          this.authContainer.style.setProperty('--auth-tz', '0px');
-          this.authContainer.style.setProperty('--auth-rx', '0deg');
-          this.authContainer.style.setProperty('--auth-ry', '0deg');
-        }
-      }
-
-      if (this.fullscreenBtn) {
-        if (isDesktop) {
-          const fsTx = -effNx * 11;
-          const fsTy = -effNy * 8;
-          const fsTz = -effNx * 12;
-          const fsRy = 12.5 - effNx * 2.6;
-          const fsRx = -5 + effNy * 2.6;
-          this.fullscreenBtn.style.setProperty('--fs-tx', `${fsTx.toFixed(2)}px`);
-          this.fullscreenBtn.style.setProperty('--fs-ty', `${fsTy.toFixed(2)}px`);
-          this.fullscreenBtn.style.setProperty('--fs-tz', `${fsTz.toFixed(2)}px`);
-          this.fullscreenBtn.style.setProperty('--fs-rx', `${fsRx.toFixed(2)}deg`);
-          this.fullscreenBtn.style.setProperty('--fs-ry', `${fsRy.toFixed(2)}deg`);
-        } else {
-          this.fullscreenBtn.style.setProperty('--fs-tx', '0px');
-          this.fullscreenBtn.style.setProperty('--fs-ty', '0px');
-          this.fullscreenBtn.style.setProperty('--fs-tz', '0px');
-          this.fullscreenBtn.style.setProperty('--fs-rx', '0deg');
-          this.fullscreenBtn.style.setProperty('--fs-ry', '0deg');
-        }
       }
 
       if (this.overlay) {
