@@ -229,6 +229,13 @@ export class CoopClient {
   }
 
   getWsUrl() {
+    if (window.COOP_WS_URL) {
+      return window.COOP_WS_URL;
+    }
+    const saved = localStorage.getItem('falo_coop_ws_url');
+    if (saved) {
+      return saved;
+    }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
   }
