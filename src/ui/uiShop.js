@@ -297,6 +297,7 @@ export class ShopPreviewController {
     this.previewCanvas = document.getElementById('shop-preview-canvas');
     this.previewEmblem = document.getElementById('shop-preview-emblem');
     this.previewInfo = document.getElementById('shop-preview-info');
+    this.previewScroll = document.getElementById('shop-preview-scroll');
     this.previewName = document.getElementById('shop-preview-name');
     this.previewMeta = document.getElementById('shop-preview-meta');
     this.previewDesc = document.getElementById('shop-preview-desc');
@@ -553,6 +554,9 @@ export class ShopPreviewController {
     const nextSelKey = item.selectionKey || item.key;
     const isNewKey = !this.currentItem || prevSelKey !== nextSelKey || this.currentItem.kind !== item.kind;
     this.currentItem = item;
+    if (isNewKey && this.previewScroll) {
+      this.previewScroll.scrollTop = 0;
+    }
 
     if (this.previewName) this.previewName.textContent = item.name || '';
     if (this.previewMeta) this.previewMeta.textContent = item.metaText || '';
@@ -1226,39 +1230,39 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
-    { key: 'twinflank', name: 'Twin Flank', cost: CONFIG.CHASSIS.twinflank?.shopCost ?? 1000, reqLvl: 30, desc: 'Dual front and rear cannons providing balanced coverage with nullified recoil.' },
+    { key: 'twinflank', name: 'Twin Flank', cost: CONFIG.CHASSIS.twinflank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.twinflank?.desc || 'Dual front and rear cannons providing balanced coverage with nullified recoil.' },
     { key: 'marksman', name: 'Marksman', cost: CONFIG.CHASSIS.marksman?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.marksman?.reqLevel ?? 30, desc: CONFIG.CHASSIS.marksman?.desc || 'Toothed Sniper cannon trading most of its bullet damage for massive penetration to punch straight through dense bullet walls.' },
     { key: 'rifle', name: 'Rifle', cost: CONFIG.CHASSIS.rifle?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.rifle?.reqLevel ?? 30, desc: CONFIG.CHASSIS.rifle?.desc || 'Narrowed Sniper cannon on a wider base firing smaller, faster, high-penetration rounds at a Basic-like rate with Sniper vision.' },
-    { key: 'assassin', name: 'Assassin', cost: CONFIG.CHASSIS.assassin?.shopCost ?? 1000, reqLvl: 30, desc: 'Extended long-barrel sniper with wider field of view and higher velocity at reduced reload.' },
+    { key: 'assassin', name: 'Assassin', cost: CONFIG.CHASSIS.assassin?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.assassin?.desc || 'Extended long-barrel sniper with wider field of view and higher velocity at reduced reload.' },
     { key: 'cruiser', name: 'Cruiser', cost: CONFIG.CHASSIS.cruiser?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.cruiser?.reqLevel ?? 30, desc: CONFIG.CHASSIS.cruiser?.desc || 'Dual forward inverted spawners firing fast, short-lived Swarm Drones on command (lifespan scales with Drone Health) that surge forward along their last directed heading when passive.' },
     { key: 'underseer', name: 'Underseer', cost: CONFIG.CHASSIS.underseer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.underseer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.underseer?.desc || 'Square chassis with two side spawners that deploys up to 4 starter Square Drones and converts neutral Squares into controllable drones.' },
     { key: 'spawner', name: 'Spawner', cost: CONFIG.CHASSIS.spawner?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.spawner?.reqLevel ?? 30, desc: CONFIG.CHASSIS.spawner?.desc || 'Director evolution replacing its Drone Spawner with a grooved Minion Spawner that deploys up to 4 Basic-like Minions at roughly half the Director spawn rate.' },
-    { key: 'overseer', name: 'Overseer', cost: CONFIG.CHASSIS.overseer?.shopCost ?? 1000, reqLvl: 30, desc: 'Dual side spawners deploy up to 8 controllable drones that attack or repel on command.' },
+    { key: 'overseer', name: 'Overseer', cost: CONFIG.CHASSIS.overseer?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.overseer?.desc || 'Dual side spawners deploy up to 8 controllable drones that attack or repel on command.' },
     { key: 'trapguard', name: 'Trap Guard', cost: CONFIG.CHASSIS.trapguard?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.trapguard?.reqLevel ?? 30, desc: CONFIG.CHASSIS.trapguard?.desc || 'Replaces Flank Guard rear cannons with a rear Trap launcher while keeping a front Basic cannon; both weapons fire at standard Basic and Trapper paces.' },
     { key: 'tritrapper', name: 'Tri-Trapper', cost: CONFIG.CHASSIS.tritrapper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.tritrapper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.tritrapper?.desc || 'Three 120-degree trap launchers with faster reload and nullified recoil, trading trap lifespan and damage for dense defensive walls.' },
-    { key: 'hunter', name: 'Hunter', cost: CONFIG.CHASSIS.hunter?.shopCost ?? 1000, reqLvl: 30, desc: 'Stacked dual-barrel sniper firing a small then large bullet in rapid burst.' },
-    { key: 'destroyer', name: 'Destroyer', cost: CONFIG.CHASSIS.destroyer?.shopCost ?? 1000, reqLvl: 30, desc: 'Massive heavy cannon firing giant high-damage, high-recoil shells; 2-ammo Ready-Rack.' },
+    { key: 'hunter', name: 'Hunter', cost: CONFIG.CHASSIS.hunter?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hunter?.desc || 'Stacked dual-barrel sniper firing a small then large bullet in rapid burst.' },
+    { key: 'destroyer', name: 'Destroyer', cost: CONFIG.CHASSIS.destroyer?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.destroyer?.desc || 'Massive heavy cannon firing giant high-damage, high-recoil shells; 2-ammo Ready-Rack.' },
     { key: 'launcher', name: 'Launcher', cost: CONFIG.CHASSIS.launcher?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.launcher?.reqLevel ?? 30, desc: CONFIG.CHASSIS.launcher?.desc || 'Pounder evolution firing propelled Missiles armed with a single rear cannon whose recoil accelerates the missile forward along its path.' },
     { key: 'builder', name: 'Builder', cost: CONFIG.CHASSIS.builder?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.builder?.reqLevel ?? 30, desc: CONFIG.CHASSIS.builder?.desc || 'Pounder and Trapper evolution firing resilient concave octagonal Set Traps (Blocks) that anchor to the fired cursor position; tightly bundled blocks cling briefly before expelling outward.' },
-    { key: 'gunner', name: 'Gunner', cost: CONFIG.CHASSIS.gunner?.shopCost ?? 1000, reqLvl: 30, desc: 'Four frontal miniguns rapidly firing streams of small, fast bullets with low recoil.' },
+    { key: 'gunner', name: 'Gunner', cost: CONFIG.CHASSIS.gunner?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.gunner?.desc || 'Four frontal miniguns rapidly firing streams of small, fast bullets with low recoil.' },
     { key: 'minigun', name: 'Minigun', cost: CONFIG.CHASSIS.minigun?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.minigun?.reqLevel ?? 30, desc: CONFIG.CHASSIS.minigun?.desc || 'Three equal-width stacked cannons firing in front-to-back sequence with Machine Gun fire-rate, high accuracy, and Sniper vision.' },
     { key: 'sprayer', name: 'Sprayer', cost: CONFIG.CHASSIS.sprayer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.sprayer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.sprayer?.desc || 'Machine Gun evolution adding an accurate center cylindrical cannon that fires light Gunner rounds on every second main blast.' },
     { key: 'artillery', name: 'Artillery', cost: CONFIG.CHASSIS.artillery?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.artillery?.reqLevel ?? 30, desc: CONFIG.CHASSIS.artillery?.desc || 'Shorter Pounder main cannon flanked by two angled rapid-fire side cannons that alternate shots at roughly twice the main barrel fire rate.' },
-    { key: 'shotgun', name: 'Shotgun', cost: CONFIG.CHASSIS.shotgun?.shopCost ?? 1000, reqLvl: 30, desc: 'Overlapping flared barrels firing a 12-pellet spread blast with strong recoil.' },
+    { key: 'shotgun', name: 'Shotgun', cost: CONFIG.CHASSIS.shotgun?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.shotgun?.desc || 'Overlapping flared barrels firing a 12-pellet spread blast with strong recoil.' },
     { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil; right-click (Alt-Fire) flips the wave.' },
-    { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 1000, reqLvl: 30, desc: 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },
-    { key: 'auto3', name: 'Auto 3', cost: CONFIG.CHASSIS.auto3?.shopCost ?? 1000, reqLvl: 30, desc: 'Three side-mounted automatic turrets that track nearby targets and steer manually on command.' },
+    { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.triangle?.desc || 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },
+    { key: 'auto3', name: 'Auto 3', cost: CONFIG.CHASSIS.auto3?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.auto3?.desc || 'Three side-mounted automatic turrets that track nearby targets and steer manually on command.' },
     { key: 'healer', name: 'Healer', cost: CONFIG.CHASSIS.healer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.healer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.healer?.desc || 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil.' },
-    { key: 'smasher', name: 'Smasher', cost: CONFIG.CHASSIS.smasher?.shopCost ?? 1000, reqLvl: 30, desc: 'Heavy ramming chassis with spinning hexagonal armor.' },
+    { key: 'smasher', name: 'Smasher', cost: CONFIG.CHASSIS.smasher?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.smasher?.desc || 'Heavy ramming chassis with spinning hexagonal armor.' },
     { key: 'director', name: 'Director', cost: CONFIG.CHASSIS.director?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.director?.desc || 'Single shorter front spawner deploying up to 6 controllable drones with higher durability, slower reload, reduced movement speed, and slightly wider vision.' },
     { key: 'trapper', name: 'Trapper', cost: CONFIG.CHASSIS.trapper?.shopCost ?? 500, reqLvl: CONFIG.CHASSIS.trapper?.reqLevel ?? 15, desc: CONFIG.CHASSIS.trapper?.desc || 'Launches high-penetration traps that stop in place to form a protective wall; 5-ammo Ready-Rack.' },
-    { key: 'sniper', name: 'Sniper', cost: CONFIG.CHASSIS.sniper?.shopCost ?? 500, reqLvl: 15, desc: 'High-velocity long barrel cannon with wide vision.' },
-    { key: 'machinegun', name: 'Machine Gun', cost: CONFIG.CHASSIS.machinegun?.shopCost ?? 500, reqLvl: 15, desc: 'Rapid spread-cone spray cannon with high fire-rate.' },
+    { key: 'sniper', name: 'Sniper', cost: CONFIG.CHASSIS.sniper?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.sniper?.desc || 'High-velocity long barrel cannon with wide vision.' },
+    { key: 'machinegun', name: 'Machine Gun', cost: CONFIG.CHASSIS.machinegun?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.machinegun?.desc || 'Rapid spread-cone spray cannon with high fire-rate.' },
     { key: 'pounder', name: 'Pounder', cost: CONFIG.CHASSIS.pounder?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.pounder?.desc || 'Wide heavy cannon firing larger, high-damage, high-penetration shells with reduced bullet speed, stronger recoil, and slower reload.' },
     { key: 'desmos', name: 'Desmos', cost: CONFIG.CHASSIS.desmos?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.desmos?.desc || 'Socketed cannon firing pinpoint bullets along a sinusoidal wave trajectory whose wavelength scales with target distance; right-click (Alt-Fire) flips the wave.' },
-    { key: 'twin', name: 'Twin', cost: CONFIG.CHASSIS.twin?.shopCost ?? 500, reqLvl: 15, desc: 'Dual-barrel chassis with high cyclic rate-of-fire.' },
+    { key: 'twin', name: 'Twin', cost: CONFIG.CHASSIS.twin?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.twin?.desc || 'Dual-barrel chassis with high cyclic rate-of-fire.' },
     { key: 'flank', name: 'Flank Guard', cost: CONFIG.CHASSIS.flank?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.flank?.desc || 'Three evenly spaced cannons firing in a 120-degree triangle for balanced omnidirectional defense.' },
-    { key: 'basic', name: 'Basic Tank', cost: CONFIG.CHASSIS.basic?.shopCost ?? 0, reqLvl: 1, desc: 'Reliable all-around starter chassis with standard cannon.' }
+    { key: 'basic', name: 'Basic Tank', cost: CONFIG.CHASSIS.basic?.shopCost ?? 0, reqLvl: 1, desc: CONFIG.CHASSIS.basic?.desc || 'Reliable all-around starter chassis with standard cannon.' }
   ];
 
   const tanks = rawTanks.map(t => {

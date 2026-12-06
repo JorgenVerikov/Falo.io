@@ -377,6 +377,7 @@ export class EvolutionTreeController {
     this.previewStage = document.getElementById('evo-preview-stage');
     this.previewCanvas = document.getElementById('evo-preview-canvas');
     this.previewInfo = document.getElementById('evo-preview-info');
+    this.previewScroll = document.getElementById('evo-preview-scroll');
     this.previewName = document.getElementById('evo-preview-name');
     this.previewMeta = document.getElementById('evo-preview-meta');
     this.previewTier = document.getElementById('evo-preview-tier');
@@ -1447,6 +1448,9 @@ export class EvolutionTreeController {
 
     if (this.previewDesc) {
       this.previewDesc.textContent = cfg.desc || 'Combat tank chassis.';
+    }
+    if (isNewSelection && this.previewScroll) {
+      this.previewScroll.scrollTop = 0;
     }
 
     this.previewPane.classList.add('is-open');

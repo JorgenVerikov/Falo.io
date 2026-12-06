@@ -102,22 +102,31 @@ import { TIER2_CHASSIS_CONFIG } from './player.tier2.config.js';
 import { TIER3_CHASSIS_CONFIG } from './player.tier3.config.js';
 import { TIER4_CHASSIS_CONFIG } from './player.tier4.config.js';
 import { TIER5_CHASSIS_CONFIG } from './player.tier5.config.js';
+import { PLAYER_TANK_LORE } from './player.lore.config.js';
 
 export {
   TIER1_CHASSIS_CONFIG,
   TIER2_CHASSIS_CONFIG,
   TIER3_CHASSIS_CONFIG,
   TIER4_CHASSIS_CONFIG,
-  TIER5_CHASSIS_CONFIG
+  TIER5_CHASSIS_CONFIG,
+  PLAYER_TANK_LORE
 };
 
-export const CHASSIS_CONFIG = {
+const RAW_CHASSIS_CONFIG = {
   ...TIER1_CHASSIS_CONFIG,
   ...TIER2_CHASSIS_CONFIG,
   ...TIER3_CHASSIS_CONFIG,
   ...TIER4_CHASSIS_CONFIG,
   ...TIER5_CHASSIS_CONFIG
 };
+
+export const CHASSIS_CONFIG = Object.fromEntries(
+  Object.entries(RAW_CHASSIS_CONFIG).map(([key, chassis]) => [
+    key,
+    PLAYER_TANK_LORE[key] ? { ...chassis, desc: PLAYER_TANK_LORE[key] } : chassis
+  ])
+);
 
 // Official Falo.io leveling formula:
 // At level n (from 1 to 44), the score increment required to reach level n + 1 increases as:

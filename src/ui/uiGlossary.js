@@ -14,26 +14,26 @@ const CLASS_META = {
 };
 
 const ENEMY_DESCRIPTIONS = {
-  chaser: 'Fast triangular unit that closes distance and flanks from multiple angles.',
-  ranged: 'Mobile ranged unit that maintains distance while firing standard shells.',
-  heavy: 'Reinforced hexagonal rammer with spinning outer armor and a boost dash.',
-  howitzer: 'Heavy artillery Firework unit launching propelled hexagon missiles that detonate into 16 fragments on expiry or destruction.',
-  watcher: 'Cloaked long-range sniper with a Stalker-style tapered barrel that becomes visible briefly when firing.',
-  suppressor: 'Rapid-fire Machine Gunner unit streaming Gunner-sized bullets in a staggered spread from five stepped cannons.',
-  operative: 'Small infantry unit operating in squads with magazine-fed burst fire.',
-  phantom: 'Cloaked thruster unit that accelerates into a direct ramming charge at close range.',
-  auto_hex: 'Reinforced hexagonal rammer with spinning outer armor, a boost dash, and a 360-degree top auto turret.',
-  sapper: 'Combat-engineer Constructor unit that launches massive four-pointed Block barricades between threats and allies to shield friendly squads.',
-  guardian: 'Massive pink triangular boss carrying a rear spawner that deploys swarms of fast pink drones.',
-  summoner: 'Massive yellow square boss carrying four side spawners that deploy swarms of peach square drones.',
-  defender: 'Massive red triangular boss with three high-reload side trap launchers and three corner-mounted auto turrets.',
-  fallen_booster: 'Massive light-gray circular boss modeled after the Booster, propelled into relentless ramming charges by four staggered rear thrusters.',
-  fallen_overlord: 'Massive light-gray circular boss modeled after the Overlord, slowly deploying up to 24 powerful gray drones from four wide spawners.',
-  hivemind: 'Massive green hexagonal boss armed with three Drone spawners, six paired Small Drone spawners across three sides, and a spinning three-barrel center auto cannon.',
-  alpha: 'Massive blue circular boss armed with a front Destroyer cannon, inner twin auto-cannons, two angled side cannons, and two rear drone spawners.',
-  beta: 'Massive red circular boss built on a Gunner chassis, driven forward by three alternating rear propulsion cannons and topped with a spinning three-barrel auto cannon.',
-  mirage: 'Massive stealth sniper boss modeled after the Stalker with a rear Destroyer thruster. Cloaks completely at range, reveals on sniper fire for 0.7s, then repositions rapidly with high-recoil rear blasts.',
-  ares: 'Massive crimson Revolutioner-class boss with slower-spinning hexagonal armor, four slow-orbiting turret-armed shields that parry projectiles without speeding them up, a twin top auto cannon, kinetic dash maneuvers, and rear spawners deploying aggressive Light Tanks and Infantries.'
+  chaser: 'Mass-produced in automated Vastonian border foundries, these expendable interceptors were originally built to clear minefields ahead of armored columns. Once Vastonian forces reached Gestald\'s inner perimeter, commanders stopped sparing them for sweeps and sent them in loose packs to probe defensive gaps. To the exhausted crews on the last line, a wave of Drones usually meant larger Vastonian armor was only minutes behind.',
+  ranged: 'The Light Tank makes up the backbone of Vastonia\'s expeditionary corps, issued to fresh crews shortly after crossing the Gestald frontier. Built around cheap chassis parts and reliable cannons, they rarely hold ground alone and instead linger behind heavier machines to trade fire from safety. Gestald veterans recognize them immediately as the rank-and-file regulars who kept pressure on every trench from the first day of the siege.',
+  heavy: 'Early in the invasion, Vastonian shock regiments bolted salvaged plating onto battered assault frames just to survive Gestald\'s anti-tank crossfire. Those makeshift shells eventually became standard issue for the Armored Hex, turning reckless drivers into living battering rams built to crack reinforced bunkers. When one ignites its boosters across open ground, defenders know it intends to break the line even if the impact wrecks its own hull.',
+  howitzer: 'Developed after Gestald\'s forward bunkers shrugged off conventional mortar barrages, the Howitzer gave Vastonian artillery batteries a way to clear trenches without advancing into range. Its crews stay tucked behind friendly armor, lobbing volatile cluster shells meant to burst right over entrenched gunners. Many of the outer Gestald watchposts fell not to direct hits, but to the shrapnel storms those airbursts rained down.',
+  watcher: 'Before the open siege began, Watcher units operated along the disputed frontier to map Gestald supply convoys without starting firefights. As the lines collapsed inward, Vastonian high command paired their stealth plating with long-range rifles so they could pick off spotters and repair crews in silence. Survivors along the final perimeter rarely spot one until the muzzle flash lingers briefly in the haze.',
+  suppressor: 'Built for street fighting during the fall of Gestald\'s industrial districts, the Suppressor was designed to bury defenders under nonstop gunfire rather than wait for clean shots. Its gunners burn through ammunition crates at a staggering pace, keeping entire Gestald firing lines pinned behind cover while nearby units maneuver around the flanks. Even damaged Suppressor hulls are often salvaged just for their rapid-feed barrels.',
+  operative: 'Trained in tight fireteams from Vastonia\'s garrison academies, Operatives fight very differently from the reckless automated swarms sent ahead of them. They shelter behind allied armor, ration their magazines in disciplined bursts, and fall back to regroup with nearby squads whenever their numbers thin. Gestald officers note that encountering Operatives means Vastonian regulars have moved in to hold the ground permanently.',
+  phantom: 'Born out of a secretive Vastonian project pairing stealth coating with stripped-down thruster pods, Phantoms carry almost no armor and no escape plan. Their pilots strip every non-essential plate for speed, slipping close through smoke and blind spots before burning straight into high-value Gestald tanks. Those who have survived a Phantom ambush describe only a faint whine in the air right before impact.',
+  auto_hex: 'After Gestald skirmishers repeatedly flanked and disabled standard Armored Hexes from behind, Vastonian field workshops began welding independent roof turrets onto surviving frames. The addition let veteran rammer crews focus entirely on driving through barricades while their automated mount tracked anyone trying to circle them. Only crews who brought their original chassis back from the outer sieges were cleared for the refit.',
+  sapper: 'Originally tasked with repairing Vastonian river crossings under fire, Sapper engineers became essential once the advance stalled outside Gestald\'s main redoubts. Moving calmly alongside forward squads, they drop heavy anchor blocks straight into lanes of fire to shield wounded tanks and cut off counter-charges. Gestald gunners often target them first, knowing a single Sapper can turn an open field into a fortified corridor.',
+  guardian: 'Long before the border war began, the Guardian served as a quiet caretaker over Vastonia\'s inner reserves, keeping scavengers away from the pentagonal fields. When Gestald\'s outer fortresses held longer than Vastonian planners expected, command stripped its peaceful patrols and marched it to the front. Survivors say it still sweeps the battlefield in wide circles, treating the ruins of Gestald\'s last line as just another field to clear.',
+  summoner: 'Built during Vastonia\'s industrial push, the Summoner originally worked behind the lines converting raw geometric debris into repair drones for damaged convoys. As the campaign dragged into attrition, Vastonian engineers removed its limiters so it could forge combat swarms straight from battlefield wreckage. Gestald crews learned to dread the low hum of its reactors, knowing every fallen barricade only gave it more material to work with.',
+  defender: 'When Vastonian spearheads suffered heavy losses crossing open ground toward Gestald\'s inner ring, military planners commissioned the Defender as a mobile strongpoint. Rather than chasing retreating patrols, it advances steadily and lays down interlocking barriers so Vastonian squads behind it never fight exposed. Several Gestald counter-offensives stalled completely after running into a single Defender anchored across a supply road.',
+  fallen_booster: 'Before the eastern outposts collapsed, this chassis belonged to a Gestald courier squad known for outrunning entire Vastonian encirclements. Its pilot vanished during the evacuation of Sector Four, and for months radio operators assumed the unit had burned out in the crossing. When it finally returned across the perimeter, its hull was repainted in cold grey and tuned to break through the checkpoints it once defended.',
+  fallen_overlord: 'Built as one of Gestald\'s command carriers, this Overlord stayed behind to cover the civilian and garrison withdrawal when the outer provinces fell. Too damaged to follow the retreat, its hull drifted silent in no-man\'s-land until Vastonian salvage crews boarded it and wired new directives into its core. Its drones still fly old Gestald patrol routes out of habit, only now they treat the surviving garrison as trespassers.',
+  hivemind: 'Started as an experimental Vastonian logistics hub meant to coordinate automated freight across long supply lines, the Hivemind outgrew its human operators early in the war. Rather than waiting on distant officers, its relay core began splitting tasks across dozens of smaller frames at once, adapting to Gestald ambushes faster than scouts could report them. Where the Hivemind arrives, smaller Vastonian patrols quietly pull back and let its swarm claim the sector.',
+  alpha: 'Alpha was the first heavy breakthrough dreadnought rolled out of Vastonia\'s capital shipyards after the opening stalemate at the Gestald border. Vastonian leadership paraded it as proof that no fortified wall could hold against modern siege ordnance, and it earned its reputation by cracking three bunker lines in a single week. Veteran crews still treat sighting Alpha on the horizon as a sign that Vastonian high command wants a sector cleared for good.',
+  beta: 'Commissioned after Alpha\'s early trials revealed how vulnerable heavy dreadnoughts were to flanking raids, Beta was built to turn recoil into momentum and lead rapid pursuits. Its crews gained a reputation among Vastonian regiments for charging straight into half-ruined Gestald trenches without waiting for artillery prep. Whenever Alpha commits to a breach, Beta is rarely far behind, sealing off every route of retreat.',
+  mirage: 'Few Gestald scouts ever confirmed Mirage\'s existence until an entire watchpost fell silent without a single alarm being raised. Developed in secrecy by Vastonia\'s special reconnaissance wing, it relies on refractive plating and sudden bursts of speed to stay unseen between engagements. Most reports from the last line describe the same pattern: a sentry disappears from an open trench, followed seconds later by a faint exhaust trail fading into the fog.',
+  ares: 'Named after an old Vastonian war figure, Ares was kept in reserve for years while lesser formations wore down Gestald\'s outer provinces. Now that only the final Gestald line remains standing, Vastonian high command has sent Ares forward with its own escort garrison to finish the campaign directly. To the soldiers still holding the last defense, its arrival means there are no more reserves behind it—only the final push.'
 };
 
 const ROLE_LABELS = {
@@ -102,6 +102,7 @@ export class EnemyGlossaryController {
     this.previewStage = document.getElementById('glossary-preview-stage');
     this.previewCanvas = document.getElementById('glossary-preview-canvas');
     this.previewInfo = document.getElementById('glossary-preview-info');
+    this.previewScroll = document.getElementById('glossary-preview-scroll');
     this.previewName = document.getElementById('glossary-preview-name');
     this.previewMeta = document.getElementById('glossary-preview-meta');
     this.previewDesc = document.getElementById('glossary-preview-desc');
@@ -678,6 +679,9 @@ export class EnemyGlossaryController {
     const research = getEnemyResearchState(key, count);
     const isNewKey = this.lastPreviewKey !== key;
     this.lastPreviewKey = key;
+    if (isNewKey && this.previewScroll) {
+      this.previewScroll.scrollTop = 0;
+    }
     this.currentPreview = { key, config, research, count };
     this.previewStage?.classList.toggle('is-mastered', Boolean(research.mastered));
 
