@@ -26,6 +26,7 @@
   <div id="ui-container" class="hidden">
     <div id="top-left-hud" class="hud-panel">
       <div class="hud-row"><span class="hud-label">FPS</span><span id="fps-counter" class="hud-val">60</span></div>
+      <div id="ping-hud-row" class="hud-row hidden"><span class="hud-label">PING</span><span id="ping-display" class="hud-val">-- ms</span></div>
       <div class="hud-row"><span class="hud-label">SCORE</span><span id="score-display" class="hud-val">0</span></div>
     </div>
 
@@ -72,6 +73,19 @@
       <div class="downed-progress-track">
         <div id="downed-progress-fill" class="downed-progress-fill"></div>
       </div>
+    </div>
+
+    <div id="spectator-hud-banner" class="hud-panel spectator-hud-banner hidden">
+      <div class="spectator-header-row">
+        <span id="spectator-status-text" class="spectator-status-text">SPECTATING</span>
+        <button id="spectator-mode-btn" class="spectator-btn" type="button">FOLLOW CAM [F]</button>
+      </div>
+      <div id="spectator-controls-row" class="spectator-controls-row">
+        <button id="spectator-prev-btn" class="spectator-btn" type="button">[Q] PREV</button>
+        <span id="spectator-target-label" class="spectator-target-label">WAITING FOR TARGET</span>
+        <button id="spectator-next-btn" class="spectator-btn" type="button">NEXT [E]</button>
+      </div>
+      <div id="spectator-free-hint" class="spectator-free-hint hidden">FREE CAM · MOVE WITH WASD / ARROWS · PRESS [F] TO FOLLOW</div>
     </div>
 
     <!-- Falo Evolution Upgrade Panel -->
@@ -167,80 +181,120 @@
           <input type="text" id="player-name-input" class="player-name-main-input" placeholder="(This is the tale of...)" value="Tank" maxlength="20" autocomplete="off" spellcheck="false" />
         </div>
 
-        <div class="main-menu-actions">
-          <!-- Row 1: Primary Hero Tile (Deploy) -->
-          <button id="start-game-btn" class="main-menu-tile tile-deploy" type="button">
-            <span class="tile-content">
-              <span class="tile-title">DEPLOY</span>
-              <span class="tile-sub">ENTER ARENA</span>
-            </span>
-            <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-              <circle cx="32" cy="32" r="18" />
-              <line x1="32" y1="6" x2="32" y2="20" />
-              <line x1="32" y1="44" x2="32" y2="58" />
-              <line x1="6" y1="32" x2="20" y2="32" />
-              <line x1="44" y1="32" x2="58" y2="32" />
-              <circle cx="32" cy="32" r="4" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-
-          <!-- Row 2: Dual Split Tiles (Armory & Evolution Tree) -->
-          <div class="main-menu-tile-row">
-            <button id="main-menu-armory-btn" class="main-menu-tile tile-armory" type="button">
+        <div id="main-menu-actions" class="main-menu-actions">
+          <div id="main-menu-primary-actions" class="main-menu-action-layer is-primary-layer">
+            <!-- Row 1: Primary Hero Tile (Deploy) -->
+            <button id="start-game-btn" class="main-menu-tile tile-deploy" type="button">
               <span class="tile-content">
-                <span class="tile-title">ARMORY</span>
-                <span class="tile-sub">LOADOUT &amp; SKINS</span>
-              </span>
-              <svg class="tile-watermark" viewBox="0 0 64 64" aria-hidden="true">
-                <defs>
-                  <mask id="armory-tank-barrel-mask">
-                    <rect width="64" height="64" fill="white" />
-                    <circle cx="26" cy="32" r="15" fill="black" />
-                  </mask>
-                </defs>
-                <g transform="rotate(-24 28 32)">
-                  <rect x="26" y="24" width="30" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" mask="url(#armory-tank-barrel-mask)" />
-                  <circle cx="26" cy="32" r="15" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="3.5" />
-                </g>
-              </svg>
-            </button>
-
-            <button id="main-menu-evolution-btn" class="main-menu-tile tile-evo" type="button">
-              <span class="tile-content">
-                <span class="tile-title">EVOLUTION TREE</span>
-                <span class="tile-sub">CLASS UPGRADES</span>
+                <span class="tile-title">DEPLOY</span>
+                <span class="tile-sub">ENTER ARENA</span>
               </span>
               <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-                <circle cx="32" cy="14" r="6" />
-                <circle cx="16" cy="50" r="6" />
-                <circle cx="48" cy="50" r="6" />
-                <path d="M32 20v12M32 32L16 44M32 32L48 44" />
+                <circle cx="32" cy="32" r="18" />
+                <line x1="32" y1="6" x2="32" y2="20" />
+                <line x1="32" y1="44" x2="32" y2="58" />
+                <line x1="6" y1="32" x2="20" y2="32" />
+                <line x1="44" y1="32" x2="58" y2="32" />
+                <circle cx="32" cy="32" r="4" fill="currentColor" stroke="none" />
               </svg>
             </button>
+
+            <!-- Row 2: Dual Split Tiles (Armory & Evolution Tree) -->
+            <div class="main-menu-tile-row">
+              <button id="main-menu-armory-btn" class="main-menu-tile tile-armory" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">ARMORY</span>
+                  <span class="tile-sub">LOADOUT &amp; SKINS</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" aria-hidden="true">
+                  <defs>
+                    <mask id="armory-tank-barrel-mask">
+                      <rect width="64" height="64" fill="white" />
+                      <circle cx="26" cy="32" r="15" fill="black" />
+                    </mask>
+                  </defs>
+                  <g transform="rotate(-24 28 32)">
+                    <rect x="26" y="24" width="30" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" mask="url(#armory-tank-barrel-mask)" />
+                    <circle cx="26" cy="32" r="15" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="3.5" />
+                  </g>
+                </svg>
+              </button>
+
+              <button id="main-menu-evolution-btn" class="main-menu-tile tile-evo" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">EVOLUTION TREE</span>
+                  <span class="tile-sub">CLASS UPGRADES</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <circle cx="32" cy="14" r="6" />
+                  <circle cx="16" cy="50" r="6" />
+                  <circle cx="48" cy="50" r="6" />
+                  <path d="M32 20v12M32 32L16 44M32 32L48 44" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Row 3: Almanac & Settings -->
+            <div class="main-menu-tile-row">
+              <button id="main-menu-glossary-btn" class="main-menu-tile tile-glossary" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">ENEMY GLOSSARY</span>
+                  <span class="tile-sub">FIELD INTELLIGENCE</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <path d="M7 12h19a7 7 0 0 1 7 7v34a7 7 0 0 0-7-7H7zM57 12H38a7 7 0 0 0-5 2v39a7 7 0 0 1 5-7h19z" />
+                  <path d="M14 22h12M14 30h12M41 22h9M41 30h9" />
+                </svg>
+              </button>
+              <button id="main-menu-settings-btn" class="main-menu-tile tile-settings" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">SETTINGS</span>
+                  <span class="tile-sub">DISPLAY &amp; CONTROLS</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <circle cx="32" cy="32" r="10" />
+                  <path d="M32 10v8M32 46v8M10 32h8M46 32h8M16.4 16.4l5.7 5.7M41.9 41.9l5.7 5.7M47.6 16.4l-5.7 5.7M22.1 41.9l-5.7 5.7" />
+                </svg>
+              </button>
+            </div>
           </div>
 
-          <!-- Row 3: Almanac & Settings -->
-          <div class="main-menu-tile-row">
-          <button id="main-menu-glossary-btn" class="main-menu-tile tile-glossary" type="button">
-            <span class="tile-content">
-              <span class="tile-title">ENEMY GLOSSARY</span>
-              <span class="tile-sub">FIELD INTELLIGENCE</span>
-            </span>
-            <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-              <path d="M7 12h19a7 7 0 0 1 7 7v34a7 7 0 0 0-7-7H7zM57 12H38a7 7 0 0 0-5 2v39a7 7 0 0 1 5-7h19z" />
-              <path d="M14 22h12M14 30h12M41 22h9M41 30h9" />
-            </svg>
-          </button>
-          <button id="main-menu-settings-btn" class="main-menu-tile tile-settings" type="button">
-            <span class="tile-content">
-              <span class="tile-title">SETTINGS</span>
-              <span class="tile-sub">DISPLAY &amp; CONTROLS</span>
-            </span>
-            <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-              <circle cx="32" cy="32" r="10" />
-              <path d="M32 10v8M32 46v8M10 32h8M46 32h8M16.4 16.4l5.7 5.7M41.9 41.9l5.7 5.7M47.6 16.4l-5.7 5.7M22.1 41.9l-5.7 5.7" />
-            </svg>
-          </button>
+          <div id="main-menu-deploy-actions" class="main-menu-action-layer is-deploy-layer" aria-hidden="true">
+            <button id="deploy-single-btn" class="main-menu-tile tile-deploy tile-deploy-single" type="button">
+              <span class="tile-content">
+                <span class="tile-title">SINGLE</span>
+                <span class="tile-sub">SOLO &amp; AI SQUAD</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                <circle cx="32" cy="32" r="16" />
+                <line x1="32" y1="8" x2="32" y2="20" />
+                <line x1="32" y1="44" x2="32" y2="56" />
+                <line x1="8" y1="32" x2="20" y2="32" />
+                <line x1="44" y1="32" x2="56" y2="32" />
+              </svg>
+            </button>
+
+            <button id="deploy-coop-btn" class="main-menu-tile tile-deploy-coop" type="button">
+              <span class="tile-content">
+                <span class="tile-title">CO-OP</span>
+                <span class="tile-sub">1–8 PLAYER SQUAD ROOMS</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                <circle cx="23" cy="24" r="9" />
+                <circle cx="43" cy="27" r="7" />
+                <path d="M9 50c2-9 8-14 14-14s12 5 14 14M35 50c1.5-7 5-11 9-11 4.5 0 8 4 9.5 11" />
+              </svg>
+            </button>
+
+            <button id="deploy-back-btn" class="main-menu-tile tile-deploy-back" type="button">
+              <span class="tile-content">
+                <span class="tile-title">BACK</span>
+                <span class="tile-sub">RETURN TO MENU</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+                <path d="M38 16L20 32l18 16M22 32h26" />
+              </svg>
+            </button>
           </div>
         </div>
       </div>
@@ -1361,6 +1415,149 @@
 
               <p id="evo-preview-desc" class="shop-preview-desc">Commissioned by the Gestaldian Central Foundry as a modular training and patrol hull, the Basic Tank was designed for cheap repairs and universal spare parts. Intended as an all-purpose frontier defender, its single balanced cannon handles both trench sweeps and convoy escort. Its patent became the national standard after Garrison Platoon 14 held North Ridge for three days using twelve patched Basic hulls.</p>
             </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Co-op Multiplayer Lobby Modal -->
+  <div id="coop-lobby-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window coop-lobby-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">CO-OP LOBBY</div>
+          <div id="coop-conn-pill" class="coop-conn-pill is-connecting">CONNECTING</div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="coop-pilot-badge">
+            <span id="coop-pilot-swatch" class="coop-pilot-swatch"></span>
+            <span id="coop-pilot-name" class="coop-pilot-name">Pilot</span>
+          </div>
+          <button id="close-coop-lobby-btn" class="falo-shop-close-btn" type="button" title="Close Co-op Lobby">✕</button>
+        </div>
+      </div>
+
+      <div id="coop-lobby-status" class="coop-lobby-status hidden" role="status"></div>
+
+      <!-- Browse & Create Room View -->
+      <div id="coop-browser-view" class="coop-lobby-body">
+        <section class="coop-panel coop-browser-pane">
+          <div class="coop-panel-header">
+            <div>
+              <div class="falo-section-title">PUBLIC ROOMS</div>
+              <div class="coop-panel-sub">Join a staging squad or drop into an active run.</div>
+            </div>
+            <div class="coop-code-join-bar">
+              <input id="coop-join-code-input" class="coop-input coop-code-input" type="text" maxlength="6" placeholder="ROOM CODE" autocomplete="off" spellcheck="false" />
+              <button id="coop-join-code-btn" class="modal-btn primary coop-small-btn" type="button">JOIN CODE</button>
+              <button id="coop-refresh-rooms-btn" class="modal-btn secondary coop-small-btn" type="button">REFRESH</button>
+            </div>
+          </div>
+
+          <div id="coop-rooms-list" class="coop-rooms-list">
+            <div class="coop-empty-state">No public rooms open yet. Create a room or enter a private code.</div>
+          </div>
+        </section>
+
+        <aside class="coop-panel coop-create-pane">
+          <div class="falo-section-title">CREATE ROOM</div>
+          <div class="coop-panel-sub">Configure squad slots, visibility, and AI squadmates.</div>
+
+          <div class="coop-form-group">
+            <label class="coop-field-label" for="coop-room-name-input">ROOM NAME</label>
+            <input id="coop-room-name-input" class="coop-input" type="text" maxlength="28" placeholder="Alpha Squad" autocomplete="off" spellcheck="false" />
+          </div>
+
+          <div class="coop-form-row">
+            <div class="coop-form-group">
+              <label class="coop-field-label" for="coop-room-capacity-select">MAX PLAYERS</label>
+              <select id="coop-room-capacity-select" class="coop-select">
+                <option value="1">1 Player</option>
+                <option value="2">2 Players</option>
+                <option value="3">3 Players</option>
+                <option value="4" selected>4 Players</option>
+                <option value="5">5 Players</option>
+                <option value="6">6 Players</option>
+                <option value="7">7 Players</option>
+                <option value="8">8 Players</option>
+              </select>
+            </div>
+
+            <div class="coop-form-group">
+              <label class="coop-field-label" for="coop-room-visibility-select">VISIBILITY</label>
+              <select id="coop-room-visibility-select" class="coop-select">
+                <option value="public" selected>Public</option>
+                <option value="private">Private (Code Only)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="coop-toggle-row" for="coop-room-ai-toggle">
+            <input id="coop-room-ai-toggle" type="checkbox" checked />
+            <span>Allow AI Squadmates (uses Host AI Team &amp; Armory)</span>
+          </label>
+
+          <div class="coop-rules-summary">
+            <div>Players share a fraction of XP while keeping separate levels and upgrades.</div>
+            <div>Eliminated players spectate and respawn after 2 waves.</div>
+            <div>Wave and boss counts stay fixed regardless of player count.</div>
+          </div>
+
+          <button id="coop-create-room-btn" class="modal-btn primary coop-create-btn" type="button">CREATE &amp; ENTER STAGING</button>
+        </aside>
+      </div>
+
+      <!-- Staging Room View -->
+      <div id="coop-staging-view" class="coop-lobby-body hidden">
+        <section class="coop-panel coop-roster-pane">
+          <div class="coop-panel-header">
+            <div>
+              <div id="coop-staging-title" class="falo-section-title">SQUAD ROOM</div>
+              <div id="coop-staging-meta" class="coop-panel-sub">PUBLIC · 1 / 4 · AI SQUADMATES ON</div>
+            </div>
+            <div class="coop-room-code-box">
+              <span class="coop-code-label">JOIN CODE</span>
+              <span id="coop-staging-code" class="coop-code-value">-----</span>
+              <button id="coop-copy-code-btn" class="modal-btn secondary coop-small-btn" type="button">COPY</button>
+            </div>
+          </div>
+
+          <div class="coop-roster-count-bar">
+            <span>SQUAD ROSTER</span>
+            <span id="coop-staging-count">1 / 4 PLAYERS</span>
+          </div>
+
+          <div id="coop-staging-members" class="coop-staging-members"></div>
+        </section>
+
+        <aside class="coop-panel coop-staging-controls-pane">
+          <div class="falo-section-title">ROOM SETTINGS</div>
+          <div id="coop-staging-role-note" class="coop-panel-sub">Toggle your ready status or wait for host launch.</div>
+
+          <div id="coop-host-settings-box" class="coop-host-settings-box">
+            <label class="coop-toggle-row" for="coop-staging-ai-toggle">
+              <input id="coop-staging-ai-toggle" type="checkbox" checked />
+              <span>AI Squadmates Enabled</span>
+            </label>
+            <div class="coop-form-group" style="margin-top: 8px;">
+              <label class="coop-field-label" for="coop-staging-visibility-select">ROOM VISIBILITY</label>
+              <select id="coop-staging-visibility-select" class="coop-select">
+                <option value="public">Public</option>
+                <option value="private">Private (Code Only)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="coop-rules-summary">
+            <div>Your equipped Armory chassis, crew training, and tank theme carry into the match.</div>
+            <div>Mid-game joiners enter as spectators until Intermission or deploy straight in during breaks.</div>
+          </div>
+
+          <div class="coop-staging-actions">
+            <button id="coop-ready-btn" class="modal-btn secondary" type="button">MARK READY</button>
+            <button id="coop-launch-btn" class="modal-btn primary" type="button">DEPLOY SQUAD</button>
+            <button id="coop-leave-room-btn" class="modal-btn danger" type="button">LEAVE ROOM</button>
           </div>
         </aside>
       </div>

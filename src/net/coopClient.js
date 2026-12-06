@@ -1,0 +1,965 @@
+import { Particle } from '../entities/shapes.js';
+import { CONFIG } from '../core/config.js';
+
+const MIN_INTERP_DELAY_MS = 38;
+const MAX_INTERP_DELAY_MS = 140;
+const MAX_EXTRAPOLATION_MS = 250;
+const MAX_SNAPSHOT_BUFFER = 20;
+const MAX_LOCAL_PARTICLES = 360;
+const MAX_PENDING_INPUTS = 180;
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpAngle(a, b, t) {
+  if (a == null || b == null) return b ?? a ?? 0;
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + diff * t;
+}
+
+function indexById(list) {
+  const map = new Map();
+  if (!Array.isArray(list)) return map;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (item && item.id != null) map.set(item.id, item);
+  }
+  return map;
+}
+
+function interpolatePositionList(prevList, nextList, t, opts = {}) {
+  if (!Array.isArray(nextList)) return [];
+  const prevMap = indexById(prevList);
+  const out = new Array(nextList.length);
+  const backSec = opts.spanSec ? (1 - t) * opts.spanSec : 0;
+
+  for (let i = 0; i < nextList.length; i++) {
+    const next = nextList[i];
+    const prev = prevMap.get(next.id);
+    if (!prev) {
+      if (backSec > 0 && (next.vx || next.vy)) {
+        out[i] = {
+          ...next,
+          x: next.x - (next.vx || 0) * backSec,
+          y: next.y - (next.vy || 0) * backSec
+        };
+      } else {
+        out[i] = next;
+      }
+      continue;
+    }
+
+    const item = {
+      ...next,
+      x: lerp(prev.x, next.x, t),
+      y: lerp(prev.y, next.y, t),
+      r: lerp(prev.r, next.r, t)
+    };
+
+    if (opts.lerpA && prev.a != null && next.a != null) {
+      item.a = lerpAngle(prev.a, next.a, t);
+    }
+    if (opts.lerpRa && prev.ra != null && next.ra != null) {
+      item.ra = lerpAngle(prev.ra, next.ra, t);
+    }
+    if (opts.lerpOaa && prev.oaa != null && next.oaa != null) {
+      item.oaa = lerpAngle(prev.oaa, next.oaa, t);
+    }
+    if (opts.lerpOat && prev.oat != null && next.oat != null) {
+      item.oat = lerp(prev.oat, next.oat, t);
+    }
+    if (opts.lerpDrone) {
+      if (prev.aa != null && next.aa != null) item.aa = lerpAngle(prev.aa, next.aa, t);
+      if (prev.sa != null && next.sa != null) item.sa = lerpAngle(prev.sa, next.sa, t);
+    }
+    if (opts.lerpProjectile) {
+      if (prev.at && next.at) {
+        item.at = {
+          ...next.at,
+          a: lerpAngle(prev.at.a, next.at.a, t),
+          len: lerp(prev.at.len, next.at.len, t)
+        };
+      }
+      if (Array.isArray(prev.ts) && Array.isArray(next.ts) && prev.ts.length === next.ts.length) {
+        item.ts = next.ts.map((nt, idx) => {
+          const pt = prev.ts[idx];
+          if (!pt || !nt) return nt;
+          return {
+            ...nt,
+            da: lerpAngle(pt.da, nt.da, t),
+            len: lerp(pt.len, nt.len, t)
+          };
+        });
+      }
+    }
+    if (opts.lerpTurretPairs && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
+      item.ts = next.ts.map((pair, idx) => {
+        const prevPair = prev.ts[idx];
+        if (!prevPair || !pair) return pair;
+        return [
+          lerp(prevPair[0] || 0, pair[0] || 0, t),
+          pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
+        ];
+      });
+    }
+    if (opts.lerpEnemyTurrets) {
+      if (Array.isArray(prev.ts) && Array.isArray(next.ts)) {
+        item.ts = next.ts.map((ang, idx) => {
+          const pAng = prev.ts[idx];
+          return (ang != null && pAng != null) ? lerpAngle(pAng, ang, t) : ang;
+        });
+      }
+      if (Array.isArray(prev.re) && Array.isArray(next.re)) {
+        item.re = next.re.map((val, idx) => lerp(prev.re[idx] ?? val, val ?? 0, t));
+      }
+      if (Array.isArray(prev.sts) && Array.isArray(next.sts)) {
+        item.sts = next.sts.map((pair, idx) => {
+          const prevPair = prev.sts[idx];
+          if (!prevPair || !pair) return pair;
+          return [
+            lerp(prevPair[0] || 0, pair[0] || 0, t),
+            pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
+          ];
+        });
+      }
+    }
+
+    out[i] = item;
+  }
+
+  return out;
+}
+
+function extrapolatePositionList(list, dtSec, opts = {}) {
+  if (!Array.isArray(list) || list.length === 0) return list || [];
+  const out = new Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e) {
+      out[i] = e;
+      continue;
+    }
+    const vx = e.vx || 0;
+    const vy = e.vy || 0;
+    const va = e.va || 0;
+    const hasPosVel = vx !== 0 || vy !== 0;
+    const hasAngVel = va !== 0;
+    const hasOat = Boolean(opts.extrapOat && e.oat > 0);
+    if (!hasPosVel && !hasAngVel && !hasOat) {
+      out[i] = e;
+      continue;
+    }
+    const item = {
+      ...e,
+      x: e.x + vx * dtSec,
+      y: e.y + vy * dtSec
+    };
+    if (hasAngVel) {
+      if (opts.angField === 'ra') {
+        item.ra = (e.ra || 0) + va * dtSec;
+      } else {
+        item.a = (e.a || 0) + va * dtSec;
+      }
+    }
+    if (hasOat) {
+      item.oat = e.oat + dtSec;
+    }
+    out[i] = item;
+  }
+  return out;
+}
+
+function extrapolateWorld(world, dtSec) {
+  return {
+    ...world,
+    players: extrapolatePositionList(world.players, dtSec, { extrapOat: true }),
+    allies: extrapolatePositionList(world.allies, dtSec, { extrapOat: true }),
+    shapes: extrapolatePositionList(world.shapes, dtSec, { angField: 'a' }),
+    enemies: extrapolatePositionList(world.enemies, dtSec, { extrapOat: true }),
+    enemyBullets: extrapolatePositionList(world.enemyBullets, dtSec, { angField: 'ra' }),
+    projectiles: extrapolatePositionList(world.projectiles, dtSec, { angField: 'ra' }),
+    drones: extrapolatePositionList(world.drones, dtSec, { angField: 'a' })
+  };
+}
+
+export class CoopClient {
+  constructor() {
+    this.ws = null;
+    this.connected = false;
+    this.connecting = false;
+    this.clientId = null;
+    this.selfId = null;
+    this.room = null;
+    this.selfState = null;
+    this.latestWorld = null;
+
+    this._snapshotBuffer = [];
+    this.particles = [];
+    this.pingMs = null;
+    this._pingTimer = null;
+
+    this._clockOffsetMs = null;
+    this._jitterMs = 12;
+    this._lastPacketRecvAt = 0;
+    this._lastPacketSimMs = 0;
+    this._renderSimMs = null;
+    this._lastVisualFrameAt = 0;
+    this._worldVersion = 0;
+    this._cachedRenderedWorld = null;
+    this._cachedRenderedAt = -1;
+    this._cachedRenderedRev = -1;
+
+    this._inputSeq = 0;
+    this._pendingInputs = [];
+    this._predSelf = null;
+
+    this.onOpen = null;
+    this.onClose = null;
+    this.onWelcome = null;
+    this.onRoomList = null;
+    this.onRoomJoined = null;
+    this.onRoomState = null;
+    this.onMatchStarted = null;
+    this.onSnapshot = null;
+    this.onRoomReturnedStaging = null;
+    this.onLeftRoom = null;
+    this.onGameOver = null;
+    this.onError = null;
+  }
+
+  getWsUrl() {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws`;
+  }
+
+  connect() {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      return Promise.resolve();
+    }
+    if (this._connectPromise) {
+      return this._connectPromise;
+    }
+
+    this.connecting = true;
+    this._connectPromise = new Promise((resolve, reject) => {
+      let settled = false;
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        this._connectPromise = null;
+        resolve();
+      };
+      const finishReject = (err) => {
+        if (settled) return;
+        settled = true;
+        this._connectPromise = null;
+        reject(err);
+      };
+
+      try {
+        this.ws = new WebSocket(this.getWsUrl());
+      } catch (err) {
+        this.connecting = false;
+        this.onError?.('Unable to connect to co-op server.');
+        finishReject(err);
+        return;
+      }
+
+      const sock = this.ws;
+
+      sock.addEventListener('open', () => {
+        if (this.ws !== sock) {
+          finishReject(new Error('Stale WebSocket'));
+          return;
+        }
+        this.connected = true;
+        this.connecting = false;
+        this._startPingLoop();
+        this.onOpen?.();
+        finishResolve();
+      });
+
+      sock.addEventListener('message', (event) => {
+        if (this.ws !== sock) return;
+        let msg = null;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        this._handleMessage(msg);
+      });
+
+      sock.addEventListener('close', () => {
+        if (this.ws !== sock) return;
+        const wasConnected = this.connected;
+        this.connected = false;
+        this.connecting = false;
+        this.ws = null;
+        this._stopPingLoop();
+        this.pingMs = null;
+        this.onClose?.({ wasConnected });
+        finishReject(new Error('WebSocket closed before opening'));
+      });
+
+      sock.addEventListener('error', () => {
+        if (this.ws !== sock) return;
+        this.connecting = false;
+        finishReject(new Error('WebSocket error'));
+      });
+    });
+
+    return this._connectPromise;
+  }
+
+  disconnect() {
+    this._stopPingLoop();
+    this.pingMs = null;
+    if (!this.ws) return;
+    const sock = this.ws;
+    this.ws = null;
+    this.connected = false;
+    this.connecting = false;
+    try {
+      sock.close();
+    } catch {
+      // ignore
+    }
+    this.resetWorldState();
+  }
+
+  _startPingLoop() {
+    this._stopPingLoop();
+    this.sendPing();
+    this._pingTimer = setInterval(() => {
+      this.sendPing();
+    }, 1500);
+  }
+
+  _stopPingLoop() {
+    if (this._pingTimer) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+  }
+
+  sendPing() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this._send({ type: 'ping', t: Math.round(performance.now() * 10) / 10 });
+  }
+
+  _resetClockAndPrediction() {
+    this._snapshotBuffer = [];
+    this.particles = [];
+    this._clockOffsetMs = null;
+    this._jitterMs = 12;
+    this._lastPacketRecvAt = 0;
+    this._lastPacketSimMs = 0;
+    this._renderSimMs = null;
+    this._lastVisualFrameAt = 0;
+    this._worldVersion = 0;
+    this._cachedRenderedWorld = null;
+    this._cachedRenderedAt = -1;
+    this._cachedRenderedRev = -1;
+    this._inputSeq = 0;
+    this._pendingInputs = [];
+    this._predSelf = null;
+  }
+
+  resetWorldState() {
+    this.room = null;
+    this.selfId = null;
+    this.selfState = null;
+    this.latestWorld = null;
+    this._resetClockAndPrediction();
+  }
+
+  _send(payload) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  currentInputSeq() {
+    return this._inputSeq;
+  }
+
+  nextInputSeq() {
+    this._inputSeq++;
+    return this._inputSeq;
+  }
+
+  stepLocalPrediction(dt, moveInput, selfState, chassisConfig) {
+    const safeDt = Math.min(0.05, Math.max(0.0005, dt || 0.016));
+    if (!selfState || selfState.isSpectating) {
+      this._predSelf = null;
+      this._pendingInputs = [];
+      return null;
+    }
+
+    const selfEntity = this.latestWorld?.players?.find(pl => pl.id === this.selfId);
+    if (!selfEntity || selfEntity.dy || selfEntity.dn) {
+      this._predSelf = null;
+      this._pendingInputs = [];
+      return null;
+    }
+
+    if (!this._predSelf || !this._predSelf.initialized) {
+      this._predSelf = {
+        initialized: true,
+        x: selfEntity.x,
+        y: selfEntity.y,
+        vx: selfEntity.vx || 0,
+        vy: selfEntity.vy || 0,
+        angle: selfEntity.a || 0,
+        outerArmorTime: selfEntity.oat || 0,
+        errX: 0,
+        errY: 0
+      };
+    }
+
+    const p = this._predSelf;
+    const errDecay = Math.exp(-14 * safeDt);
+    p.errX *= errDecay;
+    p.errY *= errDecay;
+    if (Math.abs(p.errX) < 0.04) p.errX = 0;
+    if (Math.abs(p.errY) < 0.04) p.errY = 0;
+
+    const accel = selfState.acc || CONFIG.PLAYER.acceleration;
+    const drag = CONFIG.PLAYER.drag;
+    const dragKeep = Math.max(0, 1 - drag * safeDt);
+    const moveX = moveInput?.moveX || 0;
+    const moveY = moveInput?.moveY || 0;
+
+    p.vx += moveX * accel * safeDt;
+    p.vy += moveY * accel * safeDt;
+    p.x += p.vx * safeDt;
+    p.y += p.vy * safeDt;
+    p.vx *= dragKeep;
+    p.vy *= dragKeep;
+
+    const hasArmorSpin = Boolean(
+      chassisConfig?.outerArmor ||
+      chassisConfig?.outerArmorLayers ||
+      chassisConfig?.orbitShield
+    );
+    if (hasArmorSpin) {
+      p.outerArmorTime += safeDt;
+    }
+
+    this._pendingInputs.push({
+      seq: moveInput?.seq ?? this._inputSeq,
+      dt: safeDt,
+      moveX,
+      moveY,
+      accel
+    });
+    if (this._pendingInputs.length > MAX_PENDING_INPUTS) {
+      this._pendingInputs.splice(0, this._pendingInputs.length - MAX_PENDING_INPUTS);
+    }
+
+    this._worldVersion++;
+    return {
+      x: p.x + p.errX,
+      y: p.y + p.errY,
+      vx: p.vx,
+      vy: p.vy,
+      angle: p.angle,
+      outerArmorTime: p.outerArmorTime
+    };
+  }
+
+  updateLocalAimAngle(dt, aimOpts = {}, chassisConfig = {}) {
+    if (!this._predSelf || !this._predSelf.initialized) return null;
+    const safeDt = Math.min(0.05, Math.max(0.0005, dt || 0.016));
+    const p = this._predSelf;
+    const isMobileMode = Boolean(aimOpts.isMobile);
+    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
+    const isAimLocked = hasRightClickAimLock && Boolean(aimOpts.isRightDown);
+
+    if (aimOpts.autoSpin) {
+      const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
+        ? Math.min(1.35, chassisConfig.turnSpeed)
+        : 1.35;
+      p.angle += spinRate * safeDt;
+      if (p.angle > Math.PI) p.angle -= Math.PI * 2;
+      else if (p.angle < -Math.PI) p.angle += Math.PI * 2;
+    } else if (chassisConfig.alwaysAutoSpin) {
+      p.angle += (chassisConfig.autoSpinSpeed || 0.55) * safeDt;
+      if (p.angle > Math.PI) p.angle -= Math.PI * 2;
+      else if (p.angle < -Math.PI) p.angle += Math.PI * 2;
+    } else if (!isAimLocked) {
+      let targetAngle = null;
+      if (isMobileMode) {
+        if (aimOpts.mobileAimHasAimed) targetAngle = aimOpts.mobileAimAngle;
+      } else {
+        const curX = p.x + p.errX;
+        const curY = p.y + p.errY;
+        const dx = (aimOpts.aimWorldX || 0) - curX;
+        const dy = (aimOpts.aimWorldY || 0) - curY;
+        if (dx * dx + dy * dy > 0.0001) {
+          targetAngle = Math.atan2(dy, dx);
+        }
+      }
+      if (targetAngle !== null) {
+        if (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0) {
+          const diff = Math.atan2(Math.sin(targetAngle - p.angle), Math.cos(targetAngle - p.angle));
+          const maxStep = chassisConfig.turnSpeed * safeDt;
+          p.angle = Math.abs(diff) <= maxStep
+            ? targetAngle
+            : Math.atan2(Math.sin(p.angle + Math.sign(diff) * maxStep), Math.cos(p.angle + Math.sign(diff) * maxStep));
+        } else {
+          p.angle = targetAngle;
+        }
+      }
+    }
+
+    if (this._cachedRenderedWorld && Array.isArray(this._cachedRenderedWorld.players)) {
+      const idx = this._cachedRenderedWorld.players.findIndex(pl => pl.id === this.selfId);
+      if (idx !== -1 && !this._cachedRenderedWorld.players[idx].spec && !this._cachedRenderedWorld.players[idx].dy && !this._cachedRenderedWorld.players[idx].dn) {
+        this._cachedRenderedWorld.players[idx].a = p.angle;
+        return p.angle;
+      }
+    }
+    this._worldVersion++;
+    return p.angle;
+  }
+
+  _reconcilePrediction(world, selfState) {
+    if (!world || !selfState || selfState.isSpectating) {
+      this._predSelf = null;
+      this._pendingInputs = [];
+      return;
+    }
+    const selfEntity = world.players?.find(pl => pl.id === this.selfId);
+    if (!selfEntity || selfEntity.dy || selfEntity.dn) {
+      this._predSelf = null;
+      this._pendingInputs = [];
+      return;
+    }
+
+    const ackSeq = Number(selfState.ackSeq) || 0;
+    if (this._pendingInputs.length > 0) {
+      let keepFrom = 0;
+      while (keepFrom < this._pendingInputs.length && this._pendingInputs[keepFrom].seq <= ackSeq) {
+        keepFrom++;
+      }
+      if (keepFrom > 0) {
+        this._pendingInputs.splice(0, keepFrom);
+      }
+    }
+
+    if (!this._predSelf || !this._predSelf.initialized) {
+      this._predSelf = {
+        initialized: true,
+        x: selfEntity.x,
+        y: selfEntity.y,
+        vx: selfEntity.vx || 0,
+        vy: selfEntity.vy || 0,
+        angle: selfEntity.a || 0,
+        outerArmorTime: selfEntity.oat || 0,
+        errX: 0,
+        errY: 0
+      };
+      return;
+    }
+
+    const drag = CONFIG.PLAYER.drag;
+    let simX = selfEntity.x;
+    let simY = selfEntity.y;
+    let simVx = selfEntity.vx || 0;
+    let simVy = selfEntity.vy || 0;
+
+    for (let i = 0; i < this._pendingInputs.length; i++) {
+      const st = this._pendingInputs[i];
+      const dragKeep = Math.max(0, 1 - drag * st.dt);
+      simVx += st.moveX * st.accel * st.dt;
+      simVy += st.moveY * st.accel * st.dt;
+      simX += simVx * st.dt;
+      simY += simVy * st.dt;
+      simVx *= dragKeep;
+      simVy *= dragKeep;
+    }
+
+    const visX = this._predSelf.x + this._predSelf.errX;
+    const visY = this._predSelf.y + this._predSelf.errY;
+    const errDist = Math.hypot(visX - simX, visY - simY);
+
+    if (errDist > 260) {
+      this._predSelf.errX = 0;
+      this._predSelf.errY = 0;
+    } else {
+      this._predSelf.errX = visX - simX;
+      this._predSelf.errY = visY - simY;
+    }
+
+    this._predSelf.x = simX;
+    this._predSelf.y = simY;
+    this._predSelf.vx = simVx;
+    this._predSelf.vy = simVy;
+
+    if (Math.abs((selfEntity.oat || 0) - this._predSelf.outerArmorTime) > 0.3) {
+      this._predSelf.outerArmorTime = selfEntity.oat || 0;
+    }
+  }
+
+  _pushSnapshot(world, now = performance.now()) {
+    if (!world) return;
+    const simMs = Number(world.t || 0) * 1000;
+    const lastEntry = this._snapshotBuffer.length > 0
+      ? this._snapshotBuffer[this._snapshotBuffer.length - 1]
+      : null;
+
+    if (lastEntry && simMs < lastEntry.simMs && world.seq >= (lastEntry.world.seq || 0)) {
+      return;
+    }
+
+    this.latestWorld = world;
+    const sampleOffset = simMs - now;
+    if (this._clockOffsetMs === null) {
+      this._clockOffsetMs = sampleOffset;
+      this._jitterMs = 12;
+    } else {
+      const dRecv = now - this._lastPacketRecvAt;
+      const dSim = simMs - this._lastPacketSimMs;
+      if (dRecv > 0 && dSim > 0 && dRecv < 1000) {
+        const arrivalJitter = Math.abs(dRecv - dSim);
+        this._jitterMs = this._jitterMs * 0.85 + Math.min(120, arrivalJitter) * 0.15;
+      }
+      const diff = sampleOffset - this._clockOffsetMs;
+      const alpha = diff > 0 ? 0.25 : 0.05;
+      this._clockOffsetMs += diff * alpha;
+    }
+
+    this._lastPacketRecvAt = now;
+    this._lastPacketSimMs = simMs;
+
+    this._snapshotBuffer.push({
+      recvAt: now,
+      simMs,
+      world
+    });
+    if (this._snapshotBuffer.length > MAX_SNAPSHOT_BUFFER) {
+      this._snapshotBuffer.shift();
+    }
+
+    this._worldVersion++;
+    this._reconcilePrediction(world, this.selfState);
+  }
+
+  _consumeEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev && ev.kind === 'particles') {
+        this.spawnParticlesFromEvent(ev);
+      }
+    }
+  }
+
+  spawnParticlesFromEvent(ev) {
+    const count = Math.min(24, Math.max(1, Number(ev.count) || 6));
+    const roomLeft = MAX_LOCAL_PARTICLES - this.particles.length;
+    const spawnCount = Math.min(count, Math.max(0, roomLeft));
+    for (let i = 0; i < spawnCount; i++) {
+      this.particles.push(new Particle(ev.x || 0, ev.y || 0, ev.color || '#ffffff'));
+    }
+  }
+
+  updateParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.update(dt);
+      if (p.lifetime <= 0) {
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  getInterpolatedWorld(now = performance.now()) {
+    const len = this._snapshotBuffer.length;
+    if (len === 0) return this.latestWorld;
+
+    if (
+      this._cachedRenderedWorld &&
+      this._cachedRenderedRev === this._worldVersion &&
+      Math.abs(now - this._cachedRenderedAt) < 0.8
+    ) {
+      return this._cachedRenderedWorld;
+    }
+
+    const interpDelay = Math.max(
+      MIN_INTERP_DELAY_MS,
+      Math.min(MAX_INTERP_DELAY_MS, 40 + this._jitterMs * 1.5)
+    );
+    const newest = this._snapshotBuffer[len - 1];
+    const oldest = this._snapshotBuffer[0];
+    const offset = this._clockOffsetMs ?? (newest.simMs - newest.recvAt);
+    const targetRenderSimMs = now + offset - interpDelay;
+
+    if (this._renderSimMs === null) {
+      // Start at newest.simMs so initial 1-snapshot frames extrapolate forward cleanly
+      // and transition directly into the first [oldest, next] interpolation interval.
+      this._renderSimMs = newest.simMs;
+      this._lastVisualFrameAt = now;
+    } else {
+      const frameDtMs = Math.min(100, Math.max(0, now - this._lastVisualFrameAt));
+      this._lastVisualFrameAt = now;
+      if (frameDtMs > 0) {
+        const drift = targetRenderSimMs - this._renderSimMs;
+        if (Math.abs(drift) > 450) {
+          this._renderSimMs = targetRenderSimMs;
+        } else {
+          const rate = Math.max(0.72, Math.min(1.38, 1.0 + drift / 180));
+          this._renderSimMs += frameDtMs * rate;
+        }
+      }
+    }
+
+    if (len >= 2 && this._renderSimMs < oldest.simMs) {
+      this._renderSimMs = oldest.simMs;
+    }
+
+    const renderSimMs = this._renderSimMs;
+    let out;
+
+    if (len === 1 || renderSimMs >= newest.simMs) {
+      const extrapSec = Math.min(
+        MAX_EXTRAPOLATION_MS / 1000,
+        Math.max(0, (renderSimMs - newest.simMs) / 1000)
+      );
+      out = extrapSec > 0.0005 ? extrapolateWorld(newest.world, extrapSec) : { ...newest.world };
+    } else {
+      let prev = oldest;
+      let next = newest;
+      for (let i = len - 2; i >= 0; i--) {
+        if (this._snapshotBuffer[i].simMs <= renderSimMs) {
+          prev = this._snapshotBuffer[i];
+          next = this._snapshotBuffer[i + 1];
+          break;
+        }
+      }
+
+      const span = Math.max(1, next.simMs - prev.simMs);
+      const spanSec = span / 1000;
+      const t = Math.max(0, Math.min(1, (renderSimMs - prev.simMs) / span));
+      const pw = prev.world;
+      const nw = next.world;
+
+      out = {
+        ...nw,
+        players: interpolatePositionList(pw.players, nw.players, t, {
+          spanSec,
+          lerpA: true,
+          lerpOat: true,
+          lerpTurretPairs: true
+        }),
+        allies: interpolatePositionList(pw.allies, nw.allies, t, {
+          spanSec,
+          lerpA: true,
+          lerpOat: true,
+          lerpTurretPairs: true
+        }),
+        shapes: interpolatePositionList(pw.shapes, nw.shapes, t, {
+          spanSec,
+          lerpA: true
+        }),
+        enemies: interpolatePositionList(pw.enemies, nw.enemies, t, {
+          spanSec,
+          lerpA: true,
+          lerpOaa: true,
+          lerpOat: true,
+          lerpEnemyTurrets: true
+        }),
+        enemyBullets: interpolatePositionList(pw.enemyBullets, nw.enemyBullets, t, {
+          spanSec,
+          lerpRa: true,
+          lerpProjectile: true
+        }),
+        projectiles: interpolatePositionList(pw.projectiles, nw.projectiles, t, {
+          spanSec,
+          lerpRa: true,
+          lerpProjectile: true
+        }),
+        drones: interpolatePositionList(pw.drones, nw.drones, t, {
+          spanSec,
+          lerpA: true,
+          lerpDrone: true,
+          lerpProjectile: true
+        })
+      };
+    }
+
+    if (this._predSelf && this._predSelf.initialized && Array.isArray(out.players)) {
+      const idx = out.players.findIndex(pl => pl.id === this.selfId);
+      if (idx !== -1) {
+        const base = out.players[idx];
+        if (!base.spec && !base.dy && !base.dn) {
+          const ps = this._predSelf;
+          out.players = out.players.slice();
+          out.players[idx] = {
+            ...base,
+            x: ps.x + ps.errX,
+            y: ps.y + ps.errY,
+            vx: ps.vx,
+            vy: ps.vy,
+            a: ps.angle,
+            oat: ps.outerArmorTime
+          };
+        }
+      }
+    }
+
+    this._cachedRenderedWorld = out;
+    this._cachedRenderedAt = now;
+    this._cachedRenderedRev = this._worldVersion;
+    return out;
+  }
+
+  _handleMessage(msg) {
+    switch (msg.type) {
+      case 'pong': {
+        const sentAt = Number(msg.t);
+        if (Number.isFinite(sentAt)) {
+          const rtt = Math.max(0, Math.round(performance.now() - sentAt));
+          this.pingMs = this.pingMs == null
+            ? rtt
+            : Math.round(this.pingMs * 0.4 + rtt * 0.6);
+        }
+        break;
+      }
+      case 'welcome':
+        this.clientId = msg.clientId || null;
+        this.onWelcome?.(msg);
+        break;
+      case 'room_list':
+        this.onRoomList?.(msg.rooms || []);
+        break;
+      case 'room_joined':
+        this.selfId = msg.selfId || this.clientId;
+        this.room = msg.room || null;
+        this.onRoomJoined?.(msg);
+        break;
+      case 'room_state':
+        this.room = msg.room || null;
+        this.onRoomState?.(msg);
+        break;
+      case 'match_started':
+        this.selfId = msg.selfId || this.selfId || this.clientId;
+        this.room = msg.room || this.room;
+        this.selfState = msg.self || null;
+        this._resetClockAndPrediction();
+        this._pushSnapshot(msg.world);
+        this.sendPing();
+        this.onMatchStarted?.(msg);
+        break;
+      case 'snapshot':
+        this.selfState = msg.self || this.selfState;
+        this._pushSnapshot(msg.world);
+        this._consumeEvents(msg.events);
+        this.onSnapshot?.(msg);
+        break;
+      case 'room_returned_staging':
+        this.room = msg.room || this.room;
+        this.selfState = null;
+        this.latestWorld = null;
+        this._resetClockAndPrediction();
+        this.onRoomReturnedStaging?.(msg);
+        break;
+      case 'left_room':
+        this.resetWorldState();
+        this.onLeftRoom?.();
+        break;
+      case 'game_over':
+        this.room = msg.room || this.room;
+        this.selfState = msg.self || this.selfState;
+        if (msg.world) this._pushSnapshot(msg.world);
+        this._consumeEvents(msg.events);
+        this.onGameOver?.(msg);
+        break;
+      case 'error':
+        this.onError?.(msg.message || 'Co-op error');
+        break;
+      default:
+        break;
+    }
+  }
+
+  requestRooms() {
+    this._send({ type: 'list_rooms' });
+  }
+
+  createRoom({ name, maxPlayers, visibility, allowAI, profile }) {
+    this._send({
+      type: 'create_room',
+      name,
+      maxPlayers,
+      visibility,
+      allowAI,
+      profile
+    });
+  }
+
+  joinRoom(code, profile) {
+    this._send({
+      type: 'join_room',
+      code,
+      profile
+    });
+  }
+
+  leaveRoom() {
+    this._send({ type: 'leave_room' });
+    this.resetWorldState();
+  }
+
+  setReady(ready) {
+    this._send({ type: 'set_ready', ready: Boolean(ready) });
+  }
+
+  updateRoomSettings(settings) {
+    this._send({ type: 'update_room_settings', ...settings });
+  }
+
+  updateProfile(profile) {
+    this._send({ type: 'update_profile', profile });
+  }
+
+  startMatch() {
+    this._send({ type: 'start_match' });
+  }
+
+  returnToStaging() {
+    this._send({ type: 'return_to_staging' });
+  }
+
+  sendInput(inputPayload) {
+    this._send({ type: 'input', input: inputPayload });
+  }
+
+  upgradeStat(statKey) {
+    this._send({ type: 'upgrade_stat', statKey });
+  }
+
+  selectEvolution(chassisKey) {
+    this._send({ type: 'select_evolution', chassisKey });
+  }
+
+  ignoreEvolution() {
+    this._send({ type: 'ignore_evolution' });
+  }
+
+  cycleStance() {
+    this._send({ type: 'cycle_stance' });
+  }
+
+  selfDestruct() {
+    this._send({ type: 'self_destruct' });
+  }
+}

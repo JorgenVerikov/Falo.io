@@ -9,6 +9,19 @@ import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, 
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
+  getSkillPointsEarnedUpToLevel,
+  getCurrentMilestone,
+  getAvailableEvolutions
+} from './progression.js';
+import { CoopClient } from '../net/coopClient.js';
+import { CoopLobbyUI } from '../ui/uiCoop.js';
+import {
+  renderCoopWorld,
+  drawOffscreenTeammatePointers,
+  getSpectatableTargets,
+  getActiveBossViews
+} from '../net/coopRenderer.js';
+import {
   populateAdminChassisSelect,
   populateAdminAllyChassisSelect,
   populateAdminShapeSelect,
@@ -16,19 +29,7 @@ import {
   setupAdminPanelListeners
 } from './adminController.js';
 
-export { getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor };
-
-// Calculates total earned skill points using parameters defined in CONFIG.PLAYER.skillPointSchedule
-export function getSkillPointsEarnedUpToLevel(level) {
-  const cfg = CONFIG.PLAYER.skillPointSchedule;
-  if (level <= 1) return 0;
-  if (level <= cfg.linearCapLevel) return level - 1;
-  let points = cfg.linearCapLevel - 1;
-  cfg.milestoneLevels.forEach(mLevel => {
-    if (level >= mLevel) points++;
-  });
-  return Math.min(cfg.maxPoints, points);
-}
+export { getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getSkillPointsEarnedUpToLevel };
 
 // Application State
 const state = {
@@ -49,6 +50,8 @@ const state = {
   overrideAuto: false,
   squadStance: 'AUTO',
   squadHudMinimized: false,
+  isCoopMode: false,
+  coopSelfId: null,
 
   level: 1,
   xp: 0,
@@ -204,8 +207,22 @@ const canvasMgr = new CanvasManager('gameCanvas');
 const weaponSys = new WeaponSystem(state.activeChassis);
 const waveMgr = new WaveManager();
 const hudUpdater = new HUDUpdater();
+const coopClient = new CoopClient();
 let uiMgr;
 let mobileControls;
+let coopLobbyUI = null;
+
+const coopSpectator = {
+  mode: 'follow',
+  targetId: null,
+  freeX: 0,
+  freeY: 0,
+  initialized: false
+};
+let coopLastInputSentAt = 0;
+let coopLastInputSig = '';
+let coopLastUiSyncSig = '';
+let coopLastSpectatorSig = '';
 
 async function initGame() {
   await storageMgr.loadSaveData();
@@ -277,9 +294,68 @@ async function initGame() {
     handleStatUpgrade
   });
 
+  coopLobbyUI = new CoopLobbyUI(uiMgr, coopClient);
+  uiMgr.onOpenCoopLobby = () => {
+    if (coopLobbyUI) coopLobbyUI.open();
+  };
+
+  coopClient.onOpen = () => {
+    coopLobbyUI?.setConnectionState('online');
+  };
+  coopClient.onClose = () => {
+    coopLobbyUI?.setConnectionState('offline');
+    if (state.isCoopMode && (state.isPlaying || state.isGameOver) && !state.inMenu) {
+      uiMgr?.showToast('DISCONNECTED FROM CO-OP SERVER');
+      state.isCoopMode = false;
+      coopClient.resetWorldState();
+      returnToMenu('menu');
+    }
+  };
+  coopClient.onWelcome = (msg) => {
+    coopLobbyUI?.setSelfId(msg.clientId);
+    coopLobbyUI?.setRooms(msg.rooms || []);
+  };
+  coopClient.onRoomList = (rooms) => {
+    coopLobbyUI?.setRooms(rooms);
+  };
+  coopClient.onRoomJoined = (msg) => {
+    coopLobbyUI?.setSelfId(msg.selfId);
+    coopLobbyUI?.setCurrentRoom(msg.room);
+  };
+  coopClient.onRoomState = (msg) => {
+    coopLobbyUI?.setCurrentRoom(msg.room);
+  };
+  coopClient.onLeftRoom = () => {
+    coopLobbyUI?.setCurrentRoom(null);
+  };
+  coopClient.onError = (message) => {
+    coopLobbyUI?.setStatus(message, true);
+    if (state.isCoopMode && !state.inMenu) {
+      uiMgr?.showToast(message);
+    }
+  };
+  coopClient.onMatchStarted = (msg) => {
+    enterCoopMatch(msg);
+  };
+  coopClient.onSnapshot = (msg) => {
+    handleCoopSnapshot(msg);
+  };
+  coopClient.onRoomReturnedStaging = (msg) => {
+    handleCoopReturnedToStaging(msg);
+  };
+  coopClient.onGameOver = (msg) => {
+    handleCoopGameOver(msg);
+  };
+
   uiMgr.getIsGameActive = () => (state.isPlaying && !state.inMenu);
-  uiMgr.getCurrentWave = () => (waveMgr ? waveMgr.waveNumber : 1);
-  uiMgr.onColorChangeCallback = () => applyCrewAndStatModifiers();
+  uiMgr.getCurrentWave = () => (state.isCoopMode ? (coopClient.latestWorld?.wave || 1) : (waveMgr ? waveMgr.waveNumber : 1));
+  uiMgr.onColorChangeCallback = () => {
+    applyCrewAndStatModifiers();
+    if (coopLobbyUI?.currentRoom && !state.isPlaying) {
+      coopLobbyUI.refreshPilotHeader();
+      coopClient.updateProfile(coopLobbyUI.getLocalProfile());
+    }
+  };
   uiMgr.onBeforeDeploy = () => {
     if (mobileControls && mobileControls.isMobile) {
       mobileControls.requestFullscreenSafe();
@@ -293,6 +369,10 @@ async function initGame() {
     }
     if (uiMgr) {
       uiMgr.refreshAllUIFromStorage();
+    }
+    if (coopLobbyUI?.currentRoom && !state.isPlaying) {
+      coopLobbyUI.refreshPilotHeader();
+      coopClient.updateProfile(coopLobbyUI.getLocalProfile());
     }
   };
 
@@ -309,6 +389,12 @@ function unloadGame() {
   state.inMenu = true;
   state.isPlaying = false;
   state.isGameOver = false;
+  state.isCoopMode = false;
+  state.coopSelfId = null;
+  coopLastUiSyncSig = '';
+  coopLastSpectatorSig = '';
+  const restartBtn = document.getElementById('restart-btn');
+  if (restartBtn) restartBtn.textContent = 'REDEPLOY';
 
   if (mobileControls) {
     mobileControls.setInGameVisible(false);
@@ -377,6 +463,10 @@ function unloadGame() {
 }
 
 function returnToMenu(destination = 'menu') {
+  if (state.isCoopMode || coopClient.room) {
+    coopClient.leaveRoom();
+    coopLobbyUI?.setCurrentRoom(null);
+  }
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
   const hasVisibleArena = Boolean(
     canvasMgr?.canvas && !canvasMgr.canvas.classList.contains('hidden')
@@ -420,10 +510,19 @@ function returnToMenu(destination = 'menu') {
 }
 
 function startRun() {
+  if (state.isCoopMode || coopClient.room) {
+    coopClient.leaveRoom();
+    coopLobbyUI?.setCurrentRoom(null);
+  }
+  state.isCoopMode = false;
   loadAndStartGame();
 }
 
 function restartRun() {
+  if (state.isCoopMode) {
+    coopClient.returnToStaging();
+    return;
+  }
   loadAndStartGame();
 }
 
@@ -526,6 +625,495 @@ function loadAndStartGame() {
   }
 }
 
+function syncCoopStateFromSelf(self, world = null, forceUi = false) {
+  if (!self) return;
+  state.activeChassis = self.activeChassis || 'basic';
+  state.level = self.level || 1;
+  state.xp = self.xp || 0;
+  state.xpToNext = self.xpToNext || getXPRequiredForLevel(state.level);
+  state.statPoints = self.statPoints || 0;
+  state.lastEvolvedMilestone = self.lastEvolvedMilestone || 0;
+  state.ignoredMilestone = self.ignoredMilestone || 0;
+  if (self.stats) {
+    Object.keys(state.stats).forEach(k => {
+      state.stats[k] = self.stats[k] || 0;
+    });
+  }
+  if (world?.squadStance) {
+    state.squadStance = world.squadStance;
+  }
+
+  player.fillColor = self.fillColor || player.fillColor;
+  player.strokeColor = self.strokeColor || player.strokeColor;
+  player.isDowned = Boolean(self.isDowned);
+  player.downedTimer = self.downedTimer || 0;
+  player.isBeingRevived = Boolean(self.isBeingRevived);
+  player.reviveProgress = self.reviveProgress || 0;
+  player.activeReviveTargetName = self.activeReviveTargetName || '';
+  player.activeReviveProgress = self.activeReviveProgress || 0;
+  player.isSpectating = Boolean(self.isSpectating);
+  player.spectateReason = self.spectateReason || null;
+  player.respawnAtWave = self.respawnAtWave || 0;
+
+  const statSig = CONFIG.PLAYER.statDefinitions.map(d => state.stats[d.key] || 0).join(',');
+  const uiSig = `${state.level}|${state.xp}|${state.xpToNext}|${state.statPoints}|${state.activeChassis}|${state.lastEvolvedMilestone}|${state.ignoredMilestone}|${player.isSpectating ? 1 : 0}|${statSig}`;
+  if (forceUi || uiSig !== coopLastUiSyncSig) {
+    coopLastUiSyncSig = uiSig;
+    if (uiMgr) {
+      uiMgr.updateXPBar(state.level, state.xp, state.xpToNext, state.statPoints, state.activeChassis);
+      if (player.isSpectating) {
+        uiMgr.renderFaloUpgradeUI([], handleEvolutionSelect, handleEvolutionIgnore);
+        uiMgr.renderStatUpgrades(state.stats, 0, handleStatUpgrade, state.activeChassis);
+      } else {
+        uiMgr.renderStatUpgrades(state.stats, state.statPoints, handleStatUpgrade, state.activeChassis);
+        checkEvolutionProgression();
+      }
+    }
+    if (mobileControls && state.isPlaying && !state.isGameOver) {
+      mobileControls.setInGameVisible(!player.isSpectating);
+    }
+  }
+}
+
+function enterCoopMatch(msg) {
+  clearTimeout(exitTransitionTimeout);
+  exitTransitionTimeout = null;
+  camera.exitZoomTimer = 0;
+  if (canvasMgr?.canvas) {
+    canvasMgr.canvas.classList.remove('hidden');
+  }
+
+  state.isCoopMode = true;
+  state.coopSelfId = msg.selfId || coopClient.selfId;
+  state.inMenu = false;
+  state.isPlaying = true;
+  state.isGameOver = false;
+  state.autoFire = false;
+  state.autoSpin = false;
+  state.overrideAuto = false;
+  state.lastAnnouncedGraceWave = 0;
+  state.lastAnnouncedUpgradeWave = 0;
+  state.squadStance = msg.world?.squadStance || 'AUTO';
+  state.squadHudMinimized = false;
+  coopLastInputSentAt = 0;
+  coopLastInputSig = '';
+  coopLastUiSyncSig = '';
+  coopLastSpectatorSig = '';
+
+  coopSpectator.mode = 'follow';
+  coopSpectator.targetId = null;
+  coopSpectator.freeX = 0;
+  coopSpectator.freeY = 0;
+  coopSpectator.initialized = false;
+
+  const restartBtn = document.getElementById('restart-btn');
+  if (restartBtn) restartBtn.textContent = 'RETURN TO STAGING';
+
+  waveMgr.clearAll();
+  weaponSys.projectiles = [];
+  weaponSys.drones = [];
+  weaponSys.activeDroneCount = 0;
+
+  coopLobbyUI?.close(false);
+  uiMgr?.hideGameOver();
+  uiMgr?.hideMainMenuAnimated();
+
+  const self = msg.self || coopClient.selfState;
+  const world = msg.world || coopClient.latestWorld;
+  const selfEntity = world?.players?.find(p => p.id === state.coopSelfId);
+  camera.x = selfEntity ? selfEntity.x : 0;
+  camera.y = selfEntity ? selfEntity.y : 0;
+  camera.isScoping = false;
+  camera.scopeX = 0;
+  camera.scopeY = 0;
+
+  const chassisCfg = CONFIG.CHASSIS[self?.activeChassis || 'basic'] || CONFIG.CHASSIS.basic;
+  camera.targetZoom = (chassisCfg.cameraZoom || CONFIG.CAMERA.defaultZoom) * getViewportZoomFactor();
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+  if (reducedMotion || self?.isSpectating) {
+    camera.spawnZoomTimer = 0;
+    camera.zoom = camera.targetZoom;
+  } else {
+    camera.spawnZoomDuration = 0.72;
+    camera.spawnZoomTimer = camera.spawnZoomDuration;
+    camera.spawnZoomStart = camera.targetZoom * 0.42;
+    camera.zoom = camera.spawnZoomStart;
+  }
+
+  if (mobileControls) {
+    mobileControls.setInGameVisible(!self?.isSpectating);
+    mobileControls.syncToggleStates(false, false, false);
+  }
+  hudUpdater?.resetMotion();
+  uiMgr?.showInGameHUD();
+  syncCoopStateFromSelf(self, world, true);
+}
+
+function handleCoopSnapshot(msg) {
+  if (!state.isCoopMode || !state.isPlaying || state.isGameOver) return;
+  const events = Array.isArray(msg.events) ? msg.events : [];
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (!ev) continue;
+    if (ev.kind === 'glossary_kill') {
+      if (!ev.killerId || ev.killerId === state.coopSelfId) {
+        const update = storageMgr.recordEnemyKill(ev.archetypeKey);
+        if (update?.milestoneStage) {
+          const upperName = String(update.config?.name || ev.archetypeKey || 'Enemy').toUpperCase();
+          if (update.milestoneStage === 'sighted') {
+            uiMgr?.showToast(`${upperName} SIGHTED — SILHOUETTE LOGGED`);
+          } else if (update.milestoneStage === 'identified') {
+            uiMgr?.showToast(`${upperName} IDENTIFIED — INTEL UNLOCKED`);
+          } else if (update.milestoneStage === 'mastered') {
+            uiMgr?.showToast(`${upperName} MASTERED — ${update.reward.perkSummary.toUpperCase()} ACTIVE`);
+          }
+        }
+        if (uiMgr?.enemyGlossaryModal?.classList.contains('active')) {
+          uiMgr.enemyGlossary.render();
+        }
+      }
+    } else if (ev.kind === 'boss_spawn') {
+      uiMgr?.showBossNotification(`The ${ev.fullName} has spawned!`);
+    } else if (ev.kind === 'boss_defeat') {
+      const personalMsg = ev.killerId === state.coopSelfId ? `You've killed ${ev.shortName}` : '';
+      uiMgr?.showBossNotification(`The ${ev.fullName} has been defeated by ${ev.killerName}!`, personalMsg);
+    } else if (ev.kind === 'toast' && ev.text) {
+      uiMgr?.showToast(ev.text);
+    }
+  }
+  syncCoopStateFromSelf(msg.self, msg.world);
+}
+
+function handleCoopGameOver(msg) {
+  if (!state.isCoopMode || state.isGameOver) return;
+  state.isGameOver = true;
+  state.isPlaying = false;
+  state.autoFire = false;
+  state.autoSpin = false;
+  state.overrideAuto = false;
+  camera.isScoping = false;
+  player.isSpectating = false;
+
+  const banner = document.getElementById('spectator-hud-banner');
+  if (banner) banner.classList.add('hidden');
+
+  if (mobileControls) {
+    mobileControls.setInGameVisible(false);
+    mobileControls.syncToggleStates(false, false, false);
+  }
+
+  const finalScore = Math.max(0, Math.floor(msg?.summary?.finalScore || 0));
+  const finalWave = msg?.summary?.finalWave || 1;
+  const coinsEarned = Math.max(0, Math.floor(msg?.summary?.coinsEarned || 0));
+
+  storageMgr.addCoins(coinsEarned);
+  storageMgr.recordRun(finalScore, finalWave);
+
+  const restartBtn = document.getElementById('restart-btn');
+  if (restartBtn) restartBtn.textContent = 'RETURN TO STAGING';
+
+  hudUpdater?.resetMotion();
+  if (uiMgr) {
+    uiMgr.hideInGameHUD();
+    uiMgr.showGameOver(finalScore, finalWave, coinsEarned);
+  }
+}
+
+function handleCoopReturnedToStaging(msg) {
+  const wasInCoop = state.isCoopMode;
+  unloadGame();
+  if (uiMgr) {
+    uiMgr.showMainMenu({ animateEntrance: false });
+  }
+  if (coopLobbyUI) {
+    coopLobbyUI.setCurrentRoom(msg.room);
+    if (wasInCoop || msg.room) {
+      coopLobbyUI.open();
+    }
+  }
+}
+
+function cycleCoopSpectateTarget(delta) {
+  if (!state.isCoopMode || !coopClient.selfState?.isSpectating) return;
+  const targets = getSpectatableTargets(coopClient.latestWorld, state.coopSelfId);
+  coopSpectator.mode = 'follow';
+  if (targets.length === 0) {
+    coopSpectator.targetId = null;
+    return;
+  }
+  const curIdx = targets.findIndex(t => t.id === coopSpectator.targetId);
+  const baseIdx = curIdx >= 0 ? curIdx : 0;
+  const nextIdx = (baseIdx + delta + targets.length) % targets.length;
+  coopSpectator.targetId = targets[nextIdx].id;
+  coopLastSpectatorSig = '';
+}
+
+function toggleCoopSpectateCameraMode() {
+  if (!state.isCoopMode || !coopClient.selfState?.isSpectating) return;
+  if (coopSpectator.mode === 'follow') {
+    coopSpectator.mode = 'free';
+    coopSpectator.freeX = camera.x;
+    coopSpectator.freeY = camera.y;
+  } else {
+    coopSpectator.mode = 'follow';
+  }
+  coopLastSpectatorSig = '';
+}
+
+function updateCoopSpectatorBanner(self, target) {
+  const banner = document.getElementById('spectator-hud-banner');
+  if (!banner) return;
+  const isSpec = Boolean(state.isCoopMode && state.isPlaying && !state.isGameOver && self?.isSpectating);
+  banner.classList.toggle('hidden', !isSpec);
+  if (!isSpec) {
+    coopLastSpectatorSig = '';
+    return;
+  }
+
+  const statusText = self.spectateReason === 'midwave'
+    ? 'WAITING FOR INTERMISSION TO DEPLOY'
+    : `ELIMINATED · RESPAWNS WAVE ${self.respawnAtWave || '?'}`;
+  const modeBtnText = coopSpectator.mode === 'free' ? 'FREE CAM [F]' : 'FOLLOW CAM [F]';
+  const targetLabel = coopSpectator.mode === 'free'
+    ? 'FREE CAMERA'
+    : (target ? `FOLLOWING: ${target.name}${target.isDowned ? ' (DOWNED)' : ''}` : 'NO ACTIVE TEAMMATES');
+  const isFree = coopSpectator.mode === 'free';
+
+  const sig = `${statusText}|${modeBtnText}|${targetLabel}|${isFree ? 1 : 0}`;
+  if (sig === coopLastSpectatorSig) return;
+  coopLastSpectatorSig = sig;
+
+  const statusEl = document.getElementById('spectator-status-text');
+  const modeBtn = document.getElementById('spectator-mode-btn');
+  const targetEl = document.getElementById('spectator-target-label');
+  const controlsRow = document.getElementById('spectator-controls-row');
+  const freeHint = document.getElementById('spectator-free-hint');
+
+  if (statusEl) statusEl.textContent = statusText;
+  if (modeBtn) modeBtn.textContent = modeBtnText;
+  if (targetEl) targetEl.textContent = targetLabel;
+  if (controlsRow) controlsRow.classList.toggle('hidden', isFree);
+  if (freeHint) freeHint.classList.toggle('hidden', !isFree);
+}
+
+function updateCoopFrame(dt) {
+  if (!state.isCoopMode || !state.isPlaying || state.isGameOver || state.inMenu) return;
+
+  coopClient.updateParticles(dt);
+  const self = coopClient.selfState;
+  if (!self) return;
+
+  const now = performance.now();
+  const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
+  const camSmoothAlpha = 1 - Math.pow(1 - CONFIG.CAMERA.smoothness, dt * 60);
+  const zoomAlpha = 1 - Math.pow(1 - CONFIG.CAMERA.zoomLerpSpeed, dt * 60);
+
+  let dirX = 0;
+  let dirY = 0;
+  if (input.keys['w'] || input.keys['arrowup']) dirY -= 1;
+  if (input.keys['s'] || input.keys['arrowdown']) dirY += 1;
+  if (input.keys['a'] || input.keys['arrowleft']) dirX -= 1;
+  if (input.keys['d'] || input.keys['arrowright']) dirX += 1;
+  if (dirX !== 0 && dirY !== 0) {
+    dirX *= 0.7071;
+    dirY *= 0.7071;
+  }
+  if (mobileControls && (mobileControls.moveVec.x !== 0 || mobileControls.moveVec.y !== 0)) {
+    dirX += mobileControls.moveVec.x;
+    dirY += mobileControls.moveVec.y;
+    const len = Math.hypot(dirX, dirY);
+    if (len > 1) {
+      dirX /= len;
+      dirY /= len;
+    }
+  }
+
+  if (self.isSpectating) {
+    const snap = coopClient.getInterpolatedWorld(now);
+    if (!snap) return;
+
+    const targets = getSpectatableTargets(snap, state.coopSelfId);
+    let followTarget = targets.find(t => t.id === coopSpectator.targetId) || null;
+    if (!followTarget && targets.length > 0) {
+      followTarget = targets[0];
+      coopSpectator.targetId = followTarget.id;
+    } else if (!followTarget) {
+      coopSpectator.targetId = null;
+    }
+
+    if (!coopSpectator.initialized) {
+      coopSpectator.initialized = true;
+      coopSpectator.freeX = followTarget ? followTarget.x : camera.x;
+      coopSpectator.freeY = followTarget ? followTarget.y : camera.y;
+    }
+
+    let camTargetX = camera.x;
+    let camTargetY = camera.y;
+    if (coopSpectator.mode === 'free') {
+      const panSpeed = 920 / Math.max(0.35, camera.zoom);
+      coopSpectator.freeX = Math.max(-3200, Math.min(3200, coopSpectator.freeX + dirX * panSpeed * dt));
+      coopSpectator.freeY = Math.max(-3200, Math.min(3200, coopSpectator.freeY + dirY * panSpeed * dt));
+      camTargetX = coopSpectator.freeX;
+      camTargetY = coopSpectator.freeY;
+    } else if (followTarget) {
+      camTargetX = followTarget.x;
+      camTargetY = followTarget.y;
+    }
+
+    camera.targetZoom = (CONFIG.CAMERA.defaultZoom * 0.92) * getViewportZoomFactor();
+    camera.x += (camTargetX - camera.x) * camSmoothAlpha;
+    camera.y += (camTargetY - camera.y) * camSmoothAlpha;
+    camera.zoom += (camera.targetZoom - camera.zoom) * zoomAlpha;
+    camera.spawnZoomTimer = 0;
+    if (canvasMgr?.canvas?.style.filter) canvasMgr.canvas.style.filter = '';
+
+    player.vx = 0;
+    player.vy = 0;
+    updateCoopSpectatorBanner(self, followTarget);
+    return;
+  }
+
+  updateCoopSpectatorBanner(self, null);
+  coopSpectator.initialized = false;
+
+  const chassisConfig = CONFIG.CHASSIS[self.activeChassis || 'basic'] || CONFIG.CHASSIS.basic;
+  const moveX = Math.round(dirX * 100) / 100;
+  const moveY = Math.round(dirY * 100) / 100;
+  const isDown = Boolean(!isMobileMode && input.mouse.isDown);
+  const isRightDown = Boolean(!isMobileMode && input.mouse.isRightDown);
+  const spaceDown = Boolean(input.keys && input.keys[' ']);
+  const shiftDown = Boolean(input.keys && input.keys['shift']);
+
+  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}`;
+  const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown;
+  const sendIntervalMs = hasActiveControls ? 16 : 45;
+  const shouldSendInput = (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
+  const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
+
+  coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
+
+  const snap = coopClient.getInterpolatedWorld(now);
+  if (!snap) return;
+
+  const selfEntity = snap.players?.find(p => p.id === state.coopSelfId);
+  if (selfEntity) {
+    player.x = selfEntity.x;
+    player.y = selfEntity.y;
+    player.vx = selfEntity.vx || 0;
+    player.vy = selfEntity.vy || 0;
+    player.angle = selfEntity.a || 0;
+    player.radius = selfEntity.r || player.radius;
+    player.hp = selfEntity.hp;
+    player.maxHp = selfEntity.mhp || player.maxHp;
+    player.isDowned = Boolean(selfEntity.dn);
+    player.downedTimer = selfEntity.dnt || 0;
+    player.isBeingRevived = Boolean(selfEntity.rvb);
+    player.reviveProgress = selfEntity.rvp || 0;
+  }
+
+  const growthCfg = CONFIG.PLAYER.growthScaling;
+  const growthLevel = Math.min(growthCfg.maxGrowthLevel, self.level || 1);
+  const levelZoomMult = 1.0 + (growthLevel - 1) * growthCfg.cameraZoomIncreasePerLevel;
+  camera.targetZoom = ((chassisConfig.cameraZoom || CONFIG.CAMERA.defaultZoom) / levelZoomMult) * getViewportZoomFactor();
+
+  let camTargetX = player.x;
+  let camTargetY = player.y;
+  const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
+  const isScopeHeld = hasCameraScope && (isRightDown || shiftDown);
+
+  if (hasCameraScope && isScopeHeld && !player.isDowned) {
+    if (!camera.isScoping) {
+      camera.isScoping = true;
+      const dx = input.mouse.worldX - player.x;
+      const dy = input.mouse.worldY - player.y;
+      const dist = Math.hypot(dx, dy);
+      const maxShift = chassisConfig.cameraScope.maxDistance || 1100;
+      const mult = chassisConfig.cameraScope.distanceMultiplier || 1.45;
+      const shiftDist = Math.min(maxShift, dist * mult);
+      const dirAngle = dist > 1 ? Math.atan2(dy, dx) : player.angle;
+      camera.scopeX = player.x + Math.cos(dirAngle) * shiftDist;
+      camera.scopeY = player.y + Math.sin(dirAngle) * shiftDist;
+    }
+    camTargetX = camera.scopeX;
+    camTargetY = camera.scopeY;
+  } else {
+    camera.isScoping = false;
+    if (!state.autoSpin && !isMobileMode) {
+      const isSniperLeanChassis = Boolean(chassisConfig.cameraScope) ||
+        state.activeChassis === 'sniper' || state.activeChassis === 'assassin' ||
+        state.activeChassis === 'autoassassin' || state.activeChassis === 'deadeye' ||
+        state.activeChassis === 'ranger' || state.activeChassis === 'stalker' ||
+        state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
+        state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' || state.activeChassis === 'nimrod' ||
+        state.activeChassis === 'rifle' || state.activeChassis === 'crossbow' || state.activeChassis === 'armsman' || state.activeChassis === 'revolver' ||
+        state.activeChassis === 'marksman' || state.activeChassis === 'fork' || state.activeChassis === 'bushwhacker' || state.activeChassis === 'minigun' ||
+        state.activeChassis === 'streamliner' || state.activeChassis === 'cropduster' ||
+        state.activeChassis === 'vulture';
+      const leanFactor = isSniperLeanChassis
+        ? CONFIG.CAMERA.sniperLeanFactor
+        : (CONFIG.CAMERA.globalLeanFactor ?? 0.04);
+      camTargetX += (input.mouse.worldX - player.x) * leanFactor;
+      camTargetY += (input.mouse.worldY - player.y) * leanFactor;
+    }
+  }
+
+  camera.x += (camTargetX - camera.x) * camSmoothAlpha;
+  camera.y += (camTargetY - camera.y) * camSmoothAlpha;
+
+  if (camera.spawnZoomTimer > 0) {
+    camera.spawnZoomTimer = Math.max(0, camera.spawnZoomTimer - dt);
+    const zProgress = 1 - (camera.spawnZoomTimer / (camera.spawnZoomDuration || 0.72));
+    const zEase = 1 - Math.pow(1 - zProgress, 3);
+    const startZ = camera.spawnZoomStart || (camera.targetZoom * 0.42);
+    camera.zoom = startZ + (camera.targetZoom - startZ) * zEase;
+    if (canvasMgr?.canvas) {
+      const blurPx = Math.pow(1 - zProgress, 1.35) * 10;
+      canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
+    }
+  } else {
+    camera.zoom += (camera.targetZoom - camera.zoom) * zoomAlpha;
+  }
+
+  input.mouse.worldX = (input.mouse.screenX - canvasMgr.width / 2) / camera.zoom + camera.x;
+  input.mouse.worldY = (input.mouse.screenY - canvasMgr.height / 2) / camera.zoom + camera.y;
+
+  const updatedAngle = coopClient.updateLocalAimAngle(dt, {
+    aimWorldX: input.mouse.worldX,
+    aimWorldY: input.mouse.worldY,
+    isRightDown,
+    autoSpin: Boolean(state.autoSpin),
+    isMobile: isMobileMode,
+    mobileAimHasAimed: Boolean(mobileControls?.aimState?.hasAimed),
+    mobileAimAngle: mobileControls?.aimState?.angle || 0
+  }, chassisConfig);
+  if (updatedAngle !== null) {
+    player.angle = updatedAngle;
+  }
+
+  if (shouldSendInput) {
+    coopLastInputSig = inputSig;
+    coopLastInputSentAt = now;
+    coopClient.sendInput({
+      seq: activeSeq,
+      moveX,
+      moveY,
+      aimWorldX: Math.round(input.mouse.worldX),
+      aimWorldY: Math.round(input.mouse.worldY),
+      isDown,
+      isRightDown,
+      spaceDown,
+      shiftDown,
+      autoFire: Boolean(state.autoFire),
+      autoSpin: Boolean(state.autoSpin),
+      overrideAuto: Boolean(state.overrideAuto),
+      isMobile: isMobileMode,
+      mobileAimHasAimed: Boolean(mobileControls?.aimState?.hasAimed),
+      mobileAimAngle: Math.round((mobileControls?.aimState?.angle || 0) * 1000) / 1000,
+      mobileAimMag: Math.round((mobileControls?.aimState?.magnitude || 0) * 100) / 100
+    });
+  }
+}
+
 function triggerSquadWipe() {
   if (player.isDying || state.isGameOver) return;
   player.hp = 0;
@@ -623,6 +1211,10 @@ function addXP(amount, isDirect = false) {
 }
 
 function handleStatUpgrade(statKey) {
+  if (state.isCoopMode) {
+    coopClient.upgradeStat(statKey);
+    return;
+  }
   const smasherCfg = CONFIG.PLAYER.smasherRules;
   const chassisCfg = CONFIG.CHASSIS[state.activeChassis] || {};
   const statRules = chassisCfg.statRules || null;
@@ -690,6 +1282,7 @@ function applyCrewAndStatModifiers() {
 
 function toggleAutoFire() {
   if (state.isGameOver || state.inMenu) return;
+  if (state.isCoopMode && coopClient.selfState?.isSpectating) return;
   state.autoFire = !state.autoFire;
   if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   if (uiMgr) {
@@ -699,6 +1292,7 @@ function toggleAutoFire() {
 
 function toggleAutoSpin() {
   if (state.isGameOver || state.inMenu) return;
+  if (state.isCoopMode && coopClient.selfState?.isSpectating) return;
   state.autoSpin = !state.autoSpin;
   if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   if (uiMgr) {
@@ -708,6 +1302,7 @@ function toggleAutoSpin() {
 
 function toggleOverride() {
   if (state.isGameOver || state.inMenu) return;
+  if (state.isCoopMode && coopClient.selfState?.isSpectating) return;
   state.overrideAuto = !state.overrideAuto;
   if (mobileControls) mobileControls.syncToggleStates(state.autoFire, state.autoSpin, state.overrideAuto);
   if (uiMgr) {
@@ -716,7 +1311,13 @@ function toggleOverride() {
 }
 
 function cycleSquadStance() {
-  if (state.isGameOver || state.inMenu || !waveMgr.allies || waveMgr.allies.length === 0) return;
+  if (state.isGameOver || state.inMenu) return;
+  if (state.isCoopMode) {
+    if (!coopClient.latestWorld?.allies?.length) return;
+    coopClient.cycleStance();
+    return;
+  }
+  if (!waveMgr.allies || waveMgr.allies.length === 0) return;
   const order = ['AUTO', 'FOLLOW', 'AGGRESSIVE', 'FARM'];
   const idx = order.indexOf(state.squadStance);
   state.squadStance = order[(idx + 1) % order.length];
@@ -727,12 +1328,37 @@ function cycleSquadStance() {
 }
 
 function toggleSquadHud() {
-  if (state.isGameOver || state.inMenu || !state.isPlaying || !waveMgr.allies || waveMgr.allies.length === 0) return;
+  if (state.isGameOver || state.inMenu || !state.isPlaying) return;
+  if (state.isCoopMode) {
+    const w = coopClient.latestWorld;
+    const otherHumans = (w?.players || []).filter(p => p.id !== state.coopSelfId).length;
+    const alliesCount = (w?.allies || []).length;
+    if (otherHumans + alliesCount === 0) return;
+    state.squadHudMinimized = !state.squadHudMinimized;
+    return;
+  }
+  if (!waveMgr.allies || waveMgr.allies.length === 0) return;
   state.squadHudMinimized = !state.squadHudMinimized;
 }
 
 function selfDestructPlayer() {
-  if (state.isGameOver || state.inMenu || player.isDying) return;
+  if (state.isGameOver || state.inMenu) return;
+  if (state.isCoopMode) {
+    if (!coopClient.selfState || coopClient.selfState.isSpectating) return;
+    coopClient.selfDestruct();
+    state.autoFire = false;
+    state.autoSpin = false;
+    state.overrideAuto = false;
+    if (mobileControls) {
+      mobileControls.syncToggleStates(false, false, false);
+      mobileControls.setInGameVisible(false);
+    }
+    if (uiMgr) {
+      uiMgr.showToast('SELF DESTRUCT ACTIVATED');
+    }
+    return;
+  }
+  if (player.isDying) return;
   triggerSquadWipe();
   state.autoFire = false;
   state.autoSpin = false;
@@ -777,6 +1403,24 @@ function setupInputs() {
     });
   }
 
+  document.getElementById('spectator-mode-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.currentTarget.blur();
+    toggleCoopSpectateCameraMode();
+  });
+
+  document.getElementById('spectator-prev-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.currentTarget.blur();
+    cycleCoopSpectateTarget(-1);
+  });
+
+  document.getElementById('spectator-next-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.currentTarget.blur();
+    cycleCoopSpectateTarget(1);
+  });
+
   window.addEventListener('keydown', (e) => {
     if (typeof e.key !== 'string') return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
@@ -784,6 +1428,7 @@ function setupInputs() {
     }
 
     if (e.key === '`' || e.key === 'F2') {
+      if (state.isCoopMode && state.isPlaying && !state.inMenu) return;
       uiMgr.toggleAdminPanel();
       return;
     }
@@ -791,6 +1436,10 @@ function setupInputs() {
     if (e.key === 'Escape') {
       if (mobileControls && mobileControls.isSelfDestructPromptOpen()) {
         mobileControls.hideSelfDestructPrompt();
+        return;
+      }
+      if (coopLobbyUI?.modal && !coopLobbyUI.modal.classList.contains('hidden')) {
+        coopLobbyUI.close(true);
         return;
       }
       if (uiMgr.adminPassModal && !uiMgr.adminPassModal.classList.contains('hidden')) {
@@ -845,6 +1494,14 @@ function setupInputs() {
 
     const lower = e.key.toLowerCase();
     input.keys[lower] = true;
+
+    if (state.isCoopMode && coopClient.selfState?.isSpectating) {
+      if (lower === 'f' && !e.repeat) toggleCoopSpectateCameraMode();
+      if (lower === 'q' && !e.repeat) cycleCoopSpectateTarget(-1);
+      if (lower === 'e' && !e.repeat) cycleCoopSpectateTarget(1);
+      if (lower === 'y' && !e.repeat) uiMgr.toggleEvolutionTree(true);
+      return;
+    }
 
     if (lower === 'e') toggleAutoFire();
     if (lower === 'c') toggleAutoSpin();
@@ -942,28 +1599,11 @@ function setActiveChassis(chassisKey) {
   }
 }
 
-function getCurrentMilestone(level) {
-  const milestones = CONFIG.EVOLUTION?.milestones || [15, 30, 45, 60];
-  let cur = 0;
-  for (const m of milestones) {
-    if (level >= m) cur = m;
-  }
-  return cur;
-}
-
-function getAvailableEvolutions(playerLevel, activeChassis) {
-  const matchingKeys = [];
-  Object.keys(CONFIG.CHASSIS).forEach(key => {
-    if (key === 'basic' || key === activeChassis) return;
-    const chassis = CONFIG.CHASSIS[key];
-    if (playerLevel < chassis.reqLevel) return;
-    if (chassis.upgradesFrom && !chassis.upgradesFrom.includes(activeChassis)) return;
-    matchingKeys.push(key);
-  });
-  return matchingKeys;
-}
-
 function handleEvolutionSelect(chassisKey) {
+  if (state.isCoopMode) {
+    coopClient.selectEvolution(chassisKey);
+    return;
+  }
   const chosenReq = CONFIG.CHASSIS[chassisKey]?.reqLevel || 0;
   state.lastEvolvedMilestone = getCurrentMilestone(chosenReq) || getCurrentMilestone(state.level);
   state.ignoredMilestone = 0;
@@ -971,6 +1611,10 @@ function handleEvolutionSelect(chassisKey) {
 }
 
 function handleEvolutionIgnore() {
+  if (state.isCoopMode) {
+    coopClient.ignoreEvolution();
+    return;
+  }
   state.ignoredMilestone = getCurrentMilestone(state.level);
   checkEvolutionProgression();
 }
@@ -1798,36 +2442,40 @@ function gameLoop(timestamp) {
   }
 
   if (state.isPlaying && !state.isGameOver && !state.inMenu) {
-    const prevScore = waveMgr.score;
-    updatePlayer(dt);
+    if (state.isCoopMode) {
+      updateCoopFrame(dt);
+    } else {
+      const prevScore = waveMgr.score;
+      updatePlayer(dt);
 
-    if (waveMgr.allies && waveMgr.allies.length > 0) {
-      let needsLevelSync = false;
-      for (let i = 0; i < waveMgr.allies.length; i++) {
-        const a = waveMgr.allies[i];
-        if (a && !a.dead && !a.destroyed && a.level !== state.level) {
-          needsLevelSync = true;
-          break;
+      if (waveMgr.allies && waveMgr.allies.length > 0) {
+        let needsLevelSync = false;
+        for (let i = 0; i < waveMgr.allies.length; i++) {
+          const a = waveMgr.allies[i];
+          if (a && !a.dead && !a.destroyed && a.level !== state.level) {
+            needsLevelSync = true;
+            break;
+          }
+        }
+        if (needsLevelSync) {
+          const unlocked = storageMgr.data.unlockedChassis || ['basic'];
+          const crew = storageMgr.data.crewLevels || {};
+          waveMgr.allies.forEach(a => a.syncLevelAndProgression(state.level, unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
         }
       }
-      if (needsLevelSync) {
-        const unlocked = storageMgr.data.unlockedChassis || ['basic'];
-        const crew = storageMgr.data.crewLevels || {};
-        waveMgr.allies.forEach(a => a.syncLevelAndProgression(state.level, unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
+
+      waveMgr.update(dt, player, weaponSys, state.activeChassis, state.stats, {
+        squadStance: state.squadStance,
+        crewLevels: storageMgr.data.crewLevels,
+        playerLevel: state.level,
+        allyGodMode: state.allyGodMode
+      });
+
+      updateRevivesAndSquadWipe(dt);
+
+      if (waveMgr.score > prevScore) {
+        addXP(waveMgr.score - prevScore);
       }
-    }
-
-    waveMgr.update(dt, player, weaponSys, state.activeChassis, state.stats, {
-      squadStance: state.squadStance,
-      crewLevels: storageMgr.data.crewLevels,
-      playerLevel: state.level,
-      allyGodMode: state.allyGodMode
-    });
-
-    updateRevivesAndSquadWipe(dt);
-
-    if (waveMgr.score > prevScore) {
-      addXP(waveMgr.score - prevScore);
     }
   }
 
@@ -1856,42 +2504,85 @@ function gameLoop(timestamp) {
     canvasMgr.clear();
     canvasMgr.drawGrid(camera, CONFIG.ARENA.gridSize);
 
-    if (canvasMgr.shadowsEnabled) {
-      canvasMgr.beginShadowEntityPass(camera);
-      waveMgr.draw(canvasMgr, { skipOverlays: true, skipParticles: true });
-      weaponSys.draw(canvasMgr.ctx);
-      renderPlayerChassis(false);
-      canvasMgr.endShadowEntityPass(camera);
+    if (state.isCoopMode) {
+      const coopSnap = coopClient.getInterpolatedWorld(performance.now());
+      if (canvasMgr.shadowsEnabled) {
+        canvasMgr.beginShadowEntityPass(camera);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, false);
+        canvasMgr.endShadowEntityPass(camera);
 
-      canvasMgr.beginCamera(camera);
-      waveMgr.drawOverlays(canvasMgr);
-      renderPlayerOverlays();
+        canvasMgr.beginCamera(camera);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, false, true);
+        canvasMgr.endCamera();
+      } else {
+        canvasMgr.beginCamera(camera);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, true);
+        canvasMgr.endCamera();
+      }
+
+      if (state.isPlaying && !state.isGameOver && coopSnap) {
+        drawOffscreenTeammatePointers(canvasMgr, camera, coopSnap, state.coopSelfId);
+      }
+
+      if (state.isPlaying && !state.isGameOver && coopSnap && coopClient.selfState) {
+        const self = coopClient.selfState;
+        const coopWaveAdapter = {
+          waveNumber: coopSnap.wave || 1,
+          isBreak: Boolean(coopSnap.isBreak),
+          breakTimer: coopSnap.breakTimer || 0,
+          graceTimer: coopSnap.graceTimer || 0,
+          score: coopSnap.score || 0,
+          getRemainingEnemyCount: () => coopSnap.remainingEnemies || 0,
+          allies: coopSnap.allies || [],
+          humanTeammates: (coopSnap.players || []).filter(p => p.id !== state.coopSelfId),
+          getActiveBosses: () => getActiveBossViews(coopSnap)
+        };
+        const coopWeaponAdapter = self.weaponHud || weaponSys;
+        hudUpdater.update(state, player, coopWaveAdapter, coopWeaponAdapter, storageMgr, uiMgr, {
+          dt,
+          input,
+          isMobile: Boolean(mobileControls && mobileControls.isMobile),
+          pingMs: coopClient.pingMs
+        });
+      }
     } else {
-      canvasMgr.beginCamera(camera);
-      waveMgr.draw(canvasMgr);
-      weaponSys.draw(canvasMgr.ctx);
-      renderPlayerChassis(true);
-    }
-    if (state.debugMode && waveMgr?.enemies) {
-      for (let i = 0; i < waveMgr.enemies.length; i++) {
-        const e = waveMgr.enemies[i];
-        if (!e || e.dead || !e.isBoss) continue;
-        if ((e.sides || 0) >= 3) {
-          canvasMgr.drawDebugPolygon(e.x, e.y, e.radius, e.sides, (e.angle || 0) + (e.config?.bodyAngleOffset || 0), '#ff0055');
-        } else {
-          canvasMgr.drawDebugCircle(e.x, e.y, e.radius, '#ff0055');
+      if (canvasMgr.shadowsEnabled) {
+        canvasMgr.beginShadowEntityPass(camera);
+        waveMgr.draw(canvasMgr, { skipOverlays: true, skipParticles: true });
+        weaponSys.draw(canvasMgr.ctx);
+        renderPlayerChassis(false);
+        canvasMgr.endShadowEntityPass(camera);
+
+        canvasMgr.beginCamera(camera);
+        waveMgr.drawOverlays(canvasMgr);
+        renderPlayerOverlays();
+      } else {
+        canvasMgr.beginCamera(camera);
+        waveMgr.draw(canvasMgr);
+        weaponSys.draw(canvasMgr.ctx);
+        renderPlayerChassis(true);
+      }
+      if (state.debugMode && waveMgr?.enemies) {
+        for (let i = 0; i < waveMgr.enemies.length; i++) {
+          const e = waveMgr.enemies[i];
+          if (!e || e.dead || !e.isBoss) continue;
+          if ((e.sides || 0) >= 3) {
+            canvasMgr.drawDebugPolygon(e.x, e.y, e.radius, e.sides, (e.angle || 0) + (e.config?.bodyAngleOffset || 0), '#ff0055');
+          } else {
+            canvasMgr.drawDebugCircle(e.x, e.y, e.radius, '#ff0055');
+          }
         }
       }
-    }
-    renderReviveIndicators(canvasMgr.ctx);
-    canvasMgr.endCamera();
+      renderReviveIndicators(canvasMgr.ctx);
+      canvasMgr.endCamera();
 
-    if (state.isPlaying && !state.isGameOver) {
-      hudUpdater.update(state, player, waveMgr, weaponSys, storageMgr, uiMgr, {
-        dt,
-        input,
-        isMobile: Boolean(mobileControls && mobileControls.isMobile)
-      });
+      if (state.isPlaying && !state.isGameOver) {
+        hudUpdater.update(state, player, waveMgr, weaponSys, storageMgr, uiMgr, {
+          dt,
+          input,
+          isMobile: Boolean(mobileControls && mobileControls.isMobile)
+        });
+      }
     }
   }
 

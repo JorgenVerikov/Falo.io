@@ -9,6 +9,9 @@ export class HUDUpdater {
   constructor() {
     this.els = null;
     this.prevFps = -1;
+    this.prevPingVisible = null;
+    this.prevPingStr = '';
+    this.prevPingTier = '';
     this.prevScore = -1;
     this.prevName = '';
     this.prevLevelStr = '';
@@ -45,6 +48,8 @@ export class HUDUpdater {
     this.els = {
       uiContainer: document.getElementById('ui-container'),
       fpsCounter: document.getElementById('fps-counter'),
+      pingRow: document.getElementById('ping-hud-row'),
+      pingDisplay: document.getElementById('ping-display'),
       scoreDisplay: document.getElementById('score-display'),
       nameDisplay: document.getElementById('player-name-display'),
       scoreText: document.getElementById('score-bar-text'),
@@ -300,6 +305,32 @@ export class HUDUpdater {
       if (els.fpsCounter) els.fpsCounter.textContent = roundedFps;
     }
 
+    const showPing = Boolean(state.isCoopMode);
+    if (els.pingRow) {
+      const domHidden = els.pingRow.classList.contains('hidden');
+      if (showPing !== this.prevPingVisible || domHidden === showPing) {
+        this.prevPingVisible = showPing;
+        els.pingRow.classList.toggle('hidden', !showPing);
+      }
+    }
+    if (showPing && els.pingDisplay) {
+      const rawPing = motionCtx?.pingMs;
+      const hasPing = typeof rawPing === 'number' && Number.isFinite(rawPing);
+      const pingStr = hasPing ? `${Math.max(0, Math.round(rawPing))} ms` : '-- ms';
+      const pingTier = !hasPing
+        ? ''
+        : (rawPing < 80 ? 'is-good' : (rawPing <= 150 ? 'is-warn' : 'is-bad'));
+      if (pingStr !== this.prevPingStr) {
+        this.prevPingStr = pingStr;
+        els.pingDisplay.textContent = pingStr;
+      }
+      if (pingTier !== this.prevPingTier) {
+        this.prevPingTier = pingTier;
+        els.pingDisplay.classList.remove('is-good', 'is-warn', 'is-bad');
+        if (pingTier) els.pingDisplay.classList.add(pingTier);
+      }
+    }
+
     const flooredScore = Math.floor(waveMgr.score);
     if (flooredScore !== this.prevScore) {
       this.prevScore = flooredScore;
@@ -378,7 +409,12 @@ export class HUDUpdater {
       els.enemyUpgradePill.textContent = '';
     }
 
-    this.updateWeaponHUD(els, state, player, weaponSys);
+    if (els.weaponHud) {
+      els.weaponHud.classList.toggle('hidden', Boolean(player?.isSpectating));
+    }
+    if (!player?.isSpectating) {
+      this.updateWeaponHUD(els, state, player, weaponSys);
+    }
     this.updateSquadHUD(els, state, waveMgr);
     this.updateBossHUD(els, waveMgr);
     this.updateDownedBanner(els, player);
@@ -387,7 +423,9 @@ export class HUDUpdater {
   updateSquadHUD(els, state, waveMgr) {
     if (!els.allySquadHud) return;
     const allies = (waveMgr && Array.isArray(waveMgr.allies)) ? waveMgr.allies : [];
-    const shouldHide = allies.length === 0;
+    const humans = (waveMgr && Array.isArray(waveMgr.humanTeammates)) ? waveMgr.humanTeammates : [];
+    const totalMembers = humans.length + allies.length;
+    const shouldHide = totalMembers === 0;
     const domHidden = els.allySquadHud.classList.contains('hidden');
     if (shouldHide !== this.prevSquadHidden || domHidden !== shouldHide) {
       this.prevSquadHidden = shouldHide;
@@ -415,22 +453,31 @@ export class HUDUpdater {
       }
     }
 
-    let livingAllies = 0;
+    let livingMembers = 0;
+    for (let i = 0; i < humans.length; i++) {
+      const h = humans[i];
+      if (!h.spec && !h.dy) livingMembers++;
+    }
     for (let i = 0; i < allies.length; i++) {
       const a = allies[i];
-      if (!a.dead && !a.destroyed && !a.isDying) livingAllies++;
+      if (!a.dead && !a.destroyed && !a.isDying && !a.dy) livingMembers++;
     }
-    const cornerCountStr = `${livingAllies}/${allies.length}`;
+    const cornerCountStr = `${livingMembers}/${totalMembers}`;
     if (els.allySquadCornerCount && cornerCountStr !== this.prevSquadCornerCount) {
       this.prevSquadCornerCount = cornerCountStr;
       els.allySquadCornerCount.textContent = cornerCountStr;
     }
 
-    const stance = state.squadStance || 'AUTO';
-    const stanceLabel = `${stance} [G]`;
-    if (els.allyStanceBtn && stanceLabel !== this.prevStanceText) {
-      this.prevStanceText = stanceLabel;
-      els.allyStanceBtn.textContent = stanceLabel;
+    if (els.allyStanceBtn) {
+      els.allyStanceBtn.classList.toggle('hidden', allies.length === 0);
+      if (allies.length > 0) {
+        const stance = state.squadStance || 'AUTO';
+        const stanceLabel = `${stance} [G]`;
+        if (stanceLabel !== this.prevStanceText) {
+          this.prevStanceText = stanceLabel;
+          els.allyStanceBtn.textContent = stanceLabel;
+        }
+      }
     }
 
     if (!els.allySquadList) return;
@@ -438,52 +485,113 @@ export class HUDUpdater {
     const statDefs = CONFIG.PLAYER.statDefinitions || [];
     const smasherCfg = CONFIG.PLAYER.smasherRules || { maxStatLevel: 10, blockedStats: [] };
 
-    let sig = `${allies.length}`;
+    let sig = `${humans.length}:${allies.length}`;
     const rowsData = [];
-    for (let i = 0; i < allies.length; i++) {
-      const a = allies[i];
-      const chassisCfg = CONFIG.CHASSIS[a.activeChassis] || {};
-      const chassisName = chassisCfg.name || 'Basic Tank';
-      const maxHp = Math.max(1, a.maxHp || 1);
-      const hpPct = (a.dead || a.destroyed || a.isDying || a.isDowned)
-        ? 0
-        : (!Number.isFinite(a.hp) || !Number.isFinite(a.maxHp))
-          ? 100
-          : Math.max(0, Math.min(100, Math.round((a.hp / maxHp) * 100)));
 
-      let stateLabel = 'READY';
+    for (let i = 0; i < humans.length; i++) {
+      const h = humans[i];
+      const chassisKey = h.ch || 'basic';
+      const chassisCfg = CONFIG.CHASSIS[chassisKey] || {};
+      const chassisName = chassisCfg.name || 'Basic Tank';
+      const maxHp = Math.max(1, h.mhp || 1);
+      const hpPct = (h.spec || h.dy || h.dn)
+        ? 0
+        : Math.max(0, Math.min(100, Math.round((h.hp / maxHp) * 100)));
+
+      let stateLabel = `LVL ${h.lvl || 1}`;
       let stateClass = 'is-ready';
-      if (a.dead || a.destroyed || a.isDying) {
-        const wavesLeft = (a.respawnAtWave != null && waveMgr?.waveNumber != null)
-          ? Math.max(1, a.respawnAtWave - waveMgr.waveNumber)
-          : null;
-        stateLabel = wavesLeft ? `DEAD · ${wavesLeft}W` : 'DEAD';
+      if (h.spec) {
+        stateLabel = h.specR === 'midwave'
+          ? 'WAIT BREAK'
+          : (h.respW ? `SPEC · W${h.respW}` : 'SPECTATING');
+        stateClass = 'is-spectating';
+      } else if (h.dy) {
+        stateLabel = 'ELIMINATED';
         stateClass = 'is-dead';
-      } else if (a.isDowned) {
-        if (a.isBeingRevived) {
-          const revPct = Math.round(((a.reviveProgress || 0) / (CONFIG.ALLIES.reviveDuration || 5.0)) * 100);
+      } else if (h.dn) {
+        if (h.rvb) {
+          const revPct = Math.round(((h.rvp || 0) / (CONFIG.ALLIES.reviveDuration || 5.0)) * 100);
           stateLabel = `REV ${revPct}%`;
           stateClass = 'is-reviving';
         } else {
-          stateLabel = `DOWN ${Math.ceil(a.downedTimer || 0)}s`;
+          stateLabel = `DOWN ${Math.ceil(h.dnt || 0)}s`;
           stateClass = 'is-downed';
         }
-      } else if (a.currentTask === 'REVIVE') {
+      }
+
+      const roleTag = h.isHost ? 'HOST' : 'CO-OP';
+      const rowSig = `H|${h.id}|${h.name}|${roleTag}|${chassisKey}|${h.lvl}|${hpPct}|${stateLabel}|${stateClass}|${h.fc}`;
+      sig += `;${rowSig}`;
+      rowsData.push({
+        isHuman: true,
+        isSpectating: Boolean(h.spec),
+        roleTag,
+        name: h.name || 'Pilot',
+        chassisName,
+        subRight: `LVL ${h.lvl || 1}`,
+        hpPct,
+        stateLabel,
+        stateClass,
+        color: h.fc || '#38bdf8',
+        stats: null
+      });
+    }
+
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      const chassisKey = a.activeChassis ?? a.ch ?? 'basic';
+      const chassisCfg = CONFIG.CHASSIS[chassisKey] || {};
+      const chassisName = chassisCfg.name || 'Basic Tank';
+      const maxHp = Math.max(1, a.maxHp ?? a.mhp ?? 1);
+      const hp = a.hp ?? maxHp;
+      const isDead = Boolean(a.dead || a.destroyed || a.isDying || a.dy);
+      const isDowned = Boolean(a.isDowned || a.dn);
+      const isBeingRevived = Boolean(a.isBeingRevived || a.rvb);
+      const revProg = a.reviveProgress ?? a.rvp ?? 0;
+      const downedT = a.downedTimer ?? a.dnt ?? 0;
+      const respawnW = a.respawnAtWave ?? a.respW ?? null;
+      const task = a.currentTask ?? a.task ?? 'IDLE';
+      const fillColor = a.fillColor ?? a.fc ?? '#38bdf8';
+
+      const hpPct = (isDead || isDowned)
+        ? 0
+        : (!Number.isFinite(hp) || !Number.isFinite(maxHp))
+          ? 100
+          : Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+
+      let stateLabel = 'READY';
+      let stateClass = 'is-ready';
+      if (isDead) {
+        const wavesLeft = (respawnW != null && waveMgr?.waveNumber != null)
+          ? Math.max(1, respawnW - waveMgr.waveNumber)
+          : null;
+        stateLabel = wavesLeft ? `DEAD · ${wavesLeft}W` : 'DEAD';
+        stateClass = 'is-dead';
+      } else if (isDowned) {
+        if (isBeingRevived) {
+          const revPct = Math.round((revProg / (CONFIG.ALLIES.reviveDuration || 5.0)) * 100);
+          stateLabel = `REV ${revPct}%`;
+          stateClass = 'is-reviving';
+        } else {
+          stateLabel = `DOWN ${Math.ceil(downedT)}s`;
+          stateClass = 'is-downed';
+        }
+      } else if (task === 'REVIVE') {
         stateLabel = 'REVIVING';
         stateClass = 'is-reviving';
-      } else if (a.currentTask === 'HEAL') {
+      } else if (task === 'HEAL') {
         stateLabel = 'HEALING';
-      } else if (a.currentTask === 'COMBAT') {
+      } else if (task === 'COMBAT') {
         stateLabel = 'COMBAT';
-      } else if (a.currentTask === 'FARM') {
+      } else if (task === 'FARM') {
         stateLabel = 'FARM';
-      } else if (a.currentTask === 'FOLLOW' || a.currentTask === 'ESCORT') {
+      } else if (task === 'FOLLOW' || task === 'ESCORT') {
         stateLabel = 'ESCORT';
       }
 
       const statRules = chassisCfg.statRules || null;
-      const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (a.activeChassis === 'smasher');
-      const maxStatCap = Math.max(1, statRules?.maxStatLevel || (a.activeChassis === 'smasher' ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel) || 7);
+      const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (chassisKey === 'smasher');
+      const maxStatCap = Math.max(1, statRules?.maxStatLevel || (chassisKey === 'smasher' ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel) || 7);
       const statEntries = [];
       let totalPts = 0;
       let statSig = '';
@@ -504,16 +612,19 @@ export class HUDUpdater {
         statSig += blocked ? 'x' : String(val);
       }
 
-      const rowSig = `${a.name}|${a.activeChassis}|${hpPct}|${stateLabel}|${stateClass}|${a.fillColor}|${statSig}`;
+      const rowSig = `A|${a.name}|${chassisKey}|${hpPct}|${stateLabel}|${stateClass}|${fillColor}|${statSig}`;
       sig += `;${rowSig}`;
       rowsData.push({
+        isHuman: false,
+        isSpectating: false,
+        roleTag: null,
         name: a.name,
         chassisName,
-        totalPts,
+        subRight: `${totalPts} PTS`,
         hpPct,
         stateLabel,
         stateClass,
-        color: a.fillColor || '#38bdf8',
+        color: fillColor,
         stats: statEntries
       });
     }
@@ -535,6 +646,7 @@ export class HUDUpdater {
           <span class="ally-hud-identity">
             <span class="ally-hud-dot"></span>
             <span class="ally-hud-name"></span>
+            <span class="ally-hud-role-tag hidden"></span>
           </span>
           <span class="ally-hud-state"></span>
         </div>
@@ -557,10 +669,12 @@ export class HUDUpdater {
         root: item,
         dot: item.querySelector('.ally-hud-dot'),
         name: item.querySelector('.ally-hud-name'),
+        roleTag: item.querySelector('.ally-hud-role-tag'),
         state: item.querySelector('.ally-hud-state'),
         chassis: item.querySelector('.ally-hud-chassis'),
         pts: item.querySelector('.ally-hud-pts'),
         hpFill: item.querySelector('.ally-hud-hp-fill'),
+        statsRow: item.querySelector('.ally-hud-stats'),
         statPips: pipNodes
       });
     }
@@ -572,17 +686,26 @@ export class HUDUpdater {
         continue;
       }
       const d = rowsData[i];
-      view.root.classList.remove('hidden', 'is-downed', 'is-dead', 'is-reviving', 'is-ready');
+      view.root.classList.remove('hidden', 'is-downed', 'is-dead', 'is-reviving', 'is-ready', 'is-human-teammate', 'is-spectating');
       view.root.classList.add(d.stateClass);
+      if (d.isHuman) view.root.classList.add('is-human-teammate');
+      if (d.isSpectating) view.root.classList.add('is-spectating');
       view.dot.style.backgroundColor = d.color;
       view.name.textContent = d.name;
+      if (view.roleTag) {
+        view.roleTag.classList.toggle('hidden', !d.roleTag);
+        view.roleTag.textContent = d.roleTag || '';
+      }
       view.state.textContent = d.stateLabel;
       view.chassis.textContent = d.chassisName;
-      if (view.pts) view.pts.textContent = `${d.totalPts} PTS`;
+      if (view.pts) view.pts.textContent = d.subRight;
       view.hpFill.style.width = `${d.hpPct}%`;
       view.hpFill.style.backgroundColor = d.color;
 
-      if (view.statPips) {
+      if (view.statsRow) {
+        view.statsRow.classList.toggle('hidden', !d.stats);
+      }
+      if (view.statPips && d.stats) {
         for (let sIdx = 0; sIdx < view.statPips.length; sIdx++) {
           const pip = view.statPips[sIdx];
           const sData = d.stats[sIdx];
@@ -716,8 +839,30 @@ export class HUDUpdater {
   }
 
   buildWeaponGauges(state, player, weaponSys) {
-    const turrets = weaponSys.turrets || [];
-    const turretStates = weaponSys.turretStates || [];
+    let turrets = weaponSys?.turrets || [];
+    let turretStates = weaponSys?.turretStates || [];
+    if (Array.isArray(weaponSys?.turretsSummary)) {
+      turrets = weaponSys.turretsSummary.map((s, i) => ({
+        index: i,
+        shootsBullet: true,
+        type: s.type,
+        isAutoTurret: Boolean(s.auto),
+        isTrap: Boolean(s.trap),
+        fireTrigger: s.trig || 'primary',
+        maxRack: s.maxRack || 0,
+        maxEnergy: s.maxEnergy || 100,
+        chargeWeapon: Boolean(s.chargeWeapon),
+        costPerShot: s.costPerShot ?? 50,
+        minChargeCostRatio: s.minChargeCostRatio ?? 0.10
+      }));
+      turretStates = weaponSys.turretsSummary.map(s => ({
+        currentRack: s.curRack || 0,
+        reloadTimer: s.reloading ? 1 : 0,
+        energy: s.energy ?? 0,
+        chargeRatio: s.chargeRatio ?? 0,
+        isCharging: Boolean(s.isCharging)
+      }));
+    }
     const shootingTurrets = turrets.filter(t => t.shootsBullet);
     const hasShootingTurrets = shootingTurrets.length > 0;
     const hasDroneTurrets = shootingTurrets.some(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);

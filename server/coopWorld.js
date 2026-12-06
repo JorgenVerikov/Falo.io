@@ -1,0 +1,1901 @@
+import {
+  CONFIG,
+  getXPRequiredForLevel,
+  computeStrokeColor,
+  getOuterArmorLayers
+} from '../src/core/config.js';
+import {
+  getSkillPointsEarnedUpToLevel,
+  getCurrentMilestone,
+  getAvailableEvolutions
+} from '../src/core/progression.js';
+import { WeaponSystem } from '../src/entities/weapons.js';
+import { syncUnitChassisAndStats } from '../src/entities/unitModifiers.js';
+import { WaveManager } from '../src/systems/waveManager.js';
+import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
+
+const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
+
+export function sanitizeHexColor(hex, fallback = '#00b2e1') {
+  if (typeof hex !== 'string') return fallback;
+  const trimmed = hex.trim();
+  if (COLOR_HEX_RE.test(trimmed)) return trimmed.toLowerCase();
+  return fallback;
+}
+
+export function resolveColorPair(activeColor = 'default', customColor = '#00b2e1') {
+  if (activeColor === 'custom') {
+    const fill = sanitizeHexColor(customColor, '#00b2e1');
+    return {
+      activeColor: 'custom',
+      customColor: fill,
+      fillColor: fill,
+      strokeColor: computeStrokeColor(fill)
+    };
+  }
+  const normalizedKey = (activeColor === 'cyan' || activeColor === 'classic') ? 'default' : activeColor;
+  const theme = CONFIG.COLOR_THEMES?.[normalizedKey] || CONFIG.COLOR_THEMES?.default;
+  if (theme) {
+    return {
+      activeColor: normalizedKey in (CONFIG.COLOR_THEMES || {}) ? normalizedKey : 'default',
+      customColor: sanitizeHexColor(customColor, '#00b2e1'),
+      fillColor: theme.color,
+      strokeColor: theme.stroke
+    };
+  }
+  return {
+    activeColor: 'default',
+    customColor: '#00b2e1',
+    fillColor: '#00b2e1',
+    strokeColor: '#0083a8'
+  };
+}
+
+export function sanitizeProfile(raw = {}) {
+  const safeName = typeof raw.playerName === 'string'
+    ? raw.playerName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+    : '';
+  const playerName = safeName || 'Pilot';
+
+  const colors = resolveColorPair(raw.activeColor || 'default', raw.customColor || '#00b2e1');
+
+  const validChassis = new Set(['basic']);
+  if (Array.isArray(raw.unlockedChassis)) {
+    for (let i = 0; i < raw.unlockedChassis.length; i++) {
+      const k = raw.unlockedChassis[i] === 'quadtank' ? 'hexatank' : raw.unlockedChassis[i];
+      if (typeof k === 'string' && CONFIG.CHASSIS?.[k]) {
+        validChassis.add(k);
+      }
+    }
+  }
+
+  const rawCrew = (raw.crewLevels && typeof raw.crewLevels === 'object') ? raw.crewLevels : {};
+  const clampCrew = (v) => Math.max(0, Math.min(50, Math.floor(Number(v) || 0)));
+  const crewLevels = {
+    loader: clampCrew(rawCrew.loader),
+    gunner: clampCrew(rawCrew.gunner),
+    driver: clampCrew(rawCrew.driver),
+    commander: clampCrew(rawCrew.commander)
+  };
+
+  const hiredAllies = Array.isArray(raw.hiredAllies)
+    ? raw.hiredAllies.slice(0, 3).map((ally, idx) => {
+        const allyName = typeof ally?.name === 'string'
+          ? ally.name.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 18)
+          : '';
+        return {
+          id: typeof ally?.id === 'string' ? ally.id.slice(0, 40) : `ally_${idx + 1}`,
+          name: allyName || `Unit ${idx + 1}`,
+          buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref.slice(0, 32) : 'auto',
+          colorIdx: Math.max(0, Math.min(5, Math.floor(Number(ally?.colorIdx ?? idx) || 0)))
+        };
+      })
+    : [];
+
+  return {
+    playerName,
+    activeColor: colors.activeColor,
+    customColor: colors.customColor,
+    fillColor: colors.fillColor,
+    strokeColor: colors.strokeColor,
+    unlockedChassis: Array.from(validChassis),
+    crewLevels,
+    hiredAllies
+  };
+}
+
+function roundNum(n, decimals = 1) {
+  if (!Number.isFinite(n)) return 0;
+  const f = decimals === 1 ? 10 : (decimals === 2 ? 100 : (decimals === 3 ? 1000 : 1));
+  return Math.round(n * f) / f;
+}
+
+export class CoopPlayer {
+  constructor(id, profile, isHost = false, world = null) {
+    this.id = id;
+    this.unitId = id;
+    this.isHost = Boolean(isHost);
+    this.isHuman = true;
+    this.world = world;
+
+    this.profile = sanitizeProfile(profile);
+    this.name = this.profile.playerName;
+    this.fillColor = this.profile.fillColor;
+    this.strokeColor = this.profile.strokeColor;
+
+    this.x = 0;
+    this.y = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.angle = 0;
+    this.radius = CONFIG.PLAYER.radius || 25;
+    this.accel = CONFIG.PLAYER.acceleration || 500;
+    this.hp = CONFIG.PLAYER.baseMaxHp || 100;
+    this.maxHp = CONFIG.PLAYER.baseMaxHp || 100;
+
+    this.activeChassis = 'basic';
+    this.level = 1;
+    this.xp = 0;
+    this.xpToNext = getXPRequiredForLevel(1);
+    this.statPoints = 0;
+    this.lastEvolvedMilestone = 0;
+    this.ignoredMilestone = 0;
+    this.stats = {
+      maxHp: 0,
+      regenRate: 0,
+      bodyDamage: 0,
+      shellSpeed: 0,
+      shellPenetration: 0,
+      shellDamage: 0,
+      reloadSpeed: 0,
+      moveSpeed: 0
+    };
+
+    this.iFrameTimer = 0;
+    this.dashTimer = 0;
+    this.timeSinceLastDamage = 999;
+    this.outerArmorTime = 0;
+    this.outerArmorAngle = 0;
+    this.cloakAlpha = 1.0;
+    this.sonarTimer = 0;
+    this.lastAttacker = null;
+    this.lastAttackerTimer = 0;
+
+    this.isDying = false;
+    this.deathTimer = 0;
+    this.deathDuration = 0.75;
+    this.deathScale = 1.0;
+    this.deathAlpha = 1.0;
+    this.dead = false;
+    this.destroyed = false;
+
+    this.isSpawning = true;
+    this.spawnTimer = 0;
+    this.spawnDuration = 0.48;
+    this.spawnScale = 0.35;
+    this.spawnAlpha = 0.25;
+
+    this.isDowned = false;
+    this.downedTimer = 0;
+    this.reviveProgress = 0;
+    this.isBeingRevived = false;
+    this.activeReviveTargetName = '';
+    this.activeReviveProgress = 0;
+
+    this.isSpectating = false;
+    this.spectateReason = null; // null | 'dead' | 'midwave'
+    this.deathWave = 0;
+    this.respawnAtWave = 0;
+
+    this.kills = 0;
+    this.lastInputSeq = 0;
+    this.weaponSys = new WeaponSystem('basic');
+
+    this.input = {
+      moveX: 0,
+      moveY: 0,
+      aimWorldX: 160,
+      aimWorldY: 0,
+      isDown: false,
+      isRightDown: false,
+      wasRightDown: false,
+      spaceDown: false,
+      shiftDown: false,
+      autoFire: false,
+      autoSpin: false,
+      overrideAuto: false,
+      isMobile: false,
+      mobileAimHasAimed: false,
+      mobileAimAngle: 0,
+      mobileAimMag: 0
+    };
+
+    this.syncModifiers();
+  }
+
+  applyProfile(profile) {
+    this.profile = sanitizeProfile(profile);
+    this.name = this.profile.playerName;
+    this.fillColor = this.profile.fillColor;
+    this.strokeColor = this.profile.strokeColor;
+    this.syncModifiers();
+  }
+
+  syncModifiers() {
+    const chassisConfig = syncUnitChassisAndStats({
+      unit: this,
+      weaponSys: this.weaponSys,
+      chassisKey: this.activeChassis,
+      level: this.level,
+      stats: this.stats,
+      crewLevels: this.profile.crewLevels,
+      godMode: false
+    });
+    const growthCfg = CONFIG.PLAYER.growthScaling;
+    const growthLevel = Math.min(growthCfg.maxGrowthLevel, this.level);
+    const baseDiameter = growthCfg.baseDiameter || 50;
+    const growthExponent = growthCfg.growthExponent || 1.01;
+    const tankDiameter = baseDiameter * Math.pow(growthExponent, growthLevel - 1);
+    this.radius = (tankDiameter / 2) * ((chassisConfig && chassisConfig.radiusMultiplier) || 1.0);
+    return chassisConfig;
+  }
+
+  takeDamage(amount, chassisKey, attacker = null) {
+    if (
+      this.isDying ||
+      this.isDowned ||
+      this.isSpectating ||
+      this.dead ||
+      this.destroyed ||
+      this.dashTimer > 0 ||
+      this.iFrameTimer > 0 ||
+      (this.world && this.world.isGameOver)
+    ) {
+      return;
+    }
+
+    const chassisConfig = CONFIG.CHASSIS[chassisKey || this.activeChassis];
+    const resistance = (chassisConfig && chassisConfig.damageResistance !== undefined)
+      ? chassisConfig.damageResistance
+      : 1.0;
+
+    const finalDamage = amount * resistance;
+    this.hp = Math.max(0, this.hp - finalDamage);
+    this.iFrameTimer = CONFIG.PLAYER.iFrameDuration;
+    this.timeSinceLastDamage = 0;
+    if (attacker && !attacker.dead && !attacker.destroyed) {
+      this.lastAttacker = attacker;
+      this.lastAttackerTimer = 8.0;
+    }
+
+    if (chassisConfig && chassisConfig.stealth) {
+      const bump = chassisConfig.stealth.damageRevealBump !== undefined ? chassisConfig.stealth.damageRevealBump : 0.55;
+      this.sonarTimer = 0;
+      this.cloakAlpha = Math.min(1.0, Math.max(this.cloakAlpha ?? 1.0, 0.25) + bump);
+    }
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      if (this.world) {
+        this.world.handlePlayerZeroHp(this);
+      }
+    }
+  }
+}
+
+export class CoopWorld {
+  constructor({ hostProfile = {}, allowAI = true, onGameOver = null } = {}) {
+    this.allowAI = Boolean(allowAI);
+    this.hostProfile = sanitizeProfile(hostProfile);
+    this.onGameOver = onGameOver;
+
+    this.players = new Map();
+    this.playersOrder = [];
+    this.isGameOver = false;
+    this.started = false;
+    this.squadStance = 'AUTO';
+    this.tickSeq = 0;
+    this.simTime = 0;
+
+    this._nextNetId = 1;
+    this._pendingEvents = [];
+    this._particleBurstCountThisTick = 0;
+
+    this.waveMgr = new WaveManager();
+    this.waveMgr.storage = {
+      data: this.hostProfile,
+      recordEnemyKill: () => null
+    };
+
+    this._hookWaveManager();
+  }
+
+  _hookWaveManager() {
+    const origSpawnParticles = this.waveMgr.spawnShatterParticles.bind(this.waveMgr);
+    this.waveMgr.spawnShatterParticles = (x, y, color, count = 8) => {
+      if (this._particleBurstCountThisTick < 28) {
+        this._particleBurstCountThisTick++;
+        this._pendingEvents.push({
+          kind: 'particles',
+          x: roundNum(x, 1),
+          y: roundNum(y, 1),
+          color: color || '#ffffff',
+          count: Math.min(24, Math.max(2, Math.round(count || 8)))
+        });
+      }
+      if (origSpawnParticles && false) {
+        origSpawnParticles(x, y, color, count);
+      }
+    };
+
+    this.waveMgr.onBossSpawned = (boss) => {
+      const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
+      this._pendingEvents.push({
+        kind: 'boss_spawn',
+        fullName
+      });
+    };
+
+    this.waveMgr.onBossDefeated = (boss, killerInfo) => {
+      const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
+      const shortName = boss?.config?.name || 'Guardian';
+      const killerName = killerInfo?.name || 'Squad';
+      const killerId = killerInfo?.player?.id || null;
+      this._pendingEvents.push({
+        kind: 'boss_defeat',
+        fullName,
+        shortName,
+        killerName,
+        killerId
+      });
+    };
+
+    this.waveMgr.onAllyRespawned = (respawnedAllies) => {
+      if (!respawnedAllies || respawnedAllies.length === 0) return;
+      const names = respawnedAllies.map(a => String(a.name || 'Ally').toUpperCase()).join(', ');
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${names} REJOINED THE SQUAD!`
+      });
+    };
+
+    this.waveMgr.onWaveStarted = (waveNumber) => {
+      this._handleWaveStartedRespawns(waveNumber);
+    };
+
+    this.waveMgr.onWaveBreakStarted = (waveNumber) => {
+      this._handleWaveBreakDeployments(waveNumber);
+    };
+
+    this.waveMgr.onHumanKilledShape = (killerEntry, shape) => {
+      const baseXp = Math.max(0, Number(shape?.xp) || 0);
+      if (baseXp <= 0) return;
+      this.awardSharedXP(killerEntry?.player?.id || null, baseXp);
+    };
+
+    this.waveMgr.onHumanKilledEnemy = (killerEntry, enemy) => {
+      const killerPlayer = killerEntry?.player || null;
+      if (killerPlayer) killerPlayer.kills++;
+      const baseXp = Math.max(0, Number(enemy?.xp) || 0);
+      if (baseXp > 0) {
+        this.awardSharedXP(killerPlayer?.id || null, baseXp);
+      }
+      if (enemy && !enemy.isBossMinion && !enemy.noGlossaryRecord && !enemy.config?.noGlossaryRecord) {
+        const archetypeKey = enemy.archetypeKey || enemy.config?.key;
+        if (archetypeKey) {
+          this._pendingEvents.push({
+            kind: 'glossary_kill',
+            archetypeKey,
+            killerId: killerPlayer?.id || null
+          });
+        }
+      }
+    };
+
+    this.waveMgr.onAllyKilledShape = (ally, shape) => {
+      const baseXp = Math.max(0, Number(shape?.xp) || 0);
+      if (baseXp <= 0) return;
+      this.awardSharedXP(null, baseXp);
+    };
+
+    this.waveMgr.onAllyKilledEnemy = (ally, enemy) => {
+      const baseXp = Math.max(0, Number(enemy?.xp) || 0);
+      if (baseXp > 0) {
+        this.awardSharedXP(null, baseXp);
+      }
+      if (enemy && !enemy.isBossMinion && !enemy.noGlossaryRecord && !enemy.config?.noGlossaryRecord) {
+        const archetypeKey = enemy.archetypeKey || enemy.config?.key;
+        if (archetypeKey) {
+          this._pendingEvents.push({
+            kind: 'glossary_kill',
+            archetypeKey,
+            killerId: null
+          });
+        }
+      }
+    };
+
+    this.waveMgr.onHumanHealScore = (healerEntry, pts) => {
+      const healer = healerEntry?.player || null;
+      if (!healer || pts <= 0) return;
+      this.waveMgr.score += pts;
+      this._grantXPToPlayer(healer, pts, false);
+    };
+  }
+
+  startMatch(initialMembers = []) {
+    this.players.clear();
+    this.playersOrder = [];
+    this.isGameOver = false;
+    this.started = true;
+    this.squadStance = 'AUTO';
+    this.waveMgr.clearAll();
+    this.waveMgr.score = 0;
+
+    const total = initialMembers.length;
+    for (let i = 0; i < total; i++) {
+      const m = initialMembers[i];
+      const p = new CoopPlayer(m.id, m.profile, Boolean(m.isHost), this);
+      if (m.isHost) {
+        this.hostProfile = p.profile;
+        this.waveMgr.storage.data = this.hostProfile;
+      }
+      const angle = total > 1 ? (i * Math.PI * 2) / total : 0;
+      const dist = total > 1 ? 85 : 0;
+      p.x = Math.cos(angle) * dist;
+      p.y = Math.sin(angle) * dist;
+      p.isSpectating = false;
+      p.spectateReason = null;
+      this.players.set(p.id, p);
+      this.playersOrder.push(p);
+    }
+
+    this.waveMgr.startWave(1);
+
+    const anchor = this.playersOrder[0] || null;
+    if (this.allowAI && anchor && this.hostProfile.hiredAllies.length > 0) {
+      this.waveMgr.spawnAlliesForRun(anchor, this.hostProfile, anchor.level, anchor.activeChassis, false);
+    }
+  }
+
+  setHost(newHostId, newHostProfile = null) {
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      p.isHost = p.id === newHostId;
+      if (p.isHost) {
+        if (newHostProfile) p.applyProfile(newHostProfile);
+        this.hostProfile = p.profile;
+        this.waveMgr.storage.data = this.hostProfile;
+      }
+    }
+  }
+
+  addPlayerMidGame(id, profile, isHost = false) {
+    if (this.isGameOver) return null;
+    if (this.players.has(id)) return this.players.get(id);
+
+    const p = new CoopPlayer(id, profile, isHost, this);
+    const anchor = this._findSafeSpawnPoint();
+    p.x = anchor.x;
+    p.y = anchor.y;
+
+    if (this.waveMgr.isBreak) {
+      p.isSpectating = false;
+      p.spectateReason = null;
+      p.isSpawning = true;
+      p.spawnTimer = 0;
+      p.iFrameTimer = 2.0;
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${p.name.toUpperCase()} DROPPED INTO INTERMISSION!`
+      });
+    } else {
+      p.isSpectating = true;
+      p.spectateReason = 'midwave';
+      p.deathWave = 0;
+      p.respawnAtWave = 0;
+      p.isSpawning = false;
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: p.id,
+        text: 'JOINED MID-WAVE — SPECTATING UNTIL INTERMISSION'
+      });
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${p.name.toUpperCase()} JOINED AS SPECTATOR`
+      });
+    }
+
+    this.players.set(id, p);
+    this.playersOrder.push(p);
+    return p;
+  }
+
+  removePlayer(id) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.weaponSys.projectiles = [];
+    p.weaponSys.drones = [];
+    p.weaponSys.activeDroneCount = 0;
+    this.players.delete(id);
+    this.playersOrder = this.playersOrder.filter(item => item.id !== id);
+
+    if (this.started && !this.isGameOver && this.playersOrder.length > 0) {
+      this._checkSquadWipeAfterStateChange();
+    }
+  }
+
+  _findSafeSpawnPoint() {
+    const candidates = this.playersOrder.filter(p => !p.isSpectating && !p.isDying && !p.dead && !p.isDowned);
+    const ref = candidates[0] || this.playersOrder.find(p => !p.isSpectating && !p.isDying && !p.dead) || { x: 0, y: 0 };
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 70 + Math.random() * 55;
+    return {
+      x: ref.x + Math.cos(angle) * dist,
+      y: ref.y + Math.sin(angle) * dist
+    };
+  }
+
+  _deployPlayerIntoArena(p, hpRatio = 1.0, iFrames = 2.0) {
+    const pos = this._findSafeSpawnPoint();
+    p.x = pos.x;
+    p.y = pos.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.isSpectating = false;
+    p.spectateReason = null;
+    p.isDowned = false;
+    p.downedTimer = 0;
+    p.reviveProgress = 0;
+    p.isBeingRevived = false;
+    p.isDying = false;
+    p.dead = false;
+    p.destroyed = false;
+    p.isSpawning = true;
+    p.spawnTimer = 0;
+    p.spawnScale = 0.35;
+    p.spawnAlpha = 0.25;
+    p.iFrameTimer = iFrames;
+    p.timeSinceLastDamage = 999;
+    p.syncModifiers();
+    p.hp = Math.max(1, Math.round(p.maxHp * hpRatio));
+  }
+
+  _handleWaveBreakDeployments(waveNumber) {
+    const deployedNames = [];
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (p.isSpectating && p.spectateReason === 'midwave') {
+        this._deployPlayerIntoArena(p, 1.0, 2.5);
+        deployedNames.push(p.name.toUpperCase());
+        this._pendingEvents.push({
+          kind: 'toast',
+          targetId: p.id,
+          text: `INTERMISSION — DEPLOYED TO ARENA!`
+        });
+      }
+    }
+    if (deployedNames.length > 0) {
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${deployedNames.join(', ')} DEPLOYED!`
+      });
+    }
+  }
+
+  _handleWaveStartedRespawns(waveNumber) {
+    const respawnedNames = [];
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (p.isSpectating && (p.spectateReason === 'dead' || p.spectateReason === 'midwave')) {
+        if (p.spectateReason === 'midwave' || waveNumber >= (p.respawnAtWave || 0)) {
+          this._deployPlayerIntoArena(p, 1.0, 2.5);
+          respawnedNames.push(p.name.toUpperCase());
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `WAVE ${waveNumber} — REDEPLOYED!`
+          });
+        }
+      }
+    }
+    if (respawnedNames.length > 0) {
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${respawnedNames.join(', ')} REJOINED THE BATTLE!`
+      });
+    }
+  }
+
+  getStandingHumans() {
+    const out = [];
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (!p.isSpectating && !p.isDying && !p.dead && !p.destroyed && !p.isDowned) {
+        out.push(p);
+      }
+    }
+    return out;
+  }
+
+  getStandingAllies() {
+    const allies = this.waveMgr?.allies || [];
+    const out = [];
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      if (a && !a.dead && !a.destroyed && !a.isDying && !a.isDowned) {
+        out.push(a);
+      }
+    }
+    return out;
+  }
+
+  getStandingFriendliesCount(excludePlayerId = null) {
+    let count = 0;
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (excludePlayerId && p.id === excludePlayerId) continue;
+      if (!p.isSpectating && !p.isDying && !p.dead && !p.destroyed && !p.isDowned) {
+        count++;
+      }
+    }
+    const allies = this.waveMgr?.allies || [];
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      if (a && !a.dead && !a.destroyed && !a.isDying && !a.isDowned) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  _hasAnyLivingOrDownedHuman(excludePlayerId = null) {
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (excludePlayerId && p.id === excludePlayerId) continue;
+      if (!p.isSpectating && !p.isDying && !p.dead && !p.destroyed) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  handlePlayerZeroHp(player) {
+    if (this.isGameOver || player.isDowned || player.isSpectating || player.isDying) return;
+    const otherStandingFriendlies = this.getStandingFriendliesCount(player.id);
+    if (otherStandingFriendlies > 0) {
+      player.isDowned = true;
+      player.downedTimer = CONFIG.ALLIES.bleedoutDuration || 15.0;
+      player.reviveProgress = 0;
+      player.isBeingRevived = false;
+      player.cloakAlpha = 1.0;
+      player.weaponSys.projectiles = [];
+      player.weaponSys.drones = [];
+      player.weaponSys.activeDroneCount = 0;
+      this.waveMgr.spawnShatterParticles(player.x, player.y, player.fillColor, 12);
+      if (this.waveMgr.allies?.length > 0) {
+        AllyCommunicationSystem.onUnitDowned(player, this.waveMgr.allies, true);
+      }
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: player.id,
+        text: `DOWNED! WAIT FOR TEAMMATE OR ALLY TO REVIVE YOU (${Math.ceil(player.downedTimer)}s)`
+      });
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${player.name.toUpperCase()} IS DOWN!`
+      });
+    } else {
+      this._eliminatePlayer(player, true);
+    }
+  }
+
+  _eliminatePlayer(player, forceCheckWipe = true) {
+    player.hp = 0;
+    player.isDowned = false;
+    player.isBeingRevived = false;
+    player.reviveProgress = 0;
+    player.weaponSys.projectiles = [];
+    player.weaponSys.drones = [];
+    player.weaponSys.activeDroneCount = 0;
+    this.waveMgr.spawnShatterParticles(player.x, player.y, player.fillColor, 18);
+
+    const anotherActiveHumanExists = this._hasAnyLivingOrDownedHuman(player.id);
+    const standingFriendlies = this.getStandingFriendliesCount(player.id);
+
+    if (anotherActiveHumanExists && standingFriendlies > 0) {
+      player.isSpectating = true;
+      player.spectateReason = 'dead';
+      player.deathWave = this.waveMgr.waveNumber || 1;
+      player.respawnAtWave = player.deathWave + 2;
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: player.id,
+        text: `ELIMINATED — SPECTATING UNTIL WAVE ${player.respawnAtWave}`
+      });
+      this._pendingEvents.push({
+        kind: 'toast',
+        targetId: null,
+        text: `${player.name.toUpperCase()} ELIMINATED (RESPAWNS WAVE ${player.respawnAtWave})`
+      });
+    } else if (anotherActiveHumanExists && this.getStandingHumans().length > 0) {
+      player.isSpectating = true;
+      player.spectateReason = 'dead';
+      player.deathWave = this.waveMgr.waveNumber || 1;
+      player.respawnAtWave = player.deathWave + 2;
+    } else {
+      player.isSpectating = true;
+      player.spectateReason = 'dead';
+      player.deathWave = this.waveMgr.waveNumber || 1;
+      player.respawnAtWave = player.deathWave + 2;
+      if (forceCheckWipe) {
+        this.triggerSquadWipe();
+      }
+    }
+  }
+
+  _checkSquadWipeAfterStateChange() {
+    if (this.isGameOver) return;
+    if (this.playersOrder.length === 0) return;
+
+    const fightingHumans = this.playersOrder.filter(p => !p.isSpectating && !p.isDying && !p.dead && !p.destroyed);
+    if (fightingHumans.length === 0) {
+      const anyMidwaveOnly = this.playersOrder.every(p => p.isSpectating && p.spectateReason === 'midwave');
+      if (anyMidwaveOnly && this.waveMgr.isBreak) {
+        this._handleWaveBreakDeployments(this.waveMgr.waveNumber);
+        return;
+      }
+      this.triggerSquadWipe();
+      return;
+    }
+
+    const standingHumans = this.getStandingHumans();
+    const standingAllies = this.getStandingAllies();
+    if (standingHumans.length === 0 && standingAllies.length === 0) {
+      this.triggerSquadWipe();
+    }
+  }
+
+  triggerSquadWipe() {
+    if (this.isGameOver) return;
+    this.isGameOver = true;
+
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (!p.isSpectating) {
+        p.hp = 0;
+        p.isDowned = false;
+        p.isSpectating = true;
+        p.spectateReason = 'dead';
+        p.weaponSys.projectiles = [];
+        p.weaponSys.drones = [];
+        p.weaponSys.activeDroneCount = 0;
+        this.waveMgr.spawnShatterParticles(p.x, p.y, p.fillColor, 18);
+      }
+    }
+
+    if (this.waveMgr.allies) {
+      for (let i = 0; i < this.waveMgr.allies.length; i++) {
+        const a = this.waveMgr.allies[i];
+        if (a && !a.dead && !a.destroyed && !a.isDying) {
+          a.killPermanently(this.waveMgr);
+        }
+      }
+    }
+
+    const finalScore = Math.max(0, Math.floor(this.waveMgr.score || 0));
+    const finalWave = this.waveMgr.waveNumber || 1;
+    const summary = {
+      finalScore,
+      finalWave,
+      players: this.playersOrder.map(p => {
+        const commanderLvl = p.profile.crewLevels?.commander || 0;
+        const commanderBonus = (CONFIG.CREW && CONFIG.CREW.commanderBonus !== undefined) ? CONFIG.CREW.commanderBonus : 0.10;
+        const coinMultiplier = 1.0 + commanderLvl * commanderBonus;
+        const ratio = (CONFIG.META && CONFIG.META.scoreToCoinRatio !== undefined) ? CONFIG.META.scoreToCoinRatio : 0.10;
+        const coinsEarned = Math.max(0, Math.floor((finalScore * ratio) * coinMultiplier));
+        return {
+          id: p.id,
+          name: p.name,
+          level: p.level,
+          chassis: p.activeChassis,
+          kills: p.kills,
+          coinsEarned
+        };
+      })
+    };
+
+    if (this.onGameOver) {
+      this.onGameOver(summary);
+    }
+  }
+
+  awardSharedXP(killerPlayerId, baseXp) {
+    if (!Number.isFinite(baseXp) || baseXp <= 0) return;
+    this.waveMgr.score += baseXp;
+
+    const recipients = [];
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (!p.isSpectating && !p.isDying && !p.dead && !p.destroyed) {
+        recipients.push(p);
+      }
+    }
+    if (recipients.length === 0) return;
+
+    const teammateShareRatio = 0.35;
+    const allyKillShareRatio = 0.50;
+
+    if (killerPlayerId) {
+      for (let i = 0; i < recipients.length; i++) {
+        const p = recipients[i];
+        if (p.id === killerPlayerId) {
+          this._grantXPToPlayer(p, baseXp, false);
+        } else {
+          const share = Math.max(baseXp >= 2 ? 1 : 0, Math.round(baseXp * teammateShareRatio));
+          if (share > 0) this._grantXPToPlayer(p, share, false);
+        }
+      }
+    } else {
+      const allyShare = Math.max(baseXp >= 2 ? 1 : 0, Math.round(baseXp * allyKillShareRatio));
+      if (allyShare > 0) {
+        for (let i = 0; i < recipients.length; i++) {
+          this._grantXPToPlayer(recipients[i], allyShare, false);
+        }
+      }
+    }
+  }
+
+  _grantXPToPlayer(player, amount, isDirect = false) {
+    if (!player || player.level >= CONFIG.PLAYER.maxLevel) return;
+    const commanderLvl = player.profile.crewLevels?.commander || 0;
+    const xpBonus = isDirect ? 1.0 : (1.0 + commanderLvl * (CONFIG.CREW.commanderBonus || 0.10));
+
+    player.xp += Math.round(amount * xpBonus);
+    let leveledUp = false;
+
+    while (player.xp >= player.xpToNext && player.level < CONFIG.PLAYER.maxLevel) {
+      player.xp -= player.xpToNext;
+      const oldPoints = getSkillPointsEarnedUpToLevel(player.level);
+      player.level++;
+      const newPoints = getSkillPointsEarnedUpToLevel(player.level);
+      player.statPoints += Math.max(0, newPoints - oldPoints);
+      player.xpToNext = getXPRequiredForLevel(player.level);
+      leveledUp = true;
+    }
+
+    if (leveledUp) {
+      player.syncModifiers();
+      this._syncAlliesProgression();
+    }
+  }
+
+  _syncAlliesProgression() {
+    if (!this.allowAI || !this.waveMgr.allies || this.waveMgr.allies.length === 0) return;
+    let maxHumanLvl = 1;
+    let anchorChassis = 'basic';
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (p.level > maxHumanLvl) maxHumanLvl = p.level;
+      if (p.isHost) anchorChassis = p.activeChassis;
+    }
+    const unlocked = this.hostProfile.unlockedChassis || ['basic'];
+    const crew = this.hostProfile.crewLevels || {};
+    for (let i = 0; i < this.waveMgr.allies.length; i++) {
+      const a = this.waveMgr.allies[i];
+      if (!a || a.dead || a.destroyed) continue;
+      if (a.level !== maxHumanLvl) {
+        a.syncLevelAndProgression(maxHumanLvl, unlocked, crew, Boolean(a.godMode), anchorChassis, this.waveMgr.allies, this.waveMgr.waveNumber);
+      }
+    }
+  }
+
+  handlePlayerInput(playerId, rawInput = {}) {
+    const p = this.players.get(playerId);
+    if (!p || !rawInput || typeof rawInput !== 'object') return;
+    const clampAxis = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(-1, Math.min(1, n)) : 0;
+    };
+    const clampCoord = (v, fallback = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(-100000, Math.min(100000, n)) : fallback;
+    };
+
+    p.input.moveX = clampAxis(rawInput.moveX);
+    p.input.moveY = clampAxis(rawInput.moveY);
+    const mag = Math.hypot(p.input.moveX, p.input.moveY);
+    if (mag > 1) {
+      p.input.moveX /= mag;
+      p.input.moveY /= mag;
+    }
+    p.input.aimWorldX = clampCoord(rawInput.aimWorldX, p.x + 160);
+    p.input.aimWorldY = clampCoord(rawInput.aimWorldY, p.y);
+    p.input.isDown = Boolean(rawInput.isDown);
+    p.input.isRightDown = Boolean(rawInput.isRightDown);
+    p.input.spaceDown = Boolean(rawInput.spaceDown);
+    p.input.shiftDown = Boolean(rawInput.shiftDown);
+    p.input.autoFire = Boolean(rawInput.autoFire);
+    p.input.autoSpin = Boolean(rawInput.autoSpin);
+    p.input.overrideAuto = Boolean(rawInput.overrideAuto);
+    p.input.isMobile = Boolean(rawInput.isMobile);
+    p.input.mobileAimHasAimed = Boolean(rawInput.mobileAimHasAimed);
+    p.input.mobileAimAngle = Number.isFinite(Number(rawInput.mobileAimAngle)) ? Number(rawInput.mobileAimAngle) : 0;
+    p.input.mobileAimMag = clampAxis(rawInput.mobileAimMag);
+    const seq = Number(rawInput.seq);
+    if (Number.isFinite(seq) && seq > p.lastInputSeq) {
+      p.lastInputSeq = Math.floor(seq);
+    }
+  }
+
+  handleUpgradeStat(playerId, statKey) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver || p.isSpectating || p.isDying || p.dead) return false;
+    if (typeof statKey !== 'string' || !(statKey in p.stats)) return false;
+
+    const smasherCfg = CONFIG.PLAYER.smasherRules;
+    const chassisCfg = CONFIG.CHASSIS[p.activeChassis] || {};
+    const statRules = chassisCfg.statRules || null;
+    const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (p.activeChassis === 'smasher');
+    if (blockBullets && smasherCfg.blockedStats.includes(statKey)) return false;
+
+    const maxStatCap = statRules?.maxStatLevel
+      ? statRules.maxStatLevel
+      : ((p.activeChassis === 'smasher' && smasherCfg.allowedStats.includes(statKey))
+          ? smasherCfg.maxStatLevel
+          : CONFIG.PLAYER.maxStatLevel);
+
+    if (p.statPoints > 0 && p.stats[statKey] < maxStatCap) {
+      p.statPoints--;
+      p.stats[statKey]++;
+      p.syncModifiers();
+      return true;
+    }
+    return false;
+  }
+
+  handleSelectEvolution(playerId, chassisKey) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver || p.isSpectating || p.isDying || p.dead) return false;
+    if (typeof chassisKey !== 'string' || !CONFIG.CHASSIS?.[chassisKey]) return false;
+
+    const available = getAvailableEvolutions(p.level, p.activeChassis, p.profile.unlockedChassis);
+    if (!available.includes(chassisKey)) return false;
+
+    const chosenReq = CONFIG.CHASSIS[chassisKey]?.reqLevel || 0;
+    p.lastEvolvedMilestone = getCurrentMilestone(chosenReq) || getCurrentMilestone(p.level);
+    p.ignoredMilestone = 0;
+    p.activeChassis = chassisKey;
+
+    const chassisCfg = CONFIG.CHASSIS[chassisKey] || {};
+    const smasherCfg = CONFIG.PLAYER.smasherRules;
+    const blockBullets = chassisCfg.statRules ? Boolean(chassisCfg.statRules.blockBulletStats) : (chassisKey === 'smasher');
+    if (blockBullets) {
+      let refunded = 0;
+      smasherCfg.blockedStats.forEach(k => {
+        if (p.stats[k] > 0) {
+          refunded += p.stats[k];
+          p.stats[k] = 0;
+        }
+      });
+      if (refunded > 0) p.statPoints += refunded;
+    }
+
+    p.weaponSys.loadChassisConfig(chassisKey);
+    p.sonarTimer = 0;
+    p.syncModifiers();
+    return true;
+  }
+
+  handleIgnoreEvolution(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver) return false;
+    p.ignoredMilestone = getCurrentMilestone(p.level);
+    return true;
+  }
+
+  handleCycleStance(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver || !this.allowAI || !this.waveMgr.allies || this.waveMgr.allies.length === 0) return false;
+    const order = ['AUTO', 'FOLLOW', 'AGGRESSIVE', 'FARM'];
+    const idx = order.indexOf(this.squadStance);
+    this.squadStance = order[(idx + 1) % order.length];
+    AllyCommunicationSystem.onStanceChanged(this.squadStance, this.waveMgr.allies, p);
+    this._pendingEvents.push({
+      kind: 'toast',
+      targetId: null,
+      text: `SQUAD ORDER: ${this.squadStance} (${p.name.toUpperCase()})`
+    });
+    return true;
+  }
+
+  handleSelfDestruct(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver || p.isSpectating || p.isDying || p.dead) return false;
+    this._pendingEvents.push({
+      kind: 'toast',
+      targetId: null,
+      text: `${p.name.toUpperCase()} SELF-DESTRUCTED`
+    });
+    this._eliminatePlayer(p, true);
+    return true;
+  }
+
+  _updatePlayer(p, dt) {
+    if (p.isSpectating || p.dead || p.destroyed) return;
+    const chassisConfig = CONFIG.CHASSIS[p.activeChassis] || CONFIG.CHASSIS.basic;
+
+    if (p.isDowned) {
+      p.vx *= Math.max(0, 1 - 6.0 * dt);
+      p.vy *= Math.max(0, 1 - 6.0 * dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.cloakAlpha = 1.0;
+      p.input.wasRightDown = p.input.isRightDown;
+      return;
+    }
+
+    p.syncModifiers();
+
+    if (p.iFrameTimer > 0) p.iFrameTimer = Math.max(0, p.iFrameTimer - dt);
+    if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
+    if (p.lastAttackerTimer > 0) {
+      p.lastAttackerTimer = Math.max(0, p.lastAttackerTimer - dt);
+      if (p.lastAttackerTimer <= 0 || !p.lastAttacker || p.lastAttacker.dead || p.lastAttacker.destroyed) {
+        p.lastAttacker = null;
+      }
+    }
+
+    p.timeSinceLastDamage += dt;
+    const regenStat = p.stats.regenRate || 0;
+    const regenRate = CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint);
+    if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
+      const activeRegen = (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
+        ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
+        : regenRate;
+      p.hp = Math.min(p.maxHp, p.hp + activeRegen * dt * (p.maxHp / CONFIG.PLAYER.baseMaxHp));
+    }
+
+    const armorLayers = getOuterArmorLayers(chassisConfig);
+    if (armorLayers.length > 0 || chassisConfig.orbitShield) {
+      p.outerArmorTime += dt;
+      if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
+        p.outerArmorAngle += armorLayers[0].spinSpeed * dt;
+      }
+    }
+
+    if (p.isSpawning) {
+      p.spawnTimer += dt;
+      const sp = Math.min(1, p.spawnTimer / (p.spawnDuration || 0.48));
+      const easeOut = 1 - Math.pow(1 - sp, 3);
+      p.spawnScale = 0.35 + (1.0 - 0.35) * easeOut;
+      p.spawnAlpha = 0.25 + (1.0 - 0.25) * easeOut;
+      if (sp >= 1) {
+        p.isSpawning = false;
+        p.spawnScale = 1.0;
+        p.spawnAlpha = 1.0;
+      }
+    }
+
+    const inp = p.input;
+    const accel = p.accel || CONFIG.PLAYER.acceleration;
+    p.vx += inp.moveX * accel * dt;
+    p.vy += inp.moveY * accel * dt;
+
+    const isMobileMode = inp.isMobile;
+    const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
+    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
+    const hasRightClickDetonate = !isMobileMode && Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
+    const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
+    const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
+
+    const isAimLocked = hasRightClickAimLock && inp.isRightDown;
+    const detonatePressed = hasRightClickDetonate && inp.isRightDown && !inp.wasRightDown;
+    inp.wasRightDown = inp.isRightDown;
+
+    if (inp.autoSpin) {
+      const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
+        ? Math.min(1.35, chassisConfig.turnSpeed)
+        : 1.35;
+      p.angle += spinRate * dt;
+      if (p.angle > Math.PI) p.angle -= Math.PI * 2;
+      else if (p.angle < -Math.PI) p.angle += Math.PI * 2;
+    } else if (chassisConfig.alwaysAutoSpin) {
+      p.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
+      if (p.angle > Math.PI) p.angle -= Math.PI * 2;
+      else if (p.angle < -Math.PI) p.angle += Math.PI * 2;
+    } else if (!isAimLocked) {
+      let targetAngle = null;
+      if (isMobileMode) {
+        if (inp.mobileAimHasAimed) targetAngle = inp.mobileAimAngle;
+      } else {
+        const dx = inp.aimWorldX - p.x;
+        const dy = inp.aimWorldY - p.y;
+        if (dx * dx + dy * dy > 0.0001) {
+          targetAngle = Math.atan2(dy, dx);
+        }
+      }
+      if (targetAngle !== null) {
+        if (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0) {
+          const diff = Math.atan2(Math.sin(targetAngle - p.angle), Math.cos(targetAngle - p.angle));
+          const maxStep = chassisConfig.turnSpeed * dt;
+          p.angle = Math.abs(diff) <= maxStep
+            ? targetAngle
+            : Math.atan2(Math.sin(p.angle + Math.sign(diff) * maxStep), Math.cos(p.angle + Math.sign(diff) * maxStep));
+        } else {
+          p.angle = targetAngle;
+        }
+      }
+    }
+
+    const pointerFiring = !isMobileMode && (inp.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && inp.isRightDown));
+    const primarySharedFire = inp.spaceDown || inp.autoFire || (isMobileMode && inp.isDown);
+    const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
+    const secondarySharedFire = inp.spaceDown || (inp.autoFire && secondaryAutoAllowed) || (isMobileMode && inp.isDown);
+    const isFiring = pointerFiring || primarySharedFire;
+    const weaponFireInput = hasSecondaryFire
+      ? {
+          primary: (!isMobileMode && inp.isDown) || primarySharedFire,
+          secondary: (!isMobileMode && inp.isRightDown) || secondarySharedFire
+        }
+      : isFiring;
+
+    let droneMode = 'IDLE';
+    let droneTargetX = inp.aimWorldX;
+    let droneTargetY = inp.aimWorldY;
+    if (isMobileMode) {
+      if (inp.isDown) {
+        droneMode = 'ATTRACT';
+        const aimDist = 140 + (inp.mobileAimMag || 0.5) * 320;
+        droneTargetX = p.x + Math.cos(inp.mobileAimAngle) * aimDist;
+        droneTargetY = p.y + Math.sin(inp.mobileAimAngle) * aimDist;
+      } else if (inp.autoFire && inp.mobileAimHasAimed) {
+        droneMode = 'ATTRACT';
+        droneTargetX = p.x + Math.cos(inp.mobileAimAngle) * 300;
+        droneTargetY = p.y + Math.sin(inp.mobileAimAngle) * 300;
+      } else if (inp.overrideAuto && inp.mobileAimHasAimed) {
+        droneTargetX = p.x + Math.cos(inp.mobileAimAngle) * 300;
+        droneTargetY = p.y + Math.sin(inp.mobileAimAngle) * 300;
+      }
+    } else {
+      const attractPressed = inp.isDown || inp.spaceDown;
+      const repelPressed = inp.isRightDown || inp.shiftDown;
+      if (attractPressed) droneMode = 'ATTRACT';
+      else if (repelPressed) droneMode = 'REPEL';
+      else if (inp.autoFire) droneMode = 'ATTRACT';
+    }
+
+    const manualPrimaryHeld = (!isMobileMode && (inp.isDown || inp.spaceDown)) || (isMobileMode && inp.isDown);
+    const recoilImpulse = p.weaponSys.update(
+      dt,
+      p,
+      weaponFireInput,
+      {
+        mode: droneMode,
+        targetX: droneTargetX,
+        targetY: droneTargetY,
+        spinReverse: Boolean(!isMobileMode && inp.isRightDown),
+        waveInvert: Boolean(!isMobileMode && (inp.isRightDown || inp.shiftDown)),
+        overrideAuto: Boolean(inp.overrideAuto),
+        autoCycleCharge: Boolean(inp.autoFire && !manualPrimaryHeld),
+        detonatePressed
+      },
+      this.waveMgr.enemies,
+      this.waveMgr.shapes
+    );
+
+    p.vx += recoilImpulse.x;
+    p.vy += recoilImpulse.y;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx -= p.vx * CONFIG.PLAYER.drag * dt;
+    p.vy -= p.vy * CONFIG.PLAYER.drag * dt;
+
+    if (chassisConfig.stealth) {
+      const sCfg = chassisConfig.stealth;
+      const minAlpha = sCfg.minAlpha !== undefined ? sCfg.minAlpha : 0.06;
+      const fadeInTime = Math.max(0.2, sCfg.fadeInTime || 2.0);
+      const fadeOutTime = Math.max(0.1, sCfg.fadeOutTime || 0.4);
+      const hasMoveInput = Math.abs(inp.moveX) > 0.01 || Math.abs(inp.moveY) > 0.01;
+      const isMoving = Boolean(sCfg.requireStationary) && (hasMoveInput || Math.hypot(p.vx, p.vy) > 35);
+      const autoFireBreaks = inp.autoFire && !p.weaponSys.isDroneClass;
+
+      if (autoFireBreaks || isMoving) {
+        p.sonarTimer = 0;
+        p.cloakAlpha = Math.min(1.0, (p.cloakAlpha ?? 1.0) + ((1.0 - minAlpha) / fadeOutTime) * dt);
+      } else if (p.weaponSys.firedThisFrame) {
+        p.sonarTimer = 0;
+        const bump = sCfg.shotRevealBump !== undefined ? sCfg.shotRevealBump : 0.55;
+        p.cloakAlpha = Math.min(1.0, Math.max(p.cloakAlpha ?? 1.0, 0.35) + bump);
+      } else if (p.weaponSys.summonedDroneThisFrame && sCfg.revealOnDroneSummon) {
+        const revealAlpha = sCfg.summonRevealAlpha !== undefined ? sCfg.summonRevealAlpha : 0.85;
+        p.cloakAlpha = Math.max(p.cloakAlpha ?? minAlpha, revealAlpha);
+        p.sonarTimer = Math.max(0.15, sCfg.summonFadeTime || 0.45);
+      } else if (p.sonarTimer > 0) {
+        p.sonarTimer = Math.max(0, p.sonarTimer - dt);
+        const summonFadeTime = Math.max(0.15, sCfg.summonFadeTime || 0.45);
+        p.cloakAlpha = Math.max(minAlpha, (p.cloakAlpha ?? 1.0) - ((1.0 - minAlpha) / summonFadeTime) * dt);
+      } else {
+        p.cloakAlpha = Math.max(minAlpha, (p.cloakAlpha ?? 1.0) - ((1.0 - minAlpha) / fadeInTime) * dt);
+      }
+    } else {
+      p.cloakAlpha = 1.0;
+      p.sonarTimer = 0;
+    }
+  }
+
+  _updateRevivesAndSpectate(dt) {
+    const reviveRadius = CONFIG.ALLIES.reviveRadius || 105;
+    const reviveRadiusSq = reviveRadius * reviveRadius;
+    const reviveDuration = CONFIG.ALLIES.reviveDuration || 5.0;
+    const decayRate = CONFIG.ALLIES.reviveDecayRate || 0.4;
+
+    const allies = this.waveMgr.allies || [];
+    const standingHumans = this.getStandingHumans();
+    const standingAllies = this.getStandingAllies();
+
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      this.playersOrder[i].activeReviveTargetName = '';
+      this.playersOrder[i].activeReviveProgress = 0;
+    }
+
+    // Check squad wipe if zero standing friendlies remain anywhere
+    const anyActiveFightingHuman = this.playersOrder.some(p => !p.isSpectating && !p.isDying && !p.dead && !p.destroyed);
+    if (!anyActiveFightingHuman || (standingHumans.length === 0 && standingAllies.length === 0)) {
+      const anyMidwaveOnly = this.playersOrder.every(p => p.isSpectating && p.spectateReason === 'midwave');
+      if (!anyMidwaveOnly) {
+        this.triggerSquadWipe();
+        return;
+      }
+    }
+
+    // Revive Downed Humans (by standing human teammate OR standing AI ally)
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const target = this.playersOrder[i];
+      if (!target.isDowned || target.isSpectating || target.isDying || target.dead) continue;
+
+      let helpingHuman = null;
+      for (let h = 0; h < standingHumans.length; h++) {
+        const helper = standingHumans[h];
+        if (helper.id === target.id) continue;
+        const dx = helper.x - target.x;
+        const dy = helper.y - target.y;
+        if (dx * dx + dy * dy <= reviveRadiusSq) {
+          helpingHuman = helper;
+          break;
+        }
+      }
+
+      let allyHelping = false;
+      if (!helpingHuman) {
+        for (let a = 0; a < standingAllies.length; a++) {
+          const ally = standingAllies[a];
+          const dx = ally.x - target.x;
+          const dy = ally.y - target.y;
+          if (dx * dx + dy * dy <= reviveRadiusSq) {
+            allyHelping = true;
+            break;
+          }
+        }
+      }
+
+      if (helpingHuman || allyHelping) {
+        target.isBeingRevived = true;
+        target.reviveProgress = Math.min(reviveDuration, target.reviveProgress + dt);
+        if (helpingHuman) {
+          helpingHuman.activeReviveTargetName = target.name;
+          helpingHuman.activeReviveProgress = Math.min(1, target.reviveProgress / reviveDuration);
+        }
+        if (target.reviveProgress >= reviveDuration) {
+          target.isDowned = false;
+          target.downedTimer = 0;
+          target.reviveProgress = 0;
+          target.isBeingRevived = false;
+          target.hp = Math.max(1, Math.round(target.maxHp * (CONFIG.ALLIES.reviveHpRatio || 0.5)));
+          target.iFrameTimer = CONFIG.ALLIES.iFrameAfterRevive || 2.0;
+          target.timeSinceLastDamage = 0;
+          this.waveMgr.spawnShatterParticles(target.x, target.y, '#34d399', 16);
+          if (allies.length > 0) {
+            AllyCommunicationSystem.onUnitRevived(target, allies, true);
+          }
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: target.id,
+            text: helpingHuman ? `REVIVED BY ${helpingHuman.name.toUpperCase()}!` : 'REVIVED BY SQUAD!'
+          });
+        }
+      } else {
+        target.isBeingRevived = false;
+        target.reviveProgress = Math.max(0, target.reviveProgress - dt * decayRate);
+      }
+
+      if (target.isDowned && !target.isBeingRevived) {
+        target.downedTimer = Math.max(0, target.downedTimer - dt);
+        if (target.downedTimer <= 0) {
+          this._eliminatePlayer(target, true);
+          if (this.isGameOver) return;
+        }
+      }
+    }
+
+    // Revive Downed AI Allies (by any standing human OR standing AI ally)
+    for (let i = 0; i < allies.length; i++) {
+      const ally = allies[i];
+      if (!ally || !ally.isDowned || ally.dead || ally.isDying || ally.destroyed) continue;
+
+      let helpingHuman = null;
+      for (let h = 0; h < standingHumans.length; h++) {
+        const helper = standingHumans[h];
+        const dx = helper.x - ally.x;
+        const dy = helper.y - ally.y;
+        if (dx * dx + dy * dy <= reviveRadiusSq) {
+          helpingHuman = helper;
+          break;
+        }
+      }
+
+      let allyHelping = false;
+      for (let j = 0; j < standingAllies.length; j++) {
+        const helperAlly = standingAllies[j];
+        if (helperAlly === ally) continue;
+        const dx = helperAlly.x - ally.x;
+        const dy = helperAlly.y - ally.y;
+        if (dx * dx + dy * dy <= reviveRadiusSq) {
+          allyHelping = true;
+          break;
+        }
+      }
+
+      if (helpingHuman || allyHelping) {
+        ally.isBeingRevived = true;
+        ally.reviveProgress = Math.min(reviveDuration, ally.reviveProgress + dt);
+        if (helpingHuman) {
+          helpingHuman.activeReviveTargetName = ally.name;
+          helpingHuman.activeReviveProgress = Math.min(1, ally.reviveProgress / reviveDuration);
+        }
+        if (ally.reviveProgress >= reviveDuration) {
+          ally.revive(this.waveMgr, allies);
+          if (helpingHuman) {
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: helpingHuman.id,
+              text: `REVIVED ${ally.name.toUpperCase()}!`
+            });
+          }
+        }
+      } else {
+        ally.isBeingRevived = false;
+        ally.reviveProgress = Math.max(0, ally.reviveProgress - dt * decayRate);
+      }
+
+      if (ally.isDowned && !ally.isBeingRevived) {
+        ally.downedTimer = Math.max(0, ally.downedTimer - dt);
+        if (ally.downedTimer <= 0) {
+          ally.killPermanently(this.waveMgr);
+        }
+      }
+    }
+  }
+
+  step(dt) {
+    if (!this.started || this.isGameOver) return;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt || (1 / 30)));
+    this.tickSeq++;
+    this.simTime += safeDt;
+    this._particleBurstCountThisTick = 0;
+
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      this._updatePlayer(this.playersOrder[i], safeDt);
+    }
+
+    const activeHumans = [];
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      if (!p.isSpectating && !p.dead && !p.destroyed) {
+        activeHumans.push(p);
+      }
+    }
+
+    const humanEntries = this.playersOrder.map(p => ({
+      id: p.id,
+      name: p.name,
+      unit: p,
+      player: p,
+      weaponSys: p.weaponSys,
+      activeChassis: p.activeChassis,
+      activeChassisKey: p.activeChassis,
+      stats: p.stats,
+      crewLevels: p.profile.crewLevels,
+      isSpectating: Boolean(p.isSpectating)
+    }));
+
+    const anchor = activeHumans[0] || this.playersOrder[0] || null;
+    if (!anchor) return;
+
+    let maxHumanLevel = 1;
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      if (this.playersOrder[i].level > maxHumanLevel) {
+        maxHumanLevel = this.playersOrder[i].level;
+      }
+    }
+
+    this._syncAlliesProgression();
+
+    this.waveMgr.update(
+      safeDt,
+      anchor,
+      anchor.weaponSys,
+      anchor.activeChassis,
+      anchor.stats,
+      {
+        squadStance: this.squadStance,
+        crewLevels: anchor.profile.crewLevels,
+        playerLevel: maxHumanLevel,
+        allyGodMode: false,
+        humanEntries,
+        hostStorageData: this.hostProfile
+      }
+    );
+
+    this._updateRevivesAndSpectate(safeDt);
+  }
+
+  drainEvents() {
+    if (this._pendingEvents.length === 0) return [];
+    const out = this._pendingEvents;
+    this._pendingEvents = [];
+    return out;
+  }
+
+  _netId(entity) {
+    if (!entity) return 0;
+    if (entity.unitId) return entity.unitId;
+    if (!entity._netId) entity._netId = this._nextNetId++;
+    return entity._netId;
+  }
+
+  _serializeWeaponHud(p) {
+    const ws = p.weaponSys;
+    const turrets = ws.turrets || [];
+    const tStates = ws.turretStates || [];
+    const turretSummaries = [];
+    for (let i = 0; i < turrets.length; i++) {
+      const t = turrets[i];
+      if (!t.shootsBullet) continue;
+      const st = tStates[t.index];
+      turretSummaries.push({
+        idx: t.index,
+        type: t.type,
+        auto: Boolean(t.isAutoTurret),
+        trap: Boolean(t.isTrap),
+        trig: t.fireTrigger || 'primary',
+        maxRack: t.maxRack || 0,
+        curRack: st ? (st.currentRack || 0) : (ws.currentRack || 0),
+        reloading: st ? ((st.reloadTimer || 0) > 0) : ((ws.reloadTimer || 0) > 0),
+        energy: st ? roundNum(st.energy || 0, 1) : roundNum(ws.energy || 0, 1),
+        maxEnergy: t.maxEnergy || ws.maxEnergy || 100,
+        chargeWeapon: Boolean(t.chargeWeapon),
+        chargeRatio: st ? roundNum(st.chargeRatio || 0, 3) : roundNum(ws.chargeRatio || 0, 3),
+        isCharging: Boolean(st ? st.isCharging : ws.isCharging),
+        costPerShot: t.costPerShot ?? ws.chargeCostPerFullShot ?? 50,
+        minChargeCostRatio: t.minChargeCostRatio ?? ws.minChargeCostRatio ?? 0.10
+      });
+    }
+
+    return {
+      chassisKey: ws.chassisKey,
+      type: ws.type,
+      isDroneClass: Boolean(ws.isDroneClass),
+      isFactoryClass: Boolean(ws.isFactoryClass),
+      unlimitedDrones: Boolean(ws.unlimitedDrones),
+      infectSquares: Boolean(ws.infectSquares),
+      infectShapeType: ws.infectShapeType || null,
+      hasDashAbility: Boolean(ws.hasDashAbility),
+      cooldownTimer: roundNum(ws.cooldownTimer || 0, 2),
+      cooldownDurationSec: roundNum(ws.cooldownDurationSec || 1.67, 2),
+      heat: roundNum(ws.heat || 0, 1),
+      isOverheated: Boolean(ws.isOverheated),
+      activeDroneCount: ws.activeDroneCount || 0,
+      maxDrones: ws.maxDrones || 0,
+      maxRack: ws.maxRack || 0,
+      currentRack: ws.currentRack || 0,
+      reloadTimer: roundNum(ws.reloadTimer || 0, 2),
+      energy: roundNum(ws.energy || 0, 1),
+      maxEnergy: ws.maxEnergy || 100,
+      hasChargeWeapon: Boolean(ws.hasChargeWeapon),
+      chargeRatio: roundNum(ws.chargeRatio || 0, 3),
+      isCharging: Boolean(ws.isCharging),
+      chargeCostPerFullShot: ws.chargeCostPerFullShot || 50,
+      minChargeCostRatio: ws.minChargeCostRatio ?? 0.10,
+      turretsSummary: turretSummaries
+    };
+  }
+
+  _serializeProjectile(proj) {
+    const out = {
+      id: this._netId(proj),
+      x: roundNum(proj.x, 1),
+      y: roundNum(proj.y, 1),
+      r: roundNum(proj.radius, 1),
+      ra: roundNum(proj.renderAngle || 0, 3),
+      c: proj.color,
+      sc: proj.strokeColor,
+      sw: roundNum(proj.strokeWidth ?? 3, 1)
+    };
+    if (Math.abs(proj.vx || 0) >= 1) out.vx = Math.round(proj.vx);
+    if (Math.abs(proj.vy || 0) >= 1) out.vy = Math.round(proj.vy);
+    if (proj.spinSpeed && Math.abs(proj.spinSpeed) >= 0.02) out.va = roundNum(proj.spinSpeed, 2);
+    if (proj.shape && proj.shape !== 'circle') out.sh = proj.shape;
+    if (proj.sides) out.sd = proj.sides;
+    if (proj.isTrap) out.it = 1;
+    if (proj.innerRadiusRatio !== undefined && (proj.isTrap || proj.shape === 'trap' || proj.shape === 'star')) {
+      out.ir = roundNum(proj.innerRadiusRatio, 2);
+    }
+    if (Array.isArray(proj.vertices) && proj.vertices.length >= 3) out.v = proj.vertices;
+    if (proj.lineJoin && proj.lineJoin !== 'round') out.lj = proj.lineJoin;
+    if (proj.isDying) {
+      out.dy = 1;
+      out.da = roundNum(Math.max(0, 1 - (proj.deathTimer / Math.max(0.01, proj.deathDuration))), 2);
+    }
+    if (proj.centerProp) {
+      const cp = proj.centerProp;
+      const basePropR = cp.baseRadius ?? (proj.baseMergeRadius * 0.38);
+      const propR = basePropR * (1 + (proj.mergeLevel - 1) * (cp.levelGrowth ?? 0.085))
+        * (proj.isDying ? (proj.radius / Math.max(1, proj.baseRadius)) : 1);
+      out.cp = {
+        r: roundNum(propR, 1),
+        ao: cp.angleOffset || 0,
+        sh: cp.shape || 'polygon',
+        sd: cp.sides ?? 4,
+        ir: cp.innerRadiusRatio,
+        c: cp.fillColor || '#737373',
+        sc: cp.strokeColor || '#505050',
+        sw: roundNum((cp.strokeWidth ?? 2.6) * (1 + (proj.mergeLevel - 1) * (cp.strokeGrowth ?? 0.045)), 1),
+        lj: cp.lineJoin || 'round'
+      };
+    }
+    if (proj.autoTurret) {
+      const t = proj.autoTurret;
+      const tRadius = proj.baseRadius || proj.radius;
+      const sizeMult = t.sizeMultiplier ?? 1.0;
+      const backW = (t.width !== null ? t.width : tRadius * t.widthScale) * sizeMult;
+      const frontW = (t.frontWidth !== null ? t.frontWidth : (t.width !== null ? t.width : tRadius * t.frontWidthScale)) * sizeMult;
+      const baseLen = (t.length !== null ? t.length : tRadius * t.lengthScale) * sizeMult;
+      const recoil = Math.min(tRadius * (t.maxRecoilRatio ?? 0.22), t.recoilOffset || 0);
+      out.at = {
+        a: roundNum(t.aimAngle ?? (proj.renderAngle + (t.angleOffset || 0)), 3),
+        bw: roundNum(backW, 1),
+        fw: roundNum(frontW, 1),
+        len: roundNum(Math.max(tRadius * 0.45, baseLen - recoil), 1),
+        bx: roundNum((t.xOffset !== null ? t.xOffset : tRadius * (t.xOffsetScale || 0)) * sizeMult, 1),
+        by: roundNum((t.yOffset !== null ? t.yOffset : tRadius * (t.yOffsetScale || 0)) * sizeMult, 1),
+        mr: t.hideMount ? 0 : roundNum((t.mountRadius !== null ? t.mountRadius : tRadius * (t.mountRadiusScale ?? 0.38)) * sizeMult, 1),
+        c: t.fillColor || '#999999',
+        sc: t.strokeColor || '#727272',
+        sw: t.strokeWidth ?? 2.3
+      };
+    }
+    if (proj.isMissile && proj.missileTurrets && proj.missileTurrets.length > 0) {
+      out.mt = proj.missileTurrets.map(mt => ({
+        w: mt.width,
+        fw: mt.frontWidth,
+        len: roundNum(Math.max(proj.radius + 2, proj.radius + mt.protrudeLength - (mt.recoilOffset || 0)), 1),
+        ao: roundNum(mt.angleOffset || 0, 3),
+        bx: mt.xOffset || 0,
+        by: mt.yOffset || 0,
+        c: mt.fillColor || null,
+        sc: mt.strokeColor || null,
+        sw: mt.strokeWidth || 3,
+        lj: mt.lineJoin || 'round'
+      }));
+    }
+    return out;
+  }
+
+  _serializeDrone(d) {
+    const out = {
+      id: this._netId(d),
+      x: roundNum(d.x, 1),
+      y: roundNum(d.y, 1),
+      a: roundNum(d.angle || 0, 3),
+      aa: roundNum(d.aimAngle || 0, 3),
+      r: roundNum(d.radius, 1),
+      c: d.color,
+      sc: d.strokeColor,
+      sw: d.strokeWidth ?? 3,
+      sh: d.shape || (d.sides === 0 ? 'circle' : 'polygon'),
+      sd: d.sides ?? 3,
+      ir: d.innerRadiusRatio ?? 0.45,
+      ao: d.angleOffset || 0,
+      sa: roundNum(d.spinAngle || 0, 3),
+      ca: roundNum(d.cloakAlpha !== undefined ? d.cloakAlpha : 1, 2)
+    };
+    if (Math.abs(d.vx || 0) >= 1) out.vx = Math.round(d.vx);
+    if (Math.abs(d.vy || 0) >= 1) out.vy = Math.round(d.vy);
+    if (d.spinSpeed && Math.abs(d.spinSpeed) >= 0.02) out.va = roundNum(d.spinSpeed, 2);
+    if (Array.isArray(d.vertices) && d.vertices.length >= 3) out.v = d.vertices;
+    if (d.lineJoin && d.lineJoin !== 'round') out.lj = d.lineJoin;
+    if (d.isDying) {
+      out.dy = 1;
+      out.da = roundNum(Math.max(0, 1 - (d.deathTimer / Math.max(0.01, d.deathDuration))), 2);
+    }
+    if (d.turrets && d.turrets.length > 0) {
+      out.ts = d.turrets.map(t => {
+        const sizeMult = t.sizeMultiplier ?? 1.0;
+        const mountXOff = (t.mountXOffset !== null ? t.mountXOffset : d.radius * (t.mountXOffsetScale || 0)) * sizeMult;
+        const mountYOff = (t.mountYOffset !== null ? t.mountYOffset : d.radius * (t.mountYOffsetScale || 0)) * sizeMult;
+        const backW = (t.width !== null ? t.width : d.radius * t.widthScale) * sizeMult;
+        const frontW = (t.frontWidth !== null ? t.frontWidth : (t.width !== null ? t.width : d.radius * t.frontWidthScale)) * sizeMult;
+        const baseLen = (t.length !== null ? t.length : d.radius * t.lengthScale) * sizeMult;
+        const recoil = Math.min(d.radius * (t.maxRecoilRatio ?? 0.32), t.recoilOffset || 0);
+        return {
+          ia: t.isAutoTurret ? 1 : 0,
+          hm: t.hideMount ? 1 : 0,
+          ly: t.layer ?? (t.isAutoTurret ? 1 : -1),
+          mx: roundNum(mountXOff, 1),
+          my: roundNum(mountYOff, 1),
+          bw: roundNum(backW, 1),
+          fw: roundNum(frontW, 1),
+          len: roundNum(Math.max(d.radius * (t.isAutoTurret ? 0.45 : 0.55), baseLen - recoil), 1),
+          bx: roundNum((t.xOffset !== null ? t.xOffset : d.radius * (t.xOffsetScale || 0)) * sizeMult, 1),
+          by: roundNum((t.yOffset !== null ? t.yOffset : d.radius * (t.yOffsetScale || 0)) * sizeMult, 1),
+          da: roundNum(t.isAutoTurret ? (t.aimAngle ?? (d.angle + (t.angleOffset || 0))) : (d.aimAngle + (t.angleOffset || 0)), 3),
+          mr: (t.isAutoTurret && !t.hideMount) ? roundNum((t.mountRadius !== null ? t.mountRadius : d.radius * (t.mountRadiusScale ?? 0.42)) * sizeMult, 1) : 0,
+          c: t.fillColor || '#999999',
+          sc: t.strokeColor || '#727272',
+          sw: t.strokeWidth ?? 2.5
+        };
+      });
+    }
+    return out;
+  }
+
+  getSnapshot() {
+    return this.buildSharedWorldSnapshot();
+  }
+
+  buildSharedWorldSnapshot() {
+    const projectiles = [];
+    const drones = [];
+
+    const players = this.playersOrder.map(p => {
+      if (!p.isSpectating && !p.dead && !p.destroyed) {
+        const wsProj = p.weaponSys.projectiles || [];
+        for (let i = 0; i < wsProj.length; i++) {
+          if (!wsProj[i].destroyed) projectiles.push(this._serializeProjectile(wsProj[i]));
+        }
+        const wsDrones = p.weaponSys.drones || [];
+        for (let i = 0; i < wsDrones.length; i++) {
+          if (!wsDrones[i].destroyed) drones.push(this._serializeDrone(wsDrones[i]));
+        }
+      }
+
+      return {
+        id: p.id,
+        name: p.name,
+        isHost: p.isHost,
+        x: roundNum(p.x, 1),
+        y: roundNum(p.y, 1),
+        vx: roundNum(p.vx, 1),
+        vy: roundNum(p.vy, 1),
+        a: roundNum(p.angle, 3),
+        r: roundNum(p.radius, 1),
+        hp: roundNum(p.hp, 1),
+        mhp: Math.round(p.maxHp),
+        ch: p.activeChassis,
+        lvl: p.level,
+        fc: p.fillColor,
+        sc: p.strokeColor,
+        oat: roundNum(p.outerArmorTime, 2),
+        ca: roundNum(p.cloakAlpha ?? 1, 2),
+        ifm: p.iFrameTimer > 0 ? 1 : 0,
+        dt: roundNum(p.dashTimer, 2),
+        dn: p.isDowned ? 1 : 0,
+        dnt: roundNum(p.downedTimer, 1),
+        rvp: roundNum(p.reviveProgress, 2),
+        rvb: p.isBeingRevived ? 1 : 0,
+        spw: p.isSpawning ? 1 : 0,
+        sps: roundNum(p.spawnScale, 2),
+        spa: roundNum(p.spawnAlpha, 2),
+        dy: p.isDying ? 1 : 0,
+        dya: roundNum(p.deathAlpha, 2),
+        dys: roundNum(p.deathScale, 2),
+        spec: p.isSpectating ? 1 : 0,
+        specR: p.spectateReason,
+        respW: p.respawnAtWave || 0,
+        ts: (p.weaponSys.turretStates || []).map(st => [
+          roundNum(st.recoilOffset || 0, 1),
+          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+        ])
+      };
+    });
+
+    const allies = (this.waveMgr.allies || [])
+      .filter(a => a && !a.destroyed)
+      .map(a => {
+        const aProj = a.weaponSys?.projectiles || [];
+        for (let i = 0; i < aProj.length; i++) {
+          if (!aProj[i].destroyed) projectiles.push(this._serializeProjectile(aProj[i]));
+        }
+        const aDrones = a.weaponSys?.drones || [];
+        for (let i = 0; i < aDrones.length; i++) {
+          if (!aDrones[i].destroyed) drones.push(this._serializeDrone(aDrones[i]));
+        }
+        const out = {
+          id: a.unitId,
+          name: a.name,
+          x: roundNum(a.x, 1),
+          y: roundNum(a.y, 1),
+          a: roundNum(a.angle, 3),
+          r: roundNum(a.radius, 1),
+          hp: roundNum(a.hp, 1),
+          mhp: Math.round(a.maxHp),
+          ch: a.activeChassis,
+          lvl: a.level,
+          fc: a.fillColor,
+          sc: a.strokeColor,
+          oat: roundNum(a.outerArmorTime || 0, 2),
+          ca: roundNum(a.cloakAlpha ?? 1, 2),
+          ifm: a.iFrameTimer > 0 ? 1 : 0,
+          dt: roundNum(a.dashTimer || 0, 2),
+          dn: a.isDowned ? 1 : 0,
+          dnt: roundNum(a.downedTimer || 0, 1),
+          rvp: roundNum(a.reviveProgress || 0, 2),
+          rvb: a.isBeingRevived ? 1 : 0,
+          dead: a.dead ? 1 : 0,
+          dy: a.isDying ? 1 : 0,
+          da: a.isDying ? roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2) : 1,
+          respW: a.respawnAtWave || 0,
+          task: a.currentTask || 'IDLE',
+          stats: a.stats,
+          ct: a.chatTimer > 0 ? a.chatText : null,
+          ctm: roundNum(a.chatTimer || 0, 2),
+          cd: roundNum(a.chatDuration || 2.1, 2),
+          ms: a.moraleState || 'NORMAL',
+          ts: (a.weaponSys?.turretStates || []).map(st => [
+            roundNum(st.recoilOffset || 0, 1),
+            st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+          ])
+        };
+        if (Math.abs(a.vx || 0) >= 1) out.vx = Math.round(a.vx);
+        if (Math.abs(a.vy || 0) >= 1) out.vy = Math.round(a.vy);
+        return out;
+      });
+
+    const shapes = (this.waveMgr.shapes || [])
+      .filter(s => s && !s.destroyed)
+      .map(s => {
+        const out = {
+          id: this._netId(s),
+          t: s.type,
+          x: roundNum(s.x, 1),
+          y: roundNum(s.y, 1),
+          a: roundNum(s.angle, 3),
+          r: roundNum(s.radius, 1),
+          hp: roundNum(s.hp, 1),
+          mhp: roundNum(s.maxHp, 1),
+          ft: s.flashTimer > 0 ? roundNum(s.flashTimer, 2) : 0,
+          dy: s.isDying ? 1 : 0,
+          da: s.isDying ? roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2) : 1
+        };
+        if (Math.abs(s.vx || 0) >= 0.5) out.vx = Math.round(s.vx);
+        if (Math.abs(s.vy || 0) >= 0.5) out.vy = Math.round(s.vy);
+        if (Math.abs(s.rotSpeed || 0) >= 0.02) out.va = roundNum(s.rotSpeed, 2);
+        return out;
+      });
+
+    const enemies = (this.waveMgr.enemies || [])
+      .filter(e => e && !e.destroyed)
+      .map(e => {
+        const out = {
+          id: e.unitId,
+          k: e.archetypeKey,
+          x: roundNum(e.x, 1),
+          y: roundNum(e.y, 1),
+          a: roundNum(e.angle, 3),
+          r: roundNum(e.radius, 1),
+          hp: roundNum(e.hp, 1),
+          mhp: Math.round(e.maxHp),
+          c: e.color,
+          sc: e.stroke,
+          oaa: roundNum(e.outerArmorAngle || 0, 3),
+          oat: roundNum(e.outerArmorTime || 0, 2),
+          ca: roundNum(e.cloakAlpha ?? 1, 2),
+          ft: e.flashTimer > 0 ? roundNum(e.flashTimer, 2) : 0,
+          dy: e.isDying ? 1 : 0,
+          da: e.isDying ? roundNum(Math.max(0, 1 - (e.deathTimer / Math.max(0.01, e.deathDuration))), 2) : 1,
+          dt: roundNum(e.dashTimer || 0, 2),
+          dd: roundNum(e.dashDuration || 0.34, 2),
+          wh: roundNum(e.weaponHeat || 0, 1),
+          oh: e.isOverheated ? 1 : 0,
+          rm: e.isReloadingMag ? 1 : 0,
+          rt: roundNum(e.magReloadTimer || 0, 2),
+          rd: roundNum(e.magReloadDuration || 0, 2),
+          re: (e.barrelRecoilOffsets || []).map(v => roundNum(v || 0, 1)),
+          ts: (e.turretStates || []).map(st => st.worldAngle != null ? roundNum(st.worldAngle, 3) : null),
+          ib: e.isBoss ? 1 : 0
+        };
+        if (Math.abs(e.vx || 0) >= 1) out.vx = Math.round(e.vx);
+        if (Math.abs(e.vy || 0) >= 1) out.vy = Math.round(e.vy);
+        if (e.shieldTurretStates && e.shieldTurretStates.length > 0) {
+          out.sts = e.shieldTurretStates.map(st => [
+            roundNum(st.recoilOffset || 0, 1),
+            st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+          ]);
+        }
+        if (e.chatTimer > 0 && e.chatText) {
+          out.ct = e.chatText;
+          out.ctm = roundNum(e.chatTimer, 2);
+          out.cd = roundNum(e.chatDuration || 2.2, 2);
+          out.ms = e.moraleState || 'NORMAL';
+          if (e.isRetreating) out.ret = 1;
+          if (e.isLastStand) out.ls = 1;
+        }
+        return out;
+      });
+
+    const enemyBullets = (this.waveMgr.enemyBullets || [])
+      .filter(b => b && !b.destroyed)
+      .map(b => this._serializeProjectile(b));
+
+    return {
+      t: this.simTime,
+      seq: this.tickSeq,
+      wave: this.waveMgr.waveNumber,
+      isBreak: this.waveMgr.isBreak,
+      breakTimer: roundNum(this.waveMgr.breakTimer || 0, 1),
+      graceTimer: roundNum(this.waveMgr.graceTimer || 0, 1),
+      remainingEnemies: this.waveMgr.getRemainingEnemyCount(),
+      score: Math.floor(this.waveMgr.score || 0),
+      squadStance: this.squadStance,
+      allowAI: this.allowAI,
+      players,
+      allies,
+      shapes,
+      enemies,
+      enemyBullets,
+      projectiles,
+      drones
+    };
+  }
+
+  buildSelfState(playerId) {
+    const p = this.players.get(playerId);
+    if (!p) return null;
+    return {
+      id: p.id,
+      isHost: p.isHost,
+      name: p.name,
+      level: p.level,
+      xp: Math.round(p.xp),
+      xpToNext: Math.round(p.xpToNext),
+      statPoints: p.statPoints,
+      stats: { ...p.stats },
+      activeChassis: p.activeChassis,
+      lastEvolvedMilestone: p.lastEvolvedMilestone,
+      ignoredMilestone: p.ignoredMilestone,
+      isDowned: p.isDowned,
+      downedTimer: roundNum(p.downedTimer || 0, 1),
+      isBeingRevived: p.isBeingRevived,
+      reviveProgress: roundNum(p.reviveProgress || 0, 2),
+      activeReviveTargetName: p.activeReviveTargetName || '',
+      activeReviveProgress: roundNum(p.activeReviveProgress || 0, 2),
+      isSpectating: p.isSpectating,
+      spectateReason: p.spectateReason,
+      respawnAtWave: p.respawnAtWave || 0,
+      fillColor: p.fillColor,
+      strokeColor: p.strokeColor,
+      kills: p.kills,
+      ackSeq: p.lastInputSeq || 0,
+      acc: roundNum(p.accel || CONFIG.PLAYER.acceleration, 1),
+      availableEvolutions: p.isSpectating ? [] : getAvailableEvolutions(p.level, p.activeChassis, null),
+      weaponHud: this._serializeWeaponHud(p)
+    };
+  }
+}

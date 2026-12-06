@@ -123,6 +123,9 @@ export class UIManager {
     this.adminUserDataModal = document.getElementById('admin-user-data-modal');
 
     this.playerNameInput = document.getElementById('player-name-input');
+    this.mainMenuActionsEl = document.getElementById('main-menu-actions');
+    this.primaryActionsLayer = document.getElementById('main-menu-primary-actions');
+    this.deployActionsLayer = document.getElementById('main-menu-deploy-actions');
 
     this.shopFilter = 'all';
     this.shopTankTierFilter = 'all';
@@ -347,14 +350,15 @@ export class UIManager {
 
     const appendLog = (msg, clr = '#a0a0c0') => {
       if (!this.logConsole) return;
+      while (this.logConsole.children.length >= 30) {
+        this.logConsole.removeChild(this.logConsole.firstChild);
+      }
       const line = document.createElement('div');
       line.style.color = clr;
       line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
       this.logConsole.appendChild(line);
-      this.logConsole.scrollTop = this.logConsole.scrollHeight;
-
-      while (this.logConsole.children.length > 30) {
-        this.logConsole.removeChild(this.logConsole.firstChild);
+      if (!this.adminModal || !this.adminModal.classList.contains('hidden')) {
+        this.logConsole.scrollTop = this.logConsole.scrollHeight;
       }
     };
 
@@ -384,11 +388,25 @@ export class UIManager {
       });
     }
 
-    document.getElementById('start-game-btn').addEventListener('click', () => {
+    document.getElementById('start-game-btn')?.addEventListener('click', () => {
+      if (this.isDeploying) return;
+      this.setDeploySubmenuOpen(true);
+    });
+
+    document.getElementById('deploy-back-btn')?.addEventListener('click', () => {
+      this.setDeploySubmenuOpen(false);
+    });
+
+    document.getElementById('deploy-single-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
       if (this.onBeforeDeploy) this.onBeforeDeploy();
       this.hideMainMenuAnimated();
       if (this.onStartRun) this.onStartRun();
+    });
+
+    document.getElementById('deploy-coop-btn')?.addEventListener('click', () => {
+      if (this.isDeploying) return;
+      if (this.onOpenCoopLobby) this.onOpenCoopLobby();
     });
 
     document.getElementById('main-menu-armory-btn').addEventListener('click', () => {
@@ -447,7 +465,12 @@ export class UIManager {
       this.playerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          document.getElementById('start-game-btn')?.click();
+          const isSubmenu = this.mainMenuActionsEl?.classList.contains('is-deploy-submenu');
+          if (isSubmenu) {
+            document.getElementById('deploy-single-btn')?.click();
+          } else {
+            document.getElementById('start-game-btn')?.click();
+          }
         }
       });
     }
@@ -646,15 +669,33 @@ export class UIManager {
     if (squadCornerTab) squadCornerTab.classList.add('hidden');
     const downedBanner = document.getElementById('downed-status-banner');
     if (downedBanner) downedBanner.classList.add('hidden');
+    const spectatorBanner = document.getElementById('spectator-hud-banner');
+    if (spectatorBanner) spectatorBanner.classList.add('hidden');
     const bossHud = document.getElementById('boss-hud-banner');
     if (bossHud) bossHud.classList.add('hidden');
+    const pingRow = document.getElementById('ping-hud-row');
+    if (pingRow) pingRow.classList.add('hidden');
     if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
     clearTimeout(this.bossAlertTimeout);
+  }
+
+  setDeploySubmenuOpen(open) {
+    const isOpen = Boolean(open);
+    if (this.mainMenuActionsEl) {
+      this.mainMenuActionsEl.classList.toggle('is-deploy-submenu', isOpen);
+    }
+    if (this.primaryActionsLayer) {
+      this.primaryActionsLayer.setAttribute('aria-hidden', isOpen ? 'true' : 'false');
+    }
+    if (this.deployActionsLayer) {
+      this.deployActionsLayer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+    }
   }
 
   showMainMenu({ animateEntrance = false } = {}) {
     this.hideInGameHUD();
     this.hideGameOver();
+    this.setDeploySubmenuOpen(false);
     if (this.adminModal) {
       this.adminModal.classList.remove('active');
       this.adminModal.classList.add('hidden');
@@ -688,6 +729,7 @@ export class UIManager {
   hideMainMenu() {
     clearTimeout(this.deployTimeout);
     this.isDeploying = false;
+    this.setDeploySubmenuOpen(false);
     this.mainMenuModal.classList.remove('is-deploying', 'is-entering');
     this.mainMenuModal.classList.add('hidden');
   }

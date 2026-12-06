@@ -1157,7 +1157,33 @@ export class AllyTank {
   }
 
   update(dt, ctx) {
-    const { player, allies, enemies, shapes, enemyBullets, waveMgr, squadStance = 'AUTO', crewLevels = {}, allyGodMode } = ctx;
+    const { player, humanPlayers, allies, enemies, shapes, enemyBullets, waveMgr, squadStance = 'AUTO', crewLevels = {}, allyGodMode } = ctx;
+    const rawHumans = (Array.isArray(humanPlayers) && humanPlayers.length > 0)
+      ? humanPlayers
+      : (player ? [player] : []);
+    const activeHumans = rawHumans.filter(h => h && !h.isSpectating && !h.dead && !h.destroyed && !h.isDying);
+    let anchorPlayer = player && !player.isSpectating && !player.dead && !player.destroyed && !player.isDying ? player : null;
+    if (activeHumans.length > 0) {
+      let bestAnchorDistSq = Infinity;
+      let bestAnyDistSq = Infinity;
+      let anyAnchor = activeHumans[0];
+      for (let i = 0; i < activeHumans.length; i++) {
+        const h = activeHumans[i];
+        const dSq = (h.x - this.x) ** 2 + (h.y - this.y) ** 2;
+        if (!h.isDowned && dSq < bestAnchorDistSq) {
+          bestAnchorDistSq = dSq;
+          anchorPlayer = h;
+        }
+        if (dSq < bestAnyDistSq) {
+          bestAnyDistSq = dSq;
+          anyAnchor = h;
+        }
+      }
+      if (!anchorPlayer) anchorPlayer = anyAnchor;
+    }
+    if (!anchorPlayer) {
+      anchorPlayer = player || { x: this.x, y: this.y, radius: 25, isDowned: true };
+    }
     if (allyGodMode !== undefined) {
       this.godMode = Boolean(allyGodMode);
     }
@@ -1308,7 +1334,7 @@ export class AllyTank {
     };
 
     // Morale Passive Drift
-    const downedMates = (player.isDowned ? 1 : 0) + allies.filter(a => a !== this && a.isDowned).length;
+    const downedMates = activeHumans.filter(h => h.isDowned && !h.isDying).length + allies.filter(a => a !== this && a.isDowned).length;
     const targetMorale = Math.max(10, Math.min(95, 62 + (hpRatio - 0.5) * 35 - downedMates * 18));
     this.addMorale((targetMorale - this.morale) * Math.min(1, dt * 0.6));
 
@@ -1318,9 +1344,17 @@ export class AllyTank {
 
     // 1A. Revive Target Priority
     let reviveTarget = null;
-    if (player.isDowned && !player.isDying) {
-      reviveTarget = player;
-    } else {
+    let bestHumanDownDistSq = Infinity;
+    for (let i = 0; i < activeHumans.length; i++) {
+      const h = activeHumans[i];
+      if (!h.isDowned || h.isDying) continue;
+      const dSq = (h.x - this.x) ** 2 + (h.y - this.y) ** 2;
+      if (dSq < bestHumanDownDistSq) {
+        bestHumanDownDistSq = dSq;
+        reviveTarget = h;
+      }
+    }
+    if (!reviveTarget) {
       let bestAllyDistSq = Infinity;
       for (let i = 0; i < allies.length; i++) {
         const a = allies[i];
@@ -1350,7 +1384,13 @@ export class AllyTank {
       if (!isEnemyVisible(e)) continue;
       const distToMe = Math.hypot(e.x - this.x, e.y - this.y);
 
-      const distToPlayer = Math.hypot(e.x - player.x, e.y - player.y);
+      let distToPlayer = Math.hypot(e.x - anchorPlayer.x, e.y - anchorPlayer.y);
+      for (let hIdx = 0; hIdx < activeHumans.length; hIdx++) {
+        const h = activeHumans[hIdx];
+        if (h.isDowned) continue;
+        const dh = Math.hypot(e.x - h.x, e.y - h.y);
+        if (dh < distToPlayer) distToPlayer = dh;
+      }
       let score = 1200 - distToMe;
       if (e.isBoss) score += 520;
       else if (e.isBossMinion) score += 160;
@@ -1395,7 +1435,7 @@ export class AllyTank {
         this.lostSightTimer = 0;
       } else if (ghost.cloakAlpha !== undefined && ghost.cloakAlpha < 0.28) {
         this.lostSightTimer += dt;
-        const distFromPlayer = Math.hypot(this.lastSeenEnemyX - player.x, this.lastSeenEnemyY - player.y);
+        const distFromPlayer = Math.hypot(this.lastSeenEnemyX - anchorPlayer.x, this.lastSeenEnemyY - anchorPlayer.y);
         if (this.lostSightTimer > 5.8 || (!reviveTarget && distFromPlayer > 950)) {
           this.lastSeenEnemy = null;
           this.lostSightTimer = 0;
@@ -1461,7 +1501,7 @@ export class AllyTank {
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
       if (!s || s.dead || s.isDying || s.destroyed) continue;
-      const dPlayer = Math.hypot(s.x - player.x, s.y - player.y);
+      const dPlayer = Math.hypot(s.x - anchorPlayer.x, s.y - anchorPlayer.y);
       if (dPlayer > 880) continue;
       const dMe = Math.hypot(s.x - this.x, s.y - this.y);
 
@@ -1497,15 +1537,15 @@ export class AllyTank {
     const isGraceOrBreak = (waveMgr.graceTimer > 0 || waveMgr.isBreak);
     let combatTarget = null;
     let activeSearchTarget = null;
-    let moveGoalX = player.x;
-    let moveGoalY = player.y;
+    let moveGoalX = anchorPlayer.x;
+    let moveGoalY = anchorPlayer.y;
 
     // Player-independent roaming escort offset (does NOT spin whenever player turns mouse!)
-    const escortX = player.x + Math.cos(this.roamAngle) * this.roamDist;
-    const escortY = player.y + Math.sin(this.roamAngle) * this.roamDist;
+    const escortX = anchorPlayer.x + Math.cos(this.roamAngle) * this.roamDist;
+    const escortY = anchorPlayer.y + Math.sin(this.roamAngle) * this.roamDist;
 
     const chatCtx = {
-      player,
+      player: anchorPlayer,
       waveNumber: waveMgr?.waveNumber || 1
     };
 
@@ -1515,8 +1555,11 @@ export class AllyTank {
     if (isHealer && !reviveTarget) {
       let bestHealScore = -Infinity;
       const candidates = [];
-      if (player && !player.dead && !player.destroyed && !player.isDying && !player.isDowned && Number.isFinite(player.maxHp)) {
-        candidates.push(player);
+      for (let i = 0; i < activeHumans.length; i++) {
+        const h = activeHumans[i];
+        if (!h.dead && !h.destroyed && !h.isDying && !h.isDowned && Number.isFinite(h.maxHp)) {
+          candidates.push(h);
+        }
       }
       for (let i = 0; i < allies.length; i++) {
         const a = allies[i];
@@ -1530,14 +1573,18 @@ export class AllyTank {
         if (missing <= 0.5) continue;
         const missingRatio = missing / Math.max(1, mate.maxHp);
         const dMate = Math.hypot(mate.x - this.x, mate.y - this.y);
-        const hScore = missingRatio * 600 - dMate * 0.35 + (mate === player ? 45 : 0);
+        const isHumanCandidate = activeHumans.includes(mate);
+        const hScore = missingRatio * 600 - dMate * 0.35 + (isHumanCandidate ? 45 : 0);
         if (hScore > bestHealScore) {
           bestHealScore = hScore;
           healTarget = mate;
         }
       }
       if (!healTarget) {
-        const dronePools = [player?.weaponSys?.drones];
+        const dronePools = [];
+        for (let i = 0; i < activeHumans.length; i++) {
+          if (activeHumans[i]?.weaponSys?.drones) dronePools.push(activeHumans[i].weaponSys.drones);
+        }
         for (let i = 0; i < allies.length; i++) {
           if (allies[i] && allies[i] !== this && !allies[i].dead && !allies[i].destroyed) {
             dronePools.push(allies[i].weaponSys?.drones);
@@ -1609,16 +1656,18 @@ export class AllyTank {
           AllyCommunicationSystem.tryBroadcast(this, allies, 'REVIVING', false, 2.0, false, chatCtx);
         }
       } else if (Math.random() < dt * 0.65) {
+        const isHumanTarget = activeHumans.includes(reviveTarget);
         AllyCommunicationSystem.tryBroadcast(
           this,
           allies,
-          reviveTarget === player ? 'PLAYER_DOWNED' : 'ALLY_DOWNED',
-          reviveTarget === player,
+          isHumanTarget ? 'PLAYER_DOWNED' : 'ALLY_DOWNED',
+          isHumanTarget,
           2.2,
           false,
           {
             ...chatCtx,
-            mateUnit: reviveTarget !== player ? reviveTarget : null
+            player: isHumanTarget ? reviveTarget : anchorPlayer,
+            mateUnit: !isHumanTarget ? reviveTarget : null
           }
         );
       }
@@ -1707,7 +1756,7 @@ export class AllyTank {
           AllyCommunicationSystem.tryBroadcast(this, allies, 'BANTER_SQUAD', false, 2.2, false, chatCtx);
         }
       }
-    } else if (bestEnemy && (squadStance === 'AGGRESSIVE' || bestEnemyDist <= enemyEngageLimit || Math.hypot(bestEnemy.x - player.x, bestEnemy.y - player.y) < 760)) {
+    } else if (bestEnemy && (squadStance === 'AGGRESSIVE' || bestEnemyDist <= enemyEngageLimit || Math.hypot(bestEnemy.x - anchorPlayer.x, bestEnemy.y - anchorPlayer.y) < 760)) {
       this.currentTask = 'COMBAT';
       combatTarget = bestEnemy;
 
@@ -1724,8 +1773,8 @@ export class AllyTank {
       if (this.isRetreatingToHeal) {
         // Watch health: fall back to safe distance behind the player to regenerate
         const awayFromEnemy = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
-        const safeAnchorX = player.isDowned ? this.x : player.x;
-        const safeAnchorY = player.isDowned ? this.y : player.y;
+        const safeAnchorX = anchorPlayer.isDowned ? this.x : anchorPlayer.x;
+        const safeAnchorY = anchorPlayer.isDowned ? this.y : anchorPlayer.y;
         const retreatDist = isRammer ? 240 : 210;
         moveGoalX = safeAnchorX + Math.cos(awayFromEnemy) * retreatDist;
         moveGoalY = safeAnchorY + Math.sin(awayFromEnemy) * retreatDist;
@@ -1762,21 +1811,21 @@ export class AllyTank {
         moveGoalY = bestEnemy.y + Math.sin(strafeAngle) * idealDist;
 
         const maxPlayerLeash = (bestEnemy.isBoss || isLongRange) ? 860 : 580;
-        const distFromPlayer = Math.hypot(moveGoalX - player.x, moveGoalY - player.y);
+        const distFromPlayer = Math.hypot(moveGoalX - anchorPlayer.x, moveGoalY - anchorPlayer.y);
         if (distFromPlayer > maxPlayerLeash) {
           const blend = Math.min(0.65, (distFromPlayer - maxPlayerLeash) / 420);
           moveGoalX = moveGoalX * (1 - blend) + escortX * blend;
           moveGoalY = moveGoalY * (1 - blend) + escortY * blend;
         }
       }
-    } else if (searchTarget && (squadStance === 'AGGRESSIVE' || searchTarget.distToMe <= searchEngageLimit || Math.hypot(searchTarget.x - player.x, searchTarget.y - player.y) < 760)) {
+    } else if (searchTarget && (squadStance === 'AGGRESSIVE' || searchTarget.distToMe <= searchEngageLimit || Math.hypot(searchTarget.x - anchorPlayer.x, searchTarget.y - anchorPlayer.y) < 760)) {
       this.currentTask = 'COMBAT';
       activeSearchTarget = searchTarget;
 
       if (this.isRetreatingToHeal) {
         const awayFromLastSeen = Math.atan2(this.y - searchTarget.y, this.x - searchTarget.x);
-        const safeAnchorX = player.isDowned ? this.x : player.x;
-        const safeAnchorY = player.isDowned ? this.y : player.y;
+        const safeAnchorX = anchorPlayer.isDowned ? this.x : anchorPlayer.x;
+        const safeAnchorY = anchorPlayer.isDowned ? this.y : anchorPlayer.y;
         const retreatDist = isRammer ? 240 : 210;
         moveGoalX = safeAnchorX + Math.cos(awayFromLastSeen) * retreatDist;
         moveGoalY = safeAnchorY + Math.sin(awayFromLastSeen) * retreatDist;
@@ -1800,7 +1849,7 @@ export class AllyTank {
         moveGoalY = searchTarget.y + Math.sin(sweepAngle) * searchDist;
 
         const maxPlayerLeash = (searchTarget.enemy?.isBoss || isLongRange) ? 860 : 580;
-        const distFromPlayer = Math.hypot(moveGoalX - player.x, moveGoalY - player.y);
+        const distFromPlayer = Math.hypot(moveGoalX - anchorPlayer.x, moveGoalY - anchorPlayer.y);
         if (distFromPlayer > maxPlayerLeash) {
           const blend = Math.min(0.65, (distFromPlayer - maxPlayerLeash) / 420);
           moveGoalX = moveGoalX * (1 - blend) + escortX * blend;
@@ -2018,11 +2067,13 @@ export class AllyTank {
 
     // Soft Squad Separation
     const sepMargin = 62;
-    if (player && (!player.isDowned || reviveTarget !== player)) {
-      const pdx = this.x - player.x;
-      const pdy = this.y - player.y;
+    for (let hIdx = 0; hIdx < activeHumans.length; hIdx++) {
+      const h = activeHumans[hIdx];
+      if (!h || (h.isDowned && reviveTarget === h)) continue;
+      const pdx = this.x - h.x;
+      const pdy = this.y - h.y;
       const pDist = Math.hypot(pdx, pdy) || 0.001;
-      const minP = this.radius + (player.radius || 25) + sepMargin;
+      const minP = this.radius + (h.radius || 25) + sepMargin;
       if (pDist < minP) {
         const push = ((minP - pDist) / minP) * 0.85;
         rawMoveX += (pdx / pDist) * push;

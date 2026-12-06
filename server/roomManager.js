@@ -1,0 +1,639 @@
+import crypto from 'crypto';
+import { CoopWorld, sanitizeProfile } from './coopWorld.js';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+
+function sanitizeRoomName(raw) {
+  if (typeof raw !== 'string') return 'Squad Room';
+  const cleaned = raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 28);
+  return cleaned || 'Squad Room';
+}
+
+function generateRoomCode(existingRooms) {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      const idx = crypto.randomInt(0, ROOM_CODE_ALPHABET.length);
+      code += ROOM_CODE_ALPHABET[idx];
+    }
+    if (!existingRooms.has(code)) return code;
+  }
+  return `R${crypto.randomInt(1000, 9999)}`;
+}
+
+export class RoomManager {
+  constructor(wss = null, opts = {}) {
+    this.clients = new Map();
+    this.rooms = new Map();
+    this.wss = null;
+    this.tickHz = opts.tickHz || 60;
+    this.snapshotHz = opts.snapshotHz || 60;
+    this._tickMs = 1000 / this.tickHz;
+    this._snapshotMs = 1000 / this.snapshotHz;
+
+    this._pingTimer = setInterval(() => {
+      const now = Date.now();
+      for (const client of this.clients.values()) {
+        if (now - client.lastSeen > 60000 && !client.isAlive) {
+          try {
+            client.ws.terminate?.();
+          } catch {
+            // ignore
+          }
+          continue;
+        }
+        client.isAlive = false;
+        try {
+          if (client.ws.readyState === 1) {
+            client.ws.ping?.();
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }, 20000);
+    this._pingTimer.unref?.();
+
+    this._cleanupTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [code, room] of this.rooms.entries()) {
+        if (room.members.length === 0 || (now - room.lastActivityAt > 3600000 && room.state === 'staging')) {
+          this._stopRoomTimers(room);
+          this.rooms.delete(code);
+        }
+      }
+    }, 30000);
+    this._cleanupTimer.unref?.();
+
+    if (wss) {
+      this.attachWSS(wss);
+    }
+  }
+
+  attachWSS(wss) {
+    this.wss = wss;
+    wss.on('connection', (ws) => {
+      const client = {
+        id: crypto.randomUUID(),
+        ws,
+        roomCode: null,
+        profile: sanitizeProfile({}),
+        isAlive: true,
+        lastSeen: Date.now()
+      };
+      this.clients.set(client.id, client);
+
+      this._send(client, {
+        type: 'welcome',
+        clientId: client.id,
+        rooms: this.listPublicRooms()
+      });
+
+      ws.on('pong', () => {
+        client.isAlive = true;
+        client.lastSeen = Date.now();
+      });
+
+      ws.on('message', (data) => {
+        client.isAlive = true;
+        client.lastSeen = Date.now();
+        if (data && data.length > MAX_PAYLOAD_BYTES) return;
+        let msg = null;
+        try {
+          const text = typeof data === 'string' ? data : data.toString('utf8');
+          msg = JSON.parse(text);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        this.handleMessage(client, msg);
+      });
+
+      ws.on('close', () => {
+        this.handleDisconnect(client);
+      });
+
+      ws.on('error', () => {
+        this.handleDisconnect(client);
+      });
+    });
+  }
+
+  destroy() {
+    clearInterval(this._pingTimer);
+    clearInterval(this._cleanupTimer);
+    for (const room of this.rooms.values()) {
+      this._stopRoomTimers(room);
+      room.world = null;
+    }
+    this.rooms.clear();
+    this.clients.clear();
+  }
+
+  _send(client, payload) {
+    if (!client || !client.ws) return;
+    if (client.ws.readyState !== 1) return;
+    try {
+      client.ws.send(JSON.stringify(payload));
+    } catch {
+      // ignore send errors on closing sockets
+    }
+  }
+
+  _sendError(client, message) {
+    this._send(client, { type: 'error', message: String(message || 'Request failed') });
+  }
+
+  _broadcastRoom(room, payloadBuilder) {
+    for (let i = 0; i < room.members.length; i++) {
+      const member = room.members[i];
+      const client = this.clients.get(member.clientId);
+      if (!client) continue;
+      const payload = typeof payloadBuilder === 'function' ? payloadBuilder(member) : payloadBuilder;
+      if (payload) this._send(client, payload);
+    }
+  }
+
+  broadcastPublicRooms() {
+    const rooms = this.listPublicRooms();
+    for (const client of this.clients.values()) {
+      if (!client.roomCode) {
+        this._send(client, { type: 'room_list', rooms });
+      }
+    }
+  }
+
+  listPublicRooms() {
+    const list = [];
+    for (const room of this.rooms.values()) {
+      if (room.visibility !== 'public') continue;
+      if (room.state === 'gameover') continue;
+      const host = room.members.find(m => m.isHost) || room.members[0];
+      const wave = room.world?.waveMgr?.waveNumber || 0;
+      const isBreak = Boolean(room.world?.waveMgr?.isBreak);
+      list.push({
+        code: room.code,
+        name: room.name,
+        hostName: host ? host.name : 'Host',
+        allowAI: room.allowAI,
+        maxPlayers: room.maxPlayers,
+        playerCount: room.members.length,
+        state: room.state,
+        status: room.state === 'playing'
+          ? (isBreak ? `Intermission (Wave ${wave})` : `Wave ${wave}`)
+          : 'Waiting',
+        wave,
+        isBreak
+      });
+    }
+    list.sort((a, b) => {
+      if (a.state !== b.state) return a.state === 'staging' ? -1 : 1;
+      return b.playerCount - a.playerCount;
+    });
+    return list;
+  }
+
+  serializeRoom(room) {
+    const wave = room.world?.waveMgr?.waveNumber || 0;
+    const isBreak = Boolean(room.world?.waveMgr?.isBreak);
+    return {
+      code: room.code,
+      name: room.name,
+      visibility: room.visibility,
+      maxPlayers: room.maxPlayers,
+      allowAI: room.allowAI,
+      hostId: room.hostClientId,
+      state: room.state,
+      wave,
+      isBreak,
+      members: room.members.map(m => ({
+        id: m.playerId,
+        name: m.name,
+        fillColor: m.fillColor,
+        strokeColor: m.strokeColor,
+        activeColor: m.activeColor,
+        ready: Boolean(m.ready),
+        isHost: Boolean(m.isHost)
+      }))
+    };
+  }
+
+  _stopRoomTimers(room) {
+    if (room.simTimer) {
+      clearInterval(room.simTimer);
+      room.simTimer = null;
+    }
+  }
+
+  handleDisconnect(client) {
+    if (!client) return;
+    if (client.roomCode) {
+      this.removeClientFromRoom(client);
+    }
+    this.clients.delete(client.id);
+  }
+
+  removeClientFromRoom(client) {
+    if (!client || !client.roomCode) return;
+    const room = this.rooms.get(client.roomCode);
+    client.roomCode = null;
+    if (!room) return;
+
+    const prevIdx = room.members.findIndex(m => m.clientId === client.id);
+    if (prevIdx !== -1) {
+      room.members.splice(prevIdx, 1);
+    }
+    room.lastActivityAt = Date.now();
+
+    if (room.world) {
+      room.world.removePlayer(client.id);
+    }
+
+    if (room.members.length === 0) {
+      this._stopRoomTimers(room);
+      room.world = null;
+      this.rooms.delete(room.code);
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (room.hostClientId === client.id) {
+      const nextHost = room.members[0];
+      nextHost.isHost = true;
+      nextHost.ready = true;
+      room.hostClientId = nextHost.clientId;
+      if (room.world) {
+        room.world.setHost(nextHost.playerId, nextHost.profile);
+      }
+    }
+
+    const serialized = this.serializeRoom(room);
+    this._broadcastRoom(room, { type: 'room_state', room: serialized });
+    this.broadcastPublicRooms();
+  }
+
+  handleMessage(client, msg) {
+    const type = msg.type;
+    if (typeof type !== 'string') return;
+
+    if (type === 'ping') {
+      this._send(client, { type: 'pong', t: msg.t ?? Date.now() });
+      return;
+    }
+
+    if (type === 'list_rooms') {
+      this._send(client, { type: 'room_list', rooms: this.listPublicRooms() });
+      return;
+    }
+
+    if (type === 'create_room') {
+      if (client.roomCode) {
+        this.removeClientFromRoom(client);
+      }
+      client.profile = sanitizeProfile(msg.profile || client.profile);
+      const code = generateRoomCode(this.rooms);
+      const maxPlayers = Math.max(1, Math.min(8, Math.floor(Number(msg.maxPlayers) || 4)));
+      const visibility = msg.visibility === 'private' ? 'private' : 'public';
+      const allowAI = msg.allowAI !== false;
+      const room = {
+        code,
+        name: sanitizeRoomName(msg.name),
+        visibility,
+        maxPlayers,
+        allowAI,
+        hostClientId: client.id,
+        state: 'staging',
+        createdAt: Date.now(),
+        lastActivityAt: Date.now(),
+        members: [
+          {
+            clientId: client.id,
+            playerId: client.id,
+            name: client.profile.playerName,
+            fillColor: client.profile.fillColor,
+            strokeColor: client.profile.strokeColor,
+            activeColor: client.profile.activeColor,
+            ready: true,
+            isHost: true,
+            profile: client.profile
+          }
+        ],
+        world: null,
+        simTimer: null,
+        lastSnapshotAt: 0
+      };
+      this.rooms.set(code, room);
+      client.roomCode = code;
+
+      this._send(client, {
+        type: 'room_joined',
+        selfId: client.id,
+        room: this.serializeRoom(room)
+      });
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (type === 'join_room') {
+      const code = String(msg.code || '').trim().toUpperCase();
+      if (!code) {
+        this._sendError(client, 'Enter a valid room code.');
+        return;
+      }
+      const room = this.rooms.get(code);
+      if (!room) {
+        this._sendError(client, `Room ${code} was not found.`);
+        return;
+      }
+      if (client.roomCode === code) {
+        this._send(client, {
+          type: 'room_joined',
+          selfId: client.id,
+          room: this.serializeRoom(room)
+        });
+        return;
+      }
+      if (room.members.length >= room.maxPlayers) {
+        this._sendError(client, `Room ${code} is full (${room.maxPlayers}/${room.maxPlayers}).`);
+        return;
+      }
+      if (room.state === 'gameover') {
+        this._sendError(client, `Room ${code} just finished a match. Wait for staging reset.`);
+        return;
+      }
+
+      if (client.roomCode) {
+        this.removeClientFromRoom(client);
+      }
+
+      client.profile = sanitizeProfile(msg.profile || client.profile);
+      room.lastActivityAt = Date.now();
+      room.members.push({
+        clientId: client.id,
+        playerId: client.id,
+        name: client.profile.playerName,
+        fillColor: client.profile.fillColor,
+        strokeColor: client.profile.strokeColor,
+        activeColor: client.profile.activeColor,
+        ready: false,
+        isHost: false,
+        profile: client.profile
+      });
+      client.roomCode = code;
+
+      if (room.state === 'playing' && room.world) {
+        room.world.addPlayerMidGame(client.id, client.profile, false);
+        const serializedRoom = this.serializeRoom(room);
+        this._send(client, {
+          type: 'match_started',
+          selfId: client.id,
+          room: serializedRoom,
+          self: room.world.buildSelfState(client.id),
+          world: room.world.getSnapshot()
+        });
+        this._broadcastRoom(room, (member) => {
+          if (member.clientId === client.id) return null;
+          return { type: 'room_state', room: serializedRoom };
+        });
+      } else {
+        const serializedRoom = this.serializeRoom(room);
+        this._send(client, {
+          type: 'room_joined',
+          selfId: client.id,
+          room: serializedRoom
+        });
+        this._broadcastRoom(room, { type: 'room_state', room: serializedRoom });
+      }
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (type === 'leave_room') {
+      this.removeClientFromRoom(client);
+      this._send(client, { type: 'left_room' });
+      return;
+    }
+
+    const room = client.roomCode ? this.rooms.get(client.roomCode) : null;
+    if (!room) return;
+    room.lastActivityAt = Date.now();
+
+    if (type === 'update_profile') {
+      client.profile = sanitizeProfile(msg.profile || client.profile);
+      const member = room.members.find(m => m.clientId === client.id);
+      if (member) {
+        member.name = client.profile.playerName;
+        member.fillColor = client.profile.fillColor;
+        member.strokeColor = client.profile.strokeColor;
+        member.activeColor = client.profile.activeColor;
+        member.profile = client.profile;
+      }
+      if (room.world) {
+        const p = room.world.players.get(client.id);
+        if (p) p.applyProfile(client.profile);
+        if (room.hostClientId === client.id) {
+          room.world.hostProfile = client.profile;
+          room.world.waveMgr.storage.data = client.profile;
+        }
+      }
+      this._broadcastRoom(room, { type: 'room_state', room: this.serializeRoom(room) });
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (type === 'set_ready') {
+      if (room.state !== 'staging') return;
+      const member = room.members.find(m => m.clientId === client.id);
+      if (!member) return;
+      member.ready = member.isHost ? true : Boolean(msg.ready);
+      this._broadcastRoom(room, { type: 'room_state', room: this.serializeRoom(room) });
+      return;
+    }
+
+    if (type === 'update_room_settings') {
+      if (room.state !== 'staging' || room.hostClientId !== client.id) return;
+      if ('allowAI' in msg) room.allowAI = Boolean(msg.allowAI);
+      if ('visibility' in msg) room.visibility = msg.visibility === 'private' ? 'private' : 'public';
+      if ('maxPlayers' in msg) {
+        const requested = Math.max(room.members.length, Math.min(8, Math.floor(Number(msg.maxPlayers) || room.maxPlayers)));
+        room.maxPlayers = requested;
+      }
+      this._broadcastRoom(room, { type: 'room_state', room: this.serializeRoom(room) });
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (type === 'start_match') {
+      if (room.state !== 'staging') return;
+      if (room.hostClientId !== client.id) {
+        this._sendError(client, 'Only the room host can launch the squad.');
+        return;
+      }
+      if (room.members.length < 1) return;
+      this.startRoomMatch(room);
+      return;
+    }
+
+    if (type === 'return_to_staging') {
+      if (room.state !== 'gameover' && !(room.state === 'playing' && room.hostClientId === client.id)) {
+        return;
+      }
+      this._stopRoomTimers(room);
+      room.world = null;
+      room.state = 'staging';
+      for (let i = 0; i < room.members.length; i++) {
+        room.members[i].ready = Boolean(room.members[i].isHost);
+      }
+      const serialized = this.serializeRoom(room);
+      this._broadcastRoom(room, { type: 'room_returned_staging', room: serialized });
+      this.broadcastPublicRooms();
+      return;
+    }
+
+    if (room.state !== 'playing' || !room.world) return;
+
+    if (type === 'input') {
+      room.world.handlePlayerInput(client.id, msg.input);
+    } else if (type === 'upgrade_stat') {
+      room.world.handleUpgradeStat(client.id, msg.statKey);
+    } else if (type === 'select_evolution') {
+      room.world.handleSelectEvolution(client.id, msg.chassisKey);
+    } else if (type === 'ignore_evolution') {
+      room.world.handleIgnoreEvolution(client.id);
+    } else if (type === 'cycle_stance') {
+      room.world.handleCycleStance(client.id);
+    } else if (type === 'self_destruct') {
+      room.world.handleSelfDestruct(client.id);
+    }
+  }
+
+  startRoomMatch(room) {
+    this._stopRoomTimers(room);
+
+    const hostMember = room.members.find(m => m.isHost) || room.members[0];
+    const world = new CoopWorld({
+      hostProfile: hostMember ? hostMember.profile : {},
+      allowAI: room.allowAI,
+      onGameOver: (summary) => this._handleRoomGameOver(room, summary)
+    });
+
+    world.startMatch(
+      room.members.map(m => ({
+        id: m.playerId,
+        profile: m.profile,
+        isHost: m.isHost
+      }))
+    );
+
+    room.world = world;
+    room.state = 'playing';
+    room.lastSnapshotAt = Date.now();
+    room.lastActivityAt = Date.now();
+
+    const serializedRoom = this.serializeRoom(room);
+    const initialWorld = world.getSnapshot();
+    this._broadcastRoom(room, (member) => ({
+      type: 'match_started',
+      selfId: member.playerId,
+      room: serializedRoom,
+      self: world.buildSelfState(member.playerId),
+      world: initialWorld
+    }));
+
+    const fixedDt = 1 / this.tickHz;
+    const stepMs = this._tickMs;
+    let lastTickPerfMs = performance.now();
+    let accumMs = 0;
+    let lastSnapPerfMs = lastTickPerfMs;
+
+    room.simTimer = setInterval(() => {
+      if (room.state !== 'playing' || !room.world || room.world.isGameOver) {
+        return;
+      }
+      const nowPerf = performance.now();
+      const elapsedMs = Math.min(stepMs * 4, Math.max(0, nowPerf - lastTickPerfMs));
+      lastTickPerfMs = nowPerf;
+      accumMs += elapsedMs;
+
+      let steps = 0;
+      let stepped = false;
+      while (accumMs >= stepMs * 0.98 && steps < 3) {
+        accumMs = Math.max(0, accumMs - stepMs);
+        room.world.step(fixedDt);
+        steps++;
+        stepped = true;
+        if (room.world.isGameOver) {
+          return;
+        }
+      }
+
+      if (stepped && nowPerf - lastSnapPerfMs >= Math.max(1, this._snapshotMs - 1.5)) {
+        lastSnapPerfMs = nowPerf;
+        room.lastSnapshotAt = Date.now();
+        this._emitRoomSnapshot(room);
+      }
+    }, Math.max(8, Math.floor(this._tickMs)));
+    room.simTimer.unref?.();
+
+    this.broadcastPublicRooms();
+  }
+
+  _filterEventsForPlayer(events, playerId) {
+    if (!events || events.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.targetId && ev.targetId !== playerId) continue;
+      out.push(ev);
+    }
+    return out;
+  }
+
+  _emitRoomSnapshot(room) {
+    const world = room.world;
+    if (!world) return;
+    const events = world.drainEvents();
+    const worldSnap = world.getSnapshot();
+    this._broadcastRoom(room, (member) => ({
+      type: 'snapshot',
+      self: world.buildSelfState(member.playerId),
+      world: worldSnap,
+      events: this._filterEventsForPlayer(events, member.playerId)
+    }));
+  }
+
+  _handleRoomGameOver(room, summary) {
+    this._stopRoomTimers(room);
+    room.state = 'gameover';
+    room.lastActivityAt = Date.now();
+
+    const events = room.world ? room.world.drainEvents() : [];
+    const worldSnap = room.world ? room.world.getSnapshot() : null;
+    const serializedRoom = this.serializeRoom(room);
+
+    this._broadcastRoom(room, (member) => {
+      const playerSummary = summary.players.find(p => p.id === member.playerId) || {
+        coinsEarned: 0,
+        kills: 0,
+        level: 1,
+        chassis: 'basic'
+      };
+      return {
+        type: 'game_over',
+        summary: {
+          finalScore: summary.finalScore,
+          finalWave: summary.finalWave,
+          coinsEarned: playerSummary.coinsEarned,
+          players: summary.players
+        },
+        room: serializedRoom,
+        self: room.world ? room.world.buildSelfState(member.playerId) : null,
+        world: worldSnap,
+        events: this._filterEventsForPlayer(events, member.playerId)
+      };
+    });
+
+    this.broadcastPublicRooms();
+  }
+}

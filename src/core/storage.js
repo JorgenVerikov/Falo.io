@@ -58,6 +58,11 @@ function isNetworkFetchError(err) {
   return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('network request failed');
 }
 
+const BACKGROUND_KILL_LOCAL_SAVE_MS = 5000;
+const BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS = 20000;
+const BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS = 3000;
+const FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS = 600;
+
 export class StorageManager {
   constructor() {
     this.currentUser = null;
@@ -65,13 +70,26 @@ export class StorageManager {
     this.isSyncing = false;
     this.pendingCloudSync = false;
     this.syncDebounceTimer = null;
+    this.enemyKillsSaveTimer = null;
     this.onDataChanged = null;
+
+    this.localRevision = 0;
+    this.lastSyncedRevision = 0;
+    this.lastCloudSyncAt = 0;
+    this._queuedCloudSync = false;
+    this._queuedSyncBackground = true;
+    this._pendingSyncIsBackground = false;
+    this._hasLoggedCloudSync = false;
+    this._activeSyncPromise = null;
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('online', () => {
         if (this.currentUser && this.pendingCloudSync) {
-          this.syncToCloud(this.data);
+          this.syncToCloud(this.data, { quiet: true });
         }
+      });
+      window.addEventListener('pagehide', () => {
+        this.flushPendingLocalSave();
       });
     }
   }
@@ -168,6 +186,11 @@ export class StorageManager {
 
     if (!this.currentUser) {
       this.data = this.loadGuestData();
+      this.localRevision = 0;
+      this.lastSyncedRevision = 0;
+      this.lastCloudSyncAt = 0;
+      this.pendingCloudSync = false;
+      this._queuedCloudSync = false;
       console.log('[STORAGE] Guest mode active: Using guest LocalStorage.');
       if (this.onDataChanged) {
         this.onDataChanged(this.data, false);
@@ -204,12 +227,14 @@ export class StorageManager {
           }
         } else if (cloudRow && cloudRow.save_data) {
           userSave = cloudRow.save_data;
+          this.lastCloudSyncAt = Date.now();
           console.log('[STORAGE] Cloud save loaded for authenticated user.');
         } else {
           // Brand new user in cloud: create initial cloud save profile
           console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
           const initialUserData = userSave ? this.mergeWithDefaults(userSave) : { ...DEFAULT_DATA };
-          await this.syncToCloud(initialUserData);
+          this.localRevision++;
+          await this.syncToCloud(initialUserData, { force: true });
           userSave = initialUserData;
         }
       } catch (err) {
@@ -222,6 +247,7 @@ export class StorageManager {
     }
 
     this.data = this.mergeWithDefaults(userSave || DEFAULT_DATA);
+    this.lastSyncedRevision = this.localRevision;
     try {
       localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
     } catch (e) {
@@ -235,23 +261,89 @@ export class StorageManager {
     return this.data;
   }
 
+  flushPendingLocalSave() {
+    if (!this.enemyKillsSaveTimer) return false;
+    clearTimeout(this.enemyKillsSaveTimer);
+    this.enemyKillsSaveTimer = null;
+    this._writeLocalCache();
+    return true;
+  }
+
+  _writeLocalCache() {
+    if (!this.currentUser) {
+      this.saveGuestData(this.data);
+      return;
+    }
+    try {
+      localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
+    } catch (e) {
+      console.error('[STORAGE] Failed to write user cache:', e);
+    }
+  }
+
+  _scheduleCloudSync({ background = false } = {}) {
+    if (!this.currentUser) return;
+    if (this.syncDebounceTimer && !background && this._pendingSyncIsBackground) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    } else if (this.syncDebounceTimer && !background) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    } else if (this.syncDebounceTimer && background) {
+      // Existing timer already scheduled; keep it instead of resetting endlessly.
+      return;
+    }
+
+    this._pendingSyncIsBackground = Boolean(background);
+    let delayMs = FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS;
+    if (background) {
+      const elapsed = Date.now() - this.lastCloudSyncAt;
+      const cooldownRemaining = Math.max(0, BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS - elapsed);
+      delayMs = Math.max(BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS, cooldownRemaining);
+    }
+
+    this.syncDebounceTimer = setTimeout(() => {
+      const wasBackground = this._pendingSyncIsBackground;
+      this.syncDebounceTimer = null;
+      this._pendingSyncIsBackground = false;
+      this.syncToCloud(this.data, { quiet: wasBackground });
+    }, delayMs);
+  }
+
   /**
    * Handles user logout:
    * Flushes any pending cloud sync, clears currentUser, and restores guest profile immediately.
    */
   async handleLogout() {
+    const flushedKills = this.flushPendingLocalSave();
     if (this.enemyKillsSaveTimer) {
       clearTimeout(this.enemyKillsSaveTimer);
       this.enemyKillsSaveTimer = null;
-      this.save();
     }
-    if (this.currentUser && this.syncDebounceTimer) {
+    const hadPendingDebounce = Boolean(this.syncDebounceTimer);
+    if (this.syncDebounceTimer) {
       clearTimeout(this.syncDebounceTimer);
       this.syncDebounceTimer = null;
-      await this.syncToCloud(this.data);
+    }
+    this._pendingSyncIsBackground = false;
+    this._queuedCloudSync = false;
+
+    if (this._activeSyncPromise) {
+      try {
+        await this._activeSyncPromise;
+      } catch (_) {}
+    }
+
+    if (this.currentUser && (flushedKills || hadPendingDebounce || this.localRevision > this.lastSyncedRevision)) {
+      await this.syncToCloud(this.data, { force: true });
     }
 
     this.currentUser = null;
+    this.localRevision = 0;
+    this.lastSyncedRevision = 0;
+    this.lastCloudSyncAt = 0;
+    this.pendingCloudSync = false;
+    this._hasLoggedCloudSync = false;
     this.data = this.loadGuestData();
     console.log('[STORAGE] User signed out. Restored guest profile data.');
 
@@ -264,27 +356,26 @@ export class StorageManager {
   /**
    * Saves data:
    * If in guest mode, writes exclusively to GUEST_STORAGE_KEY.
-   * If logged in, writes to user cache and debounces cloud sync.
+   * If logged in, writes to user cache and debounces/throttles cloud sync.
    */
-  save() {
-    if (!this.currentUser) {
-      this.saveGuestData(this.data);
-    } else {
-      try {
-        localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
-      } catch (e) {
-        console.error('[STORAGE] Failed to write user cache:', e);
-      }
+  save({ background = false } = {}) {
+    if (this.enemyKillsSaveTimer) {
+      clearTimeout(this.enemyKillsSaveTimer);
+      this.enemyKillsSaveTimer = null;
+    }
+    this.localRevision++;
+    this._writeLocalCache();
 
-      clearTimeout(this.syncDebounceTimer);
-      this.syncDebounceTimer = setTimeout(() => {
-        this.syncToCloud(this.data);
-      }, 500);
+    if (this.currentUser) {
+      this._scheduleCloudSync({ background });
     }
   }
 
-  async syncToCloud(payload) {
+  async syncToCloud(payload = this.data, { force = false, quiet = false } = {}) {
     if (!this.currentUser) return;
+    if (!force && this.localRevision === this.lastSyncedRevision && !this.pendingCloudSync) {
+      return;
+    }
     const client = getSupabase();
     if (!client) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -292,39 +383,83 @@ export class StorageManager {
       return;
     }
 
-    try {
-      this.isSyncing = true;
-      this.pendingCloudSync = false;
-      const { error } = await client
-        .from('player_saves')
-        .upsert(
-          {
-            user_id: this.currentUser.id,
-            save_data: payload
-          },
-          { onConflict: 'user_id' }
-        );
+    if (this.isSyncing) {
+      if (force && this._activeSyncPromise) {
+        try {
+          await this._activeSyncPromise;
+        } catch (_) {}
+        if (!this.currentUser) return;
+      } else {
+        this._queuedCloudSync = true;
+        this._queuedSyncBackground = this._queuedSyncBackground && quiet;
+        return;
+      }
+    }
 
-      if (error) {
-        if (isNetworkFetchError(error)) {
+    if (this.isSyncing) {
+      this._queuedCloudSync = true;
+      this._queuedSyncBackground = this._queuedSyncBackground && quiet;
+      return;
+    }
+
+    const syncRevision = this.localRevision;
+    const targetUserId = this.currentUser.id;
+    const syncPayload = payload || this.data;
+
+    const runSync = (async () => {
+      try {
+        this.isSyncing = true;
+        this.pendingCloudSync = false;
+        const { error } = await client
+          .from('player_saves')
+          .upsert(
+            {
+              user_id: targetUserId,
+              save_data: syncPayload
+            },
+            { onConflict: 'user_id' }
+          );
+
+        if (error) {
+          if (isNetworkFetchError(error)) {
+            this.pendingCloudSync = true;
+            console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
+          } else {
+            console.error('[STORAGE] Cloud sync failed:', error);
+          }
+        } else {
+          this.lastSyncedRevision = Math.max(this.lastSyncedRevision, syncRevision);
+          this.lastCloudSyncAt = Date.now();
+          if (!quiet || !this._hasLoggedCloudSync) {
+            this._hasLoggedCloudSync = true;
+            console.log('[STORAGE] Cloud sync complete.');
+          }
+        }
+      } catch (err) {
+        if (isNetworkFetchError(err)) {
           this.pendingCloudSync = true;
           console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
         } else {
-          console.error('[STORAGE] Cloud sync failed:', error);
+          console.error('[STORAGE] Cloud sync exception:', err);
         }
-      } else {
-        console.log('[STORAGE] Cloud sync complete.');
+      } finally {
+        this.isSyncing = false;
+        if (this._activeSyncPromise === runSync) {
+          this._activeSyncPromise = null;
+        }
+        if (this._queuedCloudSync) {
+          const nextBg = this._queuedSyncBackground;
+          this._queuedCloudSync = false;
+          this._queuedSyncBackground = true;
+          if (this.currentUser && this.localRevision > this.lastSyncedRevision && !this.pendingCloudSync) {
+            this._scheduleCloudSync({ background: nextBg });
+          }
+        }
       }
-    } catch (err) {
-      if (isNetworkFetchError(err)) {
-        this.pendingCloudSync = true;
-        console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
-      } else {
-        console.error('[STORAGE] Cloud sync exception:', err);
-      }
-    } finally {
-      this.isSyncing = false;
-    }
+    })();
+
+    this._activeSyncPromise = runSync;
+    return runSync;
   }
 
   // --- Mutator Helpers ---
@@ -349,17 +484,22 @@ export class StorageManager {
 
   recordEnemyKill(enemyKey) {
     if (typeof enemyKey !== 'string' || !enemyKey) return 0;
-    this.data.enemyKills = this.data.enemyKills && typeof this.data.enemyKills === 'object'
-      ? { ...this.data.enemyKills }
-      : {};
+    if (!this.data.enemyKills || typeof this.data.enemyKills !== 'object' || Array.isArray(this.data.enemyKills)) {
+      this.data.enemyKills = {};
+    }
     const kills = (this.data.enemyKills[enemyKey] || 0) + 1;
     this.data.enemyKills[enemyKey] = kills;
-    clearTimeout(this.enemyKillsSaveTimer);
-    const profileData = this.data;
-    this.enemyKillsSaveTimer = setTimeout(() => {
-      this.enemyKillsSaveTimer = null;
-      if (this.data === profileData) this.save();
-    }, 1000);
+    this.localRevision++;
+
+    if (!this.enemyKillsSaveTimer) {
+      const profileData = this.data;
+      this.enemyKillsSaveTimer = setTimeout(() => {
+        this.enemyKillsSaveTimer = null;
+        if (this.data === profileData) {
+          this.save({ background: true });
+        }
+      }, BACKGROUND_KILL_LOCAL_SAVE_MS);
+    }
     return kills;
   }
 
