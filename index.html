@@ -4,6 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Falo.io</title>
+  <script>
+  (function() {
+    try {
+      var h = window.location.hash || '';
+      var s = window.location.search || '';
+      var combined = h + '&' + s;
+      var hasOAuth = /access_token=|refresh_token=|error_description=|[?&](code|error)=/.test(combined);
+      if (window.opener && hasOAuth && (window.name === 'supabase_google_oauth' || /access_token=|code=/.test(combined))) {
+        window.opener.postMessage({ type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s }, '*');
+        window.close();
+      }
+    } catch (e) {}
+  })();
+  </script>
   <meta name="description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
   <meta property="og:title" content="Falo.io" />
   <meta property="og:description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
@@ -11,8 +25,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="assets/style.css"/>
-  <link rel="icon" type="image/png" href="assets/Falo.png"/>
+  <link rel="stylesheet" href="/assets/style.css"/>
+  <link rel="icon" type="image/png" href="/assets/Falo.png"/>
 </head>
 <body>
   <canvas id="gameCanvas" class="hidden"></canvas>
@@ -1591,6 +1605,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/core/main.js"></script>
+  <script type="module" src="/src/core/main.js"></script>
 </body>
 </html>

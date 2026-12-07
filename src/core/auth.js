@@ -133,8 +133,10 @@ export async function signInWithGoogle() {
     const onMessage = async (event) => {
       const origin = event.origin || '';
       const validOrigin =
+        event.source === popup ||
         origin === window.location.origin ||
         origin.endsWith('.run.app') ||
+        origin.endsWith('.vercel.app') ||
         origin.includes('localhost');
       if (!validOrigin) return;
       if (!event.data || event.data.type !== 'SUPABASE_OAUTH_CALLBACK') return;
