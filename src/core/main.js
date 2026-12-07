@@ -2571,7 +2571,7 @@ function renderReviveIndicators(ctx) {
     }
 
     // Status Text below tank
-    ctx.font = "900 12px 'Ubuntu', sans-serif";
+    ctx.font = "900 12px 'Uni Neue', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const statusText = unit.isBeingRevived

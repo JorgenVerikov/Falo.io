@@ -2765,7 +2765,7 @@ export class AllyTank {
     ctx.scale(scale, scale);
     ctx.globalAlpha = Math.max(0, Math.min(1.0, alpha * alphaScale));
 
-    ctx.font = "bold 16px 'Ubuntu', sans-serif";
+    ctx.font = "bold 16px 'Uni Neue', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const textWidth = ctx.measureText(this.chatText).width;
