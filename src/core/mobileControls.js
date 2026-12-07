@@ -1,8 +1,13 @@
+import { solveBallisticIntercept } from '../entities/enemyMath.js';
+
 /**
- * Mobile Device Detection & Twin-Stick Touch Controls
- * Provides Movement Joystick, Aiming Joystick, Auto-Fire / Auto-Spin toggles,
- * and Top-Left Self Destruct confirmation flow.
+ * Mobile Device Detection, Twin-Stick Touch Controls, Fire Modes & Aim Assist
+ * Provides Movement Joystick, Aiming Joystick (Outer-Edge / Fire-Button / Release modes),
+ * Mobile Aim Assist, Auto-Fire / Auto-Spin / Override toggles, and Self-Destruct confirmation.
  */
+
+const VALID_FIRE_MODES = ['outer', 'button', 'release'];
+const VALID_ASSIST_MODES = ['off', 'soft', 'lock'];
 
 export function detectIsMobileDevice() {
   if (typeof window === 'undefined') return false;
@@ -18,31 +23,268 @@ export function detectIsMobileDevice() {
   return false;
 }
 
+function normalizeAngle(a) {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function shortestAngleDiff(fromAngle, toAngle) {
+  return Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle));
+}
+
+function extractTargetMeta(entity, isEnemy) {
+  if (!entity) return null;
+  if (entity.dead || entity.destroyed || entity.isDying || entity.dy) return null;
+  const x = Number(entity.x);
+  const y = Number(entity.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const radius = Number(entity.radius ?? entity.r ?? (isEnemy ? 24 : 20)) || 20;
+  const vx = Number(entity.vx) || 0;
+  const vy = Number(entity.vy) || 0;
+  const cloak = entity.cloakAlpha !== undefined ? entity.cloakAlpha : (entity.ca !== undefined ? entity.ca : 1.0);
+  const shapeType = entity.type ?? entity.t ?? '';
+  const isBoss = Boolean(entity.isBoss || entity.ib);
+  return {
+    id: entity.unitId ?? entity.id ?? null,
+    x,
+    y,
+    vx,
+    vy,
+    radius,
+    cloak,
+    shapeType,
+    isBoss,
+    isEnemy
+  };
+}
+
+/**
+ * Computes mobile aim assist angle and locked target preview metadata.
+ * Works seamlessly with both Singleplayer entities and serialized Co-op world snapshots.
+ */
+export function computeMobileAimAssist({
+  shooterX = 0,
+  shooterY = 0,
+  rawAngle = 0,
+  hasAimed = false,
+  isActive = false,
+  mode = 'off',
+  bulletSpeed = 240,
+  enemies = [],
+  shapes = [],
+  preferredTargetId = null
+} = {}) {
+  const safeRawAngle = normalizeAngle(rawAngle || 0);
+  const safeMode = VALID_ASSIST_MODES.includes(mode) ? mode : 'off';
+
+  if (safeMode === 'off') {
+    return { angle: safeRawAngle, target: null, assisted: false };
+  }
+
+  if (safeMode === 'soft' && !hasAimed && !isActive) {
+    return { angle: safeRawAngle, target: null, assisted: false };
+  }
+
+  const maxEnemyRange = safeMode === 'lock' ? 1280 : 1180;
+  const maxShapeRange = safeMode === 'lock' ? 880 : 820;
+  const enemyList = Array.isArray(enemies) ? enemies : [];
+  const shapeList = Array.isArray(shapes) ? shapes : [];
+
+  const enemyCandidates = [];
+  for (let i = 0; i < enemyList.length; i++) {
+    const meta = extractTargetMeta(enemyList[i], true);
+    if (!meta) continue;
+    const dx = meta.x - shooterX;
+    const dy = meta.y - shooterY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxEnemyRange || dist < 1) continue;
+    if (meta.cloak < 0.28 && dist > 110) continue;
+    const directAngle = Math.atan2(dy, dx);
+    const diff = Math.abs(shortestAngleDiff(safeRawAngle, directAngle));
+    enemyCandidates.push({ ...meta, dist, directAngle, diff });
+  }
+
+  const shapeCandidates = [];
+  for (let i = 0; i < shapeList.length; i++) {
+    const meta = extractTargetMeta(shapeList[i], false);
+    if (!meta) continue;
+    const dx = meta.x - shooterX;
+    const dy = meta.y - shooterY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxShapeRange || dist < 1) continue;
+    if (meta.shapeType === 'egg' && dist > 260) continue;
+    const directAngle = Math.atan2(dy, dx);
+    const diff = Math.abs(shortestAngleDiff(safeRawAngle, directAngle));
+    shapeCandidates.push({ ...meta, dist, directAngle, diff });
+  }
+
+  let chosen = null;
+  let coneLimit = 0;
+
+  if (safeMode === 'soft') {
+    const enemyCone = 0.52; // ~30 deg half-cone
+    const shapeCone = 0.28; // ~16 deg half-cone
+
+    let bestScore = Infinity;
+    for (let i = 0; i < enemyCandidates.length; i++) {
+      const c = enemyCandidates[i];
+      const bonusStick = (preferredTargetId != null && c.id === preferredTargetId) ? 0.08 : 0;
+      if (c.diff > enemyCone + bonusStick) continue;
+      const distPenalty = (c.dist / maxEnemyRange) * 0.26;
+      const bossBonus = c.isBoss ? -0.04 : 0;
+      const score = c.diff + distPenalty - bonusStick * 0.5 + bossBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        chosen = c;
+        coneLimit = enemyCone;
+      }
+    }
+
+    if (!chosen) {
+      for (let i = 0; i < shapeCandidates.length; i++) {
+        const c = shapeCandidates[i];
+        const bonusStick = (preferredTargetId != null && c.id === preferredTargetId) ? 0.05 : 0;
+        if (c.diff > shapeCone + bonusStick) continue;
+        const distPenalty = (c.dist / maxShapeRange) * 0.18;
+        const score = c.diff + distPenalty - bonusStick * 0.5;
+        if (score < bestScore) {
+          bestScore = score;
+          chosen = c;
+          coneLimit = shapeCone;
+        }
+      }
+    }
+  } else {
+    // 'lock': smart auto-target lock — respects stick direction when actively aiming,
+    // otherwise locks onto the nearest threat automatically.
+    if (isActive && hasAimed) {
+      const dirEnemyCone = 0.85; // ~49 deg directional pick
+      let bestDirScore = Infinity;
+      for (let i = 0; i < enemyCandidates.length; i++) {
+        const c = enemyCandidates[i];
+        const bonusStick = (preferredTargetId != null && c.id === preferredTargetId) ? 0.1 : 0;
+        if (c.diff > dirEnemyCone + bonusStick) continue;
+        const score = c.diff * 0.72 + (c.dist / maxEnemyRange) * 0.45 - bonusStick * 0.4;
+        if (score < bestDirScore) {
+          bestDirScore = score;
+          chosen = c;
+        }
+      }
+    }
+
+    if (!chosen && enemyCandidates.length > 0) {
+      let bestDistScore = Infinity;
+      for (let i = 0; i < enemyCandidates.length; i++) {
+        const c = enemyCandidates[i];
+        const stickDiscount = (preferredTargetId != null && c.id === preferredTargetId) ? 0.86 : 1.0;
+        const score = c.dist * stickDiscount;
+        if (score < bestDistScore) {
+          bestDistScore = score;
+          chosen = c;
+        }
+      }
+    }
+
+    if (!chosen && shapeCandidates.length > 0) {
+      const dirShapeCone = (isActive && hasAimed) ? 0.62 : Math.PI;
+      let bestShapeScore = Infinity;
+      for (let i = 0; i < shapeCandidates.length; i++) {
+        const c = shapeCandidates[i];
+        if (c.diff > dirShapeCone) continue;
+        const score = (isActive && hasAimed)
+          ? (c.diff * 0.55 + (c.dist / maxShapeRange) * 0.6)
+          : c.dist;
+        if (score < bestShapeScore) {
+          bestShapeScore = score;
+          chosen = c;
+        }
+      }
+    }
+  }
+
+  if (!chosen) {
+    return { angle: safeRawAngle, target: null, assisted: false };
+  }
+
+  const effSpeed = Math.max(60, Number(bulletSpeed) || 240);
+  const intercept = (Math.hypot(chosen.vx, chosen.vy) > 4)
+    ? solveBallisticIntercept(shooterX, shooterY, chosen.x, chosen.y, chosen.vx, chosen.vy, effSpeed)
+    : { x: chosen.x, y: chosen.y };
+
+  const leadAngle = Math.atan2(intercept.y - shooterY, intercept.x - shooterX);
+
+  let finalAngle = leadAngle;
+  if (safeMode === 'soft' && coneLimit > 0) {
+    const innerSnap = 0.22; // ~12.6 deg full snap zone
+    let blend = 1.0;
+    if (chosen.diff > innerSnap) {
+      blend = Math.max(0.25, 1.0 - (chosen.diff - innerSnap) / Math.max(0.05, coneLimit - innerSnap));
+    }
+    const delta = shortestAngleDiff(safeRawAngle, leadAngle);
+    finalAngle = normalizeAngle(safeRawAngle + delta * blend);
+  }
+
+  return {
+    angle: finalAngle,
+    assisted: true,
+    target: {
+      id: chosen.id,
+      x: chosen.x,
+      y: chosen.y,
+      leadX: intercept.x,
+      leadY: intercept.y,
+      radius: chosen.radius,
+      isEnemy: chosen.isEnemy,
+      isBoss: chosen.isBoss
+    }
+  };
+}
+
 export class MobileControls {
   constructor(callbacks = {}) {
     this.onToggleAutoFire = callbacks.onToggleAutoFire || (() => {});
     this.onToggleAutoSpin = callbacks.onToggleAutoSpin || (() => {});
     this.onToggleOverride = callbacks.onToggleOverride || (() => {});
+    this.onCycleAimAssist = callbacks.onCycleAimAssist || (() => {});
     this.onConfirmSelfDestruct = callbacks.onConfirmSelfDestruct || (() => {});
 
     this.isMobile = detectIsMobileDevice();
     this.inGameActive = false;
     this.lastTouchTime = 0;
 
+    this.fireMode = 'outer'; // 'outer' | 'button' | 'release'
+    this.aimAssistMode = 'off'; // 'off' | 'soft' | 'lock'
+
     this.moveVec = { x: 0, y: 0 };
+    this.rawAim = {
+      active: false,
+      mag: 0,
+      angle: 0
+    };
     this.aimState = {
       active: false,
       hasAimed: false,
       angle: 0,
+      rawAngle: 0,
       isFiring: false,
-      magnitude: 0
+      magnitude: 0,
+      assistTarget: null
     };
+
+    this._stickFiring = false;
+    this._fireBtnHeld = false;
+    this._fireBtnPointerId = null;
+    this._releaseArmed = false;
+    this._releaseFireUntilMs = 0;
+    this._lastAssistTargetId = null;
 
     this.layerEl = document.getElementById('mobile-controls-layer');
     this.movePadEl = document.getElementById('mobile-move-joystick');
     this.moveKnobEl = document.getElementById('mobile-move-knob');
     this.aimPadEl = document.getElementById('mobile-aim-joystick');
     this.aimKnobEl = document.getElementById('mobile-aim-knob');
+    this.aimLabelEl = document.getElementById('mobile-aim-label');
+    this.fireBtn = document.getElementById('mobile-fire-btn');
+    this.aimAssistBtn = document.getElementById('mobile-aimassist-btn');
     this.autoFireBtn = document.getElementById('mobile-autofire-btn');
     this.autoSpinBtn = document.getElementById('mobile-autospin-btn');
     this.overrideBtn = document.getElementById('mobile-override-btn');
@@ -63,6 +305,7 @@ export class MobileControls {
     if (this.isMobile) {
       this.tryLockLandscape();
     }
+
     this.bindJoystick(this.movePadEl, this.moveKnobEl, (nx, ny, mag, active) => {
       if (!active || mag < 0.12) {
         this.moveVec.x = 0;
@@ -73,20 +316,194 @@ export class MobileControls {
       }
     });
 
-    this.bindJoystick(this.aimPadEl, this.aimKnobEl, (nx, ny, mag, active) => {
+    this.bindJoystick(this.aimPadEl, this.aimKnobEl, (nx, ny, mag, active, meta = {}) => {
+      this.rawAim.active = active;
+      this.rawAim.mag = mag;
       this.aimState.active = active;
       this.aimState.magnitude = mag;
+
       if (active && mag >= 0.14) {
-        this.aimState.angle = Math.atan2(ny, nx);
+        const nextRawAngle = Math.atan2(ny, nx);
+        this.rawAim.angle = nextRawAngle;
+        this.aimState.rawAngle = nextRawAngle;
+        if (!this.aimState.hasAimed) {
+          this.aimState.angle = nextRawAngle;
+        }
         this.aimState.hasAimed = true;
-        this.aimState.isFiring = mag >= 0.25;
-      } else {
-        this.aimState.isFiring = false;
       }
+
+      if (this.fireMode === 'outer') {
+        if (active && mag >= 0.14) {
+          const fireThreshold = this._stickFiring ? 0.70 : 0.78;
+          this._stickFiring = mag >= fireThreshold;
+        } else {
+          this._stickFiring = false;
+        }
+        this._releaseArmed = false;
+      } else if (this.fireMode === 'button') {
+        this._stickFiring = false;
+        this._releaseArmed = false;
+      } else if (this.fireMode === 'release') {
+        this._stickFiring = false;
+        if (active) {
+          if (mag >= 0.24) {
+            this._releaseArmed = true;
+          } else if (mag < 0.18) {
+            this._releaseArmed = false;
+          }
+        } else {
+          if (!meta.cancelled && this._releaseArmed) {
+            this._releaseFireUntilMs = performance.now() + 165;
+          }
+          this._releaseArmed = false;
+        }
+      }
+
+      this.syncFiringState();
     });
 
     this.bindActionButtons();
+    this.syncModeVisuals();
     this.applyDeviceMode();
+  }
+
+  setSettings({ mobileFireMode, mobileAimAssist } = {}) {
+    let changed = false;
+    if (VALID_FIRE_MODES.includes(mobileFireMode) && this.fireMode !== mobileFireMode) {
+      this.fireMode = mobileFireMode;
+      this._stickFiring = false;
+      this._fireBtnHeld = false;
+      this._fireBtnPointerId = null;
+      this._releaseArmed = false;
+      this._releaseFireUntilMs = 0;
+      changed = true;
+    }
+    if (VALID_ASSIST_MODES.includes(mobileAimAssist) && this.aimAssistMode !== mobileAimAssist) {
+      this.aimAssistMode = mobileAimAssist;
+      if (this.aimAssistMode === 'off') {
+        this.aimState.assistTarget = null;
+        this._lastAssistTargetId = null;
+      }
+      changed = true;
+    }
+    if (changed) {
+      this.syncFiringState();
+    }
+    this.syncModeVisuals();
+  }
+
+  syncModeVisuals() {
+    if (this.aimPadEl) {
+      this.aimPadEl.classList.toggle('mode-outer', this.fireMode === 'outer');
+      this.aimPadEl.classList.toggle('mode-button', this.fireMode === 'button');
+      this.aimPadEl.classList.toggle('mode-release', this.fireMode === 'release');
+    }
+
+    if (this.fireBtn) {
+      this.fireBtn.classList.toggle('hidden', this.fireMode !== 'button');
+    }
+
+    if (this.aimAssistBtn) {
+      const labelMap = {
+        off: 'ASSIST: OFF',
+        soft: 'ASSIST: SOFT',
+        lock: 'ASSIST: LOCK'
+      };
+      this.aimAssistBtn.textContent = labelMap[this.aimAssistMode] || 'ASSIST: OFF';
+      this.aimAssistBtn.classList.toggle('active', this.aimAssistMode !== 'off');
+      this.aimAssistBtn.classList.toggle('assist-lock', this.aimAssistMode === 'lock');
+    }
+
+    this.syncFiringState();
+  }
+
+  syncFiringState() {
+    const now = performance.now();
+    const releasePulseActive = this.fireMode === 'release' && now < this._releaseFireUntilMs;
+    const isFiring = this._stickFiring || this._fireBtnHeld || releasePulseActive;
+    this.aimState.isFiring = Boolean(isFiring);
+
+    const isAimingOnly = Boolean(
+      this.aimState.active &&
+      this.aimState.magnitude >= 0.14 &&
+      !isFiring
+    );
+
+    if (this.aimPadEl) {
+      this.aimPadEl.classList.toggle('is-aiming', isAimingOnly);
+      this.aimPadEl.classList.toggle('is-firing', Boolean(this._stickFiring || releasePulseActive));
+      this.aimPadEl.classList.toggle('is-release-armed', Boolean(this.fireMode === 'release' && this._releaseArmed));
+    }
+
+    if (this.fireBtn) {
+      this.fireBtn.classList.toggle('active', Boolean(this._fireBtnHeld));
+    }
+
+    if (this.aimLabelEl) {
+      if (this.fireMode === 'outer') {
+        this.aimLabelEl.textContent = this._stickFiring
+          ? 'FIRING'
+          : (isAimingOnly ? 'AIMING (PUSH EDGE)' : 'AIM · EDGE FIRE');
+      } else if (this.fireMode === 'button') {
+        this.aimLabelEl.textContent = isAimingOnly ? 'AIMING' : 'AIM STICK';
+      } else {
+        this.aimLabelEl.textContent = this._releaseArmed
+          ? 'RELEASE TO FIRE'
+          : (releasePulseActive ? 'FIRING' : 'AIM & RELEASE');
+      }
+    }
+  }
+
+  stepFrame() {
+    this.syncFiringState();
+  }
+
+  updateAimAssist({
+    shooterX = 0,
+    shooterY = 0,
+    bulletSpeed = 240,
+    enemies = [],
+    shapes = []
+  } = {}) {
+    if (!this.isMobile || !this.inGameActive) {
+      this.aimState.assistTarget = null;
+      this._lastAssistTargetId = null;
+      return;
+    }
+
+    if (this.aimAssistMode === 'off') {
+      this.aimState.assistTarget = null;
+      this._lastAssistTargetId = null;
+      if (this.aimState.hasAimed) {
+        this.aimState.angle = this.aimState.rawAngle;
+      }
+      return;
+    }
+
+    const res = computeMobileAimAssist({
+      shooterX,
+      shooterY,
+      rawAngle: this.aimState.rawAngle,
+      hasAimed: this.aimState.hasAimed,
+      isActive: this.aimState.active,
+      mode: this.aimAssistMode,
+      bulletSpeed,
+      enemies,
+      shapes,
+      preferredTargetId: this._lastAssistTargetId
+    });
+
+    this.aimState.assistTarget = res.target;
+    this._lastAssistTargetId = res.target ? res.target.id : null;
+
+    if (res.assisted) {
+      this.aimState.angle = res.angle;
+      if (this.aimAssistMode === 'lock' && res.target) {
+        this.aimState.hasAimed = true;
+      }
+    } else if (this.aimState.hasAimed) {
+      this.aimState.angle = this.aimState.rawAngle;
+    }
   }
 
   setupDeviceDetectionListeners() {
@@ -163,9 +580,13 @@ export class MobileControls {
       this.resetInputs();
       this.aimState.hasAimed = false;
       this.aimState.angle = 0;
+      this.aimState.rawAngle = 0;
+      this.aimState.assistTarget = null;
+      this._lastAssistTargetId = null;
       this.hideSelfDestructPrompt();
     } else {
       this.syncFullscreenState();
+      this.syncModeVisuals();
     }
     this.updateLayerVisibility();
   }
@@ -306,11 +727,22 @@ export class MobileControls {
   resetInputs() {
     this.moveVec.x = 0;
     this.moveVec.y = 0;
+    this.rawAim.active = false;
+    this.rawAim.mag = 0;
     this.aimState.active = false;
     this.aimState.isFiring = false;
     this.aimState.magnitude = 0;
+    this.aimState.assistTarget = null;
+    this._stickFiring = false;
+    this._fireBtnHeld = false;
+    this._fireBtnPointerId = null;
+    this._releaseArmed = false;
+    this._releaseFireUntilMs = 0;
     if (this.moveKnobEl) this.moveKnobEl.style.transform = 'translate(-50%, -50%)';
     if (this.aimKnobEl) this.aimKnobEl.style.transform = 'translate(-50%, -50%)';
+    this.movePadEl?.classList.remove('active');
+    this.aimPadEl?.classList.remove('active');
+    this.syncFiringState();
   }
 
   syncToggleStates(autoFire, autoSpin, overrideAuto = false) {
@@ -366,9 +798,39 @@ export class MobileControls {
       });
     };
 
+    bindTap(this.aimAssistBtn, () => this.onCycleAimAssist());
     bindTap(this.autoFireBtn, () => this.onToggleAutoFire());
     bindTap(this.autoSpinBtn, () => this.onToggleAutoSpin());
     bindTap(this.overrideBtn, () => this.onToggleOverride());
+
+    if (this.fireBtn) {
+      this.fireBtn.addEventListener('pointerdown', (e) => {
+        if (this._fireBtnPointerId !== null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this._fireBtnPointerId = e.pointerId;
+        this._fireBtnHeld = true;
+        try {
+          this.fireBtn.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // ignore capture failure
+        }
+        this.syncFiringState();
+      });
+
+      const releaseFireBtn = (e) => {
+        if (e.pointerId !== this._fireBtnPointerId) return;
+        if (e.cancelable) e.preventDefault();
+        this._fireBtnPointerId = null;
+        this._fireBtnHeld = false;
+        this.syncFiringState();
+      };
+
+      this.fireBtn.addEventListener('pointerup', releaseFireBtn);
+      this.fireBtn.addEventListener('pointercancel', releaseFireBtn);
+      window.addEventListener('pointerup', releaseFireBtn);
+      window.addEventListener('pointercancel', releaseFireBtn);
+    }
 
     if (this.selfDestructBtn) {
       this.selfDestructBtn.addEventListener('pointerdown', (e) => {
@@ -456,15 +918,15 @@ export class MobileControls {
       }
 
       knobEl.style.transform = `translate(calc(-50% + ${clampedX.toFixed(1)}px), calc(-50% + ${clampedY.toFixed(1)}px))`;
-      onUpdate(nx, ny, mag, true);
+      onUpdate(nx, ny, mag, true, { cancelled: false });
     };
 
-    const releaseStick = () => {
+    const releaseStick = (cancelled = false) => {
       if (activePointerId === null) return;
       activePointerId = null;
       padEl.classList.remove('active');
       knobEl.style.transform = 'translate(-50%, -50%)';
-      onUpdate(0, 0, 0, false);
+      onUpdate(0, 0, 0, false, { cancelled });
     };
 
     padEl.addEventListener('pointerdown', (e) => {
@@ -493,7 +955,7 @@ export class MobileControls {
     const onPointerEnd = (e) => {
       if (e.pointerId !== activePointerId) return;
       if (e.cancelable) e.preventDefault();
-      releaseStick();
+      releaseStick(e.type === 'pointercancel');
     };
 
     padEl.addEventListener('pointerup', onPointerEnd);

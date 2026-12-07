@@ -1,5 +1,9 @@
 import { CONFIG, computeStrokeColor } from '../core/config.js';
-import { normalizeRefreshRate } from '../core/storage.js';
+import {
+  normalizeRefreshRate,
+  normalizeMobileFireMode,
+  normalizeMobileAimAssist
+} from '../core/storage.js';
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
 
 const SETTINGS_TAB_ORDER = ['display', 'controls'];
@@ -17,7 +21,7 @@ const CONTROL_ITEMS = {
     name: 'Fire & Aim Cannons',
     badge: 'LEFT CLICK / SPACE',
     meta: 'Combat · PC & Mobile',
-    desc: 'Aim with your cursor and hold Left Click or Spacebar to fire main cannons, or drag the right touch joystick on mobile.'
+    desc: 'Aim with your cursor and hold Left Click or Spacebar to fire on desktop. On mobile, aim cleanly with the right stick without wasting shots using Outer Edge, Fire Button, or Release triggers.'
   },
   autofire: {
     key: 'autofire',
@@ -147,6 +151,54 @@ function generateControlSvg(key) {
       <g transform="translate(88,88)">
         <rect x="-58" y="-40" width="116" height="80" rx="14" fill="#1e2430" stroke="#f14e54" stroke-width="5"/>
         <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="34" letter-spacing="1.5">ESC</text>
+      </g>`,
+    'mobilefire-outer': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="64" fill="#1e2430" stroke="#64748b" stroke-width="4"/>
+        <circle cx="0" cy="0" r="49" fill="none" stroke="#f14e54" stroke-width="4" stroke-dasharray="10 6"/>
+        <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.16" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 5"/>
+        <circle cx="38" cy="-24" r="18" fill="#f14e54" stroke="#ffffff" stroke-width="3"/>
+        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
+      </g>`,
+    'mobilefire-button': `
+      <g transform="translate(88,88)">
+        <circle cx="28" cy="10" r="44" fill="#1e2430" stroke="#00b2e1" stroke-width="4"/>
+        <circle cx="28" cy="10" r="17" fill="#00b2e1" fill-opacity="0.55" stroke="#ffffff" stroke-width="3"/>
+        <circle cx="-42" cy="8" r="26" fill="#f14e54" stroke="#161a22" stroke-width="4"/>
+        <text x="-42" y="12" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="13">FIRE</text>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
+      </g>`,
+    'mobilefire-release': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="58" fill="#1e2430" stroke="#f59e0b" stroke-width="4"/>
+        <circle cx="0" cy="0" r="20" fill="none" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+        <line x1="0" y1="0" x2="36" y2="-32" stroke="#facc15" stroke-width="4" stroke-dasharray="6 4"/>
+        <circle cx="36" cy="-32" r="16" fill="#f59e0b" stroke="#fef08a" stroke-width="3"/>
+        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
+      </g>`,
+    'mobileassist-off': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="50" fill="none" stroke="#64748b" stroke-width="4"/>
+        <line x1="-64" y1="0" x2="64" y2="0" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
+        <line x1="0" y1="-64" x2="0" y2="64" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
+        <circle cx="0" cy="0" r="7" fill="#94a3b8"/>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
+      </g>`,
+    'mobileassist-soft': `
+      <g transform="translate(88,88)">
+        <path d="M -42 36 L 26 -54 A 62 62 0 0 1 56 -16 Z" fill="#00b2e1" fill-opacity="0.18" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 4"/>
+        <circle cx="-42" cy="36" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
+        <polygon points="34,-44 50,-16 18,-16" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
+        <line x1="-28" y1="22" x2="26" y2="-26" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
+      </g>`,
+    'mobileassist-lock': `
+      <g transform="translate(88,88)">
+        <circle cx="-38" cy="32" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
+        <polygon points="34,-34 52,-4 16,-4" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
+        <circle cx="34" cy="-16" r="30" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="10 6"/>
+        <line x1="-22" y1="20" x2="20" y2="-8" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="6 4"/>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
       </g>`
   };
 
@@ -413,13 +465,14 @@ export class SettingsPreviewController {
       this.previewBtn.disabled = Boolean(item.btnDisabled);
     }
 
-    if (item.kind === 'control') {
+    if (item.kind === 'control' || item.svgKey) {
+      const emblemKey = item.svgKey || item.key;
       this.previewCanvas?.classList.add('hidden');
       if (this.previewEmblem) {
         this.previewEmblem.classList.remove('hidden');
-        if (isNewKey || this.lastRenderedEmblemKey !== item.key) {
-          this.previewEmblem.innerHTML = generateControlSvg(item.key);
-          this.lastRenderedEmblemKey = item.key;
+        if (isNewKey || this.lastRenderedEmblemKey !== emblemKey) {
+          this.previewEmblem.innerHTML = generateControlSvg(emblemKey);
+          this.lastRenderedEmblemKey = emblemKey;
         }
       }
     } else {
@@ -894,6 +947,104 @@ function buildShadowsPreviewData(ui, shadowsVal) {
   };
 }
 
+function getMobileFireModeMeta(mode) {
+  switch (normalizeMobileFireMode(mode)) {
+    case 'button':
+      return {
+        label: 'Fire Button + Aim Stick',
+        shortBadge: 'FIRE BUTTON + STICK',
+        desc: 'The right joystick strictly aims your turret with zero accidental shots. Press or hold the dedicated FIRE button beside it when you are ready to shoot.'
+      };
+    case 'release':
+      return {
+        label: 'Release to Shoot',
+        shortBadge: 'RELEASE TO SHOOT',
+        desc: 'Drag the aim stick to line up your target without firing. Lift your thumb to fire a clean shot, or slide back to the center ring to cancel.'
+      };
+    case 'outer':
+    default:
+      return {
+        label: 'Outer Edge Fire',
+        shortBadge: 'OUTER EDGE FIRE',
+        desc: 'Aim freely inside the inner zone without firing a bullet. Push the thumbstick past the outer red ring to fire continuously.'
+      };
+  }
+}
+
+function getMobileAssistMeta(mode) {
+  switch (normalizeMobileAimAssist(mode)) {
+    case 'soft':
+      return {
+        label: 'Soft Snap',
+        shortBadge: 'SOFT SNAP',
+        desc: 'Magnetically snaps touch aim toward enemies and shapes inside your aim cone with subtle velocity lead, while letting you swipe freely to switch targets.'
+      };
+    case 'lock':
+      return {
+        label: 'Auto Lock',
+        shortBadge: 'AUTO LOCK',
+        desc: 'Automatically locks onto the nearest threat (or an enemy in the direction you point) and leads moving targets automatically.'
+      };
+    case 'off':
+    default:
+      return {
+        label: 'Manual (Off)',
+        shortBadge: 'OFF (MANUAL)',
+        desc: 'Pure 1:1 raw touch aiming with no automatic target snapping or lock-on.'
+      };
+  }
+}
+
+function buildMobileFirePreviewData(ui, mode) {
+  const safeMode = normalizeMobileFireMode(mode);
+  const activeMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+  const isActive = activeMode === safeMode;
+  const info = getMobileFireModeMeta(safeMode);
+  return {
+    kind: 'mobileFire',
+    key: `mobilefire-${safeMode}`,
+    svgKey: `mobilefire-${safeMode}`,
+    mode: safeMode,
+    name: `Mobile Fire · ${info.label}`,
+    metaText: 'Mobile Touch Ergonomics · Fire Trigger',
+    desc: info.desc,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? 'ACTIVE TRIGGER' : `USE ${info.label.toUpperCase()}`,
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMobileSettings(safeMode, undefined);
+      ui.applySettings();
+      ui.showToast(`MOBILE FIRE: ${info.shortBadge}`);
+    }
+  };
+}
+
+function buildMobileAssistPreviewData(ui, mode) {
+  const safeMode = normalizeMobileAimAssist(mode);
+  const activeMode = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
+  const isActive = activeMode === safeMode;
+  const info = getMobileAssistMeta(safeMode);
+  return {
+    kind: 'mobileAssist',
+    key: `mobileassist-${safeMode}`,
+    svgKey: `mobileassist-${safeMode}`,
+    mode: safeMode,
+    name: `Mobile Aim Assist · ${info.label}`,
+    metaText: 'Mobile Target Guidance · Singleplayer & Co-op',
+    desc: info.desc,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? 'ACTIVE ASSIST' : `SET ${info.label.toUpperCase()}`,
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMobileSettings(undefined, safeMode);
+      ui.applySettings();
+      ui.showToast(`MOBILE AIM ASSIST: ${info.shortBadge}`);
+    }
+  };
+}
+
 function buildControlPreviewData(ui, controlKey) {
   const item = CONTROL_ITEMS[controlKey] || CONTROL_ITEMS.move;
   const isEsc = controlKey === 'esc';
@@ -915,8 +1066,24 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
   const activeTab = ui.activeSettingsTab || 'display';
 
   if (activeTab === 'controls') {
+    const savedCtrl = ui.selectedSettingsPreviewByTab?.controls;
+    if (savedCtrl && typeof savedCtrl === 'object' && savedCtrl.kind === 'mobileFire') {
+      const card = document.getElementById('settings-mobile-fire-card');
+      document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      card?.classList.add('is-preview-active');
+      controller.setPreviewItem(buildMobileFirePreviewData(ui, savedCtrl.mode), { animate });
+      return;
+    }
+    if (savedCtrl && typeof savedCtrl === 'object' && savedCtrl.kind === 'mobileAssist') {
+      const card = document.getElementById('settings-mobile-assist-card');
+      document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      card?.classList.add('is-preview-active');
+      controller.setPreviewItem(buildMobileAssistPreviewData(ui, savedCtrl.mode), { animate });
+      return;
+    }
+    const controlKey = (savedCtrl && typeof savedCtrl === 'object' ? savedCtrl.key : savedCtrl) || 'move';
     const firstCard = document.querySelector('#settings-tab-controls .control-key-card');
-    const savedKey = ui.selectedSettingsPreviewByTab?.controls || firstCard?.dataset.controlKey || 'move';
+    const savedKey = controlKey || firstCard?.dataset.controlKey || 'move';
     const targetCard = document.querySelector(`#settings-tab-controls .control-key-card[data-control-key="${savedKey}"]`) || firstCard;
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     targetCard?.classList.add('is-preview-active');
@@ -956,12 +1123,30 @@ export function syncSettingsView(ui) {
   const shadowsEnabled = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
     ? ui.storage.data.settings.shadows
     : true;
+  const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+  const mobileAimAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
   const pct = Math.round(scale * 100);
 
   const summaryEl = document.getElementById('settings-header-summary');
   if (summaryEl) {
     summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'}`;
   }
+
+  const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
+  if (mobileFireBadge) {
+    mobileFireBadge.textContent = getMobileFireModeMeta(mobileFireMode).shortBadge;
+  }
+  document.querySelectorAll('.mobile-fire-chip-btn').forEach(chip => {
+    chip.classList.toggle('active', chip.getAttribute('data-mobile-fire') === mobileFireMode);
+  });
+
+  const mobileAssistBadge = document.getElementById('current-mobile-assist-badge');
+  if (mobileAssistBadge) {
+    mobileAssistBadge.textContent = getMobileAssistMeta(mobileAimAssist).shortBadge;
+  }
+  document.querySelectorAll('.mobile-assist-chip-btn').forEach(chip => {
+    chip.classList.toggle('active', chip.getAttribute('data-mobile-assist') === mobileAimAssist);
+  });
 
   const lightCard = document.getElementById('theme-card-light');
   const darkCard = document.getElementById('theme-card-dark');
@@ -1002,6 +1187,10 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildRefreshRatePreviewData(ui, controller.currentItem.refreshRate), { animate: false });
     } else if (controller.currentItem.kind === 'shadows') {
       controller.setPreviewItem(buildShadowsPreviewData(ui, controller.currentItem.shadows), { animate: false });
+    } else if (controller.currentItem.kind === 'mobileFire') {
+      controller.setPreviewItem(buildMobileFirePreviewData(ui, controller.currentItem.mode), { animate: false });
+    } else if (controller.currentItem.kind === 'mobileAssist') {
+      controller.setPreviewItem(buildMobileAssistPreviewData(ui, controller.currentItem.mode), { animate: false });
     }
   }
   controller.syncSlantGeometry();
@@ -1250,12 +1439,68 @@ export function initSettingsUI(ui) {
     });
   });
 
+  // Mobile fire mode card & chips dynamic hover + click
+  const mobileFireCard = document.getElementById('settings-mobile-fire-card');
+  const previewMobileFire = (modeVal) => {
+    const safeMode = normalizeMobileFireMode(modeVal);
+    ui.selectedSettingsPreviewByTab.controls = { kind: 'mobileFire', mode: safeMode };
+    setActivePreviewCard(mobileFireCard);
+    controller.setPreviewItem(buildMobileFirePreviewData(ui, safeMode), { animate: true });
+  };
+
+  mobileFireCard?.addEventListener('mouseenter', () => {
+    const currentFire = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+    if (ui.selectedSettingsPreviewByTab.controls?.kind !== 'mobileFire') {
+      previewMobileFire(currentFire);
+    }
+  });
+
+  document.querySelectorAll('.mobile-fire-chip-btn').forEach(chip => {
+    const modeVal = normalizeMobileFireMode(chip.getAttribute('data-mobile-fire'));
+    chip.addEventListener('mouseenter', () => previewMobileFire(modeVal));
+    chip.addEventListener('focusin', () => previewMobileFire(modeVal));
+    chip.addEventListener('click', () => {
+      previewMobileFire(modeVal);
+      ui.storage.saveMobileSettings(modeVal, undefined);
+      ui.applySettings();
+      ui.showToast(`MOBILE FIRE: ${getMobileFireModeMeta(modeVal).shortBadge}`);
+    });
+  });
+
+  // Mobile aim assist card & chips dynamic hover + click
+  const mobileAssistCard = document.getElementById('settings-mobile-assist-card');
+  const previewMobileAssist = (modeVal) => {
+    const safeMode = normalizeMobileAimAssist(modeVal);
+    ui.selectedSettingsPreviewByTab.controls = { kind: 'mobileAssist', mode: safeMode };
+    setActivePreviewCard(mobileAssistCard);
+    controller.setPreviewItem(buildMobileAssistPreviewData(ui, safeMode), { animate: true });
+  };
+
+  mobileAssistCard?.addEventListener('mouseenter', () => {
+    const currentAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
+    if (ui.selectedSettingsPreviewByTab.controls?.kind !== 'mobileAssist') {
+      previewMobileAssist(currentAssist);
+    }
+  });
+
+  document.querySelectorAll('.mobile-assist-chip-btn').forEach(chip => {
+    const modeVal = normalizeMobileAimAssist(chip.getAttribute('data-mobile-assist'));
+    chip.addEventListener('mouseenter', () => previewMobileAssist(modeVal));
+    chip.addEventListener('focusin', () => previewMobileAssist(modeVal));
+    chip.addEventListener('click', () => {
+      previewMobileAssist(modeVal);
+      ui.storage.saveMobileSettings(undefined, modeVal);
+      ui.applySettings();
+      ui.showToast(`MOBILE AIM ASSIST: ${getMobileAssistMeta(modeVal).shortBadge}`);
+    });
+  });
+
   // Control cards dynamic hover + click
   document.querySelectorAll('#settings-tab-controls .control-key-card').forEach(card => {
     const controlKey = card.dataset.controlKey;
     if (!controlKey) return;
     const previewControl = () => {
-      ui.selectedSettingsPreviewByTab.controls = controlKey;
+      ui.selectedSettingsPreviewByTab.controls = { kind: 'control', key: controlKey };
       setActivePreviewCard(card);
       controller.setPreviewItem(buildControlPreviewData(ui, controlKey), { animate: true });
     };

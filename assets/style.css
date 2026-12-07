@@ -6002,19 +6002,83 @@ body.theme-light .mobile-top-btn.active {
   pointer-events: none;
 }
 
+.mobile-aim-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.mobile-fire-btn {
+  width: clamp(64px, 16vmin, 84px);
+  height: clamp(64px, 16vmin, 84px);
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(241, 78, 84, 0.88) 0%, rgba(196, 45, 52, 0.92) 100%);
+  border: 3px solid #161a22;
+  border-bottom-width: 5px;
+  color: #ffffff;
+  font-family: 'Ubuntu', sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  text-shadow: 1px 1.5px 0 rgba(69, 10, 10, 0.55);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.1s ease, box-shadow 0.12s ease;
+}
+
+.mobile-fire-btn.hidden {
+  display: none !important;
+}
+
+.mobile-fire-btn.active,
+.mobile-fire-btn:active {
+  transform: scale(0.94);
+  background: linear-gradient(145deg, #ff5d64 0%, #e1333b 100%);
+  box-shadow: 0 0 18px rgba(241, 78, 84, 0.65);
+  filter: brightness(1.08);
+}
+
 .mobile-joystick-right {
   position: relative;
+}
+
+.mobile-joystick-fire-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 78%;
+  height: 78%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed rgba(248, 113, 113, 0.42);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mobile-joystick-right.mode-outer .mobile-joystick-fire-ring {
+  opacity: 1;
+}
+
+.mobile-joystick-right.mode-outer.is-firing .mobile-joystick-fire-ring {
+  border-style: solid;
+  border-color: rgba(248, 113, 113, 0.95);
+  box-shadow: 0 0 12px rgba(248, 113, 113, 0.45);
 }
 
 .mobile-joystick-ring {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 56%;
-  height: 56%;
+  width: 46%;
+  height: 46%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 1.5px dashed rgba(125, 211, 252, 0.3);
+  border: 1.5px dashed rgba(125, 211, 252, 0.34);
   pointer-events: none;
 }
 
@@ -6037,24 +6101,47 @@ body.theme-light .mobile-top-btn.active {
   border-color: #ffffff;
 }
 
+.mobile-joystick-right.is-firing {
+  border-color: #f87171;
+  background: rgba(241, 78, 84, 0.14);
+  box-shadow: 0 0 14px rgba(241, 78, 84, 0.35);
+}
+
+.mobile-joystick-right.is-firing .mobile-joystick-knob {
+  background: rgba(241, 78, 84, 0.78);
+  border-color: #ffffff;
+}
+
+.mobile-joystick-right.is-release-armed .mobile-joystick-knob {
+  background: rgba(250, 204, 21, 0.62);
+  border-color: #fef08a;
+}
+
 .mobile-joystick-label {
   position: absolute;
-  bottom: 8px;
+  bottom: 7px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 900;
-  letter-spacing: 0.7px;
-  color: rgba(243, 246, 250, 0.65);
+  letter-spacing: 0.6px;
+  color: rgba(243, 246, 250, 0.68);
   pointer-events: none;
   white-space: nowrap;
 }
 
-/* Mobile Auto Fire & Auto Spin Toggles */
+.mobile-joystick-right.is-firing .mobile-joystick-label {
+  color: #fecaca;
+}
+
+/* Mobile Auto Fire, Auto Spin, Override & Aim Assist Toggles */
 .mobile-toggles-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
+  max-width: min(360px, 54vw);
   pointer-events: auto;
 }
 
@@ -6090,6 +6177,12 @@ body.theme-light .mobile-top-btn.active {
   text-shadow: 1px 1.5px 0 rgba(0, 40, 56, 0.5);
 }
 
+.mobile-toggle-btn.active.assist-lock {
+  background: linear-gradient(125deg, #f59e0b 0%, #d97706 70%, #b45309 100%);
+  border-color: #291502;
+  border-bottom-color: #78350f;
+}
+
 /* Light Mode Mobile Controls */
 body.theme-light .mobile-joystick {
   background: rgba(248, 250, 252, 0.42);
@@ -6117,6 +6210,25 @@ body.theme-light .mobile-joystick.active .mobile-joystick-knob {
   border-color: #0b1924;
 }
 
+body.theme-light .mobile-joystick-fire-ring {
+  border-color: rgba(220, 38, 38, 0.42);
+}
+
+body.theme-light .mobile-joystick-right.is-firing {
+  background: rgba(241, 78, 84, 0.14);
+  border-color: #e11d48;
+  box-shadow: 0 0 12px rgba(225, 29, 72, 0.28);
+}
+
+body.theme-light .mobile-joystick-right.is-firing .mobile-joystick-knob {
+  background: rgba(241, 78, 84, 0.8);
+  border-color: #450a0a;
+}
+
+body.theme-light .mobile-joystick-right.is-firing .mobile-joystick-label {
+  color: #b91c1c;
+}
+
 body.theme-light .mobile-joystick-label {
   color: rgba(21, 25, 34, 0.6);
 }
@@ -6139,6 +6251,12 @@ body.theme-light .mobile-toggle-btn.active {
   border-color: #0b1924;
   border-bottom-color: #005873;
   color: #ffffff;
+}
+
+body.theme-light .mobile-toggle-btn.active.assist-lock {
+  background: linear-gradient(125deg, #f59e0b 0%, #d97706 70%, #b45309 100%);
+  border-color: #291502;
+  border-bottom-color: #78350f;
 }
 
 /* Mobile Layout Avoidance & Responsive Proportions */
@@ -6269,6 +6387,17 @@ body.is-mobile .center-hud.has-multi-gauges .shell-pip {
 
   body.is-mobile .mobile-toggles-row {
     gap: 4px;
+    max-width: min(210px, 48vw);
+  }
+
+  body.is-mobile .mobile-aim-controls-row {
+    gap: 6px;
+  }
+
+  body.is-mobile .mobile-fire-btn {
+    width: clamp(54px, 14vmin, 68px);
+    height: clamp(54px, 14vmin, 68px);
+    font-size: 11px;
   }
 
   body.is-mobile .mobile-toggle-btn {
@@ -8116,6 +8245,13 @@ body.theme-light .falo-shop-body {
   border-color: #0b1924;
   border-bottom-color: #005873;
   text-shadow: 1px 1.5px 0 rgba(0, 40, 56, 0.5);
+}
+
+.falo-settings-window .settings-mobile-stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14px * var(--ui-scale));
+  max-width: 100%;
 }
 
 .falo-settings-window .settings-controls-grid {

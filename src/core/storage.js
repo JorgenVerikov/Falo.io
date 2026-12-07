@@ -5,6 +5,16 @@ const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
 const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
 
 const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
+const MOBILE_FIRE_MODES = ['outer', 'button', 'release'];
+const MOBILE_AIM_ASSISTS = ['off', 'soft', 'lock'];
+
+export function normalizeMobileFireMode(value) {
+  return MOBILE_FIRE_MODES.includes(value) ? value : 'outer';
+}
+
+export function normalizeMobileAimAssist(value) {
+  return MOBILE_AIM_ASSISTS.includes(value) ? value : 'off';
+}
 
 export function normalizeRefreshRate(value) {
   const num = Number(value);
@@ -39,6 +49,8 @@ const DEFAULT_DATA = {
     uiScale: 1.0,
     refreshRate: 240,
     shadows: true,
+    mobileFireMode: 'outer',
+    mobileAimAssist: 'off',
     _explicitTheme: false,
     _explicitRefreshRate: false
   },
@@ -134,6 +146,8 @@ export class StorageManager {
       ? normalizeRefreshRate(rawSettings.refreshRate)
       : 240;
     const effectiveShadows = (typeof rawSettings.shadows === 'boolean') ? rawSettings.shadows : true;
+    const effectiveMobileFireMode = normalizeMobileFireMode(rawSettings.mobileFireMode);
+    const effectiveMobileAimAssist = normalizeMobileAimAssist(rawSettings.mobileAimAssist);
 
     const rawUnlocked = data.unlockedColors || ['default'];
     const normalizedUnlocked = Array.from(new Set(
@@ -154,7 +168,9 @@ export class StorageManager {
         ...rawSettings,
         theme: effectiveTheme,
         refreshRate: effectiveRefresh,
-        shadows: effectiveShadows
+        shadows: effectiveShadows,
+        mobileFireMode: effectiveMobileFireMode,
+        mobileAimAssist: effectiveMobileAimAssist
       },
       unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => k === 'quadtank' ? 'hexatank' : k)])),
       activeChassis: (data.activeChassis === 'quadtank' ? 'hexatank' : data.activeChassis) || 'basic',
@@ -567,7 +583,7 @@ export class StorageManager {
     return false;
   }
 
-  saveSettings(theme, uiScale, refreshRate, shadows) {
+  saveSettings(theme, uiScale, refreshRate, shadows, mobileFireMode, mobileAimAssist) {
     this.data.settings.theme = theme;
     this.data.settings.uiScale = uiScale;
     if (refreshRate !== undefined) {
@@ -581,7 +597,27 @@ export class StorageManager {
     } else if (typeof this.data.settings.shadows !== 'boolean') {
       this.data.settings.shadows = true;
     }
+    if (mobileFireMode !== undefined) {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
+    } else {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(this.data.settings.mobileFireMode);
+    }
+    if (mobileAimAssist !== undefined) {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(mobileAimAssist);
+    } else {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(this.data.settings.mobileAimAssist);
+    }
     this.data.settings._explicitTheme = true;
+    this.save();
+  }
+
+  saveMobileSettings(mobileFireMode, mobileAimAssist) {
+    if (mobileFireMode !== undefined) {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
+    }
+    if (mobileAimAssist !== undefined) {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(mobileAimAssist);
+    }
     this.save();
   }
 

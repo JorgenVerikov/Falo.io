@@ -163,14 +163,19 @@
 
       <div class="mobile-right-cluster">
         <div class="mobile-toggles-row">
+          <button id="mobile-aimassist-btn" class="mobile-toggle-btn" type="button">ASSIST: OFF</button>
           <button id="mobile-autofire-btn" class="mobile-toggle-btn" type="button">AUTO FIRE</button>
           <button id="mobile-autospin-btn" class="mobile-toggle-btn" type="button">AUTO SPIN</button>
           <button id="mobile-override-btn" class="mobile-toggle-btn" type="button">OVERRIDE</button>
         </div>
-        <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right" aria-label="Aiming Joystick">
-          <div class="mobile-joystick-ring"></div>
-          <div id="mobile-aim-knob" class="mobile-joystick-knob aim-knob"></div>
-          <span class="mobile-joystick-label">AIM / FIRE</span>
+        <div class="mobile-aim-controls-row">
+          <button id="mobile-fire-btn" class="mobile-fire-btn hidden" type="button" aria-label="Fire Cannons">FIRE</button>
+          <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right mode-outer" aria-label="Aiming Joystick">
+            <div class="mobile-joystick-fire-ring"></div>
+            <div class="mobile-joystick-ring"></div>
+            <div id="mobile-aim-knob" class="mobile-joystick-knob aim-knob"></div>
+            <span id="mobile-aim-label" class="mobile-joystick-label">AIM · EDGE FIRE</span>
+          </div>
         </div>
       </div>
     </div>
@@ -599,13 +604,58 @@
 
             <!-- Tab 2: Controls -->
             <div id="settings-tab-controls" class="settings-tab-pane hidden">
+              <!-- Mobile Aiming & Fire Comfort Settings -->
               <div class="falo-shop-section" style="--section-idx: 0;">
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      CONTROLS
+                      MOBILE TOUCH &amp; AIMING
                     </div>
                     <div id="settings-device-mode-badge" class="device-mode-badge mode-pc">DETECTED: PC (KEYBOARD &amp; MOUSE)</div>
+                  </div>
+                </div>
+
+                <div class="settings-mobile-stack">
+                  <div id="settings-mobile-fire-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MOBILE FIRE TRIGGER</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Prevent wasted shots while aiming: aim freely in the inner zone, use a separate Fire button, or shoot on thumb release.</div>
+                      </div>
+                      <div id="current-mobile-fire-badge" class="settings-scale-chip">OUTER EDGE FIRE</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="outer">Outer Edge Fire</button>
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="button">Fire Button + Aim Stick</button>
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="release">Release to Shoot</button>
+                    </div>
+                  </div>
+
+                  <div id="settings-mobile-assist-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MOBILE AIM ASSIST</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Helps mobile touch shots stay on target with magnetic cone snapping or automatic enemy lock-on and velocity lead.</div>
+                      </div>
+                      <div id="current-mobile-assist-badge" class="settings-scale-chip">OFF (MANUAL)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="off">OFF (Manual)</button>
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="soft">Soft Snap (Easier Aim)</button>
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="lock">Auto Lock (Smart Target)</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="falo-shop-section" style="--section-idx: 1;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      CONTROLS &amp; KEYBINDS
+                    </div>
                   </div>
                 </div>
 
@@ -622,7 +672,7 @@
                     <div class="key-badge">LEFT CLICK / SPACE</div>
                     <div class="key-info">
                       <div class="key-title">Fire &amp; Aim Cannons</div>
-                      <div class="key-desc">PC: Mouse &amp; Click / Mobile: Right Aiming Joystick</div>
+                      <div class="key-desc">PC: Mouse &amp; Click / Mobile: Aim Stick + Fire Trigger</div>
                     </div>
                   </div>
 

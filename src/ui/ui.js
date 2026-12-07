@@ -704,6 +704,11 @@ export class UIManager {
     if (shadowsSelect) {
       shadowsSelect.value = shadowsEnabled ? 'true' : 'false';
     }
+
+    if (typeof this.onSettingsApplied === 'function') {
+      this.onSettingsApplied(s);
+    }
+    window.dispatchEvent(new CustomEvent('falo:settingsapplied', { detail: s }));
   }
 
   toggleEvolutionPanel() {

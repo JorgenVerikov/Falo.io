@@ -3,7 +3,11 @@ import { WeaponSystem } from '../entities/weapons.js';
 import { syncUnitChassisAndStats } from '../entities/unitModifiers.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { WaveManager } from '../systems/waveManager.js';
-import { StorageManager, normalizeRefreshRate } from './storage.js';
+import {
+  StorageManager,
+  normalizeRefreshRate,
+  normalizeMobileAimAssist
+} from './storage.js';
 import { UIManager } from '../ui/ui.js';
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
@@ -273,8 +277,13 @@ async function initGame() {
     onToggleAutoFire: toggleAutoFire,
     onToggleAutoSpin: toggleAutoSpin,
     onToggleOverride: toggleOverride,
+    onCycleAimAssist: cycleMobileAimAssist,
     onConfirmSelfDestruct: selfDestructPlayer
   });
+  mobileControls.setSettings(storageMgr.data.settings);
+  uiMgr.onSettingsApplied = (settings) => {
+    mobileControls?.setSettings(settings);
+  };
 
   setupInputs();
   populateAdminChassisSelect(uiMgr);
@@ -1009,20 +1018,7 @@ function updateCoopFrame(dt) {
   coopSpectator.initialized = false;
 
   const chassisConfig = CONFIG.CHASSIS[self.activeChassis || 'basic'] || CONFIG.CHASSIS.basic;
-  const moveX = Math.round(dirX * 100) / 100;
-  const moveY = Math.round(dirY * 100) / 100;
-  const isDown = Boolean(!isMobileMode && input.mouse.isDown);
-  const isRightDown = Boolean(!isMobileMode && input.mouse.isRightDown);
-  const spaceDown = Boolean(input.keys && input.keys[' ']);
-  const shiftDown = Boolean(input.keys && input.keys['shift']);
-
-  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}`;
-  const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown;
-  const sendIntervalMs = hasActiveControls ? 16 : 45;
-  const shouldSendInput = (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
-  const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
-
-  coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
+  mobileControls?.stepFrame();
 
   const snap = coopClient.getInterpolatedWorld(now);
   if (!snap) return;
@@ -1042,6 +1038,36 @@ function updateCoopFrame(dt) {
     player.isBeingRevived = Boolean(selfEntity.rvb);
     player.reviveProgress = selfEntity.rvp || 0;
   }
+
+  if (isMobileMode && !player.isDowned) {
+    mobileControls.updateAimAssist({
+      shooterX: player.x,
+      shooterY: player.y,
+      bulletSpeed: getEstimatedBulletSpeed(chassisConfig, self.stats, storageMgr.data.crewLevels),
+      enemies: snap.enemies || [],
+      shapes: snap.shapes || []
+    });
+  }
+
+  const moveX = Math.round(dirX * 100) / 100;
+  const moveY = Math.round(dirY * 100) / 100;
+  const isDown = isMobileMode
+    ? Boolean(mobileControls?.aimState?.isFiring)
+    : Boolean(input.mouse.isDown);
+  const isRightDown = Boolean(!isMobileMode && input.mouse.isRightDown);
+  const spaceDown = Boolean(input.keys && input.keys[' ']);
+  const shiftDown = Boolean(input.keys && input.keys['shift']);
+
+  const mobileAimSig = isMobileMode
+    ? `|m:${mobileControls?.aimState?.hasAimed ? 1 : 0}:${Math.round((mobileControls?.aimState?.angle || 0) * 100)}`
+    : '';
+  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}${mobileAimSig}`;
+  const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown || (isMobileMode && Boolean(mobileControls?.aimState?.active));
+  const sendIntervalMs = hasActiveControls ? 16 : 45;
+  const shouldSendInput = (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
+  const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
+
+  coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
 
   const growthCfg = CONFIG.PLAYER.growthScaling;
   const growthLevel = Math.min(growthCfg.maxGrowthLevel, self.level || 1);
@@ -1342,6 +1368,41 @@ function toggleOverride() {
   if (uiMgr) {
     uiMgr.showToast(`OVERRIDE: ${state.overrideAuto ? 'ON' : 'OFF'}`);
   }
+}
+
+function cycleMobileAimAssist() {
+  if (!storageMgr) return;
+  const order = ['off', 'soft', 'lock'];
+  const current = normalizeMobileAimAssist(storageMgr.data.settings?.mobileAimAssist);
+  const nextMode = order[(order.indexOf(current) + 1) % order.length];
+  storageMgr.saveMobileSettings(undefined, nextMode);
+  uiMgr?.applySettings();
+  const labelMap = {
+    off: 'OFF (MANUAL)',
+    soft: 'SOFT SNAP',
+    lock: 'AUTO LOCK'
+  };
+  uiMgr?.showToast(`MOBILE AIM ASSIST: ${labelMap[nextMode] || 'OFF'}`);
+}
+
+function getEstimatedBulletSpeed(chassisConfig, stats = {}, crewLevels = {}) {
+  if (!state.isCoopMode && weaponSys?.turrets?.length) {
+    for (let i = 0; i < weaponSys.turrets.length; i++) {
+      const t = weaponSys.turrets[i];
+      if (t && t.shootsBullet && t.shellSpeed > 0) {
+        return t.shellSpeed;
+      }
+    }
+  }
+  const baseCfg = CONFIG.WEAPONS?.basicBarrelBase || { bulletSpeed: 160 };
+  const inc = CONFIG.PLAYER?.statIncrements || { shellSpeedMult: 0.14 };
+  const speedStat = Number(stats?.shellSpeed) || 0;
+  const gunnerLvl = Number(crewLevels?.gunner) || 0;
+  const gunnerMult = 1.0 + gunnerLvl * (CONFIG.CREW?.gunnerBonus || 0);
+  const firstTurret = chassisConfig?.turrets?.[0];
+  const mSpeed = firstTurret && firstTurret.bulletSpeed !== undefined ? firstTurret.bulletSpeed : 1.0;
+  const mLaunch = firstTurret && firstTurret.launchSpeed !== undefined ? firstTurret.launchSpeed : 1.0;
+  return (baseCfg.bulletSpeed || 160) * (1.0 + speedStat * (inc.shellSpeedMult || 0.14)) * mSpeed * mLaunch * gunnerMult;
 }
 
 function cycleSquadStance() {
@@ -1795,6 +1856,16 @@ function updatePlayer(dt) {
   player.vy += dirY * accel * dt;
 
   const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
+  mobileControls?.stepFrame();
+  if (isMobileMode && !player.isDying && !player.isSpawning) {
+    mobileControls.updateAimAssist({
+      shooterX: player.x,
+      shooterY: player.y,
+      bulletSpeed: getEstimatedBulletSpeed(chassisConfig, state.stats, storageMgr.data.crewLevels),
+      enemies: waveMgr?.enemies || [],
+      shapes: waveMgr?.shapes || []
+    });
+  }
   const mobileFiring = Boolean(mobileControls && mobileControls.aimState.isFiring);
   const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
   const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
@@ -2248,6 +2319,86 @@ function renderPlayerOverlays() {
   }
 }
 
+function renderMobileAimReticle(ctx) {
+  if (!mobileControls || !mobileControls.isMobile || !mobileControls.inGameActive) return;
+  if (player.isDying || player.isDowned || state.isGameOver || state.inMenu) return;
+
+  const aim = mobileControls.aimState;
+  const target = aim.assistTarget;
+  const showRay = Boolean((aim.active && aim.magnitude >= 0.14 && !state.autoSpin) || target);
+
+  if (showRay) {
+    const aimAng = Number.isFinite(player.angle) ? player.angle : aim.angle;
+    const startDist = (player.radius || 25) + 14;
+    let endDist = 340;
+    if (target) {
+      const targetDist = Math.hypot((target.leadX ?? target.x) - player.x, (target.leadY ?? target.y) - player.y);
+      endDist = Math.max(startDist + 30, Math.min(720, targetDist));
+    }
+
+    const sx = player.x + Math.cos(aimAng) * startDist;
+    const sy = player.y + Math.sin(aimAng) * startDist;
+    const ex = player.x + Math.cos(aimAng) * endDist;
+    const ey = player.y + Math.sin(aimAng) * endDist;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.setLineDash([10, 8]);
+    ctx.lineWidth = aim.isFiring ? 2.6 : 2.2;
+    ctx.strokeStyle = aim.isFiring
+      ? 'rgba(241, 78, 84, 0.72)'
+      : (target ? 'rgba(245, 158, 11, 0.68)' : 'rgba(0, 178, 225, 0.58)');
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(ex, ey, aim.isFiring ? 5 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = aim.isFiring
+      ? 'rgba(241, 78, 84, 0.85)'
+      : (target ? 'rgba(245, 158, 11, 0.85)' : 'rgba(0, 178, 225, 0.75)');
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (target) {
+    const r = (target.radius || 24) + 11;
+    const bracketLen = Math.max(8, Math.min(18, r * 0.36));
+    const isLock = mobileControls.aimAssistMode === 'lock';
+    const bracketColor = isLock ? '#f59e0b' : '#00b2e1';
+
+    ctx.save();
+    ctx.strokeStyle = bracketColor;
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const a0 = i * (Math.PI / 2) + Math.PI / 4;
+      const cx = target.x;
+      const cy = target.y;
+      const x1 = cx + Math.cos(a0 - 0.22) * r;
+      const y1 = cy + Math.sin(a0 - 0.22) * r;
+      const xm = cx + Math.cos(a0) * (r + bracketLen * 0.22);
+      const ym = cy + Math.sin(a0) * (r + bracketLen * 0.22);
+      const x2 = cx + Math.cos(a0 + 0.22) * r;
+      const y2 = cy + Math.sin(a0 + 0.22) * r;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(xm, ym);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    if (target.leadX !== undefined && Math.hypot(target.leadX - target.x, target.leadY - target.y) > 8) {
+      ctx.beginPath();
+      ctx.arc(target.leadX, target.leadY, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = bracketColor;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function updateRevivesAndSquadWipe(dt) {
   if (!waveMgr || !waveMgr.allies || waveMgr.allies.length === 0) {
     player.activeReviveTargetName = '';
@@ -2546,10 +2697,16 @@ function gameLoop(timestamp) {
 
         canvasMgr.beginCamera(camera);
         renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, false, true);
+        if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
+          renderMobileAimReticle(canvasMgr.ctx);
+        }
         canvasMgr.endCamera();
       } else {
         canvasMgr.beginCamera(camera);
         renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, true);
+        if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
+          renderMobileAimReticle(canvasMgr.ctx);
+        }
         canvasMgr.endCamera();
       }
 
@@ -2607,6 +2764,9 @@ function gameLoop(timestamp) {
         }
       }
       renderReviveIndicators(canvasMgr.ctx);
+      if (state.isPlaying && !state.isGameOver) {
+        renderMobileAimReticle(canvasMgr.ctx);
+      }
       canvasMgr.endCamera();
 
       if (state.isPlaying && !state.isGameOver) {
