@@ -36,8 +36,8 @@ const ROLE_STAT_PROFILES = {
     priority: ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
   },
   autosmasher: {
-    stats: [4, 7, 7, 3, 4, 4, 2, 2],
-    priority: ['bodyDamage', 'maxHp', 'moveSpeed', 'shellPenetration', 'shellDamage', 'regenRate', 'reloadSpeed', 'shellSpeed']
+    stats: [5, 10, 10, 0, 1, 1, 0, 6],
+    priority: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed']
   },
   drone: {
     stats: [0, 2, 3, 7, 7, 7, 0, 7],
@@ -140,7 +140,7 @@ export function getDesiredStatMapForRole(role, telemetry = {}) {
   // Dynamically adapt stat investment to live battle telemetry
   const damageStress = telemetry.lowHpCount || 0;
   const kills = telemetry.kills || 0;
-  const isNoBullet = (role === 'smasher' || role === 'rammer');
+  const isNoBullet = (role === 'smasher' || role === 'rammer' || role === 'autosmasher');
 
   if (!isNoBullet) {
     if (damageStress >= 2) {
@@ -171,17 +171,21 @@ function getBossDangerRadius(ally, boss) {
   if (boss?.config?.outerArmor) {
     hazardReach = Math.max(hazardReach, baseR * (boss.config.outerArmor.radiusMultiplier ?? 1.4));
   }
+  if (ally?.isSmasherClass?.() && !ally.isRetreatingToHeal) {
+    return hazardReach + (ally?.radius || 25) + 45;
+  }
   const dashPad = (boss?.config?.dashAbility || boss?.config?.boostAbility) ? 75 : 0;
   const retreatPad = ally?.isRetreatingToHeal ? 55 : 0;
   return hazardReach + (ally?.radius || 25) + 260 + dashPad + retreatPad;
 }
 
-function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer, isRetreating) {
+function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer, isRetreating, isSmasher = false) {
   if (!enemyBullets || enemyBullets.length === 0) return null;
 
-  const baseMaxDist = (isRammer && !isRetreating) ? 250 : 370;
-  const maxTimeHorizon = (isRammer && !isRetreating) ? 0.72 : 1.05;
-  const extraPad = (isRammer && !isRetreating) ? 24 : 40;
+  const activeSmasher = isSmasher && !isRetreating;
+  const baseMaxDist = activeSmasher ? 175 : ((isRammer && !isRetreating) ? 250 : 370);
+  const maxTimeHorizon = activeSmasher ? 0.45 : ((isRammer && !isRetreating) ? 0.72 : 1.05);
+  const extraPad = activeSmasher ? 14 : ((isRammer && !isRetreating) ? 24 : 40);
   const threats = [];
 
   for (let i = 0; i < enemyBullets.length; i++) {
@@ -307,6 +311,7 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
         if (!en || en.dead || en.isDying || en.destroyed) continue;
         if (en.cloakAlpha !== undefined && en.cloakAlpha < 0.28) continue;
         const isBoss = Boolean(en.isBoss);
+        if (isSmasher && !isRetreating) continue;
         if (!isBoss && isRammer && !isRetreating) continue;
         const dx = en.x - probeX;
         const dy = en.y - probeY;
@@ -950,9 +955,11 @@ export class AllyTank {
       this.cloakAlpha = Math.min(1.0, Math.max(this.cloakAlpha ?? 1.0, 0.25) + bump);
     }
 
-    if (this.hp / Math.max(1, this.maxHp) < 0.35) {
+    const isSmasher = this.isSmasherClass();
+    const lowHpThresh = isSmasher ? 0.22 : 0.35;
+    if (this.hp / Math.max(1, this.maxHp) < lowHpThresh) {
       this.telemetry.lowHpCount++;
-      this.addMorale(-6);
+      this.addMorale(isSmasher ? -2 : -6);
     }
 
     if (this.hp <= 0) {
@@ -1073,10 +1080,17 @@ export class AllyTank {
     }
   }
 
+  isSmasherClass() {
+    const cfg = CONFIG.CHASSIS[this.activeChassis] || {};
+    if (['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner'].includes(this.activeChassis)) return true;
+    if (cfg.outerArmor || (cfg.statRules && cfg.statRules.maxStatLevel >= 10)) return true;
+    return this.currentRole === 'smasher' || this.currentRole === 'autosmasher';
+  }
+
   isRammerBuild() {
     const cfg = CONFIG.CHASSIS[this.activeChassis] || {};
     if (cfg.statRules?.blockBulletStats || cfg.outerArmor) return true;
-    return this.currentRole === 'rammer' || this.currentRole === 'smasher';
+    return this.currentRole === 'rammer' || this.currentRole === 'smasher' || this.currentRole === 'autosmasher';
   }
 
   estimateShapeDps(shapeRadius = 38) {
@@ -1311,15 +1325,16 @@ export class AllyTank {
       ? 1.0
       : (this.hp / Math.max(1, this.maxHp));
     const isRammer = this.isRammerBuild();
+    const isSmasher = this.isSmasherClass();
     const isDrone = Boolean(this.weaponSys.isDroneClass || this.weaponSys.infectSquares);
     const isSniper = ['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator'].includes(this.activeChassis);
     const scopeMaxDist = chassisConfig.cameraScope?.maxDistance || 0;
     const isLongRange = isSniper || this.activeChassis === 'gustav' || scopeMaxDist > 0;
     const baseEngageRange = Math.max(820, scopeMaxDist ? (scopeMaxDist - 50) : (isSniper ? 1020 : 840));
 
-    // Health-watching hysteresis (applies to both non-rammers and rammers/smashers)
-    const retreatEnterRatio = isRammer ? 0.45 : 0.38;
-    const retreatExitRatio = isRammer ? 0.75 : 0.68;
+    // Health-watching hysteresis (Smashers hold the line much deeper before falling back)
+    const retreatEnterRatio = isSmasher ? 0.22 : (isRammer ? 0.45 : 0.38);
+    const retreatExitRatio = isSmasher ? 0.50 : (isRammer ? 0.75 : 0.68);
     if (hpRatio < retreatEnterRatio) {
       this.isRetreatingToHeal = true;
     } else if (hpRatio >= retreatExitRatio) {
@@ -1327,7 +1342,12 @@ export class AllyTank {
     }
     const shouldAvoidContact = !isRammer || this.isRetreatingToHeal;
     const canSafelyRam = (target) => {
-      if (!isRammer || this.isRetreatingToHeal || hpRatio < 0.45 || !target) return false;
+      if (!isRammer || this.isRetreatingToHeal || !target) return false;
+      if (isSmasher) {
+        if (target.isBoss) return hpRatio >= 0.28;
+        return hpRatio >= 0.22;
+      }
+      if (hpRatio < 0.45) return false;
       if (target.isBoss) return false;
       if ((target.maxHp || 0) > this.maxHp * 1.4 && hpRatio < 0.68) return false;
       return true;
@@ -1335,7 +1355,12 @@ export class AllyTank {
 
     // Morale Passive Drift
     const downedMates = activeHumans.filter(h => h.isDowned && !h.isDying).length + allies.filter(a => a !== this && a.isDowned).length;
-    const targetMorale = Math.max(10, Math.min(95, 62 + (hpRatio - 0.5) * 35 - downedMates * 18));
+    const moraleFloor = isSmasher ? 38 : 10;
+    const smasherMoraleBonus = isSmasher ? 16 : 0;
+    const targetMorale = Math.max(
+      moraleFloor,
+      Math.min(98, 62 + smasherMoraleBonus + (hpRatio - 0.5) * (isSmasher ? 24 : 35) - downedMates * (isSmasher ? 8 : 18))
+    );
     this.addMorale((targetMorale - this.morale) * Math.min(1, dt * 0.6));
 
     // ====================================================
@@ -1623,6 +1648,7 @@ export class AllyTank {
       let outY = gy;
       for (let i = 0; i < activeBossList.length; i++) {
         const b = activeBossList[i];
+        if (isSmasher && !this.isRetreatingToHeal && canSafelyRam(b)) continue;
         const safeR = getBossDangerRadius(this, b);
         const dx = outX - b.x;
         const dy = outY - b.y;
@@ -1703,6 +1729,14 @@ export class AllyTank {
       if (bestEnemy && bestEnemyDist <= followRange) combatTarget = bestEnemy;
       else if (searchTarget && searchTarget.distToMe <= (isLongRange ? 900 : 580)) activeSearchTarget = searchTarget;
       else if (bestShape && bestShapeDist < 340 && isGraceOrBreak) combatTarget = bestShape;
+      if (isSmasher && combatTarget && canSafelyRam(combatTarget)) {
+        const enemyDistToPlayer = Math.hypot(combatTarget.x - anchorPlayer.x, combatTarget.y - anchorPlayer.y);
+        const interceptCap = combatTarget.isBoss ? 560 : 380;
+        if (enemyDistToPlayer <= interceptCap) {
+          moveGoalX = combatTarget.x + (combatTarget.vx || 0) * (combatTarget.isBoss ? 0.14 : 0.2);
+          moveGoalY = combatTarget.y + (combatTarget.vy || 0) * (combatTarget.isBoss ? 0.14 : 0.2);
+        }
+      }
       if (!combatTarget && !activeSearchTarget && this.banterCooldown <= 0) {
         this.banterCooldown = 12 + Math.random() * 10;
         AllyCommunicationSystem.tryBroadcast(this, allies, 'BANTER_SQUAD', false, 2.2, false, chatCtx);
@@ -1725,7 +1759,7 @@ export class AllyTank {
       } else if (!isGraceOrBreak && searchTarget && searchTarget.distToMe < 320 && !this.isRetreatingToHeal) {
         this.currentTask = 'COMBAT';
         activeSearchTarget = searchTarget;
-        if (isRammer && hpRatio >= 0.45 && !searchTarget.enemy?.isBoss) {
+        if (canSafelyRam(searchTarget.enemy)) {
           moveGoalX = searchTarget.navX;
           moveGoalY = searchTarget.navY;
         } else {
@@ -1789,8 +1823,9 @@ export class AllyTank {
           AllyCommunicationSystem.tryBroadcast(this, allies, cat, false, 2.1, false, chatCtx);
         }
       } else if (canSafelyRam(bestEnemy)) {
-        moveGoalX = bestEnemy.x + (bestEnemy.vx || 0) * 0.22;
-        moveGoalY = bestEnemy.y + (bestEnemy.vy || 0) * 0.22;
+        const ramLead = bestEnemy.isBoss ? 0.12 : 0.22;
+        moveGoalX = bestEnemy.x + (bestEnemy.vx || 0) * ramLead;
+        moveGoalY = bestEnemy.y + (bestEnemy.vy || 0) * ramLead;
       } else {
         if (this.moraleState === 'HIGH' && this.moraleCommentCooldown <= 0 && Math.random() < dt * 0.35) {
           this.moraleCommentCooldown = 9.0;
@@ -1834,7 +1869,7 @@ export class AllyTank {
           moveGoalX = searchTarget.x + Math.cos(awayFromLastSeen) * (minRetreatDist + 20);
           moveGoalY = searchTarget.y + Math.sin(awayFromLastSeen) * (minRetreatDist + 20);
         }
-      } else if (isRammer && hpRatio >= 0.45 && !searchTarget.enemy?.isBoss) {
+      } else if (canSafelyRam(searchTarget.enemy)) {
         moveGoalX = searchTarget.navX;
         moveGoalY = searchTarget.navY;
       } else {
@@ -1904,25 +1939,33 @@ export class AllyTank {
 
     // Bullet Dodging (multi-bullet threat scoring, safe-side selection & responsive steering)
     let hazardUrgency = 0;
-    const bestEvade = computeAllyBulletEvasion(
-      this,
-      enemyBullets,
-      shapes,
-      enemies,
-      isRammer,
-      this.isRetreatingToHeal
-    );
+    const isDashingSmasher = isSmasher && (this.dashTimer || 0) > 0;
+    const bestEvade = isDashingSmasher
+      ? null
+      : computeAllyBulletEvasion(
+          this,
+          enemyBullets,
+          shapes,
+          enemies,
+          isRammer,
+          this.isRetreatingToHeal,
+          isSmasher
+        );
 
     if (bestEvade) {
       this.evadeCommitSide = bestEvade.chosenSide;
       this.evadeThreatTimer = 0.42;
 
-      const baseWeight = reviveTarget ? 0.95 : ((isRammer && !this.isRetreatingToHeal) ? 0.78 : 1.45);
+      const baseWeight = reviveTarget
+        ? 0.95
+        : ((isSmasher && !this.isRetreatingToHeal)
+            ? 0.26
+            : ((isRammer && !this.isRetreatingToHeal) ? 0.78 : 1.45));
       const evadeWeight = baseWeight * bestEvade.urgency;
 
-      // Suppress movement straight into an incoming bullet stream so sidestepping succeeds cleanly
+      // Suppress movement straight into an incoming bullet stream unless a healthy Smasher is charging directly
       const intoBulletDot = -(rawMoveX * bestEvade.bulletDirX + rawMoveY * bestEvade.bulletDirY);
-      if (intoBulletDot > 0) {
+      if (intoBulletDot > 0 && !(isSmasher && !this.isRetreatingToHeal && hpRatio >= 0.32)) {
         const suppress = Math.min(0.85, bestEvade.urgency * 0.65) * intoBulletDot;
         rawMoveX += bestEvade.bulletDirX * suppress;
         rawMoveY += bestEvade.bulletDirY * suppress;
@@ -1932,15 +1975,15 @@ export class AllyTank {
       this.smoothEvadeX += (bestEvade.x * evadeWeight - this.smoothEvadeX) * evadeBlend;
       this.smoothEvadeY += (bestEvade.y * evadeWeight - this.smoothEvadeY) * evadeBlend;
       this.evadeInfluence = Math.min(1.0, this.evadeInfluence + dt * 9.5);
-      hazardUrgency = Math.max(hazardUrgency, Math.min(1.0, bestEvade.urgency * 0.9));
+      hazardUrgency = Math.max(hazardUrgency, Math.min(1.0, bestEvade.urgency * (isSmasher && !this.isRetreatingToHeal ? 0.35 : 0.9)));
 
-      if (Math.random() < dt * 0.22) {
+      if (!isSmasher && Math.random() < dt * 0.22) {
         AllyCommunicationSystem.tryBroadcast(this, allies, 'EVADING', false, 1.7);
       }
     } else {
       this.evadeThreatTimer = Math.max(0, this.evadeThreatTimer - dt);
       if (this.evadeThreatTimer <= 0) this.evadeCommitSide = 0;
-      this.evadeInfluence = Math.max(0, this.evadeInfluence - dt * 4.2);
+      this.evadeInfluence = Math.max(0, this.evadeInfluence - dt * (isDashingSmasher ? 16.0 : 4.2));
     }
 
     rawMoveX += this.smoothEvadeX * this.evadeInfluence;
@@ -2029,10 +2072,11 @@ export class AllyTank {
       }
     }
 
-    // Unconditional Boss Exclusion Zone (all allies, including rammers/smashers, must stay well away from bosses)
+    // Boss Exclusion Zone (healthy Smashers charge straight in; retreating Smashers & other classes keep safe distance)
     if (activeBossList.length > 0) {
       for (let i = 0; i < activeBossList.length; i++) {
         const boss = activeBossList[i];
+        if (isSmasher && !this.isRetreatingToHeal && canSafelyRam(boss)) continue;
         const bx = boss.x + (boss.vx || 0) * 0.22;
         const by = boss.y + (boss.vy || 0) * 0.22;
         const bdx = this.x - bx;
@@ -2194,12 +2238,16 @@ export class AllyTank {
         } else {
           this.isFiringLatched = absDiff < 0.42 && this.aimReactionTimer <= 0.04;
         }
-        shouldFire = this.isFiringLatched || (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25);
+        const canFireManualTurret = this.weaponSys.turrets.some(t => t.shootsBullet && !t.isAutoTurret);
+        shouldFire = (canFireManualTurret && this.isFiringLatched) || (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25);
       }
 
-      // Smasher Kinetic Surge Dash Trigger (only ram-dash when healthy enough)
+      // Smasher Kinetic Surge Dash Trigger (uses surface-to-surface gap so large bosses are dashed reliably)
       if (this.weaponSys.hasDashAbility || (this.weaponSys.turrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
         const targetDist = Math.hypot(combatTarget.x - this.x, combatTarget.y - this.y);
+        const surfaceDist = Math.max(0, targetDist - (this.radius || 25) - (combatTarget.radius || 25));
+        const minDashGap = combatTarget.isBoss ? 12 : 45;
+        const maxDashGap = combatTarget.isBoss ? 420 : 340;
         const rushDist = reviveTarget ? Math.hypot(reviveTarget.x - this.x, reviveTarget.y - this.y) : 0;
         const dashDesired = reviveTarget
           ? Math.atan2(reviveTarget.y - this.y, reviveTarget.x - this.x)
@@ -2208,8 +2256,8 @@ export class AllyTank {
           ? 0
           : Math.abs(Math.atan2(Math.sin(dashDesired - this.angle), Math.cos(dashDesired - this.angle)));
         if (((reviveTarget && rushDist > 160 && this.weaponSys.cooldownTimer <= 0) ||
-            (canSafelyRam(combatTarget) && targetDist > 110 && targetDist < 380 && this.weaponSys.cooldownTimer <= 0)) &&
-            dashAlign < 0.45) {
+            (canSafelyRam(combatTarget) && surfaceDist >= minDashGap && surfaceDist < maxDashGap && this.weaponSys.cooldownTimer <= 0)) &&
+            dashAlign < 0.48) {
           shouldFire = true;
         }
       }
@@ -2343,11 +2391,14 @@ export class AllyTank {
 
       if (this.weaponSys.hasDashAbility || (this.weaponSys.turrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
         const targetDist = Math.hypot(activeSearchTarget.x - this.x, activeSearchTarget.y - this.y);
+        const surfaceDist = Math.max(0, targetDist - (this.radius || 25) - (activeSearchTarget.radius || 25));
+        const minDashGap = activeSearchTarget.enemy?.isBoss ? 12 : 45;
+        const maxDashGap = activeSearchTarget.enemy?.isBoss ? 400 : 320;
         const dashAlign = chassisConfig.alwaysAutoSpin
           ? 0
           : Math.abs(Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle)));
-        if (!this.isRetreatingToHeal && hpRatio >= 0.45 && activeSearchTarget.lostAge < 2.2 &&
-            targetDist > 110 && targetDist < 360 && this.weaponSys.cooldownTimer <= 0 && dashAlign < 0.45) {
+        if (canSafelyRam(activeSearchTarget.enemy) && activeSearchTarget.lostAge < 2.2 &&
+            surfaceDist >= minDashGap && surfaceDist < maxDashGap && this.weaponSys.cooldownTimer <= 0 && dashAlign < 0.48) {
           shouldFire = true;
         }
       }

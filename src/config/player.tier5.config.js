@@ -253,7 +253,9 @@ export const TIER5_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.8,
     speedMultiplier: 1.25,
-    damageResistance: 0.5,
+    damageResistance: 0.25,
+    maxHpMultiplier: 1.65,
+    knockbackResistance: 0.60,
     hasDashAbility: true,
     dashCooldownSec: 4,
     statRules: {

@@ -30,7 +30,7 @@ export function syncUnitChassisAndStats({
   const maxHpStat = stats.maxHp || 0;
   const hpFromLevel = (level - 1) * CONFIG.PLAYER.hpPerLevel;
   const hpFromStat = maxHpStat * CONFIG.PLAYER.hpPerStatPoint;
-  const calculatedMaxHp = CONFIG.PLAYER.baseMaxHp + hpFromLevel + hpFromStat;
+  const calculatedMaxHp = Math.round((CONFIG.PLAYER.baseMaxHp + hpFromLevel + hpFromStat) * (chassisConfig.maxHpMultiplier || 1.0));
 
   if (godMode) {
     unit.maxHp = Infinity;

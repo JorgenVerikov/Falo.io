@@ -34,11 +34,18 @@ export class HUDUpdater {
     this.prevBossSignature = '';
     this.bossViews = [];
 
-    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+    this.reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+    this.reducedMotion = Boolean(this.reducedMotionQuery?.matches);
+    this.reducedMotionQuery?.addEventListener?.('change', (e) => {
+      this.reducedMotion = Boolean(e?.matches);
+      if (this.reducedMotion) this.resetMotion();
+    });
     this.swayVx = 0;
     this.swayVy = 0;
     this.mouseNx = 0;
     this.mouseNy = 0;
+    this.motionResetApplied = false;
+    this.prevMotionSig = '';
   }
 
   ensureElements() {
@@ -219,6 +226,7 @@ export class HUDUpdater {
     this.swayVy = 0;
     this.mouseNx = 0;
     this.mouseNy = 0;
+    this.prevMotionSig = '';
     if (this.motionResetApplied) return;
     const root = document.documentElement;
     if (root) {
@@ -232,8 +240,68 @@ export class HUDUpdater {
   }
 
   updateMotion(dt, player, input, isMobile = false) {
-    // Keep interactive HUD elements completely steady during gameplay so hover and click hitboxes never drift.
-    this.resetMotion();
+    if (this.reducedMotion) {
+      this.resetMotion();
+      return;
+    }
+
+    const safeDt = Math.max(0.001, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
+
+    let targetMouseNx = 0;
+    let targetMouseNy = 0;
+    if (!isMobile && input?.mouse) {
+      const vw = Math.max(1, window.innerWidth || 1);
+      const vh = Math.max(1, window.innerHeight || 1);
+      const sx = Number.isFinite(input.mouse.screenX) ? input.mouse.screenX : vw * 0.5;
+      const sy = Number.isFinite(input.mouse.screenY) ? input.mouse.screenY : vh * 0.5;
+      targetMouseNx = Math.max(-1, Math.min(1, (sx / vw) * 2 - 1));
+      targetMouseNy = Math.max(-1, Math.min(1, (sy / vh) * 2 - 1));
+    }
+
+    const rawVx = Number.isFinite(player?.vx) ? player.vx : 0;
+    const rawVy = Number.isFinite(player?.vy) ? player.vy : 0;
+    const normSpeed = 240;
+    const targetSwayVx = Math.max(-1.35, Math.min(1.35, rawVx / normSpeed));
+    const targetSwayVy = Math.max(-1.35, Math.min(1.35, rawVy / normSpeed));
+
+    const mouseAlpha = 1 - Math.exp(-9.5 * safeDt);
+    const swayAlpha = 1 - Math.exp(-8.5 * safeDt);
+
+    this.mouseNx += (targetMouseNx - this.mouseNx) * mouseAlpha;
+    this.mouseNy += (targetMouseNy - this.mouseNy) * mouseAlpha;
+    this.swayVx += (targetSwayVx - this.swayVx) * swayAlpha;
+    this.swayVy += (targetSwayVy - this.swayVy) * swayAlpha;
+
+    if (Math.abs(this.mouseNx) < 0.0005 && targetMouseNx === 0) this.mouseNx = 0;
+    if (Math.abs(this.mouseNy) < 0.0005 && targetMouseNy === 0) this.mouseNy = 0;
+    if (Math.abs(this.swayVx) < 0.0005 && targetSwayVx === 0) this.swayVx = 0;
+    if (Math.abs(this.swayVy) < 0.0005 && targetSwayVy === 0) this.swayVy = 0;
+
+    const tx = Math.max(-16, Math.min(16, -this.mouseNx * 5.5 - this.swayVx * 7.5));
+    const ty = Math.max(-13, Math.min(13, -this.mouseNy * 4.5 - this.swayVy * 6.0));
+    const rx = Math.max(-3.5, Math.min(3.5, -this.mouseNy * 1.5 + this.swayVy * 1.3));
+    const ry = Math.max(-4.0, Math.min(4.0, this.mouseNx * 1.8 - this.swayVx * 1.6));
+    const rz = Math.max(-1.2, Math.min(1.2, this.mouseNx * 0.35 - this.swayVx * 0.45));
+
+    const txStr = `${tx.toFixed(2)}px`;
+    const tyStr = `${ty.toFixed(2)}px`;
+    const rxStr = `${rx.toFixed(2)}deg`;
+    const ryStr = `${ry.toFixed(2)}deg`;
+    const rzStr = `${rz.toFixed(2)}deg`;
+
+    const motionSig = `${txStr}|${tyStr}|${rxStr}|${ryStr}|${rzStr}`;
+    if (motionSig === this.prevMotionSig) return;
+    this.prevMotionSig = motionSig;
+
+    const root = document.documentElement;
+    if (root) {
+      root.style.setProperty('--hud-tx', txStr);
+      root.style.setProperty('--hud-ty', tyStr);
+      root.style.setProperty('--hud-rx', rxStr);
+      root.style.setProperty('--hud-ry', ryStr);
+      root.style.setProperty('--hud-rz', rzStr);
+      this.motionResetApplied = false;
+    }
   }
 
   update(state, player, waveMgr, weaponSys, storageMgr, uiMgr, motionCtx = null) {

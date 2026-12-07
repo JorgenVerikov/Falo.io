@@ -2,7 +2,7 @@
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
 import { CONFIG, getTotalXPForLevel, computeStrokeColor } from '../core/config.js';
-import { normalizeRefreshRate } from '../core/storage.js';
+import { normalizeRefreshRate, normalizeMusicVolume } from '../core/storage.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -40,6 +40,7 @@ import {
 import { EvolutionTreeController } from './uiEvolutionTree.js';
 import { MainMenuController } from './uiMainMenu.js';
 import { EnemyGlossaryController } from './uiGlossary.js';
+import { AchievementsController } from './uiAchievements.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -116,6 +117,7 @@ export class UIManager {
 
     this.armoryModal = document.getElementById('armory-modal');
     this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
+    this.achievementsModal = document.getElementById('achievements-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
     this.settingsModal = document.getElementById('settings-modal');
     this.adminModal = document.getElementById('admin-panel-modal');
@@ -135,7 +137,9 @@ export class UIManager {
     this.initAdminMenuUI();
     this.evolutionTree = new EvolutionTreeController(this);
     this.enemyGlossary = new EnemyGlossaryController(this);
+    this.achievements = new AchievementsController(this);
     this.mainMenu = new MainMenuController(this);
+    this.updateAchievementsButtonCount();
   }
 
   initAuthUI() {
@@ -350,6 +354,10 @@ export class UIManager {
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
+    this.updateAchievementsButtonCount();
+    if (this.achievementsModal && !this.achievementsModal.classList.contains('hidden')) {
+      this.achievements?.render();
+    }
     const userEmail = this.storage.currentUser ? this.storage.currentUser.email : null;
     this.updateAuthStatusDisplay(userEmail);
     const isInMainMenu = Boolean(this.mainMenuModal && !this.mainMenuModal.classList.contains('hidden'));
@@ -500,6 +508,8 @@ export class UIManager {
     document.getElementById('main-menu-settings-btn').addEventListener('click', () => this.showSettings());
     document.getElementById('main-menu-glossary-btn')?.addEventListener('click', () => this.showEnemyGlossary());
     document.getElementById('close-enemy-glossary-btn')?.addEventListener('click', () => this.hideEnemyGlossary());
+    document.getElementById('main-menu-achievements-btn')?.addEventListener('click', () => this.showAchievements());
+    document.getElementById('close-achievements-btn')?.addEventListener('click', () => this.hideAchievements());
 
     document.getElementById('restart-btn').addEventListener('click', () => {
       this.hideGameOver();
@@ -584,6 +594,11 @@ export class UIManager {
         normalizeRefreshRate(document.getElementById('refresh-rate-select')?.value || 240),
         e.target.value === 'true'
       );
+      this.applySettings();
+    });
+
+    document.getElementById('music-volume-select')?.addEventListener('change', (e) => {
+      this.storage.saveMusicSettings(parseFloat(e.target.value));
       this.applySettings();
     });
 
@@ -679,6 +694,17 @@ export class UIManager {
       chip.classList.toggle('active', chipShadows === shadowsEnabled);
     });
 
+    const musicVolume = normalizeMusicVolume(s.musicVolume);
+    const musicBadge = document.getElementById('current-music-badge');
+    if (musicBadge) {
+      musicBadge.textContent = musicVolume <= 0 ? '0% (Muted)' : `${Math.round(musicVolume * 100)}%`;
+    }
+
+    document.querySelectorAll('.music-chip-btn').forEach(chip => {
+      const chipVol = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
+      chip.classList.toggle('active', Math.abs(chipVol - musicVolume) < 0.01);
+    });
+
     const themeSelect = document.getElementById('theme-select');
     if (themeSelect) themeSelect.value = theme;
 
@@ -703,6 +729,11 @@ export class UIManager {
     const shadowsSelect = document.getElementById('shadows-select');
     if (shadowsSelect) {
       shadowsSelect.value = shadowsEnabled ? 'true' : 'false';
+    }
+
+    const musicSelect = document.getElementById('music-volume-select');
+    if (musicSelect) {
+      musicSelect.value = String(musicVolume);
     }
 
     if (typeof this.onSettingsApplied === 'function') {
@@ -1294,6 +1325,23 @@ export class UIManager {
 
   hideEnemyGlossary() {
     this.enemyGlossary?.close();
+  }
+
+  showAchievements() {
+    this.achievementsModal = document.getElementById('achievements-modal');
+    this.achievements?.open();
+  }
+
+  hideAchievements() {
+    this.achievements?.close();
+  }
+
+  showAchievementUnlocks(unlockedList) {
+    this.achievements?.showUnlockNotifications(unlockedList);
+  }
+
+  updateAchievementsButtonCount() {
+    this.achievements?.updateMenuButtonBadge();
   }
 
   toggleEvolutionTree(inGame = false) {

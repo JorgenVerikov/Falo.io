@@ -1,12 +1,31 @@
 import { getSupabase, getUser } from './auth.js';
+import { ACHIEVEMENTS_CONFIG, ACHIEVEMENT_BY_ID, getAchievementStatValue } from '../config/achievements.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
 const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
 
 const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
+const MUSIC_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
 const MOBILE_FIRE_MODES = ['outer', 'button', 'release'];
 const MOBILE_AIM_ASSISTS = ['off', 'soft', 'lock'];
+
+export function normalizeMusicVolume(value) {
+  if (value === undefined || value === null || value === '') return 0.75;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0.75;
+  const clamped = Math.max(0, Math.min(1, num));
+  let closest = MUSIC_VOLUME_PRESETS[0];
+  let bestDiff = Math.abs(clamped - closest);
+  for (let i = 1; i < MUSIC_VOLUME_PRESETS.length; i++) {
+    const diff = Math.abs(clamped - MUSIC_VOLUME_PRESETS[i]);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = MUSIC_VOLUME_PRESETS[i];
+    }
+  }
+  return closest;
+}
 
 export function normalizeMobileFireMode(value) {
   return MOBILE_FIRE_MODES.includes(value) ? value : 'outer';
@@ -38,6 +57,12 @@ const DEFAULT_DATA = {
   highScore: 0,
   maxWave: 1,
   enemyKills: {},
+  achievementStats: {
+    enemiesDestroyed: 0,
+    shapesDestroyed: 0,
+    squaresDestroyed: 0
+  },
+  unlockedAchievements: [],
   unlockedChassis: ['basic'],
   activeChassis: 'basic',
   unlockedColors: ['default'],
@@ -49,6 +74,7 @@ const DEFAULT_DATA = {
     uiScale: 1.0,
     refreshRate: 240,
     shadows: true,
+    musicVolume: 0.75,
     mobileFireMode: 'outer',
     mobileAimAssist: 'off',
     _explicitTheme: false,
@@ -146,6 +172,7 @@ export class StorageManager {
       ? normalizeRefreshRate(rawSettings.refreshRate)
       : 240;
     const effectiveShadows = (typeof rawSettings.shadows === 'boolean') ? rawSettings.shadows : true;
+    const effectiveMusicVolume = normalizeMusicVolume(rawSettings.musicVolume);
     const effectiveMobileFireMode = normalizeMobileFireMode(rawSettings.mobileFireMode);
     const effectiveMobileAimAssist = normalizeMobileAimAssist(rawSettings.mobileAimAssist);
 
@@ -160,6 +187,34 @@ export class StorageManager {
     const rawActive = data.activeColor || 'default';
     const activeColor = (rawActive === 'cyan' || rawActive === 'classic') ? 'default' : rawActive;
 
+    const normalizedEnemyKills = Object.fromEntries(
+      Object.entries(data.enemyKills && typeof data.enemyKills === 'object' && !Array.isArray(data.enemyKills) ? data.enemyKills : {}).filter(([key, count]) =>
+        typeof key === 'string' && Number.isFinite(Number(count)) && Number(count) > 0
+      ).map(([key, count]) => [key, Math.floor(Number(count))])
+    );
+    const totalGlossaryKills = Object.values(normalizedEnemyKills).reduce((sum, n) => sum + n, 0);
+
+    const hasExplicitAchStats = Boolean(data.achievementStats && typeof data.achievementStats === 'object' && !Array.isArray(data.achievementStats));
+    const rawAchStats = hasExplicitAchStats ? data.achievementStats : {};
+    const achievementStats = {
+      enemiesDestroyed: hasExplicitAchStats
+        ? Math.max(0, Math.floor(Number(rawAchStats.enemiesDestroyed) || 0))
+        : totalGlossaryKills,
+      shapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.shapesDestroyed) || 0)),
+      squaresDestroyed: Math.max(0, Math.floor(Number(rawAchStats.squaresDestroyed) || 0))
+    };
+
+    const rawUnlockedAch = Array.isArray(data.unlockedAchievements) ? data.unlockedAchievements : [];
+    const unlockedAchSet = new Set(
+      rawUnlockedAch.filter(id => typeof id === 'string' && Boolean(ACHIEVEMENT_BY_ID[id]))
+    );
+    for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
+      const ach = ACHIEVEMENTS_CONFIG[i];
+      if (!unlockedAchSet.has(ach.id) && getAchievementStatValue(achievementStats, ach.statKey) >= ach.target) {
+        unlockedAchSet.add(ach.id);
+      }
+    }
+
     return {
       ...DEFAULT_DATA,
       ...data,
@@ -169,6 +224,7 @@ export class StorageManager {
         theme: effectiveTheme,
         refreshRate: effectiveRefresh,
         shadows: effectiveShadows,
+        musicVolume: effectiveMusicVolume,
         mobileFireMode: effectiveMobileFireMode,
         mobileAimAssist: effectiveMobileAimAssist
       },
@@ -176,11 +232,9 @@ export class StorageManager {
       activeChassis: (data.activeChassis === 'quadtank' ? 'hexatank' : data.activeChassis) || 'basic',
       unlockedColors: normalizedUnlocked,
       activeColor,
-      enemyKills: Object.fromEntries(
-        Object.entries(data.enemyKills && typeof data.enemyKills === 'object' && !Array.isArray(data.enemyKills) ? data.enemyKills : {}).filter(([key, count]) =>
-          typeof key === 'string' && Number.isFinite(Number(count)) && Number(count) > 0
-        ).map(([key, count]) => [key, Math.floor(Number(count))])
-      ),
+      enemyKills: normalizedEnemyKills,
+      achievementStats,
+      unlockedAchievements: Array.from(unlockedAchSet),
       crewLevels: { ...DEFAULT_DATA.crewLevels, ...(data.crewLevels || {}) },
       hiredAllies: Array.isArray(data.hiredAllies)
         ? data.hiredAllies.slice(0, 3).map((ally, idx) => ({
@@ -498,15 +552,8 @@ export class StorageManager {
     this.save();
   }
 
-  recordEnemyKill(enemyKey) {
-    if (typeof enemyKey !== 'string' || !enemyKey) return 0;
-    if (!this.data.enemyKills || typeof this.data.enemyKills !== 'object' || Array.isArray(this.data.enemyKills)) {
-      this.data.enemyKills = {};
-    }
-    const kills = (this.data.enemyKills[enemyKey] || 0) + 1;
-    this.data.enemyKills[enemyKey] = kills;
+  _scheduleBackgroundStatSave() {
     this.localRevision++;
-
     if (!this.enemyKillsSaveTimer) {
       const profileData = this.data;
       this.enemyKillsSaveTimer = setTimeout(() => {
@@ -516,7 +563,73 @@ export class StorageManager {
         }
       }, BACKGROUND_KILL_LOCAL_SAVE_MS);
     }
+  }
+
+  _ensureAchievementData() {
+    if (!this.data.achievementStats || typeof this.data.achievementStats !== 'object' || Array.isArray(this.data.achievementStats)) {
+      this.data.achievementStats = {
+        enemiesDestroyed: 0,
+        shapesDestroyed: 0,
+        squaresDestroyed: 0
+      };
+    }
+    if (!Array.isArray(this.data.unlockedAchievements)) {
+      this.data.unlockedAchievements = [];
+    }
+  }
+
+  _evaluateAchievements() {
+    this._ensureAchievementData();
+    const unlockedSet = new Set(this.data.unlockedAchievements);
+    const newlyUnlocked = [];
+    for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
+      const ach = ACHIEVEMENTS_CONFIG[i];
+      if (unlockedSet.has(ach.id)) continue;
+      if (getAchievementStatValue(this.data.achievementStats, ach.statKey) >= ach.target) {
+        unlockedSet.add(ach.id);
+        this.data.unlockedAchievements.push(ach.id);
+        newlyUnlocked.push(ach);
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  recordEnemyKill(enemyKey) {
+    if (typeof enemyKey !== 'string' || !enemyKey) return 0;
+    if (!this.data.enemyKills || typeof this.data.enemyKills !== 'object' || Array.isArray(this.data.enemyKills)) {
+      this.data.enemyKills = {};
+    }
+    const kills = (this.data.enemyKills[enemyKey] || 0) + 1;
+    this.data.enemyKills[enemyKey] = kills;
+    this._scheduleBackgroundStatSave();
     return kills;
+  }
+
+  recordAchievementEnemyKill() {
+    this._ensureAchievementData();
+    this.data.achievementStats.enemiesDestroyed = (this.data.achievementStats.enemiesDestroyed || 0) + 1;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordShapeKill(shapeType = 'square') {
+    this._ensureAchievementData();
+    this.data.achievementStats.shapesDestroyed = (this.data.achievementStats.shapesDestroyed || 0) + 1;
+    if (shapeType === 'square') {
+      this.data.achievementStats.squaresDestroyed = (this.data.achievementStats.squaresDestroyed || 0) + 1;
+    }
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
   }
 
   unlockChassis(chassisKey, cost) {
@@ -607,7 +720,13 @@ export class StorageManager {
     } else {
       this.data.settings.mobileAimAssist = normalizeMobileAimAssist(this.data.settings.mobileAimAssist);
     }
+    this.data.settings.musicVolume = normalizeMusicVolume(this.data.settings.musicVolume);
     this.data.settings._explicitTheme = true;
+    this.save();
+  }
+
+  saveMusicSettings(musicVolume) {
+    this.data.settings.musicVolume = normalizeMusicVolume(musicVolume);
     this.save();
   }
 

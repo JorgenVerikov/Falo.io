@@ -1,6 +1,7 @@
 import { CONFIG, computeStrokeColor } from '../core/config.js';
 import {
   normalizeRefreshRate,
+  normalizeMusicVolume,
   normalizeMobileFireMode,
   normalizeMobileAimAssist
 } from '../core/storage.js';
@@ -199,6 +200,20 @@ function generateControlSvg(key) {
         <circle cx="34" cy="-16" r="30" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="10 6"/>
         <line x1="-22" y1="20" x2="20" y2="-8" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="6 4"/>
         <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
+      </g>`,
+    'music-active': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#00b2e1" fill-opacity="0.22" stroke="#00b2e1" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M 24 -22 A 28 28 0 0 1 24 22" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
+        <path d="M 42 -36 A 46 46 0 0 1 42 36" fill="none" stroke="#00b2e1" stroke-width="5" stroke-linecap="round"/>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">BOSS MUSIC ACTIVE</text>
+      </g>`,
+    'music-muted': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#64748b" fill-opacity="0.2" stroke="#64748b" stroke-width="4.5" stroke-linejoin="round"/>
+        <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">BOSS MUSIC MUTED</text>
       </g>`
   };
 
@@ -947,6 +962,34 @@ function buildShadowsPreviewData(ui, shadowsVal) {
   };
 }
 
+function buildMusicPreviewData(ui, volVal) {
+  const safeVol = normalizeMusicVolume(volVal);
+  const activeVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+  const isActive = Math.abs(activeVol - safeVol) < 0.01;
+  const pct = Math.round(safeVol * 100);
+  const isMuted = safeVol <= 0;
+  return {
+    kind: 'music',
+    key: `music-${pct}`,
+    svgKey: isMuted ? 'music-muted' : 'music-active',
+    musicVolume: safeVol,
+    name: `Boss Music · ${isMuted ? 'Muted' : `${pct}%`}`,
+    metaText: isMuted ? 'Audio Output · Muted' : 'Audio Output · Boss Theme Playback',
+    desc: isMuted
+      ? 'Mutes boss music tracks during encounters. Raise the volume at any time to re-enable boss music for Dreadnought and Ares.'
+      : `Sets boss theme playback volume to ${pct}%. Plays automatically when Dreadnought or Ares enters the arena and fades out when defeated.`,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (isMuted ? 'MUTED' : `ACTIVE (${pct}%)`) : (isMuted ? 'MUTE MUSIC' : `SET ${pct}% VOLUME`),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMusicSettings(safeVol);
+      ui.applySettings();
+      ui.showToast(isMuted ? 'BOSS MUSIC MUTED' : `BOSS MUSIC VOLUME SET TO ${pct}%`);
+    }
+  };
+}
+
 function getMobileFireModeMeta(mode) {
   switch (normalizeMobileFireMode(mode)) {
     case 'button':
@@ -1107,6 +1150,11 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     shadowsCard?.classList.add('is-preview-active');
     controller.setPreviewItem(buildShadowsPreviewData(ui, savedDisplay.shadows), { animate });
+  } else if (savedDisplay?.kind === 'music') {
+    const musicCard = document.getElementById('settings-music-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    musicCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildMusicPreviewData(ui, savedDisplay.musicVolume), { animate });
   } else {
     const themeKey = savedDisplay?.themeKey || ui.storage?.data?.settings?.theme || 'light';
     const card = document.getElementById(themeKey === 'dark' ? 'theme-card-dark' : 'theme-card-light');
@@ -1123,13 +1171,15 @@ export function syncSettingsView(ui) {
   const shadowsEnabled = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
     ? ui.storage.data.settings.shadows
     : true;
+  const musicVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
   const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
   const mobileAimAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
   const pct = Math.round(scale * 100);
+  const musicLabel = musicVol <= 0 ? 'MUTED' : `${Math.round(musicVol * 100)}%`;
 
   const summaryEl = document.getElementById('settings-header-summary');
   if (summaryEl) {
-    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'}`;
+    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel}`;
   }
 
   const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
@@ -1187,6 +1237,8 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildRefreshRatePreviewData(ui, controller.currentItem.refreshRate), { animate: false });
     } else if (controller.currentItem.kind === 'shadows') {
       controller.setPreviewItem(buildShadowsPreviewData(ui, controller.currentItem.shadows), { animate: false });
+    } else if (controller.currentItem.kind === 'music') {
+      controller.setPreviewItem(buildMusicPreviewData(ui, controller.currentItem.musicVolume), { animate: false });
     } else if (controller.currentItem.kind === 'mobileFire') {
       controller.setPreviewItem(buildMobileFirePreviewData(ui, controller.currentItem.mode), { animate: false });
     } else if (controller.currentItem.kind === 'mobileAssist') {
@@ -1436,6 +1488,35 @@ export function initSettingsUI(ui) {
       ui.storage.saveSettings(currentTheme, currentScale, currentHz, shadowsVal);
       ui.applySettings();
       ui.showToast(`ARENA SHADOWS ${shadowsVal ? 'ENABLED' : 'DISABLED'}`);
+    });
+  });
+
+  // Boss music volume card & chips dynamic hover + click
+  const musicCard = document.getElementById('settings-music-card');
+  const previewMusic = (volVal) => {
+    const safeVol = normalizeMusicVolume(volVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'music', musicVolume: safeVol };
+    setActivePreviewCard(musicCard);
+    controller.setPreviewItem(buildMusicPreviewData(ui, safeVol), { animate: true });
+  };
+
+  musicCard?.addEventListener('mouseenter', () => {
+    const currentVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'music') {
+      previewMusic(currentVol);
+    }
+  });
+
+  document.querySelectorAll('.music-chip-btn').forEach(chip => {
+    const volVal = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
+    chip.addEventListener('mouseenter', () => previewMusic(volVal));
+    chip.addEventListener('focusin', () => previewMusic(volVal));
+    chip.addEventListener('click', () => {
+      previewMusic(volVal);
+      ui.storage.saveMusicSettings(volVal);
+      ui.applySettings();
+      const pct = Math.round(volVal * 100);
+      ui.showToast(volVal <= 0 ? 'BOSS MUSIC MUTED' : `BOSS MUSIC VOLUME SET TO ${pct}%`);
     });
   });
 

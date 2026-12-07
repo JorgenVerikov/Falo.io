@@ -6,8 +6,10 @@ import { WaveManager } from '../systems/waveManager.js';
 import {
   StorageManager,
   normalizeRefreshRate,
+  normalizeMusicVolume,
   normalizeMobileAimAssist
 } from './storage.js';
+import { BossMusicManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity } from './audio.js';
 import { UIManager } from '../ui/ui.js';
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
@@ -211,6 +213,7 @@ const canvasMgr = new CanvasManager('gameCanvas');
 const weaponSys = new WeaponSystem(state.activeChassis);
 const waveMgr = new WaveManager();
 const hudUpdater = new HUDUpdater();
+const bossMusicMgr = new BossMusicManager();
 const coopClient = new CoopClient();
 let uiMgr;
 let mobileControls;
@@ -228,6 +231,45 @@ let coopLastInputSig = '';
 let coopLastUiSyncSig = '';
 let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
+
+function getDesiredBossMusicTrack() {
+  if (!state.isPlaying || state.isGameOver || state.inMenu) return null;
+  let hasDreadnought = false;
+  if (state.isCoopMode) {
+    const enemies = coopClient.latestWorld?.enemies;
+    if (!Array.isArray(enemies)) return null;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || !e.ib || e.dy || e.hp <= 0) continue;
+      const track = getBossMusicTrackForConfig(e.k) || getBossMusicTrackForConfig(CONFIG.ENEMIES?.[e.k]);
+      if (track === 'ares') return 'ares';
+      if (track === 'dreadnought') hasDreadnought = true;
+    }
+    return hasDreadnought ? 'dreadnought' : null;
+  }
+  const enemies = waveMgr?.enemies;
+  if (!Array.isArray(enemies)) return null;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e && e.isBoss && !e.dead && !e.destroyed && !e.isDying && e.hp > 0) {
+      const track = getBossMusicTrackForEntity(e);
+      if (track === 'ares') return 'ares';
+      if (track === 'dreadnought') hasDreadnought = true;
+    }
+  }
+  return hasDreadnought ? 'dreadnought' : null;
+}
+
+function syncBossMusicState() {
+  const desiredTrack = getDesiredBossMusicTrack();
+  if (desiredTrack) {
+    if (!bossMusicMgr.isTrackActive(desiredTrack)) {
+      bossMusicMgr.startBossMusic(desiredTrack);
+    }
+  } else if (bossMusicMgr.shouldPlay) {
+    bossMusicMgr.stopBossMusic();
+  }
+}
 
 async function initGame() {
   await storageMgr.loadSaveData();
@@ -253,12 +295,28 @@ async function initGame() {
       uiMgr?.showToast(`${upperName} MASTERED — ${reward.perkSummary.toUpperCase()} ACTIVE`);
     }
   };
+  const handleAchievementsUnlocked = (unlocked) => {
+    if (!Array.isArray(unlocked) || unlocked.length === 0) return;
+    uiMgr?.showAchievementUnlocks?.(unlocked);
+    uiMgr?.updateAchievementsButtonCount?.();
+    if (uiMgr?.achievementsModal?.classList.contains('active')) {
+      uiMgr.achievements?.render();
+    }
+  };
+
   waveMgr.onEnemyGlossaryProgress = () => {
     if (uiMgr?.enemyGlossaryModal?.classList.contains('active')) uiMgr.enemyGlossary.render();
   };
+  waveMgr.onAchievementsUnlocked = handleAchievementsUnlocked;
+  bossMusicMgr.setMusicVolume(normalizeMusicVolume(storageMgr.data?.settings?.musicVolume));
+
   waveMgr.onBossSpawned = (boss) => {
     const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
     uiMgr?.showBossNotification(`The ${fullName} has spawned!`);
+    const track = getBossMusicTrackForEntity(boss);
+    if (track && (track === 'ares' || !bossMusicMgr.isTrackActive('ares'))) {
+      bossMusicMgr.startBossMusic(track, { restart: !bossMusicMgr.isTrackActive(track) });
+    }
   };
   waveMgr.onBossDefeated = (boss, killerInfo) => {
     const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
@@ -266,6 +324,9 @@ async function initGame() {
     const killerName = killerInfo?.name || storageMgr.data.playerName || 'Player';
     const personalMsg = killerInfo?.isPlayer ? `You've killed ${shortName}` : '';
     uiMgr?.showBossNotification(`The ${fullName} has been defeated by ${killerName}!`, personalMsg);
+    if (getBossMusicTrackForEntity(boss)) {
+      syncBossMusicState();
+    }
   };
   waveMgr.onAllyRespawned = (respawnedAllies) => {
     if (!respawnedAllies || respawnedAllies.length === 0) return;
@@ -283,6 +344,7 @@ async function initGame() {
   mobileControls.setSettings(storageMgr.data.settings);
   uiMgr.onSettingsApplied = (settings) => {
     mobileControls?.setSettings(settings);
+    bossMusicMgr.setMusicVolume(normalizeMusicVolume(settings?.musicVolume));
   };
 
   setupInputs();
@@ -375,6 +437,7 @@ async function initGame() {
 
   storageMgr.onDataChanged = (newData) => {
     applyCrewAndStatModifiers();
+    bossMusicMgr.setMusicVolume(normalizeMusicVolume(newData?.settings?.musicVolume));
     if (state.inMenu && newData && newData.activeChassis) {
       setActiveChassis(newData.activeChassis);
     }
@@ -412,6 +475,7 @@ function unloadGame() {
     mobileControls.setInGameVisible(false);
   }
 
+  bossMusicMgr.stopBossMusic();
   waveMgr.clearAll();
   weaponSys.projectiles = [];
   weaponSys.drones = [];
@@ -813,11 +877,39 @@ function handleCoopSnapshot(msg) {
           uiMgr.enemyGlossary.render();
         }
       }
+      if (ev.killerId && ev.killerId === state.coopSelfId) {
+        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey);
+        if (unlocked?.length) {
+          uiMgr?.showAchievementUnlocks?.(unlocked);
+          uiMgr?.updateAchievementsButtonCount?.();
+          if (uiMgr?.achievementsModal?.classList.contains('active')) {
+            uiMgr.achievements?.render();
+          }
+        }
+      }
+    } else if (ev.kind === 'shape_kill') {
+      if (ev.killerId && ev.killerId === state.coopSelfId) {
+        const unlocked = storageMgr.recordShapeKill?.(ev.shapeType);
+        if (unlocked?.length) {
+          uiMgr?.showAchievementUnlocks?.(unlocked);
+          uiMgr?.updateAchievementsButtonCount?.();
+          if (uiMgr?.achievementsModal?.classList.contains('active')) {
+            uiMgr.achievements?.render();
+          }
+        }
+      }
     } else if (ev.kind === 'boss_spawn') {
       uiMgr?.showBossNotification(`The ${ev.fullName} has spawned!`);
+      const track = getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName);
+      if (track && (track === 'ares' || !bossMusicMgr.isTrackActive('ares'))) {
+        bossMusicMgr.startBossMusic(track, { restart: !bossMusicMgr.isTrackActive(track) });
+      }
     } else if (ev.kind === 'boss_defeat') {
       const personalMsg = ev.killerId === state.coopSelfId ? `You've killed ${ev.shortName}` : '';
       uiMgr?.showBossNotification(`The ${ev.fullName} has been defeated by ${ev.killerName}!`, personalMsg);
+      if (getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName)) {
+        syncBossMusicState();
+      }
     } else if (ev.kind === 'toast' && ev.text) {
       uiMgr?.showToast(ev.text);
     }
@@ -827,6 +919,7 @@ function handleCoopSnapshot(msg) {
 
 function handleCoopGameOver(msg) {
   if (!state.isCoopMode || state.isGameOver) return;
+  bossMusicMgr.stopBossMusic();
   state.isGameOver = true;
   state.isPlaying = false;
   state.autoFire = false;
@@ -1194,6 +1287,7 @@ function triggerSquadWipe() {
 
 function triggerGameOver() {
   if (state.isGameOver) return;
+  bossMusicMgr.stopBossMusic();
   state.isGameOver = true;
   state.isPlaying = false;
   state.autoFire = false;
@@ -1560,6 +1654,10 @@ function setupInputs() {
         uiMgr.hideEnemyGlossary();
         return;
       }
+      if (uiMgr.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) {
+        uiMgr.hideAchievements();
+        return;
+      }
       if (uiMgr.authModal && !uiMgr.authModal.classList.contains('hidden')) {
         uiMgr.hideAuthModal();
         return;
@@ -1578,6 +1676,7 @@ function setupInputs() {
         (uiMgr.armoryModal && !uiMgr.armoryModal.classList.contains('hidden')) ||
         (uiMgr.evolutionTreeModal && !uiMgr.evolutionTreeModal.classList.contains('hidden')) ||
         (uiMgr.enemyGlossaryModal && !uiMgr.enemyGlossaryModal.classList.contains('hidden')) ||
+        (uiMgr.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) ||
         (uiMgr.authModal && !uiMgr.authModal.classList.contains('hidden'));
       if (!hasOpenModal) {
         e.preventDefault();
@@ -2652,7 +2751,15 @@ function gameLoop(timestamp) {
         squadStance: state.squadStance,
         crewLevels: storageMgr.data.crewLevels,
         playerLevel: state.level,
-        allyGodMode: state.allyGodMode
+        allyGodMode: state.allyGodMode,
+        viewport: {
+          width: canvasMgr.width,
+          height: canvasMgr.height,
+          zoom: camera.zoom,
+          targetZoom: camera.targetZoom,
+          cameraX: camera.x,
+          cameraY: camera.y
+        }
       });
 
       updateRevivesAndSquadWipe(dt);
@@ -2662,6 +2769,8 @@ function gameLoop(timestamp) {
       }
     }
   }
+
+  syncBossMusicState();
 
   if (uiMgr) {
     uiMgr.updatePreviewSpin(dt, player.fillColor, player.strokeColor);

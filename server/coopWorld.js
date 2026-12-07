@@ -335,8 +335,10 @@ export class CoopWorld {
 
     this.waveMgr.onBossSpawned = (boss) => {
       const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
+      const archetypeKey = boss?.archetypeKey || boss?.config?.key || null;
       this._pendingEvents.push({
         kind: 'boss_spawn',
+        archetypeKey,
         fullName
       });
     };
@@ -344,10 +346,12 @@ export class CoopWorld {
     this.waveMgr.onBossDefeated = (boss, killerInfo) => {
       const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
       const shortName = boss?.config?.name || 'Guardian';
+      const archetypeKey = boss?.archetypeKey || boss?.config?.key || null;
       const killerName = killerInfo?.name || 'Squad';
       const killerId = killerInfo?.player?.id || null;
       this._pendingEvents.push({
         kind: 'boss_defeat',
+        archetypeKey,
         fullName,
         shortName,
         killerName,
@@ -374,9 +378,17 @@ export class CoopWorld {
     };
 
     this.waveMgr.onHumanKilledShape = (killerEntry, shape) => {
+      const killerId = killerEntry?.player?.id || null;
+      if (killerId) {
+        this._pendingEvents.push({
+          kind: 'shape_kill',
+          shapeType: shape?.type || 'square',
+          killerId
+        });
+      }
       const baseXp = Math.max(0, Number(shape?.xp) || 0);
       if (baseXp <= 0) return;
-      this.awardSharedXP(killerEntry?.player?.id || null, baseXp);
+      this.awardSharedXP(killerId, baseXp);
     };
 
     this.waveMgr.onHumanKilledEnemy = (killerEntry, enemy) => {

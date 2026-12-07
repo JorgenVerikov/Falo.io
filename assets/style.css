@@ -11555,3 +11555,707 @@ body.theme-light .ally-hud-role-tag {
   }
 }
 
+/* ========================================================
+   ACHIEVEMENTS BUTTON, MODAL, BADGES & LIVE NOTIFICATIONS
+   ======================================================== */
+
+/* Main Menu Bottom-Right Trophy Button */
+.menu-achievements-btn {
+  position: fixed;
+  bottom: calc(22px * var(--ui-scale));
+  right: calc(24px * var(--ui-scale));
+  z-index: 105;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--ui-scale));
+  min-height: calc(40px * var(--ui-scale));
+  padding: calc(8px * var(--ui-scale)) calc(15px * var(--ui-scale));
+  border-radius: 4px;
+  background: rgba(24, 26, 32, 0.94);
+  border: 2.5px solid rgba(255, 255, 255, 0.2);
+  border-bottom: 4.5px solid #d97706;
+  color: #f8fafc;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 20px rgba(0, 0, 0, 0.32);
+  transform-origin: right bottom;
+  transform: perspective(660px) translate3d(var(--ach-tx, 0px), var(--ach-ty, 0px), 0px) rotateX(var(--ach-rx, 5deg)) rotateY(var(--ach-ry, -14deg)) skewX(-10deg);
+  transition: filter 0.12s ease, border-color 0.18s ease, background-color 0.16s ease, box-shadow 0.18s ease;
+}
+
+.menu-achievements-btn > * {
+  transform: skewX(8deg);
+}
+
+.menu-achievements-icon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.menu-achievements-count {
+  padding: calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale));
+  border-radius: 3px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-achievements-btn:hover {
+  border-color: #fbbf24;
+  filter: brightness(1.1);
+  box-shadow: -7px 8px 0 rgba(0, 0, 0, 0.5), 0 12px 26px rgba(0, 0, 0, 0.42);
+}
+
+.menu-achievements-btn:active {
+  filter: brightness(0.92);
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.44);
+}
+
+.menu-achievements-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+body.theme-light .menu-achievements-btn {
+  background: rgba(242, 245, 248, 0.96);
+  border-color: #9ba3af;
+  border-bottom-color: #d97706;
+  color: #0f172a;
+}
+
+body.theme-light .menu-achievements-icon {
+  color: #d97706;
+}
+
+body.theme-light .menu-achievements-count {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #92400e;
+}
+
+/* Achievements Modal Shell (Matches Armory / Glossary Theme) */
+#achievements-modal.modal-overlay {
+  background: #14161c;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.falo-achievements-window {
+  background-color: #16181f;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#achievements-modal.modal-overlay.active .falo-achievements-window {
+  transform: none;
+  filter: none;
+  overflow: visible;
+}
+
+.falo-achievements-window .falo-shop-header {
+  position: relative;
+  z-index: 20;
+  background-color: #1c1f27;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.theme-light #achievements-modal.modal-overlay {
+  background: #dde1e7;
+}
+
+body.theme-light .falo-achievements-window {
+  background-color: #e4e7ec;
+}
+
+body.theme-light .falo-achievements-window .falo-shop-header {
+  background-color: #d6dbe2;
+}
+
+.falo-achievements-window .falo-shop-header-left,
+.falo-achievements-window .falo-shop-header-right {
+  will-change: transform;
+}
+
+.falo-achievements-window .falo-shop-tab {
+  position: relative;
+  border-radius: calc(4px * var(--ui-scale));
+  padding: calc(8px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  background: linear-gradient(130deg, #2d333f 0%, #1b1f27 100%);
+  border: calc(2.5px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(5px * var(--ui-scale));
+  border-bottom-color: #090b0e;
+  color: #f3f6fa;
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease, box-shadow 0.16s ease, border-color 0.18s ease;
+}
+
+body.theme-light .falo-achievements-window .falo-shop-tab:not(.active) {
+  background: linear-gradient(165deg, #f8fafc 0%, #e2e7ef 100%);
+  border-color: #161a22;
+  border-bottom-color: #5b6370;
+  color: #151922;
+}
+
+.falo-achievements-window .falo-shop-tab.active,
+body.theme-light .falo-achievements-window .falo-shop-tab.active {
+  background: linear-gradient(125deg, #00c4f4 0%, #009ac4 68%, #0082a8 100%);
+  border-color: #0b1924;
+  border-bottom-color: #005873;
+  color: #ffffff;
+  text-shadow: 1.5px 2px 0 rgba(0, 40, 56, 0.55);
+}
+
+.falo-achievements-window .falo-shop-tab:hover {
+  filter: brightness(1.1);
+  border-color: #00b2e1;
+}
+
+.falo-achievements-window .falo-coins-chip {
+  border-radius: calc(4px * var(--ui-scale));
+  border: calc(2.5px * var(--ui-scale)) solid rgba(255, 255, 255, 0.18);
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #d97706;
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 18px rgba(0, 0, 0, 0.28);
+}
+
+body.theme-light .falo-achievements-window .falo-coins-chip {
+  background: linear-gradient(165deg, #f8fafc 0%, #e2e7ef 100%);
+  border-color: #161a22;
+  border-bottom-color: #d97706;
+  color: #151922;
+}
+
+.falo-achievements-window .achievements-chip-dot {
+  display: inline-block;
+  width: calc(9px * var(--ui-scale));
+  height: calc(9px * var(--ui-scale));
+  border-radius: 50%;
+  background: #fbbf24;
+  border: calc(1.5px * var(--ui-scale)) solid #b45309;
+  transform: skewX(10deg);
+}
+
+.falo-achievements-window .falo-achievements-count-chip .chip-coins-amount {
+  color: #fde68a;
+  font-size: calc(12.5px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+body.theme-light .falo-achievements-window .falo-achievements-count-chip .chip-coins-amount {
+  color: #b45309;
+}
+
+.falo-achievements-window #close-achievements-btn,
+body.theme-light .falo-achievements-window #close-achievements-btn {
+  width: auto;
+  padding: calc(7px * var(--ui-scale)) calc(15px * var(--ui-scale));
+  font-size: calc(13px * var(--ui-scale));
+  letter-spacing: 0.5px;
+  border-radius: calc(4px * var(--ui-scale));
+  background: linear-gradient(135deg, #f8575e 0%, #d9383f 100%);
+  border: calc(2.5px * var(--ui-scale)) solid #240c0f;
+  border-bottom-width: calc(5px * var(--ui-scale));
+  border-bottom-color: #88171c;
+  color: #ffffff;
+  text-shadow: 1.5px 2px 0 rgba(69, 10, 10, 0.55);
+  -webkit-text-stroke: 0;
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease, box-shadow 0.16s ease;
+}
+
+.falo-achievements-window #close-achievements-btn:hover,
+body.theme-light .falo-achievements-window #close-achievements-btn:hover {
+  transform: skewX(-10deg) !important;
+  filter: brightness(1.1);
+}
+
+.falo-achievements-window #close-achievements-btn:active,
+body.theme-light .falo-achievements-window #close-achievements-btn:active {
+  transform: skewX(-10deg) !important;
+  filter: brightness(0.92);
+}
+
+.falo-achievements-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #16181f;
+}
+
+body.theme-light .falo-achievements-body {
+  background-color: #e4e7ec;
+}
+
+.falo-achievements-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: calc(26px * var(--ui-scale)) calc(38px * var(--ui-scale)) calc(36px * var(--ui-scale));
+}
+
+.falo-achievements-plane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(18px * var(--ui-scale));
+  max-width: calc(1100px * var(--ui-scale));
+  margin: 0 auto;
+  transform-origin: center top;
+  will-change: transform;
+}
+
+/* Lifetime Summary Stats Strip */
+.ach-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(12px * var(--ui-scale));
+}
+
+.ach-summary-stat {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--ui-scale));
+  padding: calc(11px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  border-radius: calc(6px * var(--ui-scale));
+  background: linear-gradient(145deg, #212531 0%, #1a1d26 100%);
+  border: calc(2px * var(--ui-scale)) solid #2d3342;
+  border-bottom: calc(4px * var(--ui-scale)) solid #007a9e;
+  box-shadow: -4px 5px 0 rgba(0, 0, 0, 0.34);
+}
+
+.ach-summary-label {
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: #94a3b8;
+}
+
+.ach-summary-value {
+  font-size: calc(20px * var(--ui-scale));
+  font-weight: 900;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+body.theme-light .ach-summary-stat {
+  background: linear-gradient(145deg, #f8fafc 0%, #eef2f6 100%);
+  border-color: #94a3b8;
+  border-bottom-color: #0284c7;
+  box-shadow: -4px 5px 0 rgba(15, 23, 42, 0.14);
+}
+
+body.theme-light .ach-summary-label {
+  color: #475569;
+}
+
+body.theme-light .ach-summary-value {
+  color: #0f172a;
+}
+
+/* Achievements List & Rows */
+.ach-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--ui-scale));
+}
+
+.ach-row-card {
+  display: grid;
+  grid-template-columns: calc(38px * var(--ui-scale)) minmax(0, 1fr) minmax(calc(240px * var(--ui-scale)), auto);
+  align-items: center;
+  gap: calc(16px * var(--ui-scale));
+  padding: calc(12px * var(--ui-scale)) calc(16px * var(--ui-scale));
+  border-radius: calc(8px * var(--ui-scale));
+  background-color: #20242e;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border: calc(2px * var(--ui-scale)) solid #313746;
+  box-shadow: -4px 5px 0 rgba(0, 0, 0, 0.34);
+  cursor: default;
+}
+
+.ach-row-card.is-unlocked {
+  border-color: #10b981;
+}
+
+body.theme-light .ach-row-card {
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+  border-color: #cbd5e1;
+  box-shadow: -4px 5px 0 rgba(15, 23, 42, 0.14);
+}
+
+body.theme-light .ach-row-card.is-unlocked {
+  border-color: #059669;
+}
+
+.ach-row-index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(32px * var(--ui-scale));
+  height: calc(32px * var(--ui-scale));
+  border-radius: calc(6px * var(--ui-scale));
+  background: rgba(15, 23, 42, 0.55);
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+body.theme-light .ach-row-index {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+  color: #1e293b;
+}
+
+.ach-row-details {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5px * var(--ui-scale));
+  min-width: 0;
+}
+
+.ach-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale));
+  flex-wrap: wrap;
+}
+
+.ach-row-title {
+  margin: 0;
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 900;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+body.theme-light .ach-row-title {
+  color: #0f172a;
+}
+
+.ach-row-status {
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+
+.ach-row-status.is-unlocked {
+  color: #34d399;
+}
+
+.ach-row-status.is-locked {
+  color: #94a3b8;
+}
+
+body.theme-light .ach-row-status.is-unlocked {
+  color: #059669;
+}
+
+body.theme-light .ach-row-status.is-locked {
+  color: #64748b;
+}
+
+.ach-row-desc {
+  margin: 0;
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+body.theme-light .ach-row-desc {
+  color: #334155;
+}
+
+.ach-row-progress-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale));
+  margin-top: calc(2px * var(--ui-scale));
+}
+
+.ach-progress-track {
+  flex: 1;
+  max-width: calc(300px * var(--ui-scale));
+  height: calc(7px * var(--ui-scale));
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+body.theme-light .ach-progress-track {
+  background: rgba(148, 163, 184, 0.32);
+  border-color: rgba(100, 116, 139, 0.32);
+}
+
+.ach-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.22s ease;
+}
+
+.ach-progress-numbers {
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+body.theme-light .ach-progress-numbers {
+  color: #475569;
+}
+
+/* Diep.io-style Colored Rounded-Left Achievement Badge */
+.ach-row-badge-col {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.ach-badge-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-width: calc(220px * var(--ui-scale));
+  max-width: calc(320px * var(--ui-scale));
+  padding: calc(7px * var(--ui-scale)) calc(18px * var(--ui-scale)) calc(7px * var(--ui-scale)) calc(22px * var(--ui-scale));
+  border-radius: 999px 0 0 999px;
+  background: var(--ach-badge-bg, #40f5ff);
+  border: calc(3px * var(--ui-scale)) solid #333842;
+  box-shadow:
+    inset 0 calc(2px * var(--ui-scale)) 0 rgba(255, 255, 255, 0.38),
+    inset 0 calc(-3px * var(--ui-scale)) 0 rgba(0, 0, 0, 0.16),
+    0 3px 8px rgba(0, 0, 0, 0.32);
+  user-select: none;
+}
+
+.ach-badge-pill.is-locked {
+  opacity: 0.44;
+  filter: grayscale(0.75);
+}
+
+.ach-badge-title {
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 900;
+  line-height: 1.15;
+  color: #ffffff;
+  text-shadow:
+    -1.4px -1.4px 0 #111827,
+     1.4px -1.4px 0 #111827,
+    -1.4px  1.4px 0 #111827,
+     1.4px  1.4px 0 #111827,
+     0     -1.4px 0 #111827,
+     0      1.4px 0 #111827,
+    -1.4px  0     0 #111827,
+     1.4px  0     0 #111827;
+}
+
+.ach-badge-desc {
+  margin-top: calc(1px * var(--ui-scale));
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  text-shadow:
+    -1.1px -1.1px 0 #111827,
+     1.1px -1.1px 0 #111827,
+    -1.1px  1.1px 0 #111827,
+     1.1px  1.1px 0 #111827,
+     0     -1.1px 0 #111827,
+     0      1.1px 0 #111827,
+    -1.1px  0     0 #111827,
+     1.1px  0     0 #111827;
+}
+
+.ach-empty-state {
+  padding: calc(36px * var(--ui-scale)) calc(20px * var(--ui-scale));
+  text-align: center;
+  border-radius: calc(8px * var(--ui-scale));
+  border: 2px dashed rgba(148, 163, 184, 0.32);
+  color: #94a3b8;
+  font-size: calc(13.5px * var(--ui-scale));
+  font-weight: 800;
+}
+
+body.theme-light .ach-empty-state {
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+/* Live In-Game Achievement Unlock Toast Stack */
+.achievement-toast-stack {
+  position: fixed;
+  bottom: calc(22px * var(--ui-scale));
+  right: calc(22px * var(--ui-scale));
+  z-index: 260;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: calc(8px * var(--ui-scale));
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+}
+
+.achievement-toast-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(4px * var(--ui-scale));
+  opacity: 0;
+  transform: translate3d(28px, 0, 0);
+  transition: opacity 0.24s ease-out, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.achievement-toast-card.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.achievement-toast-card.is-leaving {
+  opacity: 0;
+  transform: translate3d(20px, -6px, 0);
+}
+
+.achievement-toast-kicker {
+  padding: calc(2px * var(--ui-scale)) calc(9px * var(--ui-scale));
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid #fbbf24;
+  color: #fde68a;
+  font-size: calc(9.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.36);
+}
+
+.ach-badge-pill.is-toast-badge {
+  min-width: calc(210px * var(--ui-scale));
+  box-shadow:
+    inset 0 calc(2px * var(--ui-scale)) 0 rgba(255, 255, 255, 0.38),
+    inset 0 calc(-3px * var(--ui-scale)) 0 rgba(0, 0, 0, 0.16),
+    -4px 6px 0 rgba(0, 0, 0, 0.38);
+}
+
+/* Responsive Breakpoints for Achievements */
+@media (max-width: 820px) {
+  .falo-achievements-window .falo-shop-header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .falo-achievements-window .falo-shop-header-left {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .falo-achievements-window .falo-shop-header-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .falo-achievements-scroll-area {
+    padding: 14px;
+  }
+
+  .ach-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .ach-row-card {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+
+  .ach-row-badge-col {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .ach-badge-pill {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+  }
+
+  .achievement-toast-stack {
+    top: calc(64px * var(--ui-scale));
+    bottom: auto;
+    right: 50%;
+    transform: translateX(50%);
+    align-items: center;
+  }
+
+  .achievement-toast-card {
+    align-items: center;
+  }
+}
+
+@media (max-width: 760px) {
+  .menu-achievements-btn {
+    top: 12px;
+    right: 14px;
+    bottom: auto;
+    min-height: 44px;
+    padding: 7px 11px;
+    font-size: 10px;
+    transform: skewX(-10deg);
+  }
+
+  .menu-achievements-btn:hover,
+  .menu-achievements-btn:active {
+    transform: skewX(-10deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-achievements-btn {
+    transform: perspective(660px) rotateX(5deg) rotateY(-14deg) skewX(-10deg) !important;
+  }
+
+  @media (max-width: 760px) {
+    .menu-achievements-btn {
+      transform: skewX(-10deg) !important;
+    }
+  }
+
+  .falo-achievements-window .falo-shop-header-left,
+  .falo-achievements-window .falo-shop-header-right,
+  .falo-achievements-window .falo-shop-unified-plane,
+  .achievement-toast-card {
+    transform: none !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+

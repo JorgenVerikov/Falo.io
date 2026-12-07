@@ -52,6 +52,11 @@ app.get(['/auth/callback', '/auth/callback/'], (req, res) => {
 </html>`);
 });
 
+// Serve uploaded AI Studio assets from public/assets/aistudio
+app.use('/assets/aistudio', express.static(path.join(__dirname, 'public', 'assets', 'aistudio'), {
+  maxAge: '0'
+}));
+
 // Serve static assets from project root
 app.use(express.static(__dirname, {
   index: 'index.html',

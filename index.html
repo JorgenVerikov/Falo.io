@@ -33,6 +33,7 @@
     <div id="boss-alert-primary" class="boss-alert-primary"></div>
     <div id="boss-alert-secondary" class="boss-alert-secondary hidden"></div>
   </div>
+  <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>
 
   <div id="ui-container" class="hidden">
     <div id="top-left-hud" class="hud-panel">
@@ -336,6 +337,20 @@
       </button>
       <button id="auth-logout-btn" class="auth-action-link hidden" type="button">LOG OUT</button>
     </div>
+
+    <!-- Bottom-Right Achievements Button -->
+    <button id="main-menu-achievements-btn" class="menu-achievements-btn" type="button" aria-label="Achievements">
+      <svg class="menu-achievements-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+        <path d="M4 22h16" />
+        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+      </svg>
+      <span class="menu-achievements-label">ACHIEVEMENTS</span>
+      <span id="main-menu-achievements-count" class="menu-achievements-count">0/10</span>
+    </button>
   </div>
 
   <!-- Authentication & Cloud Sync Modal -->
@@ -539,6 +554,13 @@
                     <option value="true">true</option>
                     <option value="false">false</option>
                   </select>
+                  <select id="music-volume-select" class="hidden">
+                    <option value="0">0</option>
+                    <option value="0.25">0.25</option>
+                    <option value="0.5">0.5</option>
+                    <option value="0.75">0.75</option>
+                    <option value="1">1</option>
+                  </select>
                 </div>
               </div>
 
@@ -594,6 +616,35 @@
                   <div class="scale-chips-row">
                     <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
                     <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Audio & Boss Music Section -->
+              <div class="falo-shop-section" style="--section-idx: 4;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      AUDIO &amp; BOSS MUSIC
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">BOSS MUSIC VOLUME</div>
+                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for boss themes (Dreadnought and Ares) when they enter the arena.</div>
+                    </div>
+                    <div id="current-music-badge" class="settings-scale-chip">75%</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
                   </div>
                 </div>
               </div>
@@ -1323,6 +1374,39 @@
             <div id="glossary-preview-status" class="falo-card-action-btn shop-preview-action-btn unlocked" role="status">IDENTIFIED</div>
           </div>
         </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievements Modal -->
+  <div id="achievements-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-achievements-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">ACHIEVEMENTS</div>
+          <div id="achievements-filter-tabs" class="falo-shop-tabs" role="group" aria-label="Filter achievements">
+            <button class="falo-shop-tab active" type="button" data-ach-filter="all" aria-pressed="true">ALL</button>
+            <button class="falo-shop-tab" type="button" data-ach-filter="unlocked" aria-pressed="false">UNLOCKED</button>
+            <button class="falo-shop-tab" type="button" data-ach-filter="locked" aria-pressed="false">LOCKED</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip falo-achievements-count-chip">
+            <span class="achievements-chip-dot" aria-hidden="true"></span>
+            <span id="achievements-count-display" class="chip-coins-amount">0 / 10</span>
+            <span class="chip-coin-label">UNLOCKED</span>
+          </div>
+          <button id="close-achievements-btn" class="falo-shop-close-btn" type="button" title="Close Achievements" aria-label="Close Achievements">✕</button>
+        </div>
+      </div>
+
+      <div class="falo-achievements-body">
+        <div id="achievements-scroll-area" class="falo-shop-scroll-area falo-achievements-scroll-area">
+          <div id="achievements-unified-plane" class="falo-shop-unified-plane falo-achievements-plane">
+            <div id="achievements-summary-strip" class="ach-summary-strip"></div>
+            <div id="achievements-list" class="ach-list"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

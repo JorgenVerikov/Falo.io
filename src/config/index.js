@@ -16,6 +16,13 @@ import { SHAPES_CONFIG } from './shapes.config.js';
 import { ARENA_CONFIG, CAMERA_CONFIG, WAVE_CONFIG, VFX_CONFIG } from './environment.config.js';
 import { BASIC_BARREL_BASE, createBarrelTurret, WEAPONS_CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './weapons.config.js';
 import { CREW_CONFIG, META_CONFIG, COLOR_THEMES, computeStrokeColor, ALLY_CONFIG, ALLY_BUILDS } from './game.config.js';
+import {
+  ACHIEVEMENTS_CONFIG,
+  ACHIEVEMENT_BY_ID,
+  getAchievementStatValue,
+  getAchievementProgress,
+  getAchievementCounts
+} from './achievements.config.js';
 
 export {
   PLAYER_CONFIG,
@@ -47,6 +54,11 @@ export {
   computeStrokeColor,
   ALLY_CONFIG,
   ALLY_BUILDS,
+  ACHIEVEMENTS_CONFIG,
+  ACHIEVEMENT_BY_ID,
+  getAchievementStatValue,
+  getAchievementProgress,
+  getAchievementCounts,
   getXPRequiredForLevel,
   FALO_LEVEL_SCORES,
   getTotalXPForLevel
@@ -64,6 +76,7 @@ export const CONFIG = {
     MILESTONES: GLOSSARY_MILESTONES,
     MASTERY_REWARDS: ENEMY_MASTERY_REWARDS
   },
+  ACHIEVEMENTS: ACHIEVEMENTS_CONFIG,
   WAVE: WAVE_CONFIG,
   CREW: CREW_CONFIG,
   META: META_CONFIG,

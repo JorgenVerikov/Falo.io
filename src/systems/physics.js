@@ -282,8 +282,22 @@ export class PhysicsSystem {
       waveMgr.onEnemyGlossaryMilestone?.({ stage: 'mastered', enemyKey, enemyName, kills, reward });
     }
 
+    if (killerInfo?.isPlayer) {
+      const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey);
+      if (unlocked?.length) waveMgr.onAchievementsUnlocked?.(unlocked);
+    }
+
     if (enemy.isBoss) {
       waveMgr.onBossDefeated?.(enemy, killerInfo);
+    }
+  }
+
+  static recordShapeKill(waveMgr, shape, killerEntry = null) {
+    if (!shape || shape.achievementKillRecorded) return;
+    shape.achievementKillRecorded = true;
+    const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square');
+    if (unlocked?.length) {
+      waveMgr.onAchievementsUnlocked?.(unlocked);
     }
   }
 
@@ -743,6 +757,7 @@ export class PhysicsSystem {
             shape.kill();
             hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
             waveMgr.spawnShatterParticles(shape.x, shape.y, hUnit.fillColor || shape.color, 5);
+            this.recordShapeKill(waveMgr, shape, hp.entry);
             if (waveMgr.onHumanKilledShape) {
               waveMgr.onHumanKilledShape(hp.entry, shape, true);
             }
@@ -751,7 +766,8 @@ export class PhysicsSystem {
 
           const shapeWeight = shape.config.weight || 1.0;
           const baseRepulsion = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
-          const playerPushFactor = pCol.shapePlayerPushFactor / (1.0 + (hp.bodyDmgStat * 0.1));
+          const hKbResist = Math.max(0, Math.min(0.9, hp.chassisConfig?.knockbackResistance || 0));
+          const playerPushFactor = (pCol.shapePlayerPushFactor / (1.0 + (hp.bodyDmgStat * 0.1))) * (1.0 - hKbResist * 0.5);
           const shapePushFactor = (1.0 - pCol.shapePlayerPushFactor) / shapeWeight;
 
           hUnit.vx -= nx * baseRepulsion * playerPushFactor * dt;
@@ -770,6 +786,7 @@ export class PhysicsSystem {
           }
 
           if (shape.dead) {
+            this.recordShapeKill(waveMgr, shape, hp.entry);
             if (waveMgr.onHumanKilledShape) {
               waveMgr.onHumanKilledShape(hp.entry, shape, false);
             } else {
@@ -790,7 +807,11 @@ export class PhysicsSystem {
 
         const enemyWeight = enemy.config.weight || 1.5;
         const enemyRepulsion = pCol.enemyRepulsionBase + overlap * pCol.enemyRepulsionOverlapFactor;
-        const enemyPlayerPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
+        const hKbResist = Math.max(0, Math.min(0.9, hp.chassisConfig?.knockbackResistance || 0));
+        const isDashingSmasher = (hUnit.dashTimer || 0) > 0 && isSmasherDashUnit(hChassisKey, hp.chassisConfig);
+        const dashKbMult = isDashingSmasher ? 0.35 : 1.0;
+        const rawPlayerPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
+        const enemyPlayerPush = rawPlayerPush * (1.0 - hKbResist) * dashKbMult;
         const enemyPushFactor = (1.0 - pCol.enemyPlayerPushFactor) / enemyWeight;
 
         hUnit.vx -= nx * enemyRepulsion * enemyPlayerPush * dt;
@@ -804,7 +825,8 @@ export class PhysicsSystem {
           enemy.kill();
         } else {
           const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
-          enemy.takeDamage(hp.ramDamage * pCol.enemyRamDamageMultiplier * masteryDmgMult * dt);
+          const dashRamMult = isDashingSmasher ? (enemy.isBoss ? 2.0 : 1.75) : 1.0;
+          enemy.takeDamage(hp.ramDamage * dashRamMult * pCol.enemyRamDamageMultiplier * masteryDmgMult * dt);
         }
         EnemyCommunicationSystem.onPlayerDamaged(enemies, enemy, true);
         AllyCommunicationSystem.onPlayerDamaged(hUnit, allies, true);
@@ -1016,6 +1038,7 @@ export class PhysicsSystem {
             shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
 
             if (shape.dead) {
+              this.recordShapeKill(waveMgr, shape, hp.entry);
               const infected = isNecroInfectHit &&
                 hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
               if (infected) {
@@ -1338,7 +1361,8 @@ export class PhysicsSystem {
 
             const shapeWeight = shape.config.weight || 1.0;
             const baseRep = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
-            const aPush = pCol.shapePlayerPushFactor / (1.0 + allyBodyDmgStat * 0.1);
+            const aKbResist = Math.max(0, Math.min(0.9, allyCfg?.knockbackResistance || 0));
+            const aPush = (pCol.shapePlayerPushFactor / (1.0 + allyBodyDmgStat * 0.1)) * (1.0 - aKbResist * 0.5);
             const sPush = (1.0 - pCol.shapePlayerPushFactor) / shapeWeight;
 
             ally.vx -= nx * baseRep * aPush * dt;
@@ -1371,7 +1395,11 @@ export class PhysicsSystem {
 
           const enemyWeight = enemy.config.weight || 1.5;
           const enemyRep = pCol.enemyRepulsionBase + overlap * pCol.enemyRepulsionOverlapFactor;
-          const allyPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
+          const allyKbResist = Math.max(0, Math.min(0.9, allyCfg?.knockbackResistance || 0));
+          const isDashingSmasher = (ally.dashTimer || 0) > 0 && isSmasherDashUnit(ally.activeChassis, allyCfg);
+          const dashKbMult = isDashingSmasher ? 0.35 : 1.0;
+          const rawAllyPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
+          const allyPush = rawAllyPush * (1.0 - allyKbResist) * dashKbMult;
           const enemyPush = (1.0 - pCol.enemyPlayerPushFactor) / enemyWeight;
 
           ally.vx -= nx * enemyRep * allyPush * dt;
@@ -1384,7 +1412,8 @@ export class PhysicsSystem {
             enemy.kill();
           } else {
             const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
-            enemy.takeDamage(allyRamTank * pCol.enemyRamDamageMultiplier * masteryDmgMult * dt);
+            const dashRamMult = isDashingSmasher ? (enemy.isBoss ? 2.0 : 1.75) : 1.0;
+            enemy.takeDamage(allyRamTank * dashRamMult * pCol.enemyRamDamageMultiplier * masteryDmgMult * dt);
           }
           if (enemy.dead) {
             this.recordEnemyKill(waveMgr, enemy, {

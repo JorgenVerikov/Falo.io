@@ -11,6 +11,7 @@ export class MainMenuController {
     this.tankCanvas = document.getElementById('menu-hero-tank-canvas');
     this.authContainer = document.getElementById('auth-status-container');
     this.fullscreenBtn = document.getElementById('main-menu-fullscreen-btn');
+    this.achievementsBtn = document.getElementById('main-menu-achievements-btn');
     this.ctx = this.tankCanvas ? this.tankCanvas.getContext('2d') : null;
 
     this.targetNx = 0;
@@ -366,6 +367,13 @@ export class MainMenuController {
         this.fullscreenBtn.style.setProperty('--fs-ty', `${(-effNy * 4).toFixed(2)}px`);
         this.fullscreenBtn.style.setProperty('--fs-rx', `${(-5 - effNy * 1.5).toFixed(2)}deg`);
         this.fullscreenBtn.style.setProperty('--fs-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.achievementsBtn) {
+        this.achievementsBtn.style.setProperty('--ach-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.achievementsBtn.style.setProperty('--ach-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.achievementsBtn.style.setProperty('--ach-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.achievementsBtn.style.setProperty('--ach-ry', `${(-14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
       if (this.tankWrap) {

@@ -17,7 +17,9 @@ export const TIER3_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.5,
+    damageResistance: 0.35,
+    maxHpMultiplier: 1.35,
+    knockbackResistance: 0.45,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true

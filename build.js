@@ -38,6 +38,11 @@ function copyStatic(targetDirName) {
   fs.cpSync('assets', path.join(targetDir, 'assets'), { recursive: true });
   fs.cpSync('src', path.join(targetDir, 'src'), { recursive: true });
 
+  const aiStudioAssets = path.join('public', 'assets', 'aistudio');
+  if (targetDirName !== 'public' && fs.existsSync(aiStudioAssets)) {
+    fs.cpSync(aiStudioAssets, path.join(targetDir, 'assets', 'aistudio'), { recursive: true });
+  }
+
   const authDir = path.join(targetDir, 'auth');
   fs.mkdirSync(authDir, { recursive: true });
   fs.writeFileSync(path.join(authDir, 'callback.html'), OAUTH_CALLBACK_HTML, 'utf8');

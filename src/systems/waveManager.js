@@ -16,6 +16,7 @@ export class WaveManager {
     this.onEnemyGlossaryUnlock = null;
     this.onEnemyGlossaryMilestone = null;
     this.onEnemyGlossaryProgress = null;
+    this.onAchievementsUnlocked = null;
     this.onBossSpawned = null;
     this.onBossDefeated = null;
     this.onAllyRespawned = null;
@@ -714,14 +715,121 @@ export class WaveManager {
     return squadSize;
   }
 
+  computeBossSpawnPosition(anchor, cfg, extraCtx = this._lastExtraCtx) {
+    const baseStatRadius = CONFIG.PLAYER?.baseRadius || 25;
+    const bossBodyRadius = baseStatRadius * (cfg?.radiusMultiplier ?? 6);
+    let bossOuterRadius = bossBodyRadius;
+    if (cfg?.orbitShield) {
+      bossOuterRadius = Math.max(
+        bossOuterRadius,
+        bossBodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50))
+      );
+    }
+    if (cfg?.outerArmor) {
+      bossOuterRadius = Math.max(
+        bossOuterRadius,
+        bossBodyRadius * (cfg.outerArmor.radiusMultiplier ?? 1.55)
+      );
+    }
+    bossOuterRadius += 60;
+
+    const viewport = extraCtx?.viewport || null;
+    let halfW = 1350;
+    let halfH = 850;
+    if (viewport && viewport.width > 0 && viewport.height > 0) {
+      const effZoom = Math.max(0.35, Math.min(viewport.zoom || 0.85, viewport.targetZoom || viewport.zoom || 0.85));
+      halfW = Math.max(900, (viewport.width * 0.5) / effZoom + 180);
+      halfH = Math.max(560, (viewport.height * 0.5) / effZoom + 180);
+    } else if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+      const effZoom = 0.65;
+      halfW = Math.max(900, (window.innerWidth * 0.5) / effZoom + 180);
+      halfH = Math.max(560, (window.innerHeight * 0.5) / effZoom + 180);
+    }
+    const halfDiag = Math.hypot(halfW, halfH);
+
+    const avoidRefs = [];
+    const seen = new Set();
+    const addRef = (ref) => {
+      if (!ref || !Number.isFinite(ref.x) || !Number.isFinite(ref.y)) return;
+      const key = `${Math.round(ref.x)}:${Math.round(ref.y)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      avoidRefs.push(ref);
+    };
+
+    const humanEntries = Array.isArray(extraCtx?.humanEntries) ? extraCtx.humanEntries : null;
+    if (humanEntries) {
+      for (let i = 0; i < humanEntries.length; i++) {
+        const entry = humanEntries[i];
+        const u = entry?.unit;
+        if (u && !entry.isSpectating && !u.dead && !u.destroyed && !u.isDying) {
+          addRef(u);
+        }
+      }
+    }
+    if (viewport && Number.isFinite(viewport.cameraX) && Number.isFinite(viewport.cameraY)) {
+      addRef({ x: viewport.cameraX, y: viewport.cameraY });
+    }
+    addRef(anchor || this._lastPlayer || { x: 0, y: 0 });
+
+    const baseAnchor = anchor || avoidRefs[0] || { x: 0, y: 0 };
+    const extraOffscreenBuffer = 600;
+    const randomBand = 480;
+
+    let bestX = baseAnchor.x;
+    let bestY = baseAnchor.y;
+    let bestScore = -Infinity;
+
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const cosA = Math.abs(Math.cos(angle));
+      const sinA = Math.abs(Math.sin(angle));
+      const edgeX = cosA > 0.01 ? (halfW / cosA) : halfDiag;
+      const edgeY = sinA > 0.01 ? (halfH / sinA) : halfDiag;
+      const rectEdgeDist = Math.min(halfDiag, edgeX, edgeY);
+
+      const minReqDist = Math.max(1900, rectEdgeDist + bossOuterRadius + extraOffscreenBuffer);
+      const expansion = attempt >= 10 ? 450 : 0;
+      const dist = minReqDist + expansion + Math.random() * randomBand;
+
+      const cx = baseAnchor.x + Math.cos(angle) * dist;
+      const cy = baseAnchor.y + Math.sin(angle) * dist;
+
+      let minClearance = Infinity;
+      for (let rIdx = 0; rIdx < avoidRefs.length; rIdx++) {
+        const ref = avoidRefs[rIdx];
+        const d = Math.hypot(cx - ref.x, cy - ref.y);
+        if (d < minClearance) minClearance = d;
+      }
+
+      if (minClearance >= minReqDist) {
+        return { x: cx, y: cy };
+      }
+      if (minClearance > bestScore) {
+        bestScore = minClearance;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+
+    return { x: bestX, y: bestY };
+  }
+
   spawnSingleEnemy(player, archetype, xOverride = null, yOverride = null, opts = {}) {
     let x = xOverride;
     let y = yOverride;
+    const cfg = CONFIG.ENEMIES[archetype];
     if (x === null || y === null) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 650 + Math.random() * 400;
-      x = (player ? player.x : 0) + Math.cos(angle) * dist;
-      y = (player ? player.y : 0) + Math.sin(angle) * dist;
+      if (cfg && cfg.isBoss) {
+        const pos = this.computeBossSpawnPosition(player, cfg, this._lastExtraCtx);
+        x = pos.x;
+        y = pos.y;
+      } else {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 650 + Math.random() * 400;
+        x = (player ? player.x : 0) + Math.cos(angle) * dist;
+        y = (player ? player.y : 0) + Math.sin(angle) * dist;
+      }
     }
 
     const enemy = new EnemyUnit(x, y, archetype, this.waveNumber, opts);

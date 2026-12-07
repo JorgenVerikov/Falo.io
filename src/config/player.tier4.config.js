@@ -110,7 +110,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.5,
+    damageResistance: 0.32,
+    maxHpMultiplier: 1.45,
+    knockbackResistance: 0.50,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true
@@ -160,7 +162,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.5,
+    damageResistance: 0.32,
+    maxHpMultiplier: 1.45,
+    knockbackResistance: 0.50,
     alwaysAutoSpin: true,
     autoSpinSpeed: 0.45,
     hasDashAbility: true,
@@ -234,7 +238,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 4.5,
     speedMultiplier: 1.28,
-    damageResistance: 0.5,
+    damageResistance: 0.30,
+    maxHpMultiplier: 1.50,
+    knockbackResistance: 0.55,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true
@@ -267,7 +273,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.5,
+    damageResistance: 0.30,
+    maxHpMultiplier: 1.50,
+    knockbackResistance: 0.55,
     statRules: {
       maxStatLevel: 12,
       blockBulletStats: true
