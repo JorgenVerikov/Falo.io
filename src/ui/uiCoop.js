@@ -468,6 +468,9 @@ export class CoopLobbyUI {
     this.customStagingVisSelect?._setOpen?.(false);
     this.isOpen = false;
     this.stopLoop();
+    if (!this.ui?.isGameActive?.()) {
+      this.ui?.mainMenu?.onShow();
+    }
     this.ui.closeModal(this.modal);
   }
 

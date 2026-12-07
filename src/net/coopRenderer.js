@@ -449,7 +449,12 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
         const my = e.y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
         const aimAngle = (e.ts && e.ts[idx] != null) ? e.ts[idx] : mountAngle;
         const mountR = (turret.mountRadius || 4) * sizeScale;
-        const barrelLen = Math.max(4, (turret.length - recoil) * sizeScale);
+        const barrelXOff = (turret.barrelXOffset || 0) * sizeScale;
+        const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
+        const barrelLen = hasBarrelXOff
+          ? Math.max(4, turret.length * sizeScale)
+          : Math.max(4, (turret.length - recoil) * sizeScale);
+        const drawBarrelXOff = hasBarrelXOff ? Math.max(0, barrelXOff - recoil * sizeScale) : 0;
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
 
         const aFill = turret.fillColor
@@ -459,8 +464,10 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
           ? (detailFlashTint > 0.005 ? tintHexColor(turret.strokeColor, detailFlashTint * 0.85) : turret.strokeColor)
           : barrelStroke;
 
-        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, barrelYOff, frontWidth, aFill, aStroke, 3.5);
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
+        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, drawBarrelXOff, barrelYOff, frontWidth, aFill, aStroke, 3.5);
+        if (!turret.hideMount) {
+          canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
+        }
       } else {
         const hasXOffset = (turret.xOffset || 0) > 0;
         const barrelLen = hasXOffset

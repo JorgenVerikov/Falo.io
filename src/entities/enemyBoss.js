@@ -16,6 +16,7 @@ export class BossDrone {
     this.owner = owner;
     this.ownerId = owner ? owner.unitId : 0;
     this.isBossMinion = true;
+    this.isBossDrone = true;
     this.archetypeKey = spawnerCfg.droneKey || (owner?.archetypeKey ? `${owner.archetypeKey}_drone` : 'boss_drone');
     this.x = x;
     this.y = y;
@@ -542,6 +543,63 @@ function updateAresBehavior(unit, dt, ctx, out, ai) {
   out.targetWaypointY = ctx.player.y;
 }
 
+function updateDreadnoughtBehavior(unit, dt, ctx, out, ai) {
+  let targetAngle = ctx.directAngle;
+  if (ai.leadBulletSpeed && !ctx.playerCloaked) {
+    const intercept = solveBallisticIntercept(
+      unit.x,
+      unit.y,
+      ctx.player.x,
+      ctx.player.y,
+      ctx.pVx || 0,
+      ctx.pVy || 0,
+      ai.leadBulletSpeed
+    );
+    targetAngle = Math.atan2(intercept.y - unit.y, intercept.x - unit.x);
+  }
+  const angleDiff = Math.atan2(Math.sin(targetAngle - unit.angle), Math.cos(targetAngle - unit.angle));
+  const turnRate = ai.turnRate ?? 2.15;
+  unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
+
+  unit.orbitTimer = (unit.orbitTimer ?? 2.4) - dt;
+  if (unit.orbitTimer <= 0) {
+    unit.orbitDir = (unit.orbitDir || 1) * -1;
+    unit.orbitTimer = 2.4 + Math.random() * 1.6;
+  }
+
+  const pref = ai.preferredRange ?? 185;
+  const buffer = ai.strafeBuffer ?? 35;
+  const minRange = ai.minRange ?? Math.max(145, (unit.radius || 160) + 15);
+  const dirX = Math.cos(ctx.directAngle);
+  const dirY = Math.sin(ctx.directAngle);
+  const orbitSign = unit.orbitDir || 1;
+  const tangX = -dirY * orbitSign;
+  const tangY = dirX * orbitSign;
+
+  let moveX;
+  let moveY;
+  if (ctx.dist > pref + 75) {
+    moveX = dirX;
+    moveY = dirY;
+  } else if (ctx.dist > pref + buffer) {
+    moveX = dirX * 0.94 + tangX * 0.34;
+    moveY = dirY * 0.94 + tangY * 0.34;
+  } else if (ctx.dist < minRange) {
+    // Relentless frontline pressure: maintain forward push even at point-blank range
+    moveX = dirX * 0.62 + tangX * 0.78;
+    moveY = dirY * 0.62 + tangY * 0.78;
+  } else {
+    moveX = dirX * 0.86 + tangX * 0.51;
+    moveY = dirY * 0.86 + tangY * 0.51;
+  }
+
+  const mag = Math.hypot(moveX, moveY) || 1;
+  out.dirX = moveX / mag;
+  out.dirY = moveY / mag;
+  out.targetWaypointX = ctx.player.x;
+  out.targetWaypointY = ctx.player.y;
+}
+
 /**
  * Updates Boss movement & steering. Bosses are always aggressive and never retreat.
  */
@@ -558,6 +616,11 @@ export function updateBossBehavior(unit, dt, ctx, out) {
 
   if (ai.role === 'boss_ares') {
     updateAresBehavior(unit, dt, ctx, out, ai);
+    return;
+  }
+
+  if (ai.role === 'boss_dreadnought') {
+    updateDreadnoughtBehavior(unit, dt, ctx, out, ai);
     return;
   }
 
@@ -713,10 +776,17 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
-    if (!t || t.type === WEAPON_TYPE.DRONE_SPAWNER || t.shootsBullet === false) continue;
-
+    if (!t || t.type === WEAPON_TYPE.DRONE_SPAWNER) continue;
     const state = unit.turretStates[tIdx];
     const mountAngle = unit.angle + (t.angleOffset || 0);
+    if (t.shootsBullet === false) {
+      if (t.isAutoTurret && t.autoSpinSpeed) {
+        state.spinOffset = (state.spinOffset || 0) + t.autoSpinSpeed * dt;
+        state.worldAngle = mountAngle + state.spinOffset;
+      }
+      continue;
+    }
+
     const xOff = (t.xOffset || 0) * sizeScale;
     const yOff = (t.yOffset || 0) * sizeScale;
     const cosM = Math.cos(mountAngle);
@@ -857,6 +927,15 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
             unit.barrelRecoilOffsets[oIdx] = recoilVal;
           }
         }
+      } else if ((t.barrelXOffset || 0) > 0 && t.isAutoTurret) {
+        for (let oIdx = 0; oIdx < turrets.length; oIdx++) {
+          if (oIdx === tIdx) continue;
+          const other = turrets[oIdx];
+          if (other && other.isAutoTurret && other.shootsBullet === false && other.playsRecoil !== false
+            && Math.abs((other.angleOffset || 0) - (t.angleOffset || 0)) < 0.001) {
+            unit.barrelRecoilOffsets[oIdx] = recoilVal;
+          }
+        }
       }
     }
 
@@ -877,7 +956,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       : ((wCfg.bulletRadius ?? 0.9) * (baseWidth / 20));
     const bRad = tBaseRad * turretSizeMult * globalSizeMult * sizeScale;
 
-    const tipLen = ((t.length || 16) * sizeScale) + 2;
+    const tipLen = ((t.barrelXOffset || 0) + (t.length || 16)) * sizeScale + 2;
     const bulletOpts = extractBulletOptions(wCfg, t);
 
     for (let b = 0; b < tShots; b++) {
@@ -939,8 +1018,8 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
     const sPen = (shieldTurret.bulletPenetration ?? 45) * bPenMult;
     const sLifetime = shieldTurret.bulletLifetime ?? 3.0;
     const sSpread = shieldTurret.bulletSpread ?? 0.04;
-    const sColor = shieldTurret.bulletColor || unit.color || '#843d3d';
-    const sStroke = shieldTurret.bulletStroke || unit.stroke || '#652e2e';
+    const sColor = shieldTurret.bulletColor || '#f14e54';
+    const sStroke = shieldTurret.bulletStroke || '#b82a30';
     const sWidth = shieldTurret.width !== undefined ? shieldTurret.width : 5.5;
     const sBaseRad = shieldTurret.bulletRadius !== undefined
       ? shieldTurret.bulletRadius

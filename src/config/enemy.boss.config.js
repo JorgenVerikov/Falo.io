@@ -287,8 +287,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 8.5,
         bulletSpread: 0.04,
         bulletLifetime: 2.2,
-        bulletColor: '#c0c0c0',
-        bulletStroke: '#8a8a8a',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 20
       },
       ...[
@@ -316,8 +316,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 8.5,
         bulletSpread: 0.05,
         bulletLifetime: 1.25,
-        bulletColor: '#c0c0c0',
-        bulletStroke: '#8a8a8a',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 75
       }))
     ],
@@ -512,8 +512,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 4.0,
         bulletSpread: 0.03,
         bulletLifetime: 3.6,
-        bulletColor: '#e0313d',
-        bulletStroke: '#961922',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 0
       }))
     ],
@@ -604,8 +604,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 7.5,
         bulletSpread: 0.05,
         bulletLifetime: 2.6,
-        bulletColor: '#db3047',
-        bulletStroke: '#911627',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 150
       })),
 
@@ -629,8 +629,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 16.5,
         bulletSpread: 0.03,
         bulletLifetime: 3.4,
-        bulletColor: '#db3047',
-        bulletStroke: '#911627',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 400
       },
 
@@ -661,8 +661,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 4.5,
         bulletSpread: 0.04,
         bulletLifetime: 3.2,
-        bulletColor: '#db3047',
-        bulletStroke: '#911627',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 0
       }))
     ],
@@ -850,15 +850,15 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#7a1c28',
-    stroke: '#4c0e16',
+    color: '#5a131c',
+    stroke: '#36090f',
     bodyEmblem: {
       type: 'polygon',
       sides: 3,
       sizeRatio: 0.48,
       angleOffset: 0,
       color: '#f0f2f5',
-      stroke: '#4c0e16'
+      stroke: '#36090f'
     },
     stealth: {
       idleAlpha: 0,
@@ -894,8 +894,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 8.2,
         bulletSpread: 0.01,
         bulletLifetime: 2.5,
-        bulletColor: '#b82a3c',
-        bulletStroke: '#6e1420',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 200,
         revealAlpha: 1.0,
         triggerReposition: true
@@ -938,8 +938,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 15.5,
         bulletSpread: 0.05,
         bulletLifetime: 0.35,
-        bulletColor: '#b82a3c',
-        bulletStroke: '#6e1420',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 1150,
         revealBump: 0.025
       }
@@ -970,8 +970,8 @@ export const BOSS_ENEMIES_CONFIG = {
     isBoss: true,
     skipWaveStatScaling: true,
     neverRetreat: true,
-    name: 'Ares',
-    fullName: 'Ares',
+    name: 'Dreadnought',
+    fullName: 'Dreadnought',
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
@@ -1003,29 +1003,7 @@ export const BOSS_ENEMIES_CONFIG = {
       nodeColor: '#5c5c64',
       nodeStroke: '#343444',
       spinSpeed: 0.32,
-      initialAngle: -Math.PI * 0.75,
-      turret: {
-        width: 5.5,
-        length: 12.5,
-        frontWidth: 5.5,
-        mountRadius: 6.0,
-        autoRange: 980,
-        autoTurnSpeed: 7.0,
-        fireRateSec: 0.95,
-        initialFireDelay: 0.4,
-        staggerDelay: 0.22,
-        bulletSpeed: 310,
-        bulletDamage: 30,
-        bulletPenetration: 20,
-        bulletRadius: 3.2,
-        bulletSpread: 0.04,
-        bulletLifetime: 3.0,
-        bulletColor: '#843d3d',
-        bulletStroke: '#652e2e',
-        barrelRecoilAmount: 1.5,
-        barrelRecoilDecay: 20,
-        recoilForce: 0
-      }
+      initialAngle: -Math.PI * 0.75
     },
     dashAbility: {
       cooldown: 4.0,
@@ -1152,8 +1130,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 4.5,
         bulletSpread: 0.04,
         bulletLifetime: 3.2,
-        bulletColor: '#843d3d',
-        bulletStroke: '#652e2e',
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
         recoilForce: 0
       }))
     ],
@@ -1167,6 +1145,286 @@ export const BOSS_ENEMIES_CONFIG = {
       minRange: 180,
       turnRate: 2.3,
       leadBulletSpeed: 310,
+      chaseSpeedFactor: 1.0,
+      separationDistance: 160,
+      separationWeight: 0
+    }
+  },
+
+  dreadnought: {
+    key: 'dreadnought',
+    minWave: 45,
+    bossWaveInterval: 15,
+    isBoss: true,
+    skipWaveStatScaling: true,
+    neverRetreat: true,
+    name: 'Ares',
+    fullName: 'Ares',
+    enemyClass: 'Boss',
+    sides: 0,
+    radiusMultiplier: 6.8,
+    hp: 145000,
+    regenPerSec: 4.5,
+    damageResistance: 0.25,
+    speedMultiplier: 0.25,
+    drag: 2.7,
+    damage: 55,
+    xp: 35000,
+    weight: 420.0,
+    spawnWeight: 0,
+    color: '#634144',
+    stroke: '#442b2d',
+    outerArmor: {
+      sides: 6,
+      radiusMultiplier: 1.55,
+      color: '#343444',
+      stroke: '#20202c',
+      spinSpeed: 0.38
+    },
+    orbitShield: {
+      count: 4,
+      ringRadiusMultiplier: 1.88,
+      ringThicknessMultiplier: 0.22,
+      ringColor: '#343444',
+      ringStroke: '#20202c',
+      nodeSides: 6,
+      nodeRadiusMultiplier: 0.50,
+      nodeColor: '#5c5c64',
+      nodeStroke: '#343444',
+      spinSpeed: 0.20,
+      initialAngle: -Math.PI * 0.75,
+      turret: {
+        width: 6.8,
+        length: 14.5,
+        frontWidth: 5.8,
+        mountRadius: 6.8,
+        autoRange: 1020,
+        autoTurnSpeed: 7.2,
+        fireRateSec: 0.85,
+        initialFireDelay: 0.35,
+        staggerDelay: 0.20,
+        bulletSpeed: 330,
+        bulletDamage: 36,
+        bulletPenetration: 28,
+        bulletRadius: 3.6,
+        bulletSpread: 0.04,
+        bulletLifetime: 3.1,
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
+        barrelRecoilAmount: 1.8,
+        barrelRecoilDecay: 20,
+        recoilForce: 0
+      }
+    },
+    turrets: [
+      // Rear center heavy escort bay deploying Armored Hex vanguard units
+      // Rear center grooved Factory spawner deploying Armored Hex vanguard units
+      {
+        type: WEAPON_TYPE.DRONE_SPAWNER,
+        width: 24,
+        length: 41,
+        frontWidth: 24,
+        angleOffset: Math.PI,
+        xOffset: 0,
+        yOffset: 0,
+        layer: -2,
+        shootsBullet: false,
+        playsRecoil: true,
+        barrelRecoilAmount: 2.8,
+        barrelRecoilDecay: 16,
+        maxDrones: 16,
+        maxDronesForType: 6,
+        spawnInterval: 3.0,
+        initialBurst: 2,
+        droneKey: 'dreadnought_heavy',
+        spawnArchetype: 'heavy',
+        spawnOpts: {
+          color: '#634144',
+          stroke: '#442b2d',
+          neverRetreat: true,
+          aggressiveAI: true,
+          isBossMinion: true,
+          noGlossaryRecord: true,
+          xp: 0
+        },
+        recoilForce: 0
+      },
+      {
+        width: 30,
+        length: 29,
+        frontWidth: 30,
+        angleOffset: Math.PI,
+        xOffset: 0,
+        yOffset: 0,
+        layer: -1,
+        shootsBullet: false,
+        playsRecoil: false
+      },
+      {
+        width: 30,
+        length: 8.5,
+        frontWidth: 30,
+        angleOffset: Math.PI,
+        xOffset: 34,
+        yOffset: 0,
+        layer: -1,
+        shootsBullet: false,
+        playsRecoil: false
+      },
+
+      // Rear twin angled grooved Factory spawners deploying Light Tanks
+      ...[130, -130].flatMap((deg) => {
+        const angleOffset = (deg * Math.PI) / 180;
+        return [
+          {
+            type: WEAPON_TYPE.DRONE_SPAWNER,
+            width: 18,
+            length: 39,
+            frontWidth: 18,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            layer: -4,
+            shootsBullet: false,
+            playsRecoil: true,
+            barrelRecoilAmount: 2.5,
+            barrelRecoilDecay: 18,
+            maxDrones: 16,
+            maxDronesForType: 10,
+            spawnInterval: 2.2,
+            initialBurst: 2,
+            droneKey: 'dreadnought_ranged',
+            spawnArchetype: 'ranged',
+            spawnOpts: {
+              color: '#634144',
+              stroke: '#442b2d',
+              neverRetreat: true,
+              aggressiveAI: true,
+              isBossMinion: true,
+              noGlossaryRecord: true,
+              xp: 0
+            },
+            recoilForce: 0
+          },
+          {
+            width: 24,
+            length: 27,
+            frontWidth: 24,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            layer: -3,
+            shootsBullet: false,
+            playsRecoil: false
+          },
+          {
+            width: 24,
+            length: 8,
+            frontWidth: 24,
+            angleOffset,
+            xOffset: 32,
+            yOffset: 0,
+            layer: -3,
+            shootsBullet: false,
+            playsRecoil: false
+          }
+        ];
+      }),
+
+      // Main front Annihilator Siege Cannon
+      {
+        width: 48,
+        length: 46,
+        frontWidth: 48,
+        angleOffset: 0,
+        xOffset: 0,
+        yOffset: 0,
+        layer: 0,
+        shootsBullet: true,
+        playsRecoil: true,
+        barrelRecoilAmount: 14,
+        barrelRecoilDecay: 12,
+        fireRateSec: 6.0,
+        initialFireDelay: 0.9,
+        bulletSpeed: 245,
+        bulletDamage: 325,
+        bulletPenetration: 420,
+        bulletRadius: 20.5,
+        bulletSpread: 0.025,
+        bulletLifetime: 3.6,
+        bulletColor: '#f14e54',
+        bulletStroke: '#b82a30',
+        recoilForce: 95
+      },
+
+      // Top spinning 3-barrel slow-fire Tri-Trapper turret
+      ...[-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6].flatMap((angleOffset, idx) => ([
+        {
+          width: 9,
+          length: 12,
+          frontWidth: 9,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0,
+          barrelXOffset: 0,
+          layer: 1,
+          isAutoTurret: true,
+          autoSpinSpeed: 1.25,
+          mountRadius: 9.7,
+          hideMount: true,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 1.6,
+          barrelRecoilDecay: 16
+        },
+        {
+          width: 9,
+          length: 6.5,
+          frontWidth: 16.5,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0,
+          barrelXOffset: 12,
+          layer: 1,
+          isAutoTurret: true,
+          autoSpinSpeed: 1.25,
+          mountRadius: 9.7,
+          hideMount: idx !== 2,
+          autoRange: 1120,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 1.6,
+          barrelRecoilDecay: 16,
+          fireRateSec: 2.6,
+          initialFireDelay: 0.5,
+          bulletSpeed: 540,
+          bulletDamage: 48,
+          bulletPenetration: 145,
+          bulletRadius: 6.0,
+          bulletSpread: 0.06,
+          bulletLifetime: 9.5,
+          bulletColor: '#f14e54',
+          bulletStroke: '#b82a30',
+          isTrap: true,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletDrag: 2.9,
+          bulletStopSpeed: 3.0,
+          recoilForce: 0
+        }
+      ]))
+    ],
+    ai: {
+      role: 'boss_dreadnought',
+      neverRetreat: true,
+      forwardOnly: false,
+      strafe: true,
+      preferredRange: 185,
+      strafeBuffer: 35,
+      minRange: 145,
+      turnRate: 2.15,
+      leadBulletSpeed: 245,
       chaseSpeedFactor: 1.0,
       separationDistance: 160,
       separationWeight: 0

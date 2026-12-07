@@ -176,6 +176,14 @@ export const ENEMY_MASTERY_REWARDS = {
     damageBonus: 0.05,
     xpBonus: 0,
     perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Dreadnoughts',
+    perkDesc: 'Deals 5% extra damage against Dreadnought bosses.'
+  },
+  dreadnought: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
     perkLabel: '+5% Damage vs Ares',
     perkDesc: 'Deals 5% extra damage against Ares bosses.'
   }

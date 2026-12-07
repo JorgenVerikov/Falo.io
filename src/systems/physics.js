@@ -405,7 +405,7 @@ export class PhysicsSystem {
   }
 
   static parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, fallbackNx, fallbackNy, options = {}) {
-    if (!bullet || bullet.dead) return false;
+    if (!bullet || bullet.dead || bullet.isTrap || bullet.isSetTrap) return false;
     if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
 
     const nextParryCount = (bullet.parryCount || 0) + 1;
@@ -413,12 +413,12 @@ export class PhysicsSystem {
     const fillColor = options.fillColor || unit?.fillColor || unit?.color || '#00b2e1';
     const strokeColor = options.strokeColor || unit?.strokeColor || unit?.stroke || '#0083a8';
 
-    // Cap repeated shield/dash ping-ponging so trapped bullets shatter cleanly instead of flinging
+    // Cap repeated shield/dash ping-ponging so trapped bullets play their shatter pop animation instead of vanishing
     if (nextParryCount > maxParries) {
       bullet.hasDetonated = true;
-      bullet.dead = true;
-      bullet.isDying = false;
-      bullet.destroyed = true;
+      bullet.vx *= 0.25;
+      bullet.vy *= 0.25;
+      bullet.kill();
       waveMgr?.spawnShatterParticles?.(spawnX, spawnY, fillColor, 4);
       return true;
     }
@@ -510,7 +510,9 @@ export class PhysicsSystem {
           angleOffset: bullet.angleOffset ?? 0,
           spinSpeed: bullet.spinSpeed ?? 0,
           strokeWidth: bullet.strokeWidth ?? 3,
-          lineJoin: bullet.lineJoin || 'round'
+          lineJoin: bullet.lineJoin || 'round',
+          deathDuration: bullet.deathDuration ?? 0.20,
+          deathExpandScale: bullet.deathExpandScale ?? 0.9
         }
       );
       parried.isParried = true;
@@ -526,8 +528,95 @@ export class PhysicsSystem {
     return true;
   }
 
+  static pushTrapWithUnitOrShield(waveMgr, unit, bullet, targetProjectiles, nx, ny, minDist, originX, originY, options = {}) {
+    if (!bullet || bullet.dead) return false;
+    if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
+
+    const spawnX = originX + nx * (minDist + 1.5);
+    const spawnY = originY + ny * (minDist + 1.5);
+
+    let vx = bullet.vx || 0;
+    let vy = bullet.vy || 0;
+    const vn = vx * nx + vy * ny;
+    if (vn < 0) {
+      vx -= 1.6 * vn * nx;
+      vy -= 1.6 * vn * ny;
+    }
+    const pushSpeed = options.pushSpeed ?? 165;
+    vx += nx * pushSpeed;
+    vy += ny * pushSpeed;
+
+    const convertToOwner = Boolean(options.convertToOwner) && Array.isArray(targetProjectiles);
+    if (!convertToOwner) {
+      bullet.x = spawnX;
+      bullet.y = spawnY;
+      bullet.vx = vx;
+      bullet.vy = vy;
+      bullet.parryGraceTimer = 0.14;
+      bullet.lastParryOwner = unit || null;
+      return true;
+    }
+
+    const fillColor = options.fillColor || unit?.fillColor || unit?.color || '#00b2e1';
+    const strokeColor = options.strokeColor || unit?.strokeColor || unit?.stroke || '#0083a8';
+    const radius = bullet.baseRadius || bullet.radius || 7;
+    const lifetime = Math.min(8.0, Math.max(2.5, bullet.lifetime || 2.5));
+    const damage = Math.max(4, bullet.damage || 10);
+    const penetration = Math.max(1.5, bullet.penetration || 1.5);
+
+    const pushedTrap = new Projectile(
+      spawnX,
+      spawnY,
+      vx,
+      vy,
+      radius,
+      lifetime,
+      damage,
+      penetration,
+      fillColor,
+      strokeColor,
+      {
+        owner: unit || null,
+        isParried: false,
+        parryGraceTimer: 0.16,
+        lastParryOwner: unit || null,
+        isTrap: true,
+        isSetTrap: false,
+        isHealing: false,
+        applyDrag: true,
+        drag: bullet.drag ?? (CONFIG.WEAPONS.trapDrag || 4.6),
+        stopSpeed: bullet.stopSpeed ?? (CONFIG.WEAPONS.trapStopSpeed || 3.0),
+        shape: bullet.shape || 'trap',
+        sides: bullet.sides ?? 3,
+        innerRadiusRatio: bullet.innerRadiusRatio ?? 0.40,
+        vertices: Array.isArray(bullet.vertices) ? bullet.vertices : null,
+        angleOffset: bullet.angleOffset ?? 0,
+        trapAngle: bullet.trapAngle ?? bullet.renderAngle ?? 0,
+        spinSpeed: bullet.spinSpeed,
+        strokeWidth: bullet.strokeWidth ?? 3,
+        lineJoin: bullet.lineJoin || 'round',
+        deathDuration: bullet.deathDuration ?? 0.20,
+        deathExpandScale: bullet.deathExpandScale ?? 0.9
+      }
+    );
+    pushedTrap.maxPenetration = Math.max(pushedTrap.maxPenetration, bullet.maxPenetration ?? penetration);
+    if (bullet.renderAngle !== undefined) {
+      pushedTrap.renderAngle = bullet.renderAngle;
+    }
+    targetProjectiles.push(pushedTrap);
+
+    bullet.hasDetonated = true;
+    bullet.dead = true;
+    bullet.isDying = false;
+    bullet.destroyed = true;
+
+    waveMgr?.spawnShatterParticles?.(spawnX, spawnY, fillColor, 3);
+    return true;
+  }
+
   static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, targetProjectiles, options = {}) {
     if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
+    const isTrapProj = Boolean(bullet.isTrap || bullet.isSetTrap);
     if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
     const shieldNodes = getOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
     if (shieldNodes.length === 0) return false;
@@ -545,6 +634,17 @@ export class PhysicsSystem {
       const dist = Math.sqrt(distSq) || 0.001;
       const nx = dx / dist;
       const ny = dy / dist;
+
+      // Traps cannot be parried; push them away cleanly. Enemy traps pushed by friendly shields convert to that unit's trap.
+      if (isTrapProj) {
+        const convertToOwner = options.targetMode !== 'friendly' && Array.isArray(targetProjectiles);
+        return this.pushTrapWithUnitOrShield(waveMgr, unit, bullet, targetProjectiles, nx, ny, minDist, node.x, node.y, {
+          ...options,
+          pushSpeed: 165,
+          convertToOwner
+        });
+      }
+
       const spawnX = node.x + nx * (minDist + 1.5);
       const spawnY = node.y + ny * (minDist + 1.5);
 
@@ -944,8 +1044,8 @@ export class PhysicsSystem {
           if (enemy.dead || proj.dead) continue;
           if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
 
-          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
-          if (canBossParryProj && enemy.config?.orbitShield) {
+          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
+          if (proj instanceof Projectile && proj.damage > 0 && enemy.config?.orbitShield) {
             const bossParryOpts = {
               targetMode: 'friendly',
               player: primaryHuman,
@@ -1075,11 +1175,21 @@ export class PhysicsSystem {
             const dist = Math.hypot(pdx, pdy) || 0.001;
             const nx = -pdx / dist;
             const ny = -pdy / dist;
-            const spawnX = hUnit.x + nx * (pMinDist + 1.5);
-            const spawnY = hUnit.y + ny * (pMinDist + 1.5);
-            this.parryEnemyBullet(waveMgr, hUnit, bullet, hProjs, spawnX, spawnY, nx, ny);
-            hitHuman = true;
-            break;
+            if (bullet.isTrap || bullet.isSetTrap) {
+              if (this.pushTrapWithUnitOrShield(waveMgr, hUnit, bullet, hProjs, nx, ny, pMinDist, hUnit.x, hUnit.y, {
+                pushSpeed: 240,
+                convertToOwner: true
+              })) {
+                hitHuman = true;
+                break;
+              }
+            } else {
+              const spawnX = hUnit.x + nx * (pMinDist + 1.5);
+              const spawnY = hUnit.y + ny * (pMinDist + 1.5);
+              this.parryEnemyBullet(waveMgr, hUnit, bullet, hProjs, spawnX, spawnY, nx, ny);
+              hitHuman = true;
+              break;
+            }
           }
           if (bullet.isTrap) {
             bullet.applyCenterRepulsion(hUnit.x, hUnit.y, dt, repelStrength + 10);
@@ -1121,11 +1231,21 @@ export class PhysicsSystem {
             const dist = Math.hypot(adx, ady) || 0.001;
             const nx = -adx / dist;
             const ny = -ady / dist;
-            const spawnX = ally.x + nx * (aMinDist + 1.5);
-            const spawnY = ally.y + ny * (aMinDist + 1.5);
-            this.parryEnemyBullet(waveMgr, ally, bullet, allyProjectiles, spawnX, spawnY, nx, ny);
-            hitAlly = true;
-            break;
+            if (bullet.isTrap || bullet.isSetTrap) {
+              if (this.pushTrapWithUnitOrShield(waveMgr, ally, bullet, allyProjectiles, nx, ny, aMinDist, ally.x, ally.y, {
+                pushSpeed: 240,
+                convertToOwner: true
+              })) {
+                hitAlly = true;
+                break;
+              }
+            } else {
+              const spawnX = ally.x + nx * (aMinDist + 1.5);
+              const spawnY = ally.y + ny * (aMinDist + 1.5);
+              this.parryEnemyBullet(waveMgr, ally, bullet, allyProjectiles, spawnX, spawnY, nx, ny);
+              hitAlly = true;
+              break;
+            }
           }
           if (bullet.isTrap) {
             bullet.applyCenterRepulsion(ally.x, ally.y, dt, repelStrength + 10);
@@ -1389,8 +1509,8 @@ export class PhysicsSystem {
           if (enemy.dead || proj.dead) continue;
           if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
 
-          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0;
-          if (canBossParryProj && enemy.config?.orbitShield) {
+          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
+          if (proj instanceof Projectile && proj.damage > 0 && enemy.config?.orbitShield) {
             const bossParryOpts = {
               targetMode: 'friendly',
               player: primaryHuman,

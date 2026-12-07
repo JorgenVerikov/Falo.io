@@ -800,18 +800,20 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
     const tFront = (t.frontWidth || t.width || 20) * sizeScale * scale;
     const xOff = (t.xOffset || 0) * sizeScale * scale;
     const yOff = (t.yOffset || 0) * sizeScale * scale;
+    const barrelXOff = (t.barrelXOffset || 0) * sizeScale * scale;
+    const bX = t.isAutoTurret ? (xOff + barrelXOff) : xOff;
     const barrelYOff = yOff + (t.barrelYOffset || 0) * sizeScale * scale;
     const tFill = silhouette ? turretFill : (t.fillColor || turretFill);
     const tStroke = silhouette ? turretStroke : (t.strokeColor || turretStroke);
 
     const polyPts = [
-      `${xOff},${barrelYOff - tWidth / 2}`,
-      `${xOff + tLen},${barrelYOff - tFront / 2}`,
-      `${xOff + tLen},${barrelYOff + tFront / 2}`,
-      `${xOff},${barrelYOff + tWidth / 2}`
+      `${bX},${barrelYOff - tWidth / 2}`,
+      `${bX + tLen},${barrelYOff - tFront / 2}`,
+      `${bX + tLen},${barrelYOff + tFront / 2}`,
+      `${bX},${barrelYOff + tWidth / 2}`
     ].join(' ');
 
-    const mountSvg = t.isAutoTurret
+    const mountSvg = (t.isAutoTurret && !t.hideMount)
       ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4"/>`
       : '';
 

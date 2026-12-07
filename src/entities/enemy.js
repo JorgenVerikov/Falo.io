@@ -477,7 +477,7 @@ export class EnemyUnit {
         this.ownedDrones[i]?.kill();
       }
     }
-    if (this.allEnemiesRef && !this.isBossMinion) {
+    if (this.allEnemiesRef && !this.isBossDrone) {
       EnemyCommunicationSystem.onAllyDown(this, this.allEnemiesRef);
     }
   }
@@ -833,6 +833,13 @@ export class EnemyUnit {
       this.isRetreating = false;
       this.isLastStand = false;
       this.isEvading = false;
+      if (!this.isBoss) {
+        this.moraleCommentCooldown -= dt;
+        if (this.moraleCommentCooldown <= 0) {
+          this.moraleCommentCooldown = 2.5 + Math.random() * 3.5;
+          EnemyCommunicationSystem.tryBroadcast(this, Math.random() < 0.65 ? 'TAUNT' : 'CHEER');
+        }
+      }
     } else {
       let moraleRate = 0;
       if (this.morale < 65) moraleRate += 0.8;
@@ -1448,7 +1455,9 @@ export class EnemyUnit {
 
   takeDamage(amount) {
     if (this.dead) return;
-    this.hp -= amount;
+    const resistance = this.config?.damageResistance ?? 0;
+    const finalAmount = Math.max(0, amount * (1 - resistance));
+    this.hp -= finalAmount;
     this.timeSinceLastDamage = 0;
     if (amount > 0 && this.flashCooldown <= 0) {
       this.flashElapsed = 0;
@@ -1580,7 +1589,12 @@ export class EnemyUnit {
           ? tState.worldAngle
           : mountAngle;
         const mountR = (turret.mountRadius || 4) * sizeScale;
-        const barrelLen = Math.max(4, (turret.length - recoil) * sizeScale);
+        const barrelXOff = (turret.barrelXOffset || 0) * sizeScale;
+        const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
+        const barrelLen = hasBarrelXOff
+          ? Math.max(4, turret.length * sizeScale)
+          : Math.max(4, (turret.length - recoil) * sizeScale);
+        const drawBarrelXOff = hasBarrelXOff ? Math.max(0, barrelXOff - recoil * sizeScale) : 0;
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
 
         const aFill = turret.fillColor
@@ -1594,13 +1608,15 @@ export class EnemyUnit {
           mx, my,
           barrelWidth, barrelLen,
           aimAngle,
-          0, barrelYOff,
+          drawBarrelXOff, barrelYOff,
           frontWidth,
           aFill,
           aStroke,
           3.5
         );
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
+        if (!turret.hideMount) {
+          canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
+        }
       } else {
         const hasXOffset = (turret.xOffset || 0) > 0;
         const barrelLen = hasXOffset

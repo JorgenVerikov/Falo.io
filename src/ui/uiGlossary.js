@@ -33,7 +33,8 @@ const ENEMY_DESCRIPTIONS = {
   alpha: 'Alpha was the first heavy breakthrough dreadnought rolled out of Vastonia\'s capital shipyards after the opening stalemate at the Gestald border. Vastonian leadership paraded it as proof that no fortified wall could hold against modern siege ordnance, and it earned its reputation by cracking three bunker lines in a single week. Veteran crews still treat sighting Alpha on the horizon as a sign that Vastonian high command wants a sector cleared for good.',
   beta: 'Commissioned after Alpha\'s early trials revealed how vulnerable heavy dreadnoughts were to flanking raids, Beta was built to turn recoil into momentum and lead rapid pursuits. Its crews gained a reputation among Vastonian regiments for charging straight into half-ruined Gestald trenches without waiting for artillery prep. Whenever Alpha commits to a breach, Beta is rarely far behind, sealing off every route of retreat.',
   mirage: 'Few Gestald scouts ever confirmed Mirage\'s existence until an entire watchpost fell silent without a single alarm being raised. Developed in secrecy by Vastonia\'s special reconnaissance wing, it relies on refractive plating and sudden bursts of speed to stay unseen between engagements. Most reports from the last line describe the same pattern: a sentry disappears from an open trench, followed seconds later by a faint exhaust trail fading into the fog.',
-  ares: 'Named after an old Vastonian war figure, Ares was kept in reserve for years while lesser formations wore down Gestald\'s outer provinces. Now that only the final Gestald line remains standing, Vastonian high command has sent Ares forward with its own escort garrison to finish the campaign directly. To the soldiers still holding the last defense, its arrival means there are no more reserves behind it—only the final push.'
+  ares: 'Forged to shatter entrenched defenses through sheer armor mass and relentless forward pressure, the Dreadnought pairs a rotating hex-shield bastion frame with a colossal Annihilator siege cannon and a spinning top tri-trapper turret. From its three rear Factory bays, it deploys waves of Armored Hexes and Light Tanks while grinding straight through defensive lines.',
+  dreadnought: 'Named after an old Vastonian war figure, Ares was kept in reserve for years while lesser formations wore down Gestald\'s outer provinces. Now that only the final Gestald line remains standing, Vastonian high command has sent Ares forward with its own escort garrison to finish the campaign directly. To the soldiers still holding the last defense, its arrival means there are no more reserves behind it—only the final push.'
 };
 
 const ROLE_LABELS = {
@@ -56,7 +57,8 @@ const ROLE_LABELS = {
   boss_alpha: 'Boss · Assault Carrier',
   boss_beta: 'Boss · Thruster Gunner',
   boss_mirage: 'Boss · Stealth Sniper',
-  boss_ares: 'Boss · Vanguard Fortress'
+  boss_ares: 'Boss · Vanguard Fortress',
+  boss_dreadnought: 'Boss · Siege Juggernaut'
 };
 
 function escapeHtml(value) {
@@ -361,6 +363,9 @@ export class EnemyGlossaryController {
 
   close() {
     this.setOpen(false);
+    if (!this.ui?.isGameActive?.()) {
+      this.ui?.mainMenu?.onShow();
+    }
     this.ui.closeModal(this.modal);
   }
 
@@ -984,8 +989,10 @@ export class EnemyGlossaryController {
         ctx.stroke();
         ctx.restore();
 
-        const mountR = (turret.mountRadius || 4) * sizeScale;
-        drawPreviewPolygon(ctx, mx, my, mountR, 0, 0, aFill, aStroke, strokeWidth * 0.9);
+        if (!turret.hideMount) {
+          const mountR = (turret.mountRadius || 4) * sizeScale;
+          drawPreviewPolygon(ctx, mx, my, mountR, 0, 0, aFill, aStroke, strokeWidth * 0.9);
+        }
         return;
       }
 

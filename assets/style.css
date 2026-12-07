@@ -2912,6 +2912,8 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 #armory-modal.modal-overlay,
 #evolution-tree-modal.modal-overlay,
 #settings-modal.modal-overlay,
+#enemy-glossary-modal.modal-overlay,
+#coop-lobby-modal.modal-overlay,
 #admin-panel-modal.modal-overlay,
 #admin-user-data-modal.modal-overlay {
   z-index: 130;
@@ -2935,6 +2937,8 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 #armory-modal.modal-overlay.active,
 #evolution-tree-modal.modal-overlay.active,
 #settings-modal.modal-overlay.active,
+#enemy-glossary-modal.modal-overlay.active,
+#coop-lobby-modal.modal-overlay.active,
 #admin-panel-modal.modal-overlay.active,
 #admin-user-data-modal.modal-overlay.active {
   opacity: 1;
@@ -7955,7 +7959,8 @@ body.is-mobile .evo-node-circle {
 /* Opaque Backdrop & Window (hide main menu behind shop & settings) */
 #armory-modal.modal-overlay,
 #settings-modal.modal-overlay,
-#enemy-glossary-modal.modal-overlay {
+#enemy-glossary-modal.modal-overlay,
+#coop-lobby-modal.modal-overlay {
   background: #14161c;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
