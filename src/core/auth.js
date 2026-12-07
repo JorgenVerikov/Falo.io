@@ -58,21 +58,155 @@ export async function signInEmail(email, password) {
 }
 
 /**
- * Sign in with Google OAuth
+ * Check if an external OAuth provider is enabled on the Supabase project
+ */
+async function isSupabaseProviderEnabled(provider) {
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_ANON_KEY }
+    });
+    if (!resp.ok) return true;
+    const settings = await resp.json();
+    if (settings?.external && Object.prototype.hasOwnProperty.call(settings.external, provider)) {
+      return Boolean(settings.external[provider]);
+    }
+  } catch {
+    // Fall through if settings endpoint cannot be reached
+  }
+  return true;
+}
+
+/**
+ * Sign in with Google OAuth (iframe-safe popup flow with provider pre-check)
  */
 export async function signInWithGoogle() {
   const client = getSupabase();
   if (!client) throw new Error('Supabase client is not available.');
 
+  const googleEnabled = await isSupabaseProviderEnabled('google');
+  if (!googleEnabled) {
+    throw new Error('Google sign-in is disabled in the Supabase project. Enable Google under Authentication > Providers in Supabase, or sign in with Email.');
+  }
+
+  const redirectTo = `${window.location.origin}/auth/callback`;
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: window.location.origin
+      redirectTo,
+      skipBrowserRedirect: true
     }
   });
 
   if (error) throw error;
-  return data;
+  if (!data?.url) throw new Error('Failed to generate Google sign-in URL.');
+
+  const inIframe = window.self !== window.top;
+  const width = 520;
+  const height = 660;
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+  const popup = window.open(
+    data.url,
+    'supabase_google_oauth',
+    `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no`
+  );
+
+  if (!popup) {
+    if (!inIframe) {
+      window.location.assign(data.url);
+      return data;
+    }
+    throw new Error('Popup was blocked. Please allow popups for this site to sign in with Google.');
+  }
+
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    let pollTimer = null;
+    let timeoutTimer = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      if (pollTimer) clearInterval(pollTimer);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+    };
+
+    const onMessage = async (event) => {
+      const origin = event.origin || '';
+      const validOrigin =
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.includes('localhost');
+      if (!validOrigin) return;
+      if (!event.data || event.data.type !== 'SUPABASE_OAUTH_CALLBACK') return;
+
+      settled = true;
+      cleanup();
+
+      try {
+        const hashParams = new URLSearchParams((event.data.hash || '').replace(/^#/, ''));
+        const searchParams = new URLSearchParams((event.data.search || '').replace(/^\?/, ''));
+
+        const errDesc =
+          hashParams.get('error_description') ||
+          searchParams.get('error_description') ||
+          hashParams.get('error') ||
+          searchParams.get('error');
+        if (errDesc) {
+          reject(new Error(errDesc));
+          return;
+        }
+
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+        const code = searchParams.get('code');
+
+        if (accessToken && refreshToken) {
+          const { data: sessionData, error: sessionErr } = await client.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken
+          });
+          if (sessionErr) {
+            reject(sessionErr);
+            return;
+          }
+          resolve(sessionData);
+          return;
+        }
+
+        if (code) {
+          const { data: sessionData, error: codeErr } = await client.auth.exchangeCodeForSession(code);
+          if (codeErr) {
+            reject(codeErr);
+            return;
+          }
+          resolve(sessionData);
+          return;
+        }
+
+        reject(new Error('Google sign-in did not return an authentication session.'));
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+
+    pollTimer = setInterval(() => {
+      if (!settled && popup.closed) {
+        settled = true;
+        cleanup();
+        reject(new Error('Google sign-in cancelled.'));
+      }
+    }, 350);
+
+    timeoutTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(new Error('Google sign-in timed out.'));
+      }
+    }, 180000);
+  });
 }
 
 /**

@@ -22,6 +22,36 @@ app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
 });
 
+app.get(['/auth/callback', '/auth/callback/'], (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /><title>Completing Sign-In...</title></head>
+<body style="margin:0;background:#181b21;color:#e2e8f0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
+<p>Completing sign-in...</p>
+<script>
+(function() {
+  var payload = {
+    type: 'SUPABASE_OAUTH_CALLBACK',
+    hash: window.location.hash || '',
+    search: window.location.search || ''
+  };
+  if (window.opener) {
+    try {
+      window.opener.postMessage(payload, window.location.origin);
+    } catch (e) {
+      try { window.opener.postMessage(payload, '*'); } catch (_) {}
+    }
+    window.close();
+  } else {
+    window.location.replace('/' + (window.location.search || '') + (window.location.hash || ''));
+  }
+})();
+</script>
+</body>
+</html>`);
+});
+
 // Serve static assets from project root
 app.use(express.static(__dirname, {
   index: 'index.html',

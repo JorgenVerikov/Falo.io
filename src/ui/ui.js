@@ -147,6 +147,28 @@ export class UIManager {
     this.authOpenBtn = document.getElementById('auth-modal-open-btn');
     this.authLogoutBtn = document.getElementById('auth-logout-btn');
 
+    this.authTargetNx = 0;
+    this.authTargetNy = 0;
+    this.authCurNx = 0;
+    this.authCurNy = 0;
+    this.authRafId = null;
+
+    if (this.authModal) {
+      this.authModal.addEventListener('pointermove', (e) => {
+        if (!this.authModal.classList.contains('active')) return;
+        const rect = this.authModal.getBoundingClientRect();
+        const w = rect.width || window.innerWidth || 1;
+        const h = rect.height || window.innerHeight || 1;
+        this.authTargetNx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / w - 0.5) * 2));
+        this.authTargetNy = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / h - 0.5) * 2));
+      }, { passive: true });
+
+      this.authModal.addEventListener('mouseleave', () => {
+        this.authTargetNx = 0;
+        this.authTargetNy = 0;
+      });
+    }
+
     this.authOpenBtn?.addEventListener('click', () => this.showAuthModal());
     document.getElementById('close-auth-modal-btn')?.addEventListener('click', () => this.hideAuthModal());
     document.getElementById('auth-signin-btn')?.addEventListener('click', async () => this.handleEmailAuth(false));
@@ -154,9 +176,22 @@ export class UIManager {
 
     document.getElementById('auth-google-btn')?.addEventListener('click', async () => {
       try {
-        await signInWithGoogle();
+        this.authErrorMsg?.classList.add('hidden');
+        const result = await signInWithGoogle();
+        const email = result?.user?.email;
+        if (email) {
+          this.updateAuthStatusDisplay(email);
+          await this.storage.loadSaveData();
+          if (!this.storage.onDataChanged) {
+            this.refreshAllUIFromStorage();
+          }
+          this.showToast(`WELCOME, ${email.split('@')[0].toUpperCase()}!`);
+          this.hideAuthModal();
+        }
       } catch (err) {
-        this.showAuthError(err.message);
+        if (err?.message && !err.message.toLowerCase().includes('cancelled')) {
+          this.showAuthError(err.message);
+        }
       }
     });
 
@@ -201,13 +236,61 @@ export class UIManager {
     });
   }
 
+  startAuthLoop() {
+    if (this.authRafId) return;
+    let lastTime = performance.now();
+    const loop = (now) => {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!this.authModal || !this.authModal.classList.contains('active')) {
+        this.authRafId = null;
+        return;
+      }
+
+      const lerp = 1 - Math.exp(-12 * dt);
+      this.authCurNx += (this.authTargetNx - this.authCurNx) * lerp;
+      this.authCurNy += (this.authTargetNy - this.authCurNy) * lerp;
+
+      const modalBox = this.authModal.querySelector('.modal-box');
+      if (modalBox) {
+        const rx = -this.authCurNy * 7;
+        const ry = this.authCurNx * 9;
+        const tx = this.authCurNx * 10;
+        const ty = this.authCurNy * 10;
+        modalBox.style.transform = `perspective(900px) translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)`;
+      }
+
+      this.authRafId = requestAnimationFrame(loop);
+    };
+    this.authRafId = requestAnimationFrame(loop);
+  }
+
+  stopAuthLoop() {
+    if (this.authRafId) {
+      cancelAnimationFrame(this.authRafId);
+      this.authRafId = null;
+    }
+    this.authTargetNx = 0;
+    this.authTargetNy = 0;
+    this.authCurNx = 0;
+    this.authCurNy = 0;
+    const modalBox = this.authModal?.querySelector('.modal-box');
+    if (modalBox) {
+      modalBox.style.transform = '';
+    }
+  }
+
   showAuthModal() {
     this.authErrorMsg.classList.add('hidden');
-    this.authModal.classList.remove('hidden');
+    this.openModal(this.authModal);
+    this.startAuthLoop();
   }
 
   hideAuthModal() {
-    this.authModal.classList.add('hidden');
+    this.closeModal(this.authModal, () => {
+      this.stopAuthLoop();
+    });
   }
 
   showAuthError(msg) {
