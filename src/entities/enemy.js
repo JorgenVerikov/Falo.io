@@ -1780,7 +1780,7 @@ export class EnemyUnit {
     const unitDeathAlpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1.0;
     ctx.globalAlpha = Math.max(0, Math.min(1.0, alpha * unitDeathAlpha * alphaScale));
 
-    ctx.font = "bold 16px 'Uni Neue', sans-serif";
+    ctx.font = "bold 16px 'Unageo', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const textWidth = ctx.measureText(this.chatText).width;

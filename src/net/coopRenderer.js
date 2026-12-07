@@ -265,7 +265,7 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   const unitDeathAlpha = unit.dy ? Math.max(0, unit.da ?? 1) : 1.0;
   ctx.globalAlpha = Math.max(0, Math.min(1.0, alpha * unitDeathAlpha * alphaScale));
 
-  ctx.font = "bold 16px 'Uni Neue', sans-serif";
+  ctx.font = "bold 16px 'Unageo', sans-serif";
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const textWidth = ctx.measureText(unit.ct).width;
@@ -822,7 +822,7 @@ function drawDownedReviveRing(ctx, unit, label) {
     ctx.stroke();
   }
 
-  ctx.font = "900 12px 'Uni Neue', sans-serif";
+  ctx.font = "900 12px 'Unageo', sans-serif";
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const statusText = unit.rvb
@@ -1084,7 +1084,7 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
 
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.font = "900 12px 'Uni Neue', sans-serif";
+  ctx.font = "900 12px 'Unageo', sans-serif";
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
