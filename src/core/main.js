@@ -740,6 +740,17 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
   player.spectateReason = self.spectateReason || null;
   player.respawnAtWave = self.respawnAtWave || 0;
 
+  if (world && typeof world.score === 'number' && !self.isSpectating) {
+    const scoreUnlocked = storageMgr.recordAchievementScore?.(world.score);
+    if (scoreUnlocked?.length) {
+      uiMgr?.showAchievementUnlocks?.(scoreUnlocked);
+      uiMgr?.updateAchievementsButtonCount?.();
+      if (uiMgr?.achievementsModal?.classList.contains('active')) {
+        uiMgr.achievements?.render();
+      }
+    }
+  }
+
   const statSig = CONFIG.PLAYER.statDefinitions.map(d => state.stats[d.key] || 0).join(',');
   const uiSig = `${state.level}|${state.xp}|${state.xpToNext}|${state.statPoints}|${state.activeChassis}|${state.lastEvolvedMilestone}|${state.ignoredMilestone}|${player.isSpectating ? 1 : 0}|${statSig}`;
   if (forceUi || uiSig !== coopLastUiSyncSig) {
@@ -878,7 +889,7 @@ function handleCoopSnapshot(msg) {
         }
       }
       if (ev.killerId && ev.killerId === state.coopSelfId) {
-        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey);
+        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss));
         if (unlocked?.length) {
           uiMgr?.showAchievementUnlocks?.(unlocked);
           uiMgr?.updateAchievementsButtonCount?.();
@@ -1036,6 +1047,21 @@ function updateCoopFrame(dt) {
   coopClient.updateParticles(dt);
   const self = coopClient.selfState;
   if (!self) return;
+
+  if (typeof coopClient.pingMs === 'number' && Number.isFinite(coopClient.pingMs)) {
+    const curMaxPing = storageMgr.data?.achievementStats?.maxLatencyMs || 0;
+    const effectivePing = coopClient.pingMs > 1000 ? Math.round(coopClient.pingMs) : Math.min(999, Math.floor(coopClient.pingMs));
+    if (effectivePing > curMaxPing) {
+      const pingUnlocked = storageMgr.recordAchievementLatency?.(coopClient.pingMs);
+      if (pingUnlocked?.length) {
+        uiMgr?.showAchievementUnlocks?.(pingUnlocked);
+        uiMgr?.updateAchievementsButtonCount?.();
+        if (uiMgr?.achievementsModal?.classList.contains('active')) {
+          uiMgr.achievements?.render();
+        }
+      }
+    }
+  }
 
   const now = performance.now();
   const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
@@ -2766,6 +2792,16 @@ function gameLoop(timestamp) {
 
       if (waveMgr.score > prevScore) {
         addXP(waveMgr.score - prevScore);
+      }
+      if (Math.floor(waveMgr.score || 0) > (storageMgr.data?.achievementStats?.maxPoints || 0)) {
+        const scoreUnlocked = storageMgr.recordAchievementScore?.(waveMgr.score);
+        if (scoreUnlocked?.length) {
+          uiMgr?.showAchievementUnlocks?.(scoreUnlocked);
+          uiMgr?.updateAchievementsButtonCount?.();
+          if (uiMgr?.achievementsModal?.classList.contains('active')) {
+            uiMgr.achievements?.render();
+          }
+        }
       }
     }
   }

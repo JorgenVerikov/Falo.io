@@ -11816,7 +11816,7 @@ body.theme-light .falo-achievements-body {
   gap: calc(18px * var(--ui-scale));
   max-width: calc(1100px * var(--ui-scale));
   margin: 0 auto;
-  transform-origin: center top;
+  transform-origin: center center;
   will-change: transform;
 }
 
@@ -11876,10 +11876,9 @@ body.theme-light .ach-summary-value {
 }
 
 .ach-row-card {
-  display: grid;
-  grid-template-columns: calc(38px * var(--ui-scale)) minmax(0, 1fr) minmax(calc(240px * var(--ui-scale)), auto);
-  align-items: center;
-  gap: calc(16px * var(--ui-scale));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   padding: calc(12px * var(--ui-scale)) calc(16px * var(--ui-scale));
   border-radius: calc(8px * var(--ui-scale));
   background-color: #20242e;
@@ -11909,27 +11908,6 @@ body.theme-light .ach-row-card.is-unlocked {
   border-color: #059669;
 }
 
-.ach-row-index {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(32px * var(--ui-scale));
-  height: calc(32px * var(--ui-scale));
-  border-radius: calc(6px * var(--ui-scale));
-  background: rgba(15, 23, 42, 0.55);
-  border: 1.5px solid rgba(148, 163, 184, 0.25);
-  color: #cbd5e1;
-  font-size: calc(13px * var(--ui-scale));
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-
-body.theme-light .ach-row-index {
-  background: #e2e8f0;
-  border-color: #94a3b8;
-  color: #1e293b;
-}
-
 .ach-row-details {
   display: flex;
   flex-direction: column;
@@ -11957,10 +11935,9 @@ body.theme-light .ach-row-title {
 }
 
 .ach-row-status {
-  font-size: calc(10px * var(--ui-scale));
+  font-size: calc(11px * var(--ui-scale));
   font-weight: 900;
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
+  letter-spacing: 0.4px;
 }
 
 .ach-row-status.is-unlocked {
@@ -11994,105 +11971,85 @@ body.theme-light .ach-row-desc {
 .ach-row-progress-row {
   display: flex;
   align-items: center;
-  gap: calc(10px * var(--ui-scale));
-  margin-top: calc(2px * var(--ui-scale));
+  margin-top: calc(4px * var(--ui-scale));
 }
 
-.ach-progress-track {
+.ach-stat-bar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: calc(22px * var(--ui-scale));
+  width: calc(100% - 6px * var(--ui-scale));
+  max-width: calc(460px * var(--ui-scale));
+  margin-left: calc(3px * var(--ui-scale));
+  background: linear-gradient(130deg, #252a34 0%, #171a21 100%);
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(3.8px * var(--ui-scale));
+  border-bottom-color: #090b0e;
+  border-radius: calc(3px * var(--ui-scale));
+  overflow: hidden;
+  transform: skewX(-11deg);
+  box-shadow: 3px 4px 0 rgba(0, 0, 0, 0.38);
+}
+
+body.theme-light .ach-stat-bar {
+  background: linear-gradient(135deg, #3c434f 0%, #2b303a 100%);
+  border-color: #161a22;
+  border-bottom-color: #0e1116;
+  box-shadow: 3px 4px 0 rgba(15, 23, 42, 0.24);
+}
+
+.ach-stat-bar-main {
+  position: relative;
   flex: 1;
-  max-width: calc(300px * var(--ui-scale));
-  height: calc(7px * var(--ui-scale));
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  align-items: center;
   overflow: hidden;
 }
 
-body.theme-light .ach-progress-track {
-  background: rgba(148, 163, 184, 0.32);
-  border-color: rgba(100, 116, 139, 0.32);
-}
-
-.ach-progress-fill {
+.ach-stat-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
   height: 100%;
-  border-radius: 999px;
-  transition: width 0.22s ease;
+  width: 0%;
+  opacity: 0.96;
+  transition: width 0.22s ease-out;
+  z-index: 1;
 }
 
-.ach-progress-numbers {
-  font-size: calc(11px * var(--ui-scale));
-  font-weight: 900;
-  color: #94a3b8;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-body.theme-light .ach-progress-numbers {
-  color: #475569;
-}
-
-/* Diep.io-style Colored Rounded-Left Achievement Badge */
-.ach-row-badge-col {
+.ach-stat-bar-content {
+  position: relative;
+  z-index: 2;
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-}
-
-.ach-badge-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  min-width: calc(220px * var(--ui-scale));
-  max-width: calc(320px * var(--ui-scale));
-  padding: calc(7px * var(--ui-scale)) calc(18px * var(--ui-scale)) calc(7px * var(--ui-scale)) calc(22px * var(--ui-scale));
-  border-radius: 999px 0 0 999px;
-  background: var(--ach-badge-bg, #40f5ff);
-  border: calc(3px * var(--ui-scale)) solid #333842;
-  box-shadow:
-    inset 0 calc(2px * var(--ui-scale)) 0 rgba(255, 255, 255, 0.38),
-    inset 0 calc(-3px * var(--ui-scale)) 0 rgba(0, 0, 0, 0.16),
-    0 3px 8px rgba(0, 0, 0, 0.32);
+  justify-content: space-between;
+  width: 100%;
+  padding-left: calc(10px * var(--ui-scale));
+  padding-right: calc(9px * var(--ui-scale));
+  transform: skewX(11deg);
+  pointer-events: none;
   user-select: none;
 }
 
-.ach-badge-pill.is-locked {
-  opacity: 0.44;
-  filter: grayscale(0.75);
-}
-
-.ach-badge-title {
-  font-size: calc(14px * var(--ui-scale));
-  font-weight: 900;
-  line-height: 1.15;
-  color: #ffffff;
-  text-shadow:
-    -1.4px -1.4px 0 #111827,
-     1.4px -1.4px 0 #111827,
-    -1.4px  1.4px 0 #111827,
-     1.4px  1.4px 0 #111827,
-     0     -1.4px 0 #111827,
-     0      1.4px 0 #111827,
-    -1.4px  0     0 #111827,
-     1.4px  0     0 #111827;
-}
-
-.ach-badge-desc {
-  margin-top: calc(1px * var(--ui-scale));
+.ach-stat-bar-label,
+.ach-stat-bar-pct {
+  font-family: 'Exo 2', sans-serif;
   font-size: calc(11px * var(--ui-scale));
-  font-weight: 800;
-  line-height: 1.15;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
   color: #ffffff;
+  white-space: nowrap;
+  letter-spacing: 0.25px;
   text-shadow:
-    -1.1px -1.1px 0 #111827,
-     1.1px -1.1px 0 #111827,
-    -1.1px  1.1px 0 #111827,
-     1.1px  1.1px 0 #111827,
-     0     -1.1px 0 #111827,
-     0      1.1px 0 #111827,
-    -1.1px  0     0 #111827,
-     1.1px  0     0 #111827;
+    -1.2px -1.2px 0 #0e1116,
+     1.2px -1.2px 0 #0e1116,
+    -1.2px  1.2px 0 #0e1116,
+     1.2px  1.2px 0 #0e1116,
+     0px   -1.2px 0 #0e1116,
+     0px    1.2px 0 #0e1116,
+    -1.2px  0px   0 #0e1116,
+     1.2px  0px   0 #0e1116;
 }
 
 .ach-empty-state {
@@ -12144,24 +12101,50 @@ body.theme-light .ach-empty-state {
   transform: translate3d(20px, -6px, 0);
 }
 
-.achievement-toast-kicker {
-  padding: calc(2px * var(--ui-scale)) calc(9px * var(--ui-scale));
-  border-radius: 3px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1.5px solid #fbbf24;
-  color: #fde68a;
-  font-size: calc(9.5px * var(--ui-scale));
-  font-weight: 900;
-  letter-spacing: 0.9px;
-  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.36);
+.ach-toast-box {
+  width: calc(310px * var(--ui-scale));
+  max-width: calc(100vw - 24px);
+  padding: calc(9px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(7px * var(--ui-scale));
+  box-shadow: -4px 5px 0 rgba(0, 0, 0, 0.36), 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
-.ach-badge-pill.is-toast-badge {
-  min-width: calc(210px * var(--ui-scale));
-  box-shadow:
-    inset 0 calc(2px * var(--ui-scale)) 0 rgba(255, 255, 255, 0.38),
-    inset 0 calc(-3px * var(--ui-scale)) 0 rgba(0, 0, 0, 0.16),
-    -4px 6px 0 rgba(0, 0, 0, 0.38);
+body.theme-light .ach-toast-box {
+  box-shadow: -4px 5px 0 rgba(15, 23, 42, 0.2), 0 8px 20px rgba(15, 23, 42, 0.16);
+}
+
+.ach-toast-box .ach-row-details {
+  gap: calc(3px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-row-title-line {
+  gap: calc(7px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-row-title {
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-row-status {
+  font-size: calc(10px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-row-desc {
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-row-progress-row {
+  margin-top: calc(3px * var(--ui-scale));
+}
+
+.ach-toast-box .ach-stat-bar {
+  height: calc(18px * var(--ui-scale));
+  max-width: none;
+}
+
+.ach-toast-box .ach-stat-bar-label,
+.ach-toast-box .ach-stat-bar-pct {
+  font-size: calc(10px * var(--ui-scale));
 }
 
 /* Responsive Breakpoints for Achievements */
@@ -12191,20 +12174,9 @@ body.theme-light .ach-empty-state {
     gap: 8px;
   }
 
-  .ach-row-card {
-    grid-template-columns: 32px minmax(0, 1fr);
-    gap: 10px 12px;
-  }
-
-  .ach-row-badge-col {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
-
-  .ach-badge-pill {
-    min-width: 0;
-    width: 100%;
-    max-width: none;
+  .ach-toast-box {
+    width: calc(280px * var(--ui-scale));
+    max-width: calc(100vw - 24px);
   }
 
   .achievement-toast-stack {

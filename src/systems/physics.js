@@ -283,7 +283,7 @@ export class PhysicsSystem {
     }
 
     if (killerInfo?.isPlayer) {
-      const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey);
+      const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey, Boolean(enemy.isBoss));
       if (unlocked?.length) waveMgr.onAchievementsUnlocked?.(unlocked);
     }
 

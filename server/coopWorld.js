@@ -404,6 +404,7 @@ export class CoopWorld {
           this._pendingEvents.push({
             kind: 'glossary_kill',
             archetypeKey,
+            isBoss: Boolean(enemy.isBoss),
             killerId: killerPlayer?.id || null
           });
         }

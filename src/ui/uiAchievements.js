@@ -70,6 +70,13 @@ export class AchievementsController {
         this.targetNy = 0;
       });
     }
+
+    if (this.scrollArea) {
+      this.scrollArea.addEventListener('scroll', () => {
+        if (!this.isOpen) return;
+        this.syncScrollPivot();
+      }, { passive: true });
+    }
   }
 
   setFilter(nextFilter) {
@@ -92,6 +99,7 @@ export class AchievementsController {
     this.ui.openModal(this.modal);
     this.isOpen = true;
     this.lastTime = performance.now();
+    this.syncScrollPivot();
     this.startLoop();
   }
 
@@ -130,7 +138,24 @@ export class AchievementsController {
     this.curNy = 0;
     if (this.headerLeft) this.headerLeft.style.transform = '';
     if (this.headerRight) this.headerRight.style.transform = '';
-    if (this.unifiedPlane) this.unifiedPlane.style.transform = '';
+    if (this.unifiedPlane) {
+      this.unifiedPlane.style.transform = '';
+      this.unifiedPlane.style.transformOrigin = '';
+    }
+  }
+
+  syncScrollPivot() {
+    if (!this.scrollArea || !this.unifiedPlane) return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+    if (reducedMotion || window.innerWidth <= 820) {
+      if (this.unifiedPlane.style.transformOrigin) this.unifiedPlane.style.transformOrigin = '';
+      return;
+    }
+    const centerY = Math.round(this.scrollArea.scrollTop + (this.scrollArea.clientHeight || 400) * 0.5);
+    const nextOrigin = `50% ${centerY}px`;
+    if (this.unifiedPlane.style.transformOrigin !== nextOrigin) {
+      this.unifiedPlane.style.transformOrigin = nextOrigin;
+    }
   }
 
   updateMotion(dt) {
@@ -139,9 +164,14 @@ export class AchievementsController {
     if (reducedMotion || isNarrow) {
       if (this.headerLeft && this.headerLeft.style.transform) this.headerLeft.style.transform = '';
       if (this.headerRight && this.headerRight.style.transform) this.headerRight.style.transform = '';
-      if (this.unifiedPlane && this.unifiedPlane.style.transform) this.unifiedPlane.style.transform = '';
+      if (this.unifiedPlane) {
+        if (this.unifiedPlane.style.transform) this.unifiedPlane.style.transform = '';
+        if (this.unifiedPlane.style.transformOrigin) this.unifiedPlane.style.transformOrigin = '';
+      }
       return;
     }
+
+    this.syncScrollPivot();
 
     const lerp = 1 - Math.exp(-10 * dt);
     this.curNx += (this.targetNx - this.curNx) * lerp;
@@ -162,7 +192,7 @@ export class AchievementsController {
     if (this.unifiedPlane) {
       const tx = -effNx * 5;
       const ty = -effNy * 4;
-      const ry = 2.4 + effNx * 1.4;
+      const ry = effNx * 1.4;
       const rx = -effNy * 1.1;
       this.unifiedPlane.style.transform = `perspective(1050px) translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)`;
     }
@@ -175,7 +205,7 @@ export class AchievementsController {
       this.menuCountEl.textContent = `${unlockedCount}/${totalCount}`;
     }
     if (this.menuBtn) {
-      this.menuBtn.setAttribute('aria-label', `Achievements (${unlockedCount} of ${totalCount} unlocked)`);
+      this.menuBtn.setAttribute('aria-label', `Achievements (${unlockedCount} of ${totalCount} achieved)`);
     }
   }
 
@@ -184,8 +214,8 @@ export class AchievementsController {
     const stats = saveData.achievementStats || {};
     const enemiesDestroyed = Math.max(0, Math.floor(Number(stats.enemiesDestroyed) || 0));
     const shapesDestroyed = Math.max(0, Math.floor(Number(stats.shapesDestroyed) || 0));
-    const squaresDestroyed = Math.max(0, Math.floor(Number(stats.squaresDestroyed) || 0));
-    const totalThings = enemiesDestroyed + shapesDestroyed;
+    const bossesKilled = Math.max(0, Math.floor(Number(stats.bossesKilled) || 0));
+    const bestScore = Math.max(0, Math.floor(Number(stats.maxPoints) || 0), Math.floor(Number(saveData.highScore) || 0));
 
     const { unlockedCount, totalCount } = getAchievementCounts(saveData);
     if (this.countAmountEl) {
@@ -196,7 +226,7 @@ export class AchievementsController {
     if (this.summaryStrip) {
       this.summaryStrip.innerHTML = `
         <div class="ach-summary-stat">
-          <span class="ach-summary-label">ENEMIES DESTROYED</span>
+          <span class="ach-summary-label">ENEMIES KILLED</span>
           <strong class="ach-summary-value">${enemiesDestroyed.toLocaleString()}</strong>
         </div>
         <div class="ach-summary-stat">
@@ -204,12 +234,12 @@ export class AchievementsController {
           <strong class="ach-summary-value">${shapesDestroyed.toLocaleString()}</strong>
         </div>
         <div class="ach-summary-stat">
-          <span class="ach-summary-label">SQUARES DESTROYED</span>
-          <strong class="ach-summary-value">${squaresDestroyed.toLocaleString()}</strong>
+          <span class="ach-summary-label">BOSSES KILLED</span>
+          <strong class="ach-summary-value">${bossesKilled.toLocaleString()}</strong>
         </div>
         <div class="ach-summary-stat">
-          <span class="ach-summary-label">TOTAL THINGS</span>
-          <strong class="ach-summary-value">${totalThings.toLocaleString()}</strong>
+          <span class="ach-summary-label">BEST SCORE</span>
+          <strong class="ach-summary-value">${bestScore.toLocaleString()}</strong>
         </div>
       `;
     }
@@ -225,8 +255,8 @@ export class AchievementsController {
 
     if (items.length === 0) {
       const emptyMessage = this.filter === 'unlocked'
-        ? 'No achievements unlocked yet. Destroy enemies or shapes in the arena to earn your first badge.'
-        : 'All achievements are unlocked.';
+        ? 'No achievements achieved yet. Destroy enemies or shapes in the arena to earn your first one.'
+        : 'All achievements are achieved.';
       this.listEl.innerHTML = `<div class="ach-empty-state">${escapeHtml(emptyMessage)}</div>`;
       return;
     }
@@ -235,14 +265,13 @@ export class AchievementsController {
     items.forEach((ach) => {
       const progress = getAchievementProgress(ach, saveData);
       const row = document.createElement('article');
-      row.className = `ach-row-card falo-card falo-shop-tilt-card ${progress.unlocked ? 'is-unlocked' : 'is-locked'}`;
+      row.className = `ach-row-card falo-card ${progress.unlocked ? 'is-unlocked' : 'is-locked'}`;
       row.setAttribute('data-achievement-id', ach.id);
 
-      const statusText = progress.unlocked ? 'UNLOCKED' : 'LOCKED';
+      const statusText = progress.unlocked ? 'Achieved' : 'Unachieved';
       const pctStr = `${progress.pct}%`;
 
       row.innerHTML = `
-        <div class="ach-row-index">${ach.order}</div>
         <div class="ach-row-details">
           <div class="ach-row-title-line">
             <h3 class="ach-row-title">${escapeHtml(ach.title)}</h3>
@@ -250,16 +279,15 @@ export class AchievementsController {
           </div>
           <p class="ach-row-desc">${escapeHtml(ach.description)}</p>
           <div class="ach-row-progress-row">
-            <div class="ach-progress-track" aria-hidden="true">
-              <div class="ach-progress-fill" style="width: ${pctStr}; background: ${escapeHtml(ach.badgeColor)};"></div>
+            <div class="ach-stat-bar">
+              <div class="ach-stat-bar-main">
+                <div class="ach-stat-bar-fill" style="width: ${pctStr}; background: ${escapeHtml(ach.barGradient || ach.badgeColor)};"></div>
+                <div class="ach-stat-bar-content">
+                  <span class="ach-stat-bar-label">${progress.current.toLocaleString()} / ${progress.target.toLocaleString()}</span>
+                  <span class="ach-stat-bar-pct">${pctStr}</span>
+                </div>
+              </div>
             </div>
-            <span class="ach-progress-numbers">${progress.current.toLocaleString()} / ${progress.target.toLocaleString()}</span>
-          </div>
-        </div>
-        <div class="ach-row-badge-col">
-          <div class="ach-badge-pill ${progress.unlocked ? 'is-unlocked' : 'is-locked'}" style="--ach-badge-bg: ${escapeHtml(ach.badgeColor)}; --ach-badge-border: ${escapeHtml(ach.badgeBorder)};">
-            <span class="ach-badge-title">${escapeHtml(ach.title)}</span>
-            <span class="ach-badge-desc">${escapeHtml(ach.description)}</span>
           </div>
         </div>
       `;
@@ -290,14 +318,32 @@ export class AchievementsController {
         oldest.remove();
       }
 
+      const targetNum = Math.max(1, Number(ach.target) || 1);
+      const targetStr = targetNum.toLocaleString();
+
       const card = document.createElement('div');
       card.className = 'achievement-toast-card';
       card.setAttribute('data-ach-toast-id', ach.id);
       card.innerHTML = `
-        <div class="achievement-toast-kicker">ACHIEVEMENT UNLOCKED</div>
-        <div class="ach-badge-pill is-unlocked is-toast-badge" style="--ach-badge-bg: ${escapeHtml(ach.badgeColor)}; --ach-badge-border: ${escapeHtml(ach.badgeBorder)};">
-          <span class="ach-badge-title">${escapeHtml(ach.title)}</span>
-          <span class="ach-badge-desc">${escapeHtml(ach.description)}</span>
+        <div class="ach-row-card falo-card is-unlocked ach-toast-box">
+          <div class="ach-row-details">
+            <div class="ach-row-title-line">
+              <h3 class="ach-row-title">${escapeHtml(ach.title)}</h3>
+              <span class="ach-row-status is-unlocked">Achieved</span>
+            </div>
+            <p class="ach-row-desc">${escapeHtml(ach.description)}</p>
+            <div class="ach-row-progress-row">
+              <div class="ach-stat-bar">
+                <div class="ach-stat-bar-main">
+                  <div class="ach-stat-bar-fill" style="width: 100%; background: ${escapeHtml(ach.barGradient || ach.badgeColor)};"></div>
+                  <div class="ach-stat-bar-content">
+                    <span class="ach-stat-bar-label">${targetStr} / ${targetStr}</span>
+                    <span class="ach-stat-bar-pct">100%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       `;
 

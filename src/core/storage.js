@@ -1,5 +1,6 @@
 import { getSupabase, getUser } from './auth.js';
 import { ACHIEVEMENTS_CONFIG, ACHIEVEMENT_BY_ID, getAchievementStatValue } from '../config/achievements.config.js';
+import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -60,7 +61,10 @@ const DEFAULT_DATA = {
   achievementStats: {
     enemiesDestroyed: 0,
     shapesDestroyed: 0,
-    squaresDestroyed: 0
+    squaresDestroyed: 0,
+    bossesKilled: 0,
+    maxPoints: 0,
+    maxLatencyMs: 0
   },
   unlockedAchievements: [],
   unlockedChassis: ['basic'],
@@ -194,6 +198,12 @@ export class StorageManager {
     );
     const totalGlossaryKills = Object.values(normalizedEnemyKills).reduce((sum, n) => sum + n, 0);
 
+    const legacyBossKills = Object.entries(normalizedEnemyKills).reduce(
+      (sum, [key, count]) => sum + (BOSS_ENEMIES_CONFIG[key]?.isBoss ? count : 0),
+      0
+    );
+    const legacyMaxPoints = Math.max(0, Math.floor(Number(data.highScore) || 0));
+
     const hasExplicitAchStats = Boolean(data.achievementStats && typeof data.achievementStats === 'object' && !Array.isArray(data.achievementStats));
     const rawAchStats = hasExplicitAchStats ? data.achievementStats : {};
     const achievementStats = {
@@ -201,7 +211,14 @@ export class StorageManager {
         ? Math.max(0, Math.floor(Number(rawAchStats.enemiesDestroyed) || 0))
         : totalGlossaryKills,
       shapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.shapesDestroyed) || 0)),
-      squaresDestroyed: Math.max(0, Math.floor(Number(rawAchStats.squaresDestroyed) || 0))
+      squaresDestroyed: Math.max(0, Math.floor(Number(rawAchStats.squaresDestroyed) || 0)),
+      bossesKilled: ('bossesKilled' in rawAchStats)
+        ? Math.max(0, Math.floor(Number(rawAchStats.bossesKilled) || 0))
+        : legacyBossKills,
+      maxPoints: ('maxPoints' in rawAchStats)
+        ? Math.max(legacyMaxPoints, Math.floor(Number(rawAchStats.maxPoints) || 0))
+        : legacyMaxPoints,
+      maxLatencyMs: Math.max(0, Math.floor(Number(rawAchStats.maxLatencyMs) || 0))
     };
 
     const rawUnlockedAch = Array.isArray(data.unlockedAchievements) ? data.unlockedAchievements : [];
@@ -547,8 +564,14 @@ export class StorageManager {
   }
 
   recordRun(score, wave) {
-    if (score > this.data.highScore) this.data.highScore = score;
+    const cleanScore = Math.max(0, Math.floor(Number(score) || 0));
+    if (cleanScore > this.data.highScore) this.data.highScore = cleanScore;
     if (wave > this.data.maxWave) this.data.maxWave = wave;
+    this._ensureAchievementData();
+    if (cleanScore > (this.data.achievementStats.maxPoints || 0)) {
+      this.data.achievementStats.maxPoints = cleanScore;
+      this._evaluateAchievements();
+    }
     this.save();
   }
 
@@ -570,8 +593,21 @@ export class StorageManager {
       this.data.achievementStats = {
         enemiesDestroyed: 0,
         shapesDestroyed: 0,
-        squaresDestroyed: 0
+        squaresDestroyed: 0,
+        bossesKilled: 0,
+        maxPoints: 0,
+        maxLatencyMs: 0
       };
+    } else {
+      if (!Number.isFinite(Number(this.data.achievementStats.bossesKilled))) {
+        this.data.achievementStats.bossesKilled = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.maxPoints))) {
+        this.data.achievementStats.maxPoints = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.maxLatencyMs))) {
+        this.data.achievementStats.maxLatencyMs = 0;
+      }
     }
     if (!Array.isArray(this.data.unlockedAchievements)) {
       this.data.unlockedAchievements = [];
@@ -605,9 +641,12 @@ export class StorageManager {
     return kills;
   }
 
-  recordAchievementEnemyKill() {
+  recordAchievementEnemyKill(enemyKey = '', isBoss = false) {
     this._ensureAchievementData();
     this.data.achievementStats.enemiesDestroyed = (this.data.achievementStats.enemiesDestroyed || 0) + 1;
+    if (isBoss || (typeof enemyKey === 'string' && Boolean(BOSS_ENEMIES_CONFIG[enemyKey]?.isBoss))) {
+      this.data.achievementStats.bossesKilled = (this.data.achievementStats.bossesKilled || 0) + 1;
+    }
     const newlyUnlocked = this._evaluateAchievements();
     if (newlyUnlocked.length > 0) {
       this.save({ background: true });
@@ -627,6 +666,42 @@ export class StorageManager {
     if (newlyUnlocked.length > 0) {
       this.save({ background: true });
     } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementScore(score) {
+    const floored = Math.max(0, Math.floor(Number(score) || 0));
+    this._ensureAchievementData();
+    const prev = this.data.achievementStats.maxPoints || 0;
+    if (floored <= prev) return [];
+    this.data.achievementStats.maxPoints = floored;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this._lastSavedAchScore = floored;
+      this.save({ background: true });
+    } else if (floored - (this._lastSavedAchScore || 0) >= 250) {
+      this._lastSavedAchScore = floored;
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementLatency(latencyMs) {
+    const raw = Number(latencyMs);
+    if (!Number.isFinite(raw) || raw <= 0) return [];
+    const effective = raw > 1000 ? Math.round(raw) : Math.min(999, Math.floor(raw));
+    this._ensureAchievementData();
+    const prev = this.data.achievementStats.maxLatencyMs || 0;
+    if (effective <= prev) return [];
+    this.data.achievementStats.maxLatencyMs = effective;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this._lastSavedAchLatency = effective;
+      this.save({ background: true });
+    } else if (effective - (this._lastSavedAchLatency || 0) >= 50) {
+      this._lastSavedAchLatency = effective;
       this._scheduleBackgroundStatSave();
     }
     return newlyUnlocked;
