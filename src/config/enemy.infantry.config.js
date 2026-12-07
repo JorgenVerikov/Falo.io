@@ -18,8 +18,8 @@ export const INFANTRY_ENEMIES_CONFIG = {
     xp: 45,
     weight: 1.3,
     spawnWeight: 0.06,
-    color: '#3b8262',
-    stroke: '#265740',
+    color: '#7d1d29',
+    stroke: '#4d0d15',
     turrets: [
       {
         width: 15,

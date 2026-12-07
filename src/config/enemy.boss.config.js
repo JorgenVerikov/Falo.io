@@ -417,8 +417,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#34d14a',
-    stroke: '#1e8c2f',
+    color: '#e0313d',
+    stroke: '#961922',
     turrets: [
       ...[Math.PI / 2, -Math.PI / 6, (-5 * Math.PI) / 6].map((angleOffset) => ({
         type: WEAPON_TYPE.DRONE_SPAWNER,
@@ -449,8 +449,8 @@ export const BOSS_ENEMIES_CONFIG = {
         droneAggroRange: 1050,
         droneOrbitRadius: 295,
         recoilForce: 0,
-        droneColor: '#48e25e',
-        droneStroke: '#209934'
+        droneColor: '#eb4954',
+        droneStroke: '#a1222b'
       })),
 
       ...[-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6].flatMap((angleOffset) =>
@@ -483,8 +483,8 @@ export const BOSS_ENEMIES_CONFIG = {
           droneAggroRange: 1050,
           droneOrbitRadius: 280,
           recoilForce: 0,
-          droneColor: '#76f288',
-          droneStroke: '#249937'
+          droneColor: '#f57880',
+          droneStroke: '#b53a42'
         }))
       ),
 
@@ -512,8 +512,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 4.0,
         bulletSpread: 0.03,
         bulletLifetime: 3.6,
-        bulletColor: '#34d14a',
-        bulletStroke: '#1e8c2f',
+        bulletColor: '#e0313d',
+        bulletStroke: '#961922',
         recoilForce: 0
       }))
     ],
@@ -549,8 +549,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#319CE3',
-    stroke: '#1978B8',
+    color: '#c92238',
+    stroke: '#82101f',
     turrets: [
       ...[140, -140].map((deg) => ({
         type: WEAPON_TYPE.DRONE_SPAWNER,
@@ -580,8 +580,8 @@ export const BOSS_ENEMIES_CONFIG = {
         droneAggroRange: 1050,
         droneOrbitRadius: 215,
         recoilForce: 0,
-        droneColor: '#1a7fe0',
-        droneStroke: '#135ca3'
+        droneColor: '#db3047',
+        droneStroke: '#911627'
       })),
 
       ...[-1, 1].map((side, idx) => ({
@@ -604,8 +604,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 7.5,
         bulletSpread: 0.05,
         bulletLifetime: 2.6,
-        bulletColor: '#1a7fe0',
-        bulletStroke: '#135ca3',
+        bulletColor: '#db3047',
+        bulletStroke: '#911627',
         recoilForce: 150
       })),
 
@@ -629,8 +629,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 16.5,
         bulletSpread: 0.03,
         bulletLifetime: 3.4,
-        bulletColor: '#1a7fe0',
-        bulletStroke: '#135ca3',
+        bulletColor: '#db3047',
+        bulletStroke: '#911627',
         recoilForce: 400
       },
 
@@ -661,8 +661,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 4.5,
         bulletSpread: 0.04,
         bulletLifetime: 3.2,
-        bulletColor: '#1a7fe0',
-        bulletStroke: '#135ca3',
+        bulletColor: '#db3047',
+        bulletStroke: '#911627',
         recoilForce: 0
       }))
     ],
@@ -850,15 +850,15 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#2c5a80',
-    stroke: '#1e3f5c',
+    color: '#7a1c28',
+    stroke: '#4c0e16',
     bodyEmblem: {
       type: 'polygon',
       sides: 3,
       sizeRatio: 0.48,
       angleOffset: 0,
-      color: '#999999',
-      stroke: '#727272'
+      color: '#f0f2f5',
+      stroke: '#4c0e16'
     },
     stealth: {
       idleAlpha: 0,
@@ -894,8 +894,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 8.2,
         bulletSpread: 0.01,
         bulletLifetime: 2.5,
-        bulletColor: '#3872a3',
-        bulletStroke: '#1e3f5c',
+        bulletColor: '#b82a3c',
+        bulletStroke: '#6e1420',
         recoilForce: 200,
         revealAlpha: 1.0,
         triggerReposition: true
@@ -912,8 +912,8 @@ export const BOSS_ENEMIES_CONFIG = {
         layer: 0,
         shootsBullet: false,
         playsRecoil: false,
-        fillColor: '#383838',
-        strokeColor: '#727272'
+        fillColor: '#222228',
+        strokeColor: '#52525b'
       },
 
       // Rear Destroyer thruster cannon (high recoil for fast repositioning, lower bullet damage, +1% reveal per shot)
@@ -938,8 +938,8 @@ export const BOSS_ENEMIES_CONFIG = {
         bulletRadius: 15.5,
         bulletSpread: 0.05,
         bulletLifetime: 0.35,
-        bulletColor: '#3872a3',
-        bulletStroke: '#1e3f5c',
+        bulletColor: '#b82a3c',
+        bulletStroke: '#6e1420',
         recoilForce: 1150,
         revealBump: 0.025
       }

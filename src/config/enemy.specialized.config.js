@@ -17,8 +17,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     xp: 180,
     weight: 4.5,
     spawnWeight: 0.07,
-    color: '#98A95B',
-    stroke: '#707d43',
+    color: '#b82e38',
+    stroke: '#781920',
     turrets: [
       {
         width: 44,
@@ -142,8 +142,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     xp: 220,
     weight: 2.5,
     spawnWeight: 0.03,
-    color: '#1A3B5B',
-    stroke: '#132c43',
+    color: '#4f131b',
+    stroke: '#2e070c',
     turrets: [
       {
         width: 36,
@@ -214,8 +214,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     xp: 230,
     weight: 3.5,
     spawnWeight: 0.04,
-    color: '#D88731',
-    stroke: '#a06424',
+    color: '#e84a35',
+    stroke: '#a1291a',
     firingMode: 'alternating',
     turrets: [
       {
@@ -333,8 +333,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     xp: 210,
     weight: 1.4,
     spawnWeight: 0.035,
-    color: '#5f8fa8',
-    stroke: '#43677a',
+    color: '#de767d',
+    stroke: '#99434a',
     turrets: [
       {
         width: 11,
@@ -369,8 +369,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
       bulletRadius: 8.5,
       bulletSpread: 0.14,
       bulletLifetime: 0.24,
-      bulletColor: '#7cb5cf',
-      bulletStroke: '#4e7b91',
+      bulletColor: '#f09ea4',
+      bulletStroke: '#b05b62',
       recoilForce: 42,
       barrelRecoilAmount: 5,
       onlyFireWhenCharging: true
@@ -483,8 +483,8 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     xp: 235,
     weight: 5.0,
     spawnWeight: 0.045,
-    color: '#B85D3B',
-    stroke: '#7C3B23',
+    color: '#c9473b',
+    stroke: '#87271f',
     turrets: [
       {
         width: 38,

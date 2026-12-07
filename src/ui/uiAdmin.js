@@ -399,7 +399,7 @@ export function setupAdminDataActions(ui) {
 
   document.getElementById('adm-preset-unlock-all')?.addEventListener('click', () => {
     const allTanks = Object.keys(CONFIG.CHASSIS);
-    const allColors = ['default', 'cyan', 'crimson', 'lime', 'dark', 'neon', 'matrix', 'gold', 'pastel'];
+    const allColors = Object.keys(CONFIG.COLOR_THEMES);
     ui.storage.updateUserData({
       unlockedChassis: allTanks,
       unlockedColors: allColors,

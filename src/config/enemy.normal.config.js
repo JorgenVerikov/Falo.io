@@ -47,8 +47,8 @@ export const NORMAL_ENEMIES_CONFIG = {
     xp: 100,
     weight: 3.0,
     spawnWeight: 0.25,
-    color: '#a040d0',
-    stroke: '#681898',
+    color: '#d9304f',
+    stroke: '#911930',
     turrets: [
       {
         width: 20,

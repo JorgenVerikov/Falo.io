@@ -452,8 +452,15 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
         const barrelLen = Math.max(4, (turret.length - recoil) * sizeScale);
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
 
-        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, barrelYOff, frontWidth, barrelFill, barrelStroke, 3.5);
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, 3);
+        const aFill = turret.fillColor
+          ? (detailFlashTint > 0.005 ? tintHexColor(turret.fillColor, detailFlashTint) : turret.fillColor)
+          : barrelFill;
+        const aStroke = turret.strokeColor
+          ? (detailFlashTint > 0.005 ? tintHexColor(turret.strokeColor, detailFlashTint * 0.85) : turret.strokeColor)
+          : barrelStroke;
+
+        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, 0, barrelYOff, frontWidth, aFill, aStroke, 3.5);
+        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
       } else {
         const hasXOffset = (turret.xOffset || 0) > 0;
         const barrelLen = hasXOffset

@@ -965,11 +965,13 @@ export class EnemyGlossaryController {
 
         const barrelXOff = (turret.barrelXOffset || 0) * sizeScale;
         const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+        const aFill = isSilhouette ? turretFill : (turret.fillColor || turretFill);
+        const aStroke = isSilhouette ? turretStroke : (turret.strokeColor || turretStroke);
         ctx.save();
         ctx.translate(mx, my);
         ctx.rotate(aimAngle);
-        ctx.fillStyle = turretFill;
-        ctx.strokeStyle = turretStroke;
+        ctx.fillStyle = aFill;
+        ctx.strokeStyle = aStroke;
         ctx.lineWidth = strokeWidth * 0.9;
         ctx.beginPath();
         ctx.moveTo(barrelXOff, barrelYOff - halfBack);
@@ -983,7 +985,7 @@ export class EnemyGlossaryController {
         ctx.restore();
 
         const mountR = (turret.mountRadius || 4) * sizeScale;
-        drawPreviewPolygon(ctx, mx, my, mountR, 0, 0, turretFill, turretStroke, strokeWidth * 0.9);
+        drawPreviewPolygon(ctx, mx, my, mountR, 0, 0, aFill, aStroke, strokeWidth * 0.9);
         return;
       }
 
@@ -1071,11 +1073,14 @@ export class EnemyGlossaryController {
           const stLen = (st.length || 12) * sizeScale;
           const stMountR = (st.mountRadius || 5.5) * sizeScale;
 
+          const stFill = isSilhouette ? turretFill : (st.fillColor || turretFill);
+          const stStroke = isSilhouette ? turretStroke : (st.strokeColor || turretStroke);
+
           ctx.save();
           ctx.translate(n.x, n.y);
           ctx.rotate(stAim);
-          ctx.fillStyle = turretFill;
-          ctx.strokeStyle = turretStroke;
+          ctx.fillStyle = stFill;
+          ctx.strokeStyle = stStroke;
           ctx.lineWidth = strokeWidth * 0.78;
           ctx.beginPath();
           ctx.moveTo(0, -stBackW / 2);
@@ -1088,7 +1093,7 @@ export class EnemyGlossaryController {
           ctx.stroke();
           ctx.restore();
 
-          drawPreviewPolygon(ctx, n.x, n.y, stMountR, 0, 0, turretFill, turretStroke, strokeWidth * 0.78);
+          drawPreviewPolygon(ctx, n.x, n.y, stMountR, 0, 0, stFill, stStroke, strokeWidth * 0.78);
         }
       }
     }

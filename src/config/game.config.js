@@ -54,13 +54,28 @@ export function computeStrokeColor(hex) {
 }
 
 export const COLOR_THEMES = {
-  default: { name: 'Classic Cyan', color: '#00b2e1', stroke: '#0083a8', cost: 0, rarity: 'Common', desc: 'The iconic traditional cyan blue hull.' },
-  crimson: { name: 'Crimson Red', color: '#f14e54', stroke: '#b3393e', cost: 500, rarity: 'Common', desc: 'Aggressive crimson combat red chassis plating.' },
-  lime: { name: 'Emerald Green', color: '#00e16e', stroke: '#00a651', cost: 500, rarity: 'Common', desc: 'Vibrant neon emerald green hull coating.' },
-  neon: { name: 'Neon Violet', color: '#bf7ff5', stroke: '#8d5eb5', cost: 500, rarity: 'Common', desc: 'High-frequency fluorescent violet paint scheme.' },
-  dark: { name: 'Stealth Obsidian', color: '#374151', stroke: '#1f2937', cost: 1200, rarity: 'Rare', desc: 'Matte dark carbon stealth radar-absorbent hull.' },
-  gold: { name: 'Closer', color: '#ffe100', stroke: '#bda600', cost: 2500, rarity: 'Legendary', desc: "Arena's Closed, go home." },
-  pastel: { name: 'Pastel Dream', color: '#f472b6', stroke: '#be4b87', cost: 2500, rarity: 'Legendary', desc: 'Soft candy pink with gentle pastel gradient tone.' }
+  default: { name: 'Classic Cyan', color: '#00b2e1', stroke: '#0083a8', cost: 0, rarity: 'Common', desc: 'Standard-issue cyan primer applied across Gestaldian frontier patrols since the early border garrisons, prized for easy recognition in formation.' },
+  crimson: { name: 'Crimson Red', color: '#f14e54', stroke: '#b3393e', cost: 500, rarity: 'Common', desc: 'Bright scarlet workshop coat originally mixed for Gestaldian sparring hulls and close-quarters trench sweepers.' },
+  lime: { name: 'Emerald Green', color: '#00e16e', stroke: '#00a651', cost: 500, rarity: 'Common', desc: 'High-contrast emerald enamel used by forward salvage crews and field medics operating near active artillery lanes.' },
+  neon: { name: 'Neon Violet', color: '#bf7ff5', stroke: '#8d5eb5', cost: 500, rarity: 'Common', desc: 'Fluorescent violet telemetry lacquer formulated by High Spire opticians to help spotters track friendly hulls through dense smoke.' },
+  amber: { name: 'Solar Amber', color: '#ff8a24', stroke: '#bd661b', cost: 500, rarity: 'Common', desc: 'High-visibility orange enamel mixed for Gestaldian convoy pathfinders marking safe lanes through dust storms.' },
+  olive: { name: 'Trench Olive', color: '#768948', stroke: '#576535', cost: 500, rarity: 'Common', desc: 'Muted olive-drab field coat favored by frontline artillery crews dug into grassy ridges and border earthworks.' },
+  teal: { name: 'Abyssal Teal', color: '#14b8a6', stroke: '#0f887b', cost: 600, rarity: 'Common', desc: 'Waterproof marine-teal hull paint originally stocked for Gestaldian floodgate patrols and canal garrisons.' },
+  sandstone: { name: 'Dune Khaki', color: '#d4a36a', stroke: '#9d794e', cost: 600, rarity: 'Common', desc: 'Matte sandstone camouflage applied to long-range scout units operating across the Red Ditch and Glass Flats.' },
+  gestald_blue: { name: 'Gestald Blue', color: '#2474d6', stroke: '#1b569e', cost: 900, rarity: 'Rare', desc: 'Regulation cobalt blue worn by Gestaldian garrison regulars stationed along the inner defense line and citadel approaches.' },
+  frost: { name: 'Glacier White', color: '#e8f1fa', stroke: '#8a9bb0', cost: 1000, rarity: 'Rare', desc: 'Frosted winter ceramic finish engineered for high-altitude ridge pickets to blend against snowdrifts and pale fog.' },
+  mint: { name: 'Wintergreen Mint', color: '#6ee7b7', stroke: '#47ab84', cost: 1000, rarity: 'Rare', desc: 'Cool mint-green workshop primer tested by High Spire cooling engineers to reflect excess thermal radiation.' },
+  bronze: { name: 'Foundry Bronze', color: '#b86f42', stroke: '#885231', cost: 1100, rarity: 'Rare', desc: "Heat-tempered bronze-oxide plating poured in Gestald's oldest heavy ironworks for reinforced siege hulls." },
+  dark: { name: 'Stealth Obsidian', color: '#374151', stroke: '#1f2937', cost: 1200, rarity: 'Rare', desc: 'Matte charcoal-slate coating developed for Gestaldian night scouts and ambush crews holding ruined urban sectors.' },
+  indigo: { name: 'Twilight Indigo', color: '#5e5ce6', stroke: '#4544aa', cost: 1200, rarity: 'Rare', desc: 'Deep indigo evening lacquer issued to night-shift perimeter guards stationed along the outer signal towers.' },
+  coral: { name: 'Electric Coral', color: '#ff745c', stroke: '#bd5644', cost: 1500, rarity: 'Epic', desc: 'Warm coral-vermilion alloy glaze worn by fast courier squadrons running dispatches across open border flats.' },
+  vastonia_red: { name: 'Vastonia Red', color: '#A8152A', stroke: '#810E21', cost: 1600, rarity: 'Epic', desc: 'Crimson livery carried by a Vastonian group that decided to join Gestald and fight alongside the Gestald Forces.' },
+  plum: { name: 'Imperial Plum', color: '#8b2671', stroke: '#671c54', cost: 1700, rarity: 'Epic', desc: 'Deep plum ceremonial coat reserved for veteran garrison commanders overseeing multi-sector bastion defenses.' },
+  chartreuse: { name: 'Volt Acid', color: '#b4f028', stroke: '#85b21e', cost: 1800, rarity: 'Epic', desc: 'Experimental fluorescent yellow-green tracer paint coated onto capacitor test hulls from Vault Seven.' },
+  magenta: { name: 'Hyper Magenta', color: '#e82c98', stroke: '#ac2171', cost: 2200, rarity: 'Legendary', desc: 'Radiant magenta resonance finish calibrated after salvaged pentagonal field cores to mark elite vanguard units.' },
+  closer: { name: 'Closer', color: '#ffe100', stroke: '#bda600', cost: 2500, rarity: 'Legendary', desc: "Arena's closed, go home. High-visibility yellow plating modeled after the autonomous sweepers sent to clear overrun sectors." },
+  pastel: { name: 'Pastel Dream', color: '#f472b6', stroke: '#be4b87', cost: 2500, rarity: 'Legendary', desc: 'Soft rose-pink commemorative finish painted onto veteran escort hulls returning from long perimeter rotations.' },
+  void_slate: { name: 'Void Slate', color: '#1e1b2e', stroke: '#55457d', cost: 2600, rarity: 'Legendary', desc: 'Low-reflectance midnight violet plating finished with a faint luminescent trim for visibility in dark corridors.' }
 };
 
 // Non-enumerable aliases for backward compatibility with existing guest save states
