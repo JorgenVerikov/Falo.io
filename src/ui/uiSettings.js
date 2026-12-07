@@ -79,13 +79,13 @@ function generateControlSvg(key) {
     move: `
       <g transform="translate(88,88)">
         <rect x="-24" y="-56" width="48" height="44" rx="8" fill="#1e2430" stroke="#00b2e1" stroke-width="4"/>
-        <text x="0" y="-27" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="22">W</text>
+        <text x="0" y="-27" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">W</text>
         <rect x="-76" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="-52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Unageo', sans-serif" font-weight="900" font-size="22">A</text>
+        <text x="-52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">A</text>
         <rect x="-24" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="0" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Unageo', sans-serif" font-weight="900" font-size="22">S</text>
+        <text x="0" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">S</text>
         <rect x="28" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Unageo', sans-serif" font-weight="900" font-size="22">D</text>
+        <text x="52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">D</text>
         <path d="M0 -72 L-9 -61 L9 -61 Z" fill="#00b2e1"/>
         <path d="M0 58 L-9 47 L9 47 Z" fill="#94a3b8"/>
         <path d="M-92 18 L-81 9 L-81 27 Z" fill="#94a3b8"/>
@@ -104,7 +104,7 @@ function generateControlSvg(key) {
     autofire: `
       <g transform="translate(88,88)">
         <rect x="-46" y="-46" width="92" height="92" rx="14" fill="#1e2430" stroke="#00b2e1" stroke-width="5"/>
-        <text x="0" y="15" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="44">E</text>
+        <text x="0" y="15" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="44">E</text>
         <circle cx="48" cy="-42" r="14" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <circle cx="70" cy="-42" r="9" fill="#00b2e1" stroke="#007a9e" stroke-width="3"/>
       </g>`,
@@ -113,13 +113,13 @@ function generateControlSvg(key) {
         <path d="M 48 -18 A 52 52 0 1 0 42 32" fill="none" stroke="#00b2e1" stroke-width="7" stroke-linecap="round"/>
         <path d="M 56 -32 L 54 -8 L 30 -16 Z" fill="#00b2e1"/>
         <rect x="-30" y="-30" width="60" height="60" rx="12" fill="#1e2430" stroke="#64748b" stroke-width="4"/>
-        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="34">C</text>
+        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34">C</text>
       </g>`,
     override: `
       <g transform="translate(88,88)">
         <circle cx="0" cy="-2" r="56" fill="none" stroke="#00b2e1" stroke-width="4" stroke-dasharray="12 8"/>
         <rect x="-32" y="-34" width="64" height="64" rx="13" fill="#1e2430" stroke="#00b2e1" stroke-width="4.5"/>
-        <text x="0" y="10" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="36">R</text>
+        <text x="0" y="10" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="36">R</text>
         <circle cx="0" cy="-58" r="7" fill="#f59e0b" stroke="#92400e" stroke-width="2.5"/>
       </g>`,
     stats: `
@@ -130,7 +130,7 @@ function generateControlSvg(key) {
         <rect x="-58" y="-14" width="76" height="12" rx="3" fill="#10b981"/>
         <rect x="-62" y="14" width="124" height="20" rx="6" fill="#1e2430" stroke="#475569" stroke-width="3"/>
         <rect x="-58" y="18" width="108" height="12" rx="3" fill="#f59e0b"/>
-        <text x="0" y="58" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
+        <text x="0" y="58" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
       </g>`,
     evotree: `
       <g transform="translate(88,88)">
@@ -139,7 +139,7 @@ function generateControlSvg(key) {
         <circle cx="-42" cy="0" r="20" fill="#00b2e1" stroke="#007a9e" stroke-width="4.5"/>
         <circle cx="34" cy="-38" r="20" fill="#a855f7" stroke="#7e22ce" stroke-width="4.5"/>
         <circle cx="34" cy="38" r="20" fill="#eab308" stroke="#ca8a04" stroke-width="4.5"/>
-        <text x="-42" y="6" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="16">Y</text>
+        <text x="-42" y="6" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="16">Y</text>
       </g>`,
     destruct: `
       <g transform="translate(88,88)">
@@ -150,7 +150,7 @@ function generateControlSvg(key) {
     esc: `
       <g transform="translate(88,88)">
         <rect x="-58" y="-40" width="116" height="80" rx="14" fill="#1e2430" stroke="#f14e54" stroke-width="5"/>
-        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="34" letter-spacing="1.5">ESC</text>
+        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34" letter-spacing="1.5">ESC</text>
       </g>`,
     'mobilefire-outer': `
       <g transform="translate(88,88)">
@@ -158,15 +158,15 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="49" fill="none" stroke="#f14e54" stroke-width="4" stroke-dasharray="10 6"/>
         <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.16" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 5"/>
         <circle cx="38" cy="-24" r="18" fill="#f14e54" stroke="#ffffff" stroke-width="3"/>
-        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
+        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
       </g>`,
     'mobilefire-button': `
       <g transform="translate(88,88)">
         <circle cx="28" cy="10" r="44" fill="#1e2430" stroke="#00b2e1" stroke-width="4"/>
         <circle cx="28" cy="10" r="17" fill="#00b2e1" fill-opacity="0.55" stroke="#ffffff" stroke-width="3"/>
         <circle cx="-42" cy="8" r="26" fill="#f14e54" stroke="#161a22" stroke-width="4"/>
-        <text x="-42" y="12" text-anchor="middle" fill="#ffffff" font-family="'Unageo', sans-serif" font-weight="900" font-size="13">FIRE</text>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
+        <text x="-42" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="13">FIRE</text>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
       </g>`,
     'mobilefire-release': `
       <g transform="translate(88,88)">
@@ -174,7 +174,7 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="20" fill="none" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
         <line x1="0" y1="0" x2="36" y2="-32" stroke="#facc15" stroke-width="4" stroke-dasharray="6 4"/>
         <circle cx="36" cy="-32" r="16" fill="#f59e0b" stroke="#fef08a" stroke-width="3"/>
-        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
+        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
       </g>`,
     'mobileassist-off': `
       <g transform="translate(88,88)">
@@ -182,7 +182,7 @@ function generateControlSvg(key) {
         <line x1="-64" y1="0" x2="64" y2="0" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
         <line x1="0" y1="-64" x2="0" y2="64" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
         <circle cx="0" cy="0" r="7" fill="#94a3b8"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
       </g>`,
     'mobileassist-soft': `
       <g transform="translate(88,88)">
@@ -190,7 +190,7 @@ function generateControlSvg(key) {
         <circle cx="-42" cy="36" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
         <polygon points="34,-44 50,-16 18,-16" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <line x1="-28" y1="22" x2="26" y2="-26" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
       </g>`,
     'mobileassist-lock': `
       <g transform="translate(88,88)">
@@ -198,7 +198,7 @@ function generateControlSvg(key) {
         <polygon points="34,-34 52,-4 16,-4" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <circle cx="34" cy="-16" r="30" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="10 6"/>
         <line x1="-22" y1="20" x2="20" y2="-8" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="6 4"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Unageo', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
+        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
       </g>`
   };
 
@@ -666,7 +666,7 @@ export class SettingsPreviewController {
       ctx.roundRect(x + cardW - badgeW - 10, y + 10, badgeW, badgeH, 5);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(11 * (0.9 + 0.1 * scaleMult))}px 'Unageo', sans-serif`;
+      ctx.font = `900 ${Math.round(11 * (0.9 + 0.1 * scaleMult))}px 'Exo 2', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${Math.round(scaleMult * 100)}%`, x + cardW - badgeW * 0.5 - 10, y + 10 + badgeH * 0.5 + 0.5);
@@ -703,7 +703,7 @@ export class SettingsPreviewController {
       ctx.roundRect(x + cardW - badgeW - 10, y + 10, badgeW, badgeH, 5);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = "900 11.5px 'Unageo', sans-serif";
+      ctx.font = "900 11.5px 'Exo 2', sans-serif";
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${hz}Hz`, x + cardW - badgeW * 0.5 - 10, y + 10 + badgeH * 0.5 + 0.5);
@@ -719,7 +719,7 @@ export class SettingsPreviewController {
       ctx.roundRect(barX, barY, barW, barH, 5);
       ctx.fill();
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = "800 10px 'Unageo', sans-serif";
+      ctx.font = "800 10px 'Exo 2', sans-serif";
       ctx.fillText(`${frameMs} ms / frame`, cx, barY + barH * 0.5 + 0.5);
     }
 
