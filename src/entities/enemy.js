@@ -477,7 +477,7 @@ export class EnemyUnit {
         this.ownedDrones[i]?.kill();
       }
     }
-    if (this.allEnemiesRef && !this.isBossDrone) {
+    if (this.allEnemiesRef && !this.isBoss && !this.isBossDrone) {
       EnemyCommunicationSystem.onAllyDown(this, this.allEnemiesRef);
     }
   }
@@ -760,11 +760,23 @@ export class EnemyUnit {
       const aDistSq = adx * adx + ady * ady;
       if (aDistSq < minAllyDistSq) minAllyDistSq = aDistSq;
 
-      if (aDistSq < desiredSepSq && aDistSq > 0.001 && (!this.isBoss || ally.isBoss)) {
+      const effectiveSep = (!this.isBoss && !this.isBossDrone && ally.isBoss)
+        ? Math.max(desiredSep, (ally.radius || 150) + (this.radius || 25) + 46)
+        : desiredSep;
+      const effectiveSepSq = (effectiveSep === desiredSep) ? desiredSepSq : (effectiveSep * effectiveSep);
+
+      if (aDistSq < effectiveSepSq && aDistSq > 0.001 && (!this.isBoss || ally.isBoss)) {
         const aDist = Math.sqrt(aDistSq);
-        const force = (desiredSep - aDist) / desiredSep;
-        sepX += (adx / aDist) * force;
-        sepY += (ady / aDist) * force;
+        const force = (effectiveSep - aDist) / effectiveSep;
+        const radX = adx / aDist;
+        const radY = ady / aDist;
+        sepX += radX * force;
+        sepY += radY * force;
+        if (ally.isBoss && !this.isBoss && !this.isBossDrone) {
+          const orbitSign = (this.unitId % 2 === 0) ? 1 : -1;
+          sepX += (-radY * orbitSign) * force * 0.85;
+          sepY += (radX * orbitSign) * force * 0.85;
+        }
       }
 
       if (ally.archetypeKey === this.archetypeKey) {
@@ -1730,7 +1742,7 @@ export class EnemyUnit {
       this.drawHealthBar(ctx, cloakAlpha);
     }
 
-    if (this.chatText && this.chatTimer > 0) {
+    if (!this.isBoss && this.chatText && this.chatTimer > 0) {
       this.drawSpeechBubble(ctx, cloakAlpha);
     }
   }

@@ -9,7 +9,7 @@ import {
   normalizeMusicVolume,
   normalizeMobileAimAssist
 } from './storage.js';
-import { BossMusicManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity } from './audio.js';
+import { BossMusicManager, AresSpeechManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity, isAresBossConfig, isAresBossEntity } from './audio.js';
 import { UIManager } from '../ui/ui.js';
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
@@ -24,6 +24,7 @@ import { CoopLobbyUI } from '../ui/uiCoop.js';
 import {
   renderCoopWorld,
   drawOffscreenTeammatePointers,
+  drawOffscreenBossPointers,
   getSpectatableTargets,
   getActiveBossViews
 } from '../net/coopRenderer.js';
@@ -214,6 +215,7 @@ const weaponSys = new WeaponSystem(state.activeChassis);
 const waveMgr = new WaveManager();
 const hudUpdater = new HUDUpdater();
 const bossMusicMgr = new BossMusicManager();
+const aresSpeechMgr = new AresSpeechManager();
 const coopClient = new CoopClient();
 let uiMgr;
 let mobileControls;
@@ -231,9 +233,34 @@ let coopLastInputSig = '';
 let coopLastUiSyncSig = '';
 let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
+let audioUnlockBound = false;
+
+function hasLivingAresInSession() {
+  if (!state.isPlaying || state.isGameOver || state.inMenu) return false;
+  if (state.isCoopMode) {
+    const enemies = coopClient.latestWorld?.enemies;
+    if (!Array.isArray(enemies)) return false;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || !e.ib || e.dy || e.hp <= 0) continue;
+      if (isAresBossConfig(e.k) || isAresBossConfig(CONFIG.ENEMIES?.[e.k])) return true;
+    }
+    return false;
+  }
+  const enemies = waveMgr?.enemies;
+  if (!Array.isArray(enemies)) return false;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e && e.isBoss && !e.dead && !e.destroyed && !e.isDying && e.hp > 0 && isAresBossEntity(e)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function getDesiredBossMusicTrack() {
   if (!state.isPlaying || state.isGameOver || state.inMenu) return null;
+  if (aresSpeechMgr.isPlaying && !aresSpeechMgr._entranceCompleteFired && !hasLivingAresInSession()) return null;
   let hasDreadnought = false;
   if (state.isCoopMode) {
     const enemies = coopClient.latestWorld?.enemies;
@@ -260,7 +287,28 @@ function getDesiredBossMusicTrack() {
   return hasDreadnought ? 'dreadnought' : null;
 }
 
+function hasActiveBossInSession() {
+  if (!state.isPlaying || state.isGameOver || state.inMenu) return false;
+  if (state.isCoopMode) {
+    const enemies = coopClient.latestWorld?.enemies;
+    if (!Array.isArray(enemies)) return false;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e && e.ib && !e.dy && e.hp > 0) return true;
+    }
+    return false;
+  }
+  const enemies = waveMgr?.enemies;
+  if (!Array.isArray(enemies)) return false;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e && e.isBoss && !e.dead && !e.destroyed && !e.isDying && e.hp > 0) return true;
+  }
+  return false;
+}
+
 function syncBossMusicState() {
+  uiMgr?.setBossFightDarkness?.(hasActiveBossInSession());
   const desiredTrack = getDesiredBossMusicTrack();
   if (desiredTrack) {
     if (!bossMusicMgr.isTrackActive(desiredTrack)) {
@@ -271,10 +319,26 @@ function syncBossMusicState() {
   }
 }
 
-async function initGame() {
-  await storageMgr.loadSaveData();
+function startAresEntranceSpeech({ onEntranceComplete = null } = {}) {
+  aresSpeechMgr.startEntranceSpeech({
+    onVignetteChange: (mode) => uiMgr?.setAresSpeechVignette?.(mode),
+    onSubtitleChange: (text) => uiMgr?.setAresSubtitle?.(text),
+    onDuckChange: (duck) => bossMusicMgr.setSpeechDucking(duck),
+    onEntranceComplete
+  });
+}
 
-  unloadGame();
+function stopAresEntranceSpeech() {
+  aresSpeechMgr.stop();
+}
+
+async function initGame() {
+  window.__faloLoadingScreen?.setProgress(68, 'Loading profile...');
+  try {
+    await storageMgr.loadSaveData();
+    window.__faloLoadingScreen?.setProgress(86, 'Preparing interface...');
+
+    unloadGame();
 
   uiMgr = new UIManager(
     storageMgr,
@@ -309,6 +373,40 @@ async function initGame() {
   };
   waveMgr.onAchievementsUnlocked = handleAchievementsUnlocked;
   bossMusicMgr.setMusicVolume(normalizeMusicVolume(storageMgr.data?.settings?.musicVolume));
+  if (!audioUnlockBound && typeof window !== 'undefined') {
+    audioUnlockBound = true;
+    const handlePreUnlock = () => {
+      aresSpeechMgr.unlock();
+      bossMusicMgr.unlock();
+      if (aresSpeechMgr._audioUnlocked && bossMusicMgr._audioUnlocked) {
+        window.removeEventListener('pointerdown', handlePreUnlock, true);
+        window.removeEventListener('keydown', handlePreUnlock, true);
+        window.removeEventListener('touchstart', handlePreUnlock, true);
+      }
+    };
+    window.addEventListener('pointerdown', handlePreUnlock, { passive: true, capture: true });
+    window.addEventListener('keydown', handlePreUnlock, { passive: true, capture: true });
+    window.addEventListener('touchstart', handlePreUnlock, { passive: true, capture: true });
+  }
+
+  waveMgr.onAresEntranceStart = () => {
+    if (bossMusicMgr.shouldPlay) {
+      bossMusicMgr.stopBossMusic();
+    }
+    startAresEntranceSpeech({
+      onEntranceComplete: () => {
+        if (!state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
+          waveMgr.completeAresEntrance();
+        }
+      }
+    });
+  };
+  waveMgr.onAresEntranceCancelled = () => {
+    stopAresEntranceSpeech();
+  };
+  waveMgr.onAresEntranceTimeout = () => {
+    aresSpeechMgr.completeEntranceNow();
+  };
 
   waveMgr.onBossSpawned = (boss) => {
     const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
@@ -326,6 +424,9 @@ async function initGame() {
     uiMgr?.showBossNotification(`The ${fullName} has been defeated by ${killerName}!`, personalMsg);
     if (getBossMusicTrackForEntity(boss)) {
       syncBossMusicState();
+    }
+    if (isAresBossEntity(boss) && getDesiredBossMusicTrack() !== 'ares') {
+      stopAresEntranceSpeech();
     }
   };
   waveMgr.onAllyRespawned = (respawnedAllies) => {
@@ -450,11 +551,16 @@ async function initGame() {
     }
   };
 
-  uiMgr.showMainMenu();
-  const now = performance.now();
-  state.lastFrameTime = now;
-  state.lastCapTime = now;
-  requestAnimationFrame(gameLoop);
+    uiMgr.showMainMenu();
+    window.__faloLoadingScreen?.finish();
+    const now = performance.now();
+    state.lastFrameTime = now;
+    state.lastCapTime = now;
+    requestAnimationFrame(gameLoop);
+  } catch (err) {
+    console.error('[BOOT] Failed during initGame:', err);
+    window.__faloLoadingScreen?.finish();
+  }
 }
 
 function unloadGame() {
@@ -475,6 +581,7 @@ function unloadGame() {
     mobileControls.setInGameVisible(false);
   }
 
+  stopAresEntranceSpeech();
   bossMusicMgr.stopBossMusic();
   waveMgr.clearAll();
   weaponSys.projectiles = [];
@@ -750,6 +857,19 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
       }
     }
   }
+  if (!self.isSpectating && state.activeChassis === 'basic' && state.level > (storageMgr.data?.achievementStats?.basicMaxLevel || 0)) {
+    const basicUnlocked = storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis);
+    if (basicUnlocked?.length) {
+      uiMgr?.showAchievementUnlocks?.(basicUnlocked);
+      uiMgr?.updateAchievementsButtonCount?.();
+      if (uiMgr?.achievementsModal?.classList.contains('active')) {
+        uiMgr.achievements?.render();
+      }
+    }
+  }
+  if (!self.isSpectating && state.isPlaying && !state.isGameOver && !state.inMenu) {
+    checkStatAchievements();
+  }
 
   const statSig = CONFIG.PLAYER.statDefinitions.map(d => state.stats[d.key] || 0).join(',');
   const uiSig = `${state.level}|${state.xp}|${state.xpToNext}|${state.statPoints}|${state.activeChassis}|${state.lastEvolvedMilestone}|${state.ignoredMilestone}|${player.isSpectating ? 1 : 0}|${statSig}`;
@@ -889,7 +1009,7 @@ function handleCoopSnapshot(msg) {
         }
       }
       if (ev.killerId && ev.killerId === state.coopSelfId) {
-        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss));
+        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss), Boolean(ev.isRam));
         if (unlocked?.length) {
           uiMgr?.showAchievementUnlocks?.(unlocked);
           uiMgr?.updateAchievementsButtonCount?.();
@@ -900,7 +1020,7 @@ function handleCoopSnapshot(msg) {
       }
     } else if (ev.kind === 'shape_kill') {
       if (ev.killerId && ev.killerId === state.coopSelfId) {
-        const unlocked = storageMgr.recordShapeKill?.(ev.shapeType);
+        const unlocked = storageMgr.recordShapeKill?.(ev.shapeType, Boolean(ev.isRam));
         if (unlocked?.length) {
           uiMgr?.showAchievementUnlocks?.(unlocked);
           uiMgr?.updateAchievementsButtonCount?.();
@@ -909,7 +1029,17 @@ function handleCoopSnapshot(msg) {
           }
         }
       }
+    } else if (ev.kind === 'ares_intro') {
+      if (bossMusicMgr.shouldPlay) {
+        bossMusicMgr.stopBossMusic();
+      }
+      startAresEntranceSpeech();
+    } else if (ev.kind === 'ares_intro_cancel') {
+      stopAresEntranceSpeech();
     } else if (ev.kind === 'boss_spawn') {
+      if ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && aresSpeechMgr.isPlaying && !aresSpeechMgr._entranceCompleteFired) {
+        aresSpeechMgr.completeEntranceNow();
+      }
       uiMgr?.showBossNotification(`The ${ev.fullName} has spawned!`);
       const track = getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName);
       if (track && (track === 'ares' || !bossMusicMgr.isTrackActive('ares'))) {
@@ -921,6 +1051,9 @@ function handleCoopSnapshot(msg) {
       if (getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName)) {
         syncBossMusicState();
       }
+      if ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && getDesiredBossMusicTrack() !== 'ares') {
+        stopAresEntranceSpeech();
+      }
     } else if (ev.kind === 'toast' && ev.text) {
       uiMgr?.showToast(ev.text);
     }
@@ -930,6 +1063,8 @@ function handleCoopSnapshot(msg) {
 
 function handleCoopGameOver(msg) {
   if (!state.isCoopMode || state.isGameOver) return;
+  stopAresEntranceSpeech();
+  uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   state.isGameOver = true;
   state.isPlaying = false;
@@ -1313,6 +1448,8 @@ function triggerSquadWipe() {
 
 function triggerGameOver() {
   if (state.isGameOver) return;
+  stopAresEntranceSpeech();
+  uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   state.isGameOver = true;
   state.isPlaying = false;
@@ -1458,6 +1595,21 @@ function applyCrewAndStatModifiers() {
   const growthLevel = Math.min(growthCfg.maxGrowthLevel, state.level);
   const levelZoomMult = 1.0 + (growthLevel - 1) * growthCfg.cameraZoomIncreasePerLevel;
   camera.targetZoom = ((chassisConfig.cameraZoom || CONFIG.CAMERA.defaultZoom) / levelZoomMult) * getViewportZoomFactor();
+
+  if (!state.isCoopMode && state.isPlaying && !state.inMenu && !state.isGameOver) {
+    checkStatAchievements();
+  }
+}
+
+function checkStatAchievements() {
+  const unlocked = storageMgr.recordAchievementMaxStats?.(state.stats, state.activeChassis);
+  if (unlocked?.length) {
+    uiMgr?.showAchievementUnlocks?.(unlocked);
+    uiMgr?.updateAchievementsButtonCount?.();
+    if (uiMgr?.achievementsModal?.classList.contains('active')) {
+      uiMgr.achievements?.render();
+    }
+  }
 }
 
 function toggleAutoFire() {
@@ -2803,6 +2955,16 @@ function gameLoop(timestamp) {
           }
         }
       }
+      if (state.activeChassis === 'basic' && state.level > (storageMgr.data?.achievementStats?.basicMaxLevel || 0)) {
+        const basicUnlocked = storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis);
+        if (basicUnlocked?.length) {
+          uiMgr?.showAchievementUnlocks?.(basicUnlocked);
+          uiMgr?.updateAchievementsButtonCount?.();
+          if (uiMgr?.achievementsModal?.classList.contains('active')) {
+            uiMgr.achievements?.render();
+          }
+        }
+      }
     }
   }
 
@@ -2857,6 +3019,7 @@ function gameLoop(timestamp) {
 
       if (state.isPlaying && !state.isGameOver && coopSnap) {
         drawOffscreenTeammatePointers(canvasMgr, camera, coopSnap, state.coopSelfId);
+        drawOffscreenBossPointers(canvasMgr, camera, getActiveBossViews(coopSnap));
       }
 
       if (state.isPlaying && !state.isGameOver && coopSnap && coopClient.selfState) {
@@ -2915,6 +3078,7 @@ function gameLoop(timestamp) {
       canvasMgr.endCamera();
 
       if (state.isPlaying && !state.isGameOver) {
+        drawOffscreenBossPointers(canvasMgr, camera, waveMgr.getActiveBosses());
         hudUpdater.update(state, player, waveMgr, weaponSys, storageMgr, uiMgr, {
           dt,
           input,

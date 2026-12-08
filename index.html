@@ -26,12 +26,155 @@
   <link rel="icon" type="image/png" href="/assets/Falo.png"/>
 </head>
 <body>
+  <script>
+  (function() {
+    try {
+      var raw = localStorage.getItem('FALO_GUEST_SAVE_DATA_V1') || localStorage.getItem('FALO_SURVIVAL_SAVE_DATA_V6');
+      var useLight = true;
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        var s = parsed && parsed.settings;
+        if (s && s._explicitTheme) {
+          useLight = (s.theme || 'light') === 'light';
+        }
+      }
+      if (useLight) document.body.classList.add('theme-light');
+    } catch (e) {
+      document.body.classList.add('theme-light');
+    }
+  })();
+  </script>
+
+  <div id="site-loading-screen" class="site-loading-screen" role="status" aria-live="polite" aria-label="Loading Falo.io">
+    <div class="site-loading-card">
+      <div class="site-loading-brand">FALO.IO</div>
+
+      <div class="site-loading-bar-stage">
+        <div class="site-loading-tank-track" aria-hidden="true">
+          <div id="site-loading-tank" class="site-loading-tank">
+            <svg class="site-loading-tank-svg" viewBox="-54 -54 108 108" width="44" height="44">
+              <rect x="0" y="-10" width="48" height="20" rx="1.5" fill="#999999" stroke="#666666" stroke-width="3.5" stroke-linejoin="round" />
+              <circle cx="0" cy="0" r="25" fill="#00b2e1" stroke="#0083a8" stroke-width="3.5" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="ach-stat-bar site-loading-bar">
+          <div class="ach-stat-bar-main">
+            <div id="site-loading-bar-fill" class="ach-stat-bar-fill site-loading-bar-fill"></div>
+            <div class="ach-stat-bar-content">
+              <span id="site-loading-bar-label" class="ach-stat-bar-label">Loading assets...</span>
+              <span id="site-loading-bar-pct" class="ach-stat-bar-pct">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    var screenEl = document.getElementById('site-loading-screen');
+    var fillEl = document.getElementById('site-loading-bar-fill');
+    var tankEl = document.getElementById('site-loading-tank');
+    var labelEl = document.getElementById('site-loading-bar-label');
+    var pctEl = document.getElementById('site-loading-bar-pct');
+    if (!screenEl || !fillEl || !tankEl) return;
+
+    var curPct = 4;
+    var targetPct = 14;
+    var finishing = false;
+    var finished = false;
+    var rafId = null;
+    var lastTs = performance.now();
+
+    function applyVisual(pct) {
+      var clamped = Math.max(0, Math.min(100, pct));
+      var pctCss = clamped.toFixed(2) + '%';
+      fillEl.style.width = pctCss;
+      tankEl.style.left = pctCss;
+      if (pctEl) pctEl.textContent = Math.round(clamped) + '%';
+    }
+
+    function hideOverlay() {
+      if (finished) return;
+      finished = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      screenEl.classList.add('is-leaving');
+      setTimeout(function() {
+        screenEl.classList.add('hidden');
+      }, 440);
+    }
+
+    function tick(now) {
+      if (finished) return;
+      var dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (!finishing && targetPct < 36) {
+        targetPct = Math.min(36, targetPct + dt * 16);
+      }
+
+      var speed = finishing ? 11 : 7;
+      curPct += (targetPct - curPct) * (1 - Math.exp(-speed * dt));
+      if (Math.abs(targetPct - curPct) < 0.25) curPct = targetPct;
+
+      applyVisual(curPct);
+
+      if (finishing && curPct >= 99.75) {
+        applyVisual(100);
+        setTimeout(hideOverlay, 160);
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    }
+
+    applyVisual(curPct);
+    rafId = requestAnimationFrame(tick);
+
+    window.__faloLoadingScreen = {
+      setProgress: function(pct, label) {
+        if (finished) return;
+        var next = Math.max(0, Math.min(100, Number(pct) || 0));
+        if (next > targetPct) targetPct = next;
+        if (label && labelEl) labelEl.textContent = label;
+      },
+      finish: function() {
+        if (finished || finishing) return;
+        finishing = true;
+        targetPct = 100;
+        if (labelEl) labelEl.textContent = 'Ready';
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+      window.__faloLoadingScreen.setProgress(44, 'Loading interface...');
+    });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() {
+        window.__faloLoadingScreen.setProgress(62, 'Loading fonts...');
+      }).catch(function() {});
+    }
+
+    setTimeout(function() {
+      if (!finished) window.__faloLoadingScreen.finish();
+    }, 10000);
+  })();
+  </script>
+
   <canvas id="gameCanvas" class="hidden"></canvas>
 
   <div id="toast-banner" class="toast-banner hidden">ALERT MESSAGE HERE</div>
   <div id="boss-alert-banner" class="boss-alert-banner hidden" role="status" aria-live="polite">
     <div id="boss-alert-primary" class="boss-alert-primary"></div>
     <div id="boss-alert-secondary" class="boss-alert-secondary hidden"></div>
+  </div>
+  <div id="ares-speech-vignette" class="ares-speech-vignette hidden" aria-hidden="true"></div>
+  <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
+    <span class="ares-subtitle-speaker">ARES</span>
+    <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
   <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>
 
@@ -1393,7 +1536,7 @@
         <div class="falo-shop-header-right">
           <div class="falo-coins-chip falo-achievements-count-chip">
             <span class="achievements-chip-dot" aria-hidden="true"></span>
-            <span id="achievements-count-display" class="chip-coins-amount">0 / 17</span>
+            <span id="achievements-count-display" class="chip-coins-amount">0 / 21</span>
             <span class="chip-coin-label">ACHIEVED</span>
           </div>
           <button id="close-achievements-btn" class="falo-shop-close-btn" type="button" title="Close Achievements" aria-label="Close Achievements">✕</button>

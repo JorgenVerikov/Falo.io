@@ -75,7 +75,7 @@ const ROLE_STAT_PROFILES = {
 
 export function inferChassisRole(chassisKey) {
   if (!chassisKey || chassisKey === 'basic') return 'bullet';
-  if (chassisKey === 'healer') return 'healer';
+  if (['healer', 'medic', 'ambulance', 'paramedic'].includes(chassisKey)) return 'healer';
   if (chassisKey === 'autosmasher' || chassisKey === 'revolutioner') return 'autosmasher';
   if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';

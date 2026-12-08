@@ -5,8 +5,60 @@ import { Projectile, WEAPON_TYPE } from '../entities/weapons.js';
 
 const _overlapOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
 const _colOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
+const _impactOut = { x: 0, y: 0 };
 const _vertsA = Array.from({ length: 16 }, () => ({ x: 0, y: 0 }));
 const _vertsB = Array.from({ length: 16 }, () => ({ x: 0, y: 0 }));
+
+function getProjectileShapeImpactPoint(shape, proj, out = _impactOut) {
+  const r = shape.radius || 0;
+  const dx = proj.x - shape.x;
+  const dy = proj.y - shape.y;
+  const vx = proj.vx || 0;
+  const vy = proj.vy || 0;
+  const vMag = Math.hypot(vx, vy);
+  if (r > 0 && vMag > 1 && (dx * vx + dy * vy > 0) && (dx * dx + dy * dy < r * r)) {
+    out.x = shape.x - (vx / vMag) * r;
+    out.y = shape.y - (vy / vMag) * r;
+    return out;
+  }
+  const dist = Math.hypot(dx, dy);
+  if (dist > 0.0001 && r > 0) {
+    out.x = shape.x + (dx / dist) * r;
+    out.y = shape.y + (dy / dist) * r;
+  } else {
+    out.x = proj.x;
+    out.y = proj.y;
+  }
+  return out;
+}
+
+function getProjectileEnemyImpactPoint(enemy, proj, col, out = _impactOut) {
+  const r = enemy.radius || 0;
+  const dx = proj.x - enemy.x;
+  const dy = proj.y - enemy.y;
+  const vx = proj.vx || 0;
+  const vy = proj.vy || 0;
+  const vMag = Math.hypot(vx, vy);
+  if (!isPolygonBoss(enemy) && r > 0 && vMag > 1 && (dx * vx + dy * vy > 0) && (dx * dx + dy * dy < r * r)) {
+    out.x = enemy.x - (vx / vMag) * r;
+    out.y = enemy.y - (vy / vMag) * r;
+    return out;
+  }
+  if (Number.isFinite(col?.contactX) && Number.isFinite(col?.contactY)) {
+    out.x = col.contactX;
+    out.y = col.contactY;
+    return out;
+  }
+  const dist = Math.hypot(dx, dy);
+  if (dist > 0.0001 && r > 0) {
+    out.x = enemy.x + (dx / dist) * r;
+    out.y = enemy.y + (dy / dist) * r;
+  } else {
+    out.x = proj.x;
+    out.y = proj.y;
+  }
+  return out;
+}
 
 function isPolygonBoss(entity) {
   return Boolean(
@@ -283,7 +335,7 @@ export class PhysicsSystem {
     }
 
     if (killerInfo?.isPlayer) {
-      const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey, Boolean(enemy.isBoss));
+      const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey, Boolean(enemy.isBoss), Boolean(killerInfo.isRam));
       if (unlocked?.length) waveMgr.onAchievementsUnlocked?.(unlocked);
     }
 
@@ -292,10 +344,10 @@ export class PhysicsSystem {
     }
   }
 
-  static recordShapeKill(waveMgr, shape, killerEntry = null) {
+  static recordShapeKill(waveMgr, shape, killerEntry = null, isRam = false) {
     if (!shape || shape.achievementKillRecorded) return;
     shape.achievementKillRecorded = true;
-    const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square');
+    const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam));
     if (unlocked?.length) {
       waveMgr.onAchievementsUnlocked?.(unlocked);
     }
@@ -757,9 +809,9 @@ export class PhysicsSystem {
             shape.kill();
             hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
             waveMgr.spawnShatterParticles(shape.x, shape.y, hUnit.fillColor || shape.color, 5);
-            this.recordShapeKill(waveMgr, shape, hp.entry);
+            this.recordShapeKill(waveMgr, shape, hp.entry, true);
             if (waveMgr.onHumanKilledShape) {
-              waveMgr.onHumanKilledShape(hp.entry, shape, true);
+              waveMgr.onHumanKilledShape(hp.entry, shape, true, true);
             }
             continue;
           }
@@ -782,13 +834,13 @@ export class PhysicsSystem {
           }
 
           if (Math.random() < 0.3) {
-            waveMgr.spawnShatterParticles(shape.x - nx * shape.radius * 0.5, shape.y - ny * shape.radius * 0.5, shape.color, 2);
+            waveMgr.spawnShatterParticles(shape.x - nx * shape.radius, shape.y - ny * shape.radius, shape.color, 2);
           }
 
           if (shape.dead) {
-            this.recordShapeKill(waveMgr, shape, hp.entry);
+            this.recordShapeKill(waveMgr, shape, hp.entry, true);
             if (waveMgr.onHumanKilledShape) {
-              waveMgr.onHumanKilledShape(hp.entry, shape, false);
+              waveMgr.onHumanKilledShape(hp.entry, shape, false, true);
             } else {
               waveMgr.score += shape.xp;
             }
@@ -832,19 +884,20 @@ export class PhysicsSystem {
         AllyCommunicationSystem.onPlayerDamaged(hUnit, allies, true);
 
         if (Math.random() < 0.35) {
-          const partX = isPolygonBoss(enemy) ? contactX : (enemy.x - nx * enemy.radius * 0.5);
-          const partY = isPolygonBoss(enemy) ? contactY : (enemy.y - ny * enemy.radius * 0.5);
+          const partX = isPolygonBoss(enemy) ? contactX : (enemy.x - nx * enemy.radius);
+          const partY = isPolygonBoss(enemy) ? contactY : (enemy.y - ny * enemy.radius);
           waveMgr.spawnShatterParticles(partX, partY, enemy.color, 3);
         }
 
         if (enemy.dead) {
           this.recordEnemyKill(waveMgr, enemy, {
             isPlayer: true,
+            isRam: true,
             playerId: hp.entry.id,
             name: hp.entry.name || hUnit.name || waveMgr.storage?.data?.playerName || 'Player'
           });
           if (waveMgr.onHumanKilledEnemy) {
-            waveMgr.onHumanKilledEnemy(hp.entry, enemy);
+            waveMgr.onHumanKilledEnemy(hp.entry, enemy, true);
           } else {
             waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
           }
@@ -870,7 +923,7 @@ export class PhysicsSystem {
         const enemyB = enemies[j];
         if (enemyB.dead) continue;
         // Boss-owned drones emerge from inside/behind their owner's spawner and must not push or snap the boss
-        if ((enemyA.isBossMinion && enemyA.owner === enemyB) || (enemyB.isBossMinion && enemyB.owner === enemyA)) {
+        if ((enemyA.isBossDrone && enemyA.owner === enemyB) || (enemyB.isBossDrone && enemyB.owner === enemyA)) {
           continue;
         }
         const weightB = enemyB.config?.weight || 1.0;
@@ -886,7 +939,20 @@ export class PhysicsSystem {
           pushA = weightB / totalWeight;
           pushB = weightA / totalWeight;
         }
-        this.resolveCircleOverlap(enemyA, enemyB, pushA, pushB);
+        const col = this.resolveCircleOverlap(enemyA, enemyB, pushA, pushB);
+        if (col.collided && (enemyA.isBoss !== enemyB.isBoss)) {
+          const boss = enemyA.isBoss ? enemyA : enemyB;
+          const other = enemyA.isBoss ? enemyB : enemyA;
+          const outNx = enemyA.isBoss ? col.nx : -col.nx;
+          const outNy = enemyA.isBoss ? col.ny : -col.ny;
+          const rvx = (other.vx || 0) - (boss.vx || 0);
+          const rvy = (other.vy || 0) - (boss.vy || 0);
+          const vn = rvx * outNx + rvy * outNy;
+          if (vn < 0) {
+            other.vx -= outNx * vn;
+            other.vy -= outNy * vn;
+          }
+        }
       }
     }
 
@@ -1029,7 +1095,8 @@ export class PhysicsSystem {
             }
 
             if (Math.random() < 0.35) {
-              waveMgr.spawnShatterParticles(proj.x, proj.y, shape.color, CONFIG.VFX.impactParticleCount);
+              const impact = getProjectileShapeImpactPoint(shape, proj);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
             }
 
             const shapeWeight = shape.config.weight || 1.0;
@@ -1115,7 +1182,8 @@ export class PhysicsSystem {
           }
 
           if (Math.random() < 0.35) {
-            waveMgr.spawnShatterParticles(proj.x, proj.y, enemy.color, CONFIG.VFX.impactParticleCount);
+            const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
+            waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
           }
 
           if (enemy.dead) {
@@ -1308,7 +1376,8 @@ export class PhysicsSystem {
           }
 
           if (Math.random() < 0.3) {
-            waveMgr.spawnShatterParticles(bullet.x, bullet.y, shape.color, 2);
+            const impact = getProjectileShapeImpactPoint(shape, bullet);
+            waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, 2);
           }
 
           const shapeWeight = shape.config.weight || 1.0;
@@ -1585,7 +1654,8 @@ export class PhysicsSystem {
             }
           }
           if (Math.random() < 0.3) {
-            waveMgr.spawnShatterParticles(proj.x, proj.y, enemy.color, CONFIG.VFX.impactParticleCount);
+            const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
+            waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
           }
           if (enemy.dead) {
             this.recordEnemyKill(waveMgr, enemy, {

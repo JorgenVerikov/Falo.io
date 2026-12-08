@@ -13920,5 +13920,479 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  medic: {
+    name: 'Medic',
+    desc: 'Healer and Sniper evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds and wide Sniper vision.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer', 'sniper'],
+    shopCost: 1500,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 58,
+          frontWidth: 22,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 1.15,
+          penetration: 1.65,
+          bulletSpeed: 1.45,
+          bulletSize: 0.95,
+          reload: 1.533,
+          spread: 0.04,
+          recoil: 2.2,
+          knockback: 0.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 26,
+          length: 42,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.533
+        }
+      )
+    ]
+  },
+
+  ambulance: {
+    name: 'Ambulance',
+    desc: 'Healer and Tri-Angle evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer', 'triangle'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 1.12,
+    firingMode: 'alternating',
+    isHealing: true,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 45,
+          frontWidth: 22,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 1.05,
+          penetration: 1.55,
+          bulletSpeed: 1.18,
+          bulletSize: 1.0,
+          reload: 1.45,
+          spread: 0.30,
+          recoil: 0.8,
+          knockback: 0.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.05,
+          isHealing: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 26,
+          length: 40,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.45
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 42,
+          frontWidth: 20,
+          angleOffset: 150,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 1.15,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.0,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isHealing: false
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 42,
+          frontWidth: 20,
+          angleOffset: -150,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 1.15,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.0,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isHealing: false
+        }
+      )
+    ]
+  },
+
+  paramedic: {
+    name: 'Paramedic',
+    desc: 'Healer and Triple Shot evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer', 'tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'simultaneous',
+    isHealing: true,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 19,
+          length: 44,
+          frontWidth: 19,
+          angleOffset: -25,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -3,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 0.72,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 0.95,
+          reload: 1.533,
+          spread: 0.35,
+          recoil: 1.05,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 23,
+          length: 39,
+          frontWidth: 23,
+          angleOffset: -25,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.533
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 19,
+          length: 44,
+          frontWidth: 19,
+          angleOffset: 25,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -3,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 0.72,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 0.95,
+          reload: 1.533,
+          spread: 0.35,
+          recoil: 1.05,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 23,
+          length: 39,
+          frontWidth: 23,
+          angleOffset: 25,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.533
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 45,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 0.72,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 0.95,
+          reload: 1.533,
+          spread: 0.35,
+          recoil: 1.05,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 24,
+          length: 40,
+          frontWidth: 24,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          reload: 1.533
+        }
+      )
+    ]
   }
 };

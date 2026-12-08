@@ -1026,9 +1026,15 @@ export function getActiveBossViews(snap) {
     if (!e || !e.ib || e.dy || e.hp <= 0) continue;
     out.push({
       unitId: e.id,
+      archetypeKey: e.k,
       config: CONFIG.ENEMIES?.[e.k] || { name: 'Boss' },
       hp: e.hp,
-      maxHp: e.mhp
+      maxHp: e.mhp,
+      x: e.x,
+      y: e.y,
+      radius: e.r || 150,
+      color: e.c,
+      stroke: e.sc
     });
   }
   return out;
@@ -1197,6 +1203,139 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
     ctx.lineJoin = 'round';
     ctx.strokeText(labelText, lx, ly);
     ctx.fillStyle = t.dn ? (t.rvb ? '#6ee7b7' : '#fca5a5') : '#ffffff';
+    ctx.fillText(labelText, lx, ly);
+  }
+
+  ctx.restore();
+}
+
+export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
+  if (!canvasMgr || !canvasMgr.ctx || !Array.isArray(bosses) || bosses.length === 0) return;
+  const w = canvasMgr.width;
+  const h = canvasMgr.height;
+  if (!w || !h) return;
+
+  const ctx = canvasMgr.ctx;
+  const dpr = canvasMgr.dpr || 1;
+  const zoom = camera?.zoom || 0.85;
+  const camX = camera?.x || 0;
+  const camY = camera?.y || 0;
+  const halfW = w * 0.5;
+  const halfH = h * 0.5;
+  const padX = Math.min(48, w * 0.12);
+  const padY = Math.min(48, h * 0.12);
+  const placedLabels = [];
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.007);
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = "900 12px 'Exo 2', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i < bosses.length; i++) {
+    const b = bosses[i];
+    if (!b || b.dead || b.destroyed || b.isDying || (b.hp !== undefined && b.hp <= 0)) continue;
+    if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+
+    const sx = (b.x - camX) * zoom + halfW;
+    const sy = (b.y - camY) * zoom + halfH;
+    const sr = (b.radius || b.r || 150) * zoom;
+
+    // Only show arrow when boss goes off screen
+    if (
+      sx >= -sr * 0.35 &&
+      sx <= w + sr * 0.35 &&
+      sy >= -sr * 0.35 &&
+      sy <= h + sr * 0.35
+    ) {
+      continue;
+    }
+
+    const dx = sx - halfW;
+    const dy = sy - halfH;
+    const screenDist = Math.hypot(dx, dy);
+    if (screenDist < 1) continue;
+
+    const ux = dx / screenDist;
+    const uy = dy / screenDist;
+    const angle = Math.atan2(uy, ux);
+
+    const tx = Math.abs(ux) > 1e-6 ? ((ux > 0 ? (w - padX - halfW) : (padX - halfW)) / ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? (h - padY - halfH) : (padY - halfH)) / uy) : Infinity;
+    const clampScale = Math.min(tx, ty);
+    const px = halfW + ux * clampScale;
+    const py = halfH + uy * clampScale;
+
+    const cfg = b.config || CONFIG.ENEMIES?.[b.archetypeKey] || {};
+    const fillColor = b.color || cfg.color || '#f14e54';
+    const strokeColor = b.stroke || cfg.stroke || '#7f1d1d';
+    const bossName = String(cfg.name || b.name || 'Boss').toUpperCase().slice(0, 18);
+
+    // Directional boss chevron arrow
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+    const arrowScale = 1 + pulse * 0.08;
+    ctx.scale(arrowScale, arrowScale);
+
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-11, -12.5);
+    ctx.lineTo(-5.5, 0);
+    ctx.lineTo(-11, 12.5);
+    ctx.closePath();
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetX = -1.5;
+    ctx.shadowOffsetY = 2.5;
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 3.0;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Crisp outer dark rim for high contrast on both light/dark themes
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(12, 16, 24, 0.88)';
+    ctx.stroke();
+    ctx.restore();
+
+    const worldDist = Math.hypot(b.x - camX, b.y - camY);
+    const distM = Math.max(1, Math.round(worldDist / 50));
+    const labelText = `${bossName} · ${distM}m`;
+
+    const textW = ctx.measureText(labelText).width;
+    const halfLabelW = textW * 0.5 + 8;
+    let lx = Math.max(halfLabelW + 8, Math.min(w - halfLabelW - 8, px - ux * 34));
+    let ly = Math.max(22, Math.min(h - 22, py - uy * 28));
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let overlaps = false;
+      for (let j = 0; j < placedLabels.length; j++) {
+        const box = placedLabels[j];
+        if (Math.abs(lx - box.x) < (halfLabelW + box.hw) && Math.abs(ly - box.y) < 18) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) break;
+      ly = ly > halfH ? Math.max(22, ly - 18) : Math.min(h - 22, ly + 18);
+    }
+    placedLabels.push({ x: lx, y: ly, hw: halfLabelW });
+
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = 'rgba(12, 16, 24, 0.94)';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(labelText, lx, ly);
+    ctx.fillStyle = '#fde68a';
     ctx.fillText(labelText, lx, ly);
   }
 

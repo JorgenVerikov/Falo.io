@@ -249,8 +249,8 @@ export const ALLY_BUILDS = {
     role: 'healer',
     buildCode: '1/3/0/5/7/7/7/3',
     desc: 'Supportive Healer that escorts injured squadmates and restores allied tanks and drones.',
-    targetPath: ['healer'],
-    fallbackTargets: ['healer'],
+    targetPath: ['healer', 'paramedic'],
+    fallbackTargets: ['paramedic', 'medic', 'ambulance', 'healer'],
     stats: [1, 3, 0, 5, 7, 7, 7, 3],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'regenRate']
   }

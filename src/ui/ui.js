@@ -71,6 +71,9 @@ export class UIManager {
     this.mouseInStatZone = false;
     this.isDeploying = false;
     this.deployTimeout = null;
+    this._aresVignetteMode = 'none';
+    this._bossFightDarkness = false;
+    this._activeScreenVignetteMode = 'none';
 
     this.initElements();
     this.initAuthUI();
@@ -95,6 +98,9 @@ export class UIManager {
     this.bossAlertEl = document.getElementById('boss-alert-banner');
     this.bossAlertPrimary = document.getElementById('boss-alert-primary');
     this.bossAlertSecondary = document.getElementById('boss-alert-secondary');
+    this.aresVignetteEl = document.getElementById('ares-speech-vignette');
+    this.aresSubtitleEl = document.getElementById('ares-subtitle-overlay');
+    this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
 
     this.levelDisplay = document.getElementById('player-level-display');
     this.xpFill = document.getElementById('xp-bar-fill');
@@ -803,6 +809,10 @@ export class UIManager {
     if (pingRow) pingRow.classList.add('hidden');
     if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
     clearTimeout(this.bossAlertTimeout);
+    this._bossFightDarkness = false;
+    this._aresVignetteMode = 'none';
+    this._syncScreenVignette();
+    this.setAresSubtitle('');
   }
 
   setDeploySubmenuOpen(open) {
@@ -1016,6 +1026,60 @@ export class UIManager {
     this.bossAlertTimeout = setTimeout(() => {
       this.bossAlertEl.classList.add('hidden');
     }, 4200);
+  }
+
+  setAresSpeechVignette(mode = 'none') {
+    const safeMode = (mode === 'strong' || mode === 'soft') ? mode : 'none';
+    if (this._aresVignetteMode === safeMode) return;
+    this._aresVignetteMode = safeMode;
+    this._syncScreenVignette();
+  }
+
+  setBossFightDarkness(active = false) {
+    const next = Boolean(active);
+    if (this._bossFightDarkness === next) return;
+    this._bossFightDarkness = next;
+    this._syncScreenVignette();
+  }
+
+  _syncScreenVignette() {
+    if (!this.aresVignetteEl) return;
+    const effectiveMode = (this._aresVignetteMode === 'strong' || this._aresVignetteMode === 'soft')
+      ? this._aresVignetteMode
+      : (this._bossFightDarkness ? 'boss' : 'none');
+
+    if (effectiveMode === this._activeScreenVignetteMode) return;
+    const wasHidden = this._activeScreenVignetteMode === 'none' || !this._activeScreenVignetteMode;
+    this._activeScreenVignetteMode = effectiveMode;
+
+    this.aresVignetteEl.classList.remove('is-strong', 'is-soft', 'is-boss');
+    if (effectiveMode !== 'none') {
+      if (wasHidden) {
+        this.aresVignetteEl.classList.remove('hidden');
+        void this.aresVignetteEl.offsetWidth;
+      } else {
+        this.aresVignetteEl.classList.remove('hidden');
+      }
+      if (effectiveMode === 'strong') {
+        this.aresVignetteEl.classList.add('is-strong');
+      } else if (effectiveMode === 'soft') {
+        this.aresVignetteEl.classList.add('is-soft');
+      } else if (effectiveMode === 'boss') {
+        this.aresVignetteEl.classList.add('is-boss');
+      }
+    } else {
+      this.aresVignetteEl.classList.add('hidden');
+    }
+  }
+
+  setAresSubtitle(text = '') {
+    if (!this.aresSubtitleEl || !this.aresSubtitleTextEl) return;
+    if (text) {
+      this.aresSubtitleTextEl.textContent = text;
+      this.aresSubtitleEl.classList.remove('hidden');
+    } else {
+      this.aresSubtitleEl.classList.add('hidden');
+    }
   }
 
   updatePreviewSpin(dt, playerFillColor, playerStrokeColor) {

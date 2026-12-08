@@ -3,9 +3,40 @@
  * Milestone achievements, badge colors, and progress helpers.
  */
 
-import { PLAYER_CONFIG } from './player.config.js';
+import { PLAYER_CONFIG, CHASSIS_CONFIG } from './player.config.js';
 
 const UPGRADE_BAR_THEMES = [...(PLAYER_CONFIG?.statDefinitions || [])].reverse();
+const STAT_DEF_BY_KEY = Object.fromEntries(
+  (PLAYER_CONFIG?.statDefinitions || []).map((def) => [def.key, def])
+);
+
+export const ACHIEVEMENT_STAT_UPGRADE_DEFS = [
+  { statKey: 'moveSpeed', achStatKey: 'maxStatMoveSpeed' },
+  { statKey: 'reloadSpeed', achStatKey: 'maxStatReloadSpeed' },
+  { statKey: 'shellDamage', achStatKey: 'maxStatShellDamage' },
+  { statKey: 'shellPenetration', achStatKey: 'maxStatShellPenetration' },
+  { statKey: 'shellSpeed', achStatKey: 'maxStatShellSpeed' },
+  { statKey: 'bodyDamage', achStatKey: 'maxStatBodyDamage' },
+  { statKey: 'maxHp', achStatKey: 'maxStatMaxHp' },
+  { statKey: 'regenRate', achStatKey: 'maxStatRegenRate' }
+];
+
+export function getMaxStatCapForChassis(chassisKey = 'basic', statKey = '') {
+  const smasherCfg = PLAYER_CONFIG?.smasherRules || { maxStatLevel: 10, allowedStats: [], blockedStats: [] };
+  const chassisCfg = CHASSIS_CONFIG?.[chassisKey] || {};
+  const statRules = chassisCfg.statRules || null;
+  const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (chassisKey === 'smasher');
+  if (blockBullets && smasherCfg.blockedStats?.includes(statKey)) {
+    return 0;
+  }
+  if (statRules?.maxStatLevel) {
+    return statRules.maxStatLevel;
+  }
+  if (chassisKey === 'smasher' && smasherCfg.allowedStats?.includes(statKey)) {
+    return smasherCfg.maxStatLevel;
+  }
+  return PLAYER_CONFIG?.maxStatLevel || 7;
+}
 
 const RAW_ACHIEVEMENTS_CONFIG = [
   {
@@ -180,13 +211,130 @@ const RAW_ACHIEVEMENTS_CONFIG = [
     statKey: 'maxLatencyMs',
     target: 1000,
     category: 'network'
+  },
+  {
+    id: 'basic_lvl_45',
+    order: 18,
+    title: 'There are other classes?',
+    description: 'Get to level 45 as a Basic Tank',
+    statKey: 'basicMaxLevel',
+    target: 45,
+    category: 'progression'
+  },
+  {
+    id: 'ram_1',
+    order: 19,
+    title: 'It hurts when I do this',
+    description: 'Ram into something',
+    statKey: 'ramThingsDestroyed',
+    target: 1,
+    category: 'ramming'
+  },
+  {
+    id: 'ram_100',
+    order: 20,
+    title: 'Who needs bullets anyway',
+    description: 'Ram into 100 things',
+    statKey: 'ramThingsDestroyed',
+    target: 100,
+    category: 'ramming'
+  },
+  {
+    id: 'ram_3000',
+    order: 21,
+    title: 'Look mom, no cannons!',
+    description: 'Ram into 3000 things',
+    statKey: 'ramThingsDestroyed',
+    target: 3000,
+    category: 'ramming'
+  },
+  {
+    id: 'max_move_speed',
+    order: 22,
+    title: '2fast4u',
+    description: 'Upgrade Movement Speed to its maximum value',
+    statKey: 'maxStatMoveSpeed',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'moveSpeed'
+  },
+  {
+    id: 'max_reload_speed',
+    order: 23,
+    title: 'Ratatatatatatatatata',
+    description: 'Upgrade Reload to its maximum value',
+    statKey: 'maxStatReloadSpeed',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'reloadSpeed'
+  },
+  {
+    id: 'max_bullet_damage',
+    order: 24,
+    title: 'More dangerous than it looks',
+    description: 'Upgrade Bullet Damage to its maximum value',
+    statKey: 'maxStatShellDamage',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'shellDamage'
+  },
+  {
+    id: 'max_bullet_penetration',
+    order: 25,
+    title: "There's no stopping it!",
+    description: 'Upgrade Bullet Penetration to its maximum value',
+    statKey: 'maxStatShellPenetration',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'shellPenetration'
+  },
+  {
+    id: 'max_bullet_speed',
+    order: 26,
+    title: 'Mach 4',
+    description: 'Upgrade Bullet Speed to its maximum value',
+    statKey: 'maxStatShellSpeed',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'shellSpeed'
+  },
+  {
+    id: 'max_body_damage',
+    order: 27,
+    title: "Don't touch me",
+    description: 'Upgrade Body Damage to its maximum value',
+    statKey: 'maxStatBodyDamage',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'bodyDamage'
+  },
+  {
+    id: 'max_health',
+    order: 28,
+    title: 'Indestructible',
+    description: 'Upgrade Max Health to its maximum value',
+    statKey: 'maxStatMaxHp',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'maxHp'
+  },
+  {
+    id: 'max_health_regen',
+    order: 29,
+    title: 'Self-repairing',
+    description: 'Upgrade Health Regen to its maximum value',
+    statKey: 'maxStatRegenRate',
+    target: 7,
+    category: 'upgrades',
+    statThemeKey: 'regenRate'
   }
 ];
 
 export const ACHIEVEMENTS_CONFIG = RAW_ACHIEVEMENTS_CONFIG.map((ach, index) => {
-  const theme = UPGRADE_BAR_THEMES.length > 0
+  const explicitTheme = ach.statThemeKey ? STAT_DEF_BY_KEY[ach.statThemeKey] : null;
+  const theme = explicitTheme || (UPGRADE_BAR_THEMES.length > 0
     ? UPGRADE_BAR_THEMES[index % UPGRADE_BAR_THEMES.length]
-    : null;
+    : null);
   return {
     ...ach,
     barColor: theme?.color || ach.badgeColor || '#40f5ff',
@@ -205,6 +353,8 @@ export function getAchievementStatValue(achievementStats = {}, statKey = '') {
   const bosses = Math.max(0, Math.floor(Number(achievementStats?.bossesKilled) || 0));
   const maxPoints = Math.max(0, Math.floor(Number(achievementStats?.maxPoints) || 0));
   const maxLatencyMs = Math.max(0, Math.floor(Number(achievementStats?.maxLatencyMs) || 0));
+  const basicMaxLevel = Math.max(0, Math.floor(Number(achievementStats?.basicMaxLevel) || 0));
+  const ramThingsDestroyed = Math.max(0, Math.floor(Number(achievementStats?.ramThingsDestroyed) || 0));
 
   if (statKey === 'enemiesDestroyed') return enemies;
   if (statKey === 'shapesDestroyed') return shapes;
@@ -213,6 +363,16 @@ export function getAchievementStatValue(achievementStats = {}, statKey = '') {
   if (statKey === 'bossesKilled') return bosses;
   if (statKey === 'maxPoints') return maxPoints;
   if (statKey === 'maxLatencyMs') return maxLatencyMs;
+  if (statKey === 'basicMaxLevel') return basicMaxLevel;
+  if (statKey === 'ramThingsDestroyed') return ramThingsDestroyed;
+  if (statKey === 'maxStatMoveSpeed') return Math.max(0, Math.floor(Number(achievementStats?.maxStatMoveSpeed) || 0));
+  if (statKey === 'maxStatReloadSpeed') return Math.max(0, Math.floor(Number(achievementStats?.maxStatReloadSpeed) || 0));
+  if (statKey === 'maxStatShellDamage') return Math.max(0, Math.floor(Number(achievementStats?.maxStatShellDamage) || 0));
+  if (statKey === 'maxStatShellPenetration') return Math.max(0, Math.floor(Number(achievementStats?.maxStatShellPenetration) || 0));
+  if (statKey === 'maxStatShellSpeed') return Math.max(0, Math.floor(Number(achievementStats?.maxStatShellSpeed) || 0));
+  if (statKey === 'maxStatBodyDamage') return Math.max(0, Math.floor(Number(achievementStats?.maxStatBodyDamage) || 0));
+  if (statKey === 'maxStatMaxHp') return Math.max(0, Math.floor(Number(achievementStats?.maxStatMaxHp) || 0));
+  if (statKey === 'maxStatRegenRate') return Math.max(0, Math.floor(Number(achievementStats?.maxStatRegenRate) || 0));
   return 0;
 }
 

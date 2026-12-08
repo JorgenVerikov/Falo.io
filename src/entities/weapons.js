@@ -2229,7 +2229,7 @@ export class WeaponSystem {
         boomerangSpeedLifeDecay: w.boomerangSpeedLifeDecay ?? t.boomerangSpeedLifeDecay ?? 0,
         boomerangMinHoverSec: w.boomerangMinHoverSec ?? t.boomerangMinHoverSec ?? 0.16,
         boomerangMaxHoverSec: w.boomerangMaxHoverSec ?? t.boomerangMaxHoverSec ?? 0.95,
-        isHealing: Boolean(w.isHealing || t.isHealing || chassis.isHealing),
+        isHealing: Boolean(w.isHealing ?? t.isHealing ?? chassis.isHealing),
         setTrapClingDuration: w.setTrapClingDuration ?? t.setTrapClingDuration ?? 2.4,
         setTrapMaxRange: w.setTrapMaxRange ?? t.setTrapMaxRange ?? 760,
         setTrapCursorAnchor: Boolean(w.setTrapCursorAnchor ?? t.setTrapCursorAnchor),

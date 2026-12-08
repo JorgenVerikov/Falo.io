@@ -15,6 +15,7 @@ import { syncUnitChassisAndStats } from '../src/entities/unitModifiers.js';
 import { inferChassisRole, getDesiredStatMapForRole } from '../src/entities/allyTank.js';
 import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
+import { ARES_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -307,6 +308,7 @@ export class CoopWorld {
     this._particleBurstCountThisTick = 0;
 
     this.waveMgr = new WaveManager();
+    this.waveMgr.aresIntroMaxWaitSec = ARES_ENTRANCE_TOTAL_DURATION_SEC + 0.75;
     this.waveMgr.storage = {
       data: this.hostProfile,
       recordEnemyKill: () => null
@@ -331,6 +333,14 @@ export class CoopWorld {
       if (origSpawnParticles && false) {
         origSpawnParticles(x, y, color, count);
       }
+    };
+
+    this.waveMgr.onAresEntranceStart = () => {
+      this._pendingEvents.push({ kind: 'ares_intro' });
+    };
+
+    this.waveMgr.onAresEntranceCancelled = () => {
+      this._pendingEvents.push({ kind: 'ares_intro_cancel' });
     };
 
     this.waveMgr.onBossSpawned = (boss) => {
@@ -377,12 +387,13 @@ export class CoopWorld {
       this._handleWaveBreakDeployments(waveNumber);
     };
 
-    this.waveMgr.onHumanKilledShape = (killerEntry, shape) => {
+    this.waveMgr.onHumanKilledShape = (killerEntry, shape, isInfect = false, isRam = false) => {
       const killerId = killerEntry?.player?.id || null;
       if (killerId) {
         this._pendingEvents.push({
           kind: 'shape_kill',
           shapeType: shape?.type || 'square',
+          isRam: Boolean(isRam),
           killerId
         });
       }
@@ -391,7 +402,7 @@ export class CoopWorld {
       this.awardSharedXP(killerId, baseXp);
     };
 
-    this.waveMgr.onHumanKilledEnemy = (killerEntry, enemy) => {
+    this.waveMgr.onHumanKilledEnemy = (killerEntry, enemy, isRam = false) => {
       const killerPlayer = killerEntry?.player || null;
       if (killerPlayer) killerPlayer.kills++;
       const baseXp = Math.max(0, Number(enemy?.xp) || 0);
@@ -405,6 +416,7 @@ export class CoopWorld {
             kind: 'glossary_kill',
             archetypeKey,
             isBoss: Boolean(enemy.isBoss),
+            isRam: Boolean(isRam),
             killerId: killerPlayer?.id || null
           });
         }

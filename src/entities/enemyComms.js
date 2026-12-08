@@ -179,7 +179,7 @@ export class EnemyCommunicationSystem {
   static teamCalloutCooldown = 1.1;
 
   static canSpeak(unit) {
-    if (!unit || unit.dead || unit.isDying || unit.isBossDrone || typeof unit.speak !== 'function' || unit.config?.noSpeech) return false;
+    if (!unit || unit.dead || unit.isDying || unit.isBoss || unit.config?.isBoss || unit.isBossDrone || typeof unit.speak !== 'function' || unit.config?.noSpeech) return false;
     const sCfg = unit.config && unit.config.stealth;
     if (sCfg && sCfg.silentWhileCloaked) {
       const thresh = sCfg.speakAlphaThreshold ?? 0.85;
@@ -212,7 +212,7 @@ export class EnemyCommunicationSystem {
 
     for (let i = 0; i < allEnemies.length; i++) {
       const ally = allEnemies[i];
-      if (ally.dead || ally.isDying || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
+      if (ally.dead || ally.isDying || ally.isBoss || ally.config?.isBoss || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
       const boost = (ally === directDealer) ? (isRam ? 14 : 10) : 6;
       ally.addMorale(boost);
     }
@@ -232,7 +232,7 @@ export class EnemyCommunicationSystem {
   }
 
   static onAllyDown(deadUnit, allEnemies) {
-    if (!allEnemies || allEnemies.length === 0 || deadUnit?.isBossDrone) return;
+    if (!allEnemies || allEnemies.length === 0 || deadUnit?.isBoss || deadUnit?.config?.isBoss || deadUnit?.isBossDrone) return;
 
     const isHeavy = deadUnit.archetypeKey === 'heavy';
     const moraleHit = isHeavy ? 8 : 4;
@@ -243,7 +243,7 @@ export class EnemyCommunicationSystem {
 
     for (let i = 0; i < allEnemies.length; i++) {
       const ally = allEnemies[i];
-      if (ally === deadUnit || ally.dead || ally.isDying || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
+      if (ally === deadUnit || ally.dead || ally.isDying || ally.isBoss || ally.config?.isBoss || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
       livingCount++;
       ally.addMorale(-moraleHit);
 

@@ -104,12 +104,18 @@ export class AchievementsController {
   }
 
   close() {
+    if (!this.isOpen) return;
     this.isOpen = false;
-    this.stopLoop();
-    if (!this.ui.isGameActive()) {
-      this.ui.mainMenu?.onShow({ randomize: false });
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
-    this.ui.closeModal(this.modal);
+    if (!this.ui.isGameActive()) {
+      this.ui.mainMenu?.onShow();
+    }
+    this.ui.closeModal(this.modal, () => {
+      this.stopLoop();
+    });
   }
 
   startLoop() {

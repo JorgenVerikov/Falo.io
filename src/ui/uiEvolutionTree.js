@@ -49,6 +49,9 @@ const RADIAL_SLOTS = [
 
   // 2. Specials wing (-175 .. -165)
   ['healer', 'origin', 'basic', -173, 760],
+  ['medic', 'origin', 'healer', -175.5, 1340],
+  ['ambulance', 'origin', 'healer', -173, 1600],
+  ['paramedic', 'origin', 'healer', -170.5, 1340],
   ['autotank', 'origin', 'basic', -166, 1360],
   ['tesla', 'origin', 'basic', -170, 2050],
 
