@@ -256,6 +256,7 @@ export class CoopLobbyUI {
     const strokeColor = activeColor === 'custom' ? computeStrokeColor(fillColor) : (theme?.stroke || '#0083a8');
     return {
       playerName: data.playerName || 'Pilot',
+      isGuest: !Boolean(this.ui?.storage?.currentUser),
       activeColor,
       customColor,
       fillColor,

@@ -339,12 +339,26 @@ export const WEAPONS_CONFIG = {
   }
 };
 
+const EMPTY_FROZEN_LIST = Object.freeze([]);
+const TANK_RENDER_PARTS_CACHE = new WeakMap();
+const OUTER_ARMOR_LAYERS_CACHE = new WeakMap();
+
 /**
  * Resolves sorted draw order for a tank's turrets and body using explicit numeric layers.
  * Defaults: normal turrets = 0, centered auto turrets = 1, tank body = 0.
  * On matching layers, turrets render underneath the body while preserving turrets[] order.
  */
 export function getTankRenderParts(chassis = {}, turretsOverride = null) {
+  const canUseChassisCache = Boolean(
+    chassis &&
+    typeof chassis === 'object' &&
+    (!turretsOverride || turretsOverride === chassis.turrets)
+  );
+  if (canUseChassisCache) {
+    const cached = TANK_RENDER_PARTS_CACHE.get(chassis);
+    if (cached) return cached;
+  }
+
   const turrets = Array.isArray(turretsOverride) ? turretsOverride : (chassis?.turrets || []);
   const bodyLayerRaw = chassis?.bodyLayer ?? chassis?.layer;
   const bodyLayer = (typeof bodyLayerRaw === 'number' && Number.isFinite(bodyLayerRaw)) ? bodyLayerRaw : 0;
@@ -366,6 +380,9 @@ export function getTankRenderParts(chassis = {}, turretsOverride = null) {
     return a.index - b.index;
   });
 
+  if (canUseChassisCache) {
+    TANK_RENDER_PARTS_CACHE.set(chassis, parts);
+  }
   return parts;
 }
 
@@ -373,16 +390,26 @@ export function getTankRenderParts(chassis = {}, turretsOverride = null) {
  * Normalizes chassis.outerArmor (single object or array of armor shells) into an array.
  */
 export function getOuterArmorLayers(chassis = {}) {
-  if (!chassis || !chassis.outerArmor) return [];
+  if (!chassis || !chassis.outerArmor) return EMPTY_FROZEN_LIST;
+  if (typeof chassis === 'object') {
+    const cached = OUTER_ARMOR_LAYERS_CACHE.get(chassis);
+    if (cached) return cached;
+    const resolved = Array.isArray(chassis.outerArmor) ? chassis.outerArmor : [chassis.outerArmor];
+    OUTER_ARMOR_LAYERS_CACHE.set(chassis, resolved);
+    return resolved;
+  }
   return Array.isArray(chassis.outerArmor) ? chassis.outerArmor : [chassis.outerArmor];
 }
 
 /**
- * Computes world-space positions and angles for orbiting shield nodes (e.g. Pion's clockwise hexagon ring).
+ * Populates a reusable output array with world-space positions and angles for orbiting shield nodes.
  */
-export function getOrbitShieldNodes(chassis = {}, cx = 0, cy = 0, bodyRadius = 25, timeSec = 0) {
+export function fillOrbitShieldNodes(chassis = {}, cx = 0, cy = 0, bodyRadius = 25, timeSec = 0, out = []) {
   const shield = chassis?.orbitShield;
-  if (!shield) return [];
+  if (!shield) {
+    out.length = 0;
+    return out;
+  }
 
   const count = Math.max(1, shield.count || 2);
   const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
@@ -390,20 +417,45 @@ export function getOrbitShieldNodes(chassis = {}, cx = 0, cy = 0, bodyRadius = 2
   const baseAngle = (shield.initialAngle ?? (-Math.PI * 0.75)) + timeSec * (shield.spinSpeed ?? 0.65);
   const sides = shield.nodeSides ?? 6;
   const angleOffset = shield.nodeAngleOffset || 0;
+  const color = shield.nodeColor || '#5c5c64';
+  const stroke = shield.nodeStroke || '#343444';
+  const stepAngle = (2 * Math.PI) / count;
 
-  const nodes = [];
   for (let i = 0; i < count; i++) {
-    const orbitAngle = baseAngle + (i * 2 * Math.PI) / count;
-    nodes.push({
-      x: cx + Math.cos(orbitAngle) * ringRadius,
-      y: cy + Math.sin(orbitAngle) * ringRadius,
-      radius: nodeRadius,
-      angle: orbitAngle + angleOffset,
-      orbitAngle,
-      sides,
-      color: shield.nodeColor || '#5c5c64',
-      stroke: shield.nodeStroke || '#343444'
-    });
+    const orbitAngle = baseAngle + i * stepAngle;
+    const nx = cx + Math.cos(orbitAngle) * ringRadius;
+    const ny = cy + Math.sin(orbitAngle) * ringRadius;
+    let node = out[i];
+    if (!node) {
+      node = {
+        x: nx,
+        y: ny,
+        radius: nodeRadius,
+        angle: orbitAngle + angleOffset,
+        orbitAngle,
+        sides,
+        color,
+        stroke
+      };
+      out[i] = node;
+    } else {
+      node.x = nx;
+      node.y = ny;
+      node.radius = nodeRadius;
+      node.angle = orbitAngle + angleOffset;
+      node.orbitAngle = orbitAngle;
+      node.sides = sides;
+      node.color = color;
+      node.stroke = stroke;
+    }
   }
-  return nodes;
+  out.length = count;
+  return out;
+}
+
+/**
+ * Computes world-space positions and angles for orbiting shield nodes (e.g. Pion's clockwise hexagon ring).
+ */
+export function getOrbitShieldNodes(chassis = {}, cx = 0, cy = 0, bodyRadius = 25, timeSec = 0) {
+  return fillOrbitShieldNodes(chassis, cx, cy, bodyRadius, timeSec, []);
 }

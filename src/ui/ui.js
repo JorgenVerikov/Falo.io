@@ -373,6 +373,9 @@ export class UIManager {
     if (this.onColorChangeCallback) {
       this.onColorChangeCallback();
     }
+    if (this.onCoopProfileSync) {
+      this.onCoopProfileSync();
+    }
     if (isInMainMenu) {
       this.mainMenu?.onShow({ randomize: false });
     }
@@ -963,6 +966,7 @@ export class UIManager {
     if (!isIngame && battlePane) battlePane.classList.add('hidden');
     if (!isIngame) this.populateAdminUserDataForm();
 
+    this.onAdminPanelOpened?.();
     this.updateAllAdminPreviews();
     this.switchAdminTab(targetTab);
     this.openModal(this.adminModal);
@@ -1451,34 +1455,38 @@ export class UIManager {
     cube.classList.add('is-popping');
   }
 
-  updateAdminTankPreview(chassisKey) {
+  updateAdminTankPreview(chassisKey, fillOverride = null, strokeOverride = null) {
     const cube = document.getElementById('adm-tank-preview-cube');
     const key = chassisKey || document.getElementById('adm-chassis-select')?.value || 'basic';
 
     if (!cube) return;
     const activeColorKey = this.storage?.data?.activeColor || 'default';
-    const color = (activeColorKey === 'custom')
+    const defaultColor = (activeColorKey === 'custom')
       ? (this.storage?.data?.customColor || '#00b2e1')
       : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const stroke = (activeColorKey === 'custom')
-      ? computeStrokeColor(color)
+    const defaultStroke = (activeColorKey === 'custom')
+      ? computeStrokeColor(defaultColor)
       : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    const color = fillOverride || defaultColor;
+    const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
     cube.innerHTML = generateTankSvg(key, color, stroke, 72);
     this._triggerAdminPreviewPop(cube);
   }
 
-  updateAdminAllyPreview(chassisKey) {
+  updateAdminAllyPreview(chassisKey, fillOverride = null, strokeOverride = null) {
     const cube = document.getElementById('adm-ally-tank-preview-cube');
     const key = chassisKey || document.getElementById('adm-ally-chassis-select')?.value || 'basic';
 
     if (!cube) return;
     const activeColorKey = this.storage?.data?.activeColor || 'default';
-    const color = (activeColorKey === 'custom')
+    const defaultColor = (activeColorKey === 'custom')
       ? (this.storage?.data?.customColor || '#00b2e1')
       : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const stroke = (activeColorKey === 'custom')
-      ? computeStrokeColor(color)
+    const defaultStroke = (activeColorKey === 'custom')
+      ? computeStrokeColor(defaultColor)
       : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    const color = fillOverride || defaultColor;
+    const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
     cube.innerHTML = generateTankSvg(key, color, stroke, 72);
     this._triggerAdminPreviewPop(cube);
   }

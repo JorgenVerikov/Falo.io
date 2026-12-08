@@ -2,10 +2,13 @@ import {
   CONFIG,
   getTankRenderParts,
   getOuterArmorLayers,
-  getOrbitShieldNodes
+  fillOrbitShieldNodes
 } from '../core/config.js';
 import { traceShapePath } from '../entities/weapons.js';
 import { tintHexColor } from '../entities/shapes.js';
+
+const _shieldNodesScratch = [];
+let _frameNowMs = 0;
 
 function drawSerializedProjectile(ctx, p) {
   ctx.save();
@@ -253,7 +256,7 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   let jitterX = 0;
   let jitterY = 0;
   if (!isAllyStyle && (unit.ms === 'TERRIFIED' || unit.ret || unit.ls)) {
-    const now = performance.now();
+    const now = _frameNowMs || performance.now();
     jitterX = Math.sin(now * 0.045) * 1.8;
     jitterY = Math.cos(now * 0.035) * 1.0;
   }
@@ -390,7 +393,7 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
     if (thermalCfg) {
       const heatRatio = Math.max(0, Math.min(1.0, (e.wh || 0) / (thermalCfg.maxHeat || 100)));
       if (e.oh) {
-        const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
+        const pulse = 0.5 + 0.5 * Math.sin((_frameNowMs || performance.now()) * 0.015);
         barrelFill = pulse > 0.5 ? '#ef4444' : '#d9534f';
         barrelStroke = '#991b1b';
       } else if (heatRatio > 0.45) {
@@ -487,15 +490,16 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
     }
 
     if (cfg.orbitShield) {
-      const shieldNodes = getOrbitShieldNodes(cfg, e.x, e.y, e.r, e.oat || 0);
-      const drawNodes = detailFlashTint > 0.005
-        ? shieldNodes.map(n => ({
-            ...n,
-            color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
-            stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
-          }))
-        : shieldNodes;
-      canvasMgr.drawOrbitShieldNodes(drawNodes, 3.2);
+      const shieldNodes = fillOrbitShieldNodes(cfg, e.x, e.y, e.r, e.oat || 0, _shieldNodesScratch);
+      if (detailFlashTint > 0.005) {
+        const flashedColor = tintHexColor(cfg.orbitShield.nodeColor || '#5c5c64', detailFlashTint);
+        const flashedStroke = tintHexColor(cfg.orbitShield.nodeStroke || '#343444', detailFlashTint * 0.85);
+        for (let i = 0; i < shieldNodes.length; i++) {
+          shieldNodes[i].color = flashedColor;
+          shieldNodes[i].stroke = flashedStroke;
+        }
+      }
+      canvasMgr.drawOrbitShieldNodes(shieldNodes, 3.2);
 
       const sTurret = cfg.orbitShield.turret;
       if (sTurret) {
@@ -506,8 +510,8 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
         const sFill = detailFlashTint > 0.005 ? tintHexColor(sTurret.fillColor || '#999999', detailFlashTint) : (sTurret.fillColor || '#999999');
         const sStroke = detailFlashTint > 0.005 ? tintHexColor(sTurret.strokeColor || '#727272', detailFlashTint * 0.85) : (sTurret.strokeColor || '#727272');
 
-        for (let i = 0; i < drawNodes.length; i++) {
-          const node = drawNodes[i];
+        for (let i = 0; i < shieldNodes.length; i++) {
+          const node = shieldNodes[i];
           const pair = e.sts && e.sts[i];
           const aimAngle = (pair && pair[1] != null) ? pair[1] : node.orbitAngle;
           const sRecoil = ((pair && pair[0]) || 0) * sizeScale;
@@ -601,7 +605,7 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
   const angle = unit.a || 0;
 
   const iFrameAlpha = (!unit.dy && !unit.dn && unit.ifm)
-    ? (0.72 + 0.14 * Math.sin(performance.now() * 0.011))
+    ? (0.72 + 0.14 * Math.sin((_frameNowMs || performance.now()) * 0.011))
     : 1.0;
 
   const cloakAlpha = unit.dn ? 1.0 : (unit.ca !== undefined ? unit.ca : 1.0);
@@ -736,7 +740,7 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
     }
 
     if (chassis.orbitShield) {
-      const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, unit.oat || 0);
+      const shieldNodes = fillOrbitShieldNodes(chassis, x, y, radius, unit.oat || 0, _shieldNodesScratch);
       canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
     }
 
@@ -799,7 +803,7 @@ function drawDownedReviveRing(ctx, unit, label) {
 
   const bleedRatio = Math.max(0, Math.min(1, (unit.dnt || 0) / bleedoutDuration));
   const revRatio = Math.max(0, Math.min(1, (unit.rvp || 0) / reviveDuration));
-  const pulse = 0.72 + Math.sin(performance.now() * 0.008) * 0.28;
+  const pulse = 0.72 + Math.sin((_frameNowMs || performance.now()) * 0.008) * 0.28;
 
   ctx.save();
   ctx.beginPath();
@@ -854,6 +858,7 @@ export function renderCoopWorld(
   showOverlays = true
 ) {
   if (!snap) return;
+  _frameNowMs = performance.now();
   const ctx = canvasMgr.ctx;
   const bounds = canvasMgr._camBounds;
 

@@ -472,6 +472,14 @@ async function initGame() {
   uiMgr.onOpenCoopLobby = () => {
     if (coopLobbyUI) coopLobbyUI.open();
   };
+  uiMgr.onCoopProfileSync = () => {
+    if (coopClient?.connected && coopClient?.room && coopLobbyUI) {
+      coopClient.updateProfile(coopLobbyUI.getLocalProfile());
+    }
+  };
+  uiMgr.onAdminPanelOpened = () => {
+    coopLastAdminSyncSig = '';
+  };
 
   coopClient.onOpen = () => {
     coopLobbyUI?.setConnectionState('online');
@@ -892,12 +900,18 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
 
   if (uiMgr?.adminModal?.classList.contains('active')) {
     const allies = Array.isArray(world?.allies) ? world.allies : [];
+    const playersList = Array.isArray(world?.players) ? world.players : [];
     const allySig = allies.map(a => {
       const s = a.stats || {};
       const sVals = CONFIG.PLAYER.statDefinitions.map(d => s[d.key] || 0).join(',');
-      return `${a.id}:${a.ch}:${a.lvl}:${a.dn ? 1 : 0}:${a.dy ? 1 : 0}:${a.dead ? 1 : 0}:${a.gm ? 1 : 0}:${sVals}`;
+      return `${a.id}:${a.name || ''}:${a.ch}:${a.lvl}:${a.dn ? 1 : 0}:${a.dy ? 1 : 0}:${a.dead ? 1 : 0}:${a.gm ? 1 : 0}:${a.fc || ''}:${sVals}`;
     }).join(';');
-    const adminSig = `${state.activeChassis}|${state.level}|${state.godMode ? 1 : 0}|${state.allyGodMode ? 1 : 0}|${waveMgr.isPaused ? 1 : 0}|${world?.wave || 1}|${statSig}|${allySig}`;
+    const playersSig = playersList.map(pl => {
+      const s = pl.stats || {};
+      const sVals = CONFIG.PLAYER.statDefinitions.map(d => s[d.key] || 0).join(',');
+      return `${pl.id}:${pl.name || ''}:${pl.isGuest ? 1 : 0}:${pl.ch}:${pl.lvl}:${pl.statPoints || 0}:${pl.dn ? 1 : 0}:${pl.dy ? 1 : 0}:${pl.dead ? 1 : 0}:${pl.spec ? 1 : 0}:${pl.gm ? 1 : 0}:${pl.fc || ''}:${sVals}`;
+    }).join(';');
+    const adminSig = `${state.activeChassis}|${state.level}|${state.statPoints}|${state.godMode ? 1 : 0}|${state.allyGodMode ? 1 : 0}|${waveMgr.isPaused ? 1 : 0}|${world?.wave || 1}|${statSig}|${playersSig}|${allySig}`;
     if (forceUi || adminSig !== coopLastAdminSyncSig) {
       coopLastAdminSyncSig = adminSig;
       uiMgr.refreshAdminPlayerControls?.();

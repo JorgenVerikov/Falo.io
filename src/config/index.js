@@ -14,7 +14,7 @@ import {
 } from './glossary.config.js';
 import { SHAPES_CONFIG } from './shapes.config.js';
 import { ARENA_CONFIG, CAMERA_CONFIG, WAVE_CONFIG, VFX_CONFIG } from './environment.config.js';
-import { BASIC_BARREL_BASE, createBarrelTurret, WEAPONS_CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './weapons.config.js';
+import { BASIC_BARREL_BASE, createBarrelTurret, WEAPONS_CONFIG, getTankRenderParts, getOuterArmorLayers, fillOrbitShieldNodes, getOrbitShieldNodes } from './weapons.config.js';
 import { CREW_CONFIG, META_CONFIG, COLOR_THEMES, computeStrokeColor, ALLY_CONFIG, ALLY_BUILDS } from './game.config.js';
 import {
   ACHIEVEMENTS_CONFIG,
@@ -46,6 +46,7 @@ export {
   createBarrelTurret,
   getTankRenderParts,
   getOuterArmorLayers,
+  fillOrbitShieldNodes,
   getOrbitShieldNodes,
   WEAPONS_CONFIG,
   CREW_CONFIG,

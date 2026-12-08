@@ -114,9 +114,11 @@ function applyShapeLayer(target, layer) {
   }
 }
 
-export function extractBulletOptions(source, extra = null) {
-  if (!source && !extra) return null;
+const BULLET_OPTS_NULL = Object.freeze({});
+const SINGLE_BULLET_OPTS_CACHE = new WeakMap();
+const PAIR_BULLET_OPTS_CACHE = new WeakMap();
 
+function computeBulletOptionsUncached(source, extra = null) {
   const normalizeSingle = (obj) => {
     if (!obj || typeof obj !== 'object') return {};
     const out = {};
@@ -172,7 +174,51 @@ export function extractBulletOptions(source, extra = null) {
   applyShapeLayer(merged, normalizeSingle(source));
   applyShapeLayer(merged, normalizeSingle(extra));
 
-  return Object.keys(merged).length > 0 ? merged : null;
+  for (const _k in merged) {
+    return merged;
+  }
+  return null;
+}
+
+export function extractBulletOptions(source, extra = null) {
+  if (!source && !extra) return null;
+
+  const hasSourceObj = Boolean(source && typeof source === 'object');
+  const hasExtraObj = Boolean(extra && typeof extra === 'object');
+
+  if (hasSourceObj && !extra) {
+    let cached = SINGLE_BULLET_OPTS_CACHE.get(source);
+    if (cached === undefined) {
+      cached = computeBulletOptionsUncached(source, null) || BULLET_OPTS_NULL;
+      SINGLE_BULLET_OPTS_CACHE.set(source, cached);
+    }
+    return cached === BULLET_OPTS_NULL ? null : { ...cached };
+  }
+
+  if (!source && hasExtraObj) {
+    let cached = SINGLE_BULLET_OPTS_CACHE.get(extra);
+    if (cached === undefined) {
+      cached = computeBulletOptionsUncached(extra, null) || BULLET_OPTS_NULL;
+      SINGLE_BULLET_OPTS_CACHE.set(extra, cached);
+    }
+    return cached === BULLET_OPTS_NULL ? null : { ...cached };
+  }
+
+  if (hasSourceObj && hasExtraObj) {
+    let subMap = PAIR_BULLET_OPTS_CACHE.get(source);
+    if (!subMap) {
+      subMap = new WeakMap();
+      PAIR_BULLET_OPTS_CACHE.set(source, subMap);
+    }
+    let cached = subMap.get(extra);
+    if (cached === undefined) {
+      cached = computeBulletOptionsUncached(source, extra) || BULLET_OPTS_NULL;
+      subMap.set(extra, cached);
+    }
+    return cached === BULLET_OPTS_NULL ? null : { ...cached };
+  }
+
+  return computeBulletOptionsUncached(source, extra);
 }
 
 export function extractDroneOptions(chassis = {}, turret = null, fallback = {}) {
@@ -2097,6 +2143,14 @@ export class WeaponSystem {
     this.isDroneClass = false;
     this.isFactoryClass = false;
     this.minionBulletStats = null;
+    this._livingDrones = [];
+    this._setTraps = [];
+    this._autoGroupResults = new Map();
+    this._autoGroupMembers = new Map();
+    this._droneGroupCounts = {};
+    this._recoilScratch = { x: 0, y: 0 };
+    this._droneAutoCtxScratch = { enemies: null, shapes: null, isAutoOverride: false };
+    this._projAutoCtxScratch = { enemies: null, shapes: null };
     this.loadChassisConfig(chassisKey);
   }
 
@@ -2372,12 +2426,41 @@ export class WeaponSystem {
 
     // Bind primary HUD readouts across each distinct weapon system on the tank
     const shootingTurrets = this.turrets.filter(t => t.shootsBullet);
+    this._shootingTurrets = shootingTurrets;
+    this._autoTurrets = shootingTurrets.filter(t => t.isAutoTurret);
+    this._nonShootingGroupedAutoTurrets = this.turrets.filter(t => !t.shootsBullet && t.isAutoTurret && t.autoGroup);
+    this._thermalTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.THERMAL);
+    this._readyRackTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.READY_RACK);
+    this._energyTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.ENERGY);
+    this._droneTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);
+    this._primaryManualTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger !== 'secondary');
+    this._secondaryManualTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger === 'secondary');
+    this._hasDelayTurrets = shootingTurrets.some(t => (t.fireDelay || 0) > 0);
+    this._hasAutoReadyRack = this._readyRackTurrets.some(t => t.isAutoTurret);
+    this._hasManualDroneTurrets = this._droneTurrets.some(t => t.manualDroneSpawn);
+    this._hasPairedShooterByIdx = this.turrets.map((turret) => {
+      if (turret.shootsBullet) return true;
+      for (let j = 0; j < shootingTurrets.length; j++) {
+        const other = shootingTurrets[j];
+        if (
+          (!other.isAutoTurret && !turret.isAutoTurret && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01) ||
+          (turret.autoGroup && other.autoGroup === turret.autoGroup)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+    this.hasRightClickDetonate = this.turrets.some(t => t.missileProfile?.detonation?.onRightClick);
+    this.hasSecondaryFire = this.turrets.some(t => t.fireTrigger === 'secondary');
+    this.hasManualDroneSpawn = Boolean(chassis.manualDroneSpawn || this.turrets.some(t => t.manualDroneSpawn));
+
     const pTurret = shootingTurrets[0] || null;
-    const thermalTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.THERMAL) || null;
-    const energyTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.ENERGY) || null;
+    const thermalTurret = this._thermalTurrets[0] || null;
+    const energyTurret = this._energyTurrets[0] || null;
     const chargeTurret = shootingTurrets.find(t => t.chargeWeapon) || null;
-    const readyRackTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.READY_RACK) || null;
-    const droneTurret = shootingTurrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || null;
+    const readyRackTurret = this._readyRackTurrets[0] || null;
+    const droneTurret = this._droneTurrets[0] || null;
 
     this.hasChargeWeapon = Boolean(chargeTurret);
     this.chargeRatio = 0;
@@ -2468,7 +2551,9 @@ export class WeaponSystem {
   }
 
   update(dt, player, isFiring, controlState = null, enemies = [], shapes = []) {
-    let totalRecoilImpulse = { x: 0, y: 0 };
+    const totalRecoilImpulse = this._recoilScratch;
+    totalRecoilImpulse.x = 0;
+    totalRecoilImpulse.y = 0;
     this.idleOrbitTime += dt;
     this.firedThisFrame = false;
     this.summonedDroneThisFrame = false;
@@ -2487,9 +2572,13 @@ export class WeaponSystem {
     const isTurretManualFiring = (t) => (t.fireTrigger === 'secondary' ? secondaryFiring : primaryFiring);
 
     // 1. Decay barrel recoil offset for all turrets
-    this.turrets.forEach((turret, i) => {
-      const state = this.turretStates[i];
-      const decay = turret.barrelRecoilDecay ?? CONFIG.WEAPONS.barrelRecoilDecay;
+    const allTurrets = this.turrets;
+    const turretStates = this.turretStates;
+    const defaultRecoilDecay = CONFIG.WEAPONS.barrelRecoilDecay;
+    for (let i = 0; i < allTurrets.length; i++) {
+      const turret = allTurrets[i];
+      const state = turretStates[i];
+      const decay = turret.barrelRecoilDecay ?? defaultRecoilDecay;
       state.recoilOffset = Math.max(0, state.recoilOffset - dt * decay);
 
       // Cooldown timer decay for independent turrets
@@ -2497,17 +2586,11 @@ export class WeaponSystem {
 
       // Visual-only recoil for non-shooting decorative turrets without a paired shooting barrel
       if (!turret.shootsBullet) {
-        const hasPairedShooter = this.turrets.some(other =>
-          other.shootsBullet && (
-            (!other.isAutoTurret && !turret.isAutoTurret && Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01) ||
-            (turret.autoGroup && other.autoGroup === turret.autoGroup)
-          )
-        );
-        if (!hasPairedShooter && turret.playsRecoil && anyManualFiring && state.cooldownTimer <= 0) {
+        if (!this._hasPairedShooterByIdx[i] && turret.playsRecoil && anyManualFiring && state.cooldownTimer <= 0) {
           state.cooldownTimer = turret.fireIntervalSec || 0.3;
           state.recoilOffset = turret.barrelRecoilAmount ?? 10;
         }
-        return;
+        continue;
       }
 
       // 2. Update reload/cooling/energy timers for shooting turrets
@@ -2521,9 +2604,6 @@ export class WeaponSystem {
         } else {
           state.reloadTimer = 0;
         }
-
-      } else if (turret.type === WEAPON_TYPE.THERMAL) {
-        // Individual thermal cooling is managed tank-wide below
       } else if (turret.type === WEAPON_TYPE.ENERGY) {
         const turretFiring = turret.isAutoTurret ? state.autoShouldFire : isTurretManualFiring(turret);
         const blockingRecharge = turret.chargeWeapon ? state.isCharging : turretFiring;
@@ -2535,27 +2615,31 @@ export class WeaponSystem {
           }
         }
       }
-    });
+    }
 
-    const shootingTurrets = this.turrets.filter(t => t.shootsBullet);
-    const hasDelayTurrets = shootingTurrets.some(t => (t.fireDelay || 0) > 0);
-    const isAlternating = this.firingMode === 'alternating' || hasDelayTurrets;
+    const shootingTurrets = this._shootingTurrets;
+    const isAlternating = this.firingMode === 'alternating' || this._hasDelayTurrets;
 
     // 2a. Auto-Turret Aiming & Target Acquisition (independent per turret)
     const normalizeAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const autoSizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
     const isAutoOverride = Boolean(controlState && controlState.overrideAuto);
-    const autoGroupResults = new Map();
-    const autoGroupMembers = new Map();
-    shootingTurrets.forEach(turret => {
-      if (!turret.isAutoTurret) return;
+    const autoGroupResults = this._autoGroupResults;
+    const autoGroupMembers = this._autoGroupMembers;
+    if (this._autoTurrets.length > 0) {
+      autoGroupResults.clear();
+      autoGroupMembers.clear();
+    }
+    this._autoTurrets.forEach(turret => {
       const state = this.turretStates[turret.index];
       if (turret.autoGroup) {
-        if (!autoGroupMembers.has(turret.autoGroup)) {
-          autoGroupMembers.set(turret.autoGroup, []);
+        let groupList = autoGroupMembers.get(turret.autoGroup);
+        if (!groupList) {
+          groupList = [];
+          autoGroupMembers.set(turret.autoGroup, groupList);
         }
-        autoGroupMembers.get(turret.autoGroup).push(turret);
+        groupList.push(turret);
         const shared = autoGroupResults.get(turret.autoGroup);
         if (shared) {
           state.worldAngle = shared.worldAngle;
@@ -2757,38 +2841,48 @@ export class WeaponSystem {
       }
     });
 
-    this.turrets.forEach(turret => {
-      if (turret.shootsBullet || !turret.isAutoTurret || !turret.autoGroup) return;
+    const nonShootingGroupedAuto = this._nonShootingGroupedAutoTurrets;
+    for (let i = 0; i < nonShootingGroupedAuto.length; i++) {
+      const turret = nonShootingGroupedAuto[i];
       const shared = autoGroupResults.get(turret.autoGroup);
       if (shared) {
         this.turretStates[turret.index].worldAngle = shared.worldAngle;
       }
-    });
+    }
 
-    autoGroupMembers.forEach((members) => {
-      if (members.length <= 1) return;
-      const leaderState = this.turretStates[members[0].index];
-      const groupFiring = Boolean(leaderState.autoShouldFire);
-      if (groupFiring && !leaderState.wasAutoFiring && (isAlternating || members.some(m => (m.fireDelay || 0) > 0))) {
-        const allReady = members.every(m => this.turretStates[m.index].cooldownTimer <= 0);
-        if (allReady) {
-          members.forEach(m => {
-            const delayFraction = (m.fireDelay !== undefined) ? m.fireDelay : (m.fireDelayTicks ? (m.fireDelayTicks / 60 / m.fireIntervalSec) : 0);
-            this.turretStates[m.index].cooldownTimer = delayFraction * m.fireIntervalSec;
-          });
+    if (autoGroupMembers.size > 0) {
+      autoGroupMembers.forEach((members) => {
+        if (members.length <= 1) return;
+        const leaderState = this.turretStates[members[0].index];
+        const groupFiring = Boolean(leaderState.autoShouldFire);
+        if (groupFiring && !leaderState.wasAutoFiring && (isAlternating || members.some(m => (m.fireDelay || 0) > 0))) {
+          const allReady = members.every(m => this.turretStates[m.index].cooldownTimer <= 0);
+          if (allReady) {
+            for (let mIdx = 0; mIdx < members.length; mIdx++) {
+              const m = members[mIdx];
+              const delayFraction = (m.fireDelay !== undefined) ? m.fireDelay : (m.fireDelayTicks ? (m.fireDelayTicks / 60 / m.fireIntervalSec) : 0);
+              this.turretStates[m.index].cooldownTimer = delayFraction * m.fireIntervalSec;
+            }
+          }
         }
-      }
-      leaderState.wasAutoFiring = groupFiring;
-    });
+        leaderState.wasAutoFiring = groupFiring;
+      });
+    }
 
     // 2b. Tank-wide Thermal Cooling & Lockout update
-    const primaryThermal = shootingTurrets.find(t => t.type === WEAPON_TYPE.THERMAL);
+    const thermalTurrets = this._thermalTurrets;
+    const primaryThermal = thermalTurrets[0] || null;
     if (primaryThermal) {
       const coolRate = primaryThermal.coolRate || this.coolRate || 16;
       const lockoutTime = primaryThermal.overheatLockoutTime || this.overheatLockoutTime || 2.0;
-      const anyThermalFiring = shootingTurrets.some(t =>
-        t.type === WEAPON_TYPE.THERMAL && (t.isAutoTurret ? this.turretStates[t.index].autoShouldFire : isTurretManualFiring(t))
-      );
+      let anyThermalFiring = false;
+      for (let i = 0; i < thermalTurrets.length; i++) {
+        const t = thermalTurrets[i];
+        if (t.isAutoTurret ? this.turretStates[t.index].autoShouldFire : isTurretManualFiring(t)) {
+          anyThermalFiring = true;
+          break;
+        }
+      }
 
       if (this.isOverheated) {
         this.overheatLockoutTimer -= dt;
@@ -2802,37 +2896,49 @@ export class WeaponSystem {
       }
 
       // Sync state to all thermal turrets
-      shootingTurrets.forEach(t => {
-        if (t.type === WEAPON_TYPE.THERMAL) {
-          const s = this.turretStates[t.index];
-          s.heat = this.heat;
-          s.isOverheated = this.isOverheated;
-          s.overheatLockoutTimer = this.overheatLockoutTimer;
-        }
-      });
+      for (let i = 0; i < thermalTurrets.length; i++) {
+        const s = this.turretStates[thermalTurrets[i].index];
+        s.heat = this.heat;
+        s.isOverheated = this.isOverheated;
+        s.overheatLockoutTimer = this.overheatLockoutTimer;
+      }
     }
 
     // 3. Firing Execution
     // When beginning to fire from idle in alternating mode, offset delayed turrets by their fireDelay phase per trigger
     if (isAlternating) {
       if (primaryFiring && !this.wasPrimaryFiring) {
-        const primaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger !== 'secondary');
-        const allPrimaryReady = primaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
+        const primaryTurrets = this._primaryManualTurrets;
+        let allPrimaryReady = true;
+        for (let i = 0; i < primaryTurrets.length; i++) {
+          if (this.turretStates[primaryTurrets[i].index].cooldownTimer > 0) {
+            allPrimaryReady = false;
+            break;
+          }
+        }
         if (allPrimaryReady) {
-          primaryTurrets.forEach(turret => {
+          for (let i = 0; i < primaryTurrets.length; i++) {
+            const turret = primaryTurrets[i];
             const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
             this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
-          });
+          }
         }
       }
       if (secondaryFiring && !this.wasSecondaryFiring) {
-        const secondaryTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger === 'secondary');
-        const allSecondaryReady = secondaryTurrets.every(t => this.turretStates[t.index].cooldownTimer <= 0);
+        const secondaryTurrets = this._secondaryManualTurrets;
+        let allSecondaryReady = true;
+        for (let i = 0; i < secondaryTurrets.length; i++) {
+          if (this.turretStates[secondaryTurrets[i].index].cooldownTimer > 0) {
+            allSecondaryReady = false;
+            break;
+          }
+        }
         if (allSecondaryReady) {
-          secondaryTurrets.forEach(turret => {
+          for (let i = 0; i < secondaryTurrets.length; i++) {
+            const turret = secondaryTurrets[i];
             const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
             this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
-          });
+          }
         }
       }
     }
@@ -2920,14 +3026,12 @@ export class WeaponSystem {
           }
 
           // Instantly sync to all thermal turrets so both are locked out if overheated
-          shootingTurrets.forEach(t => {
-            if (t.type === WEAPON_TYPE.THERMAL) {
-              const s = this.turretStates[t.index];
-              s.heat = this.heat;
-              s.isOverheated = this.isOverheated;
-              s.overheatLockoutTimer = this.overheatLockoutTimer;
-            }
-          });
+          for (let ti = 0; ti < thermalTurrets.length; ti++) {
+            const s = this.turretStates[thermalTurrets[ti].index];
+            s.heat = this.heat;
+            s.isOverheated = this.isOverheated;
+            s.overheatLockoutTimer = this.overheatLockoutTimer;
+          }
           canFire = true;
         } else if (turret.type === WEAPON_TYPE.ENERGY && state.energy >= turret.costPerShot) {
           state.energy -= turret.costPerShot;
@@ -2946,85 +3050,94 @@ export class WeaponSystem {
     });
 
     // 4. Sync aggregate HUD metrics across all weapon types present
-    const primaryShootingIdx = this.turrets.findIndex(t => t.shootsBullet);
-    if (primaryShootingIdx !== -1 && this.turretStates[primaryShootingIdx]) {
-      const hudTurret = this.turrets[primaryShootingIdx];
-      const hudState = this.turretStates[primaryShootingIdx];
-      this.type = hudTurret.type;
+    if (shootingTurrets.length > 0) {
+      const hudTurret = shootingTurrets[0];
+      const hudState = this.turretStates[hudTurret.index];
+      if (hudState) {
+        this.type = hudTurret.type;
 
-      const readyRackTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.READY_RACK);
-      if (readyRackTurrets.length > 0) {
-        let repTurret = readyRackTurrets[0];
-        let repState = this.turretStates[repTurret.index];
-        if (readyRackTurrets.some(t => t.isAutoTurret)) {
-          readyRackTurrets.forEach(t => {
-            if (!t.isAutoTurret) return;
-            const s = this.turretStates[t.index];
-            if (s.currentRack < repState.currentRack || (s.currentRack === repState.currentRack && s.reloadTimer > repState.reloadTimer)) {
-              repTurret = t;
-              repState = s;
+        const readyRackTurrets = this._readyRackTurrets;
+        if (readyRackTurrets.length > 0) {
+          let repTurret = readyRackTurrets[0];
+          let repState = this.turretStates[repTurret.index];
+          if (this._hasAutoReadyRack) {
+            for (let i = 0; i < readyRackTurrets.length; i++) {
+              const t = readyRackTurrets[i];
+              if (!t.isAutoTurret) continue;
+              const s = this.turretStates[t.index];
+              if (s.currentRack < repState.currentRack || (s.currentRack === repState.currentRack && s.reloadTimer > repState.reloadTimer)) {
+                repTurret = t;
+                repState = s;
+              }
             }
-          });
-        }
-        this.maxRack = repTurret.maxRack;
-        this.currentRack = repState.currentRack;
-        this.reloadTimer = repState.reloadTimer;
-      } else {
-        this.maxRack = hudTurret.maxRack;
-        this.currentRack = hudState.currentRack;
-        this.reloadTimer = hudState.reloadTimer;
-      }
-
-      if (!primaryThermal) {
-        if (isAlternating) {
-          let maxHeat = 0;
-          let anyOverheated = false;
-          shootingTurrets.forEach(t => {
-            const s = this.turretStates[t.index];
-            if (s.heat > maxHeat) maxHeat = s.heat;
-            if (s.isOverheated) anyOverheated = true;
-          });
-          this.heat = maxHeat;
-          this.isOverheated = anyOverheated;
-        } else {
-          this.heat = hudState.heat;
-          this.isOverheated = hudState.isOverheated;
-        }
-      }
-
-      const energyTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.ENERGY);
-      if (energyTurrets.length > 0) {
-        let repEnergyTurret = energyTurrets[0];
-        let repEnergyState = this.turretStates[repEnergyTurret.index];
-        energyTurrets.forEach(t => {
-          const s = this.turretStates[t.index];
-          if (s.energy < repEnergyState.energy) {
-            repEnergyTurret = t;
-            repEnergyState = s;
           }
-        });
-        this.energy = repEnergyState.energy;
-        this.maxEnergy = repEnergyTurret.maxEnergy;
-
-        const chargeTurret = energyTurrets.find(t => t.chargeWeapon) || null;
-        if (chargeTurret) {
-          const cState = this.turretStates[chargeTurret.index];
-          this.hasChargeWeapon = true;
-          this.chargeRatio = cState ? (cState.chargeRatio || 0) : 0;
-          this.isCharging = Boolean(cState && cState.isCharging);
-          this.chargeCostPerFullShot = chargeTurret.costPerShot || 50;
-          this.minChargeCostRatio = chargeTurret.minChargeCostRatio ?? 0.10;
+          this.maxRack = repTurret.maxRack;
+          this.currentRack = repState.currentRack;
+          this.reloadTimer = repState.reloadTimer;
         } else {
+          this.maxRack = hudTurret.maxRack;
+          this.currentRack = hudState.currentRack;
+          this.reloadTimer = hudState.reloadTimer;
+        }
+
+        if (!primaryThermal) {
+          if (isAlternating) {
+            let maxHeat = 0;
+            let anyOverheated = false;
+            for (let i = 0; i < shootingTurrets.length; i++) {
+              const s = this.turretStates[shootingTurrets[i].index];
+              if (s.heat > maxHeat) maxHeat = s.heat;
+              if (s.isOverheated) anyOverheated = true;
+            }
+            this.heat = maxHeat;
+            this.isOverheated = anyOverheated;
+          } else {
+            this.heat = hudState.heat;
+            this.isOverheated = hudState.isOverheated;
+          }
+        }
+
+        const energyTurrets = this._energyTurrets;
+        if (energyTurrets.length > 0) {
+          let repEnergyTurret = energyTurrets[0];
+          let repEnergyState = this.turretStates[repEnergyTurret.index];
+          for (let i = 1; i < energyTurrets.length; i++) {
+            const t = energyTurrets[i];
+            const s = this.turretStates[t.index];
+            if (s.energy < repEnergyState.energy) {
+              repEnergyTurret = t;
+              repEnergyState = s;
+            }
+          }
+          this.energy = repEnergyState.energy;
+          this.maxEnergy = repEnergyTurret.maxEnergy;
+
+          let chargeTurret = null;
+          for (let i = 0; i < energyTurrets.length; i++) {
+            if (energyTurrets[i].chargeWeapon) {
+              chargeTurret = energyTurrets[i];
+              break;
+            }
+          }
+          if (chargeTurret) {
+            const cState = this.turretStates[chargeTurret.index];
+            this.hasChargeWeapon = true;
+            this.chargeRatio = cState ? (cState.chargeRatio || 0) : 0;
+            this.isCharging = Boolean(cState && cState.isCharging);
+            this.chargeCostPerFullShot = chargeTurret.costPerShot || 50;
+            this.minChargeCostRatio = chargeTurret.minChargeCostRatio ?? 0.10;
+          } else {
+            this.hasChargeWeapon = false;
+            this.chargeRatio = 0;
+            this.isCharging = false;
+          }
+        } else {
+          this.energy = hudState.energy;
+          this.maxEnergy = hudTurret.maxEnergy;
           this.hasChargeWeapon = false;
           this.chargeRatio = 0;
           this.isCharging = false;
         }
-      } else {
-        this.energy = hudState.energy;
-        this.maxEnergy = hudTurret.maxEnergy;
-        this.hasChargeWeapon = false;
-        this.chargeRatio = 0;
-        this.isCharging = false;
       }
     }
 
@@ -3056,17 +3169,34 @@ export class WeaponSystem {
     }
 
     // Drone Spawner execution (auto-replenishes up to maxDrones, or fires manually when manualDroneSpawn is enabled)
-    const droneTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);
+    const droneTurrets = this._droneTurrets;
     if (droneTurrets.length > 0) {
-      const anyManualDroneFiring = droneTurrets.some(t => t.manualDroneSpawn && isTurretManualFiring(t));
+      let anyManualDroneFiring = false;
+      if (this._hasManualDroneTurrets) {
+        for (let i = 0; i < droneTurrets.length; i++) {
+          const dtTurret = droneTurrets[i];
+          if (dtTurret.manualDroneSpawn && isTurretManualFiring(dtTurret)) {
+            anyManualDroneFiring = true;
+            break;
+          }
+        }
+      }
       if (anyManualDroneFiring && !this.wasDroneFiring && isAlternating) {
-        const allManualReady = droneTurrets.every(t => !t.manualDroneSpawn || this.turretStates[t.index].cooldownTimer <= 0);
+        let allManualReady = true;
+        for (let i = 0; i < droneTurrets.length; i++) {
+          const dtTurret = droneTurrets[i];
+          if (dtTurret.manualDroneSpawn && this.turretStates[dtTurret.index].cooldownTimer > 0) {
+            allManualReady = false;
+            break;
+          }
+        }
         if (allManualReady) {
-          droneTurrets.forEach(turret => {
-            if (!turret.manualDroneSpawn) return;
+          for (let i = 0; i < droneTurrets.length; i++) {
+            const turret = droneTurrets[i];
+            if (!turret.manualDroneSpawn) continue;
             const delayFraction = (turret.fireDelay !== undefined) ? turret.fireDelay : (turret.fireDelayTicks ? (turret.fireDelayTicks / 60 / turret.fireIntervalSec) : 0);
             this.turretStates[turret.index].cooldownTimer = delayFraction * turret.fireIntervalSec;
-          });
+          }
         }
       }
       this.wasDroneFiring = anyManualDroneFiring;
@@ -3077,7 +3207,8 @@ export class WeaponSystem {
       }
       const cap = this.maxDrones || 8;
       if (livingCount < cap) {
-        const groupCounts = {};
+        const groupCounts = this._droneGroupCounts;
+        for (const k in groupCounts) delete groupCounts[k];
         for (let i = 0; i < this.drones.length; i++) {
           const d = this.drones[i];
           if (d.dead) continue;
@@ -3151,9 +3282,26 @@ export class WeaponSystem {
     }
 
     // Update active drones (behavior, idle targeting, compaction)
-    const livingDrones = [];
+    const livingDrones = this._livingDrones;
+    livingDrones.length = 0;
+    let hasArmedAutoDrones = false;
+    let autoDroneCount = 0;
+    let manualDroneCount = 0;
     for (let i = 0; i < this.drones.length; i++) {
-      if (!this.drones[i].dead) livingDrones.push(this.drones[i]);
+      const d = this.drones[i];
+      if (!d.dead) {
+        livingDrones.push(d);
+        if (d.isAutoDrone) autoDroneCount++;
+        else manualDroneCount++;
+        if (!hasArmedAutoDrones && d.turrets) {
+          for (let ti = 0; ti < d.turrets.length; ti++) {
+            if (d.turrets[ti].isAutoTurret) {
+              hasArmedAutoDrones = true;
+              break;
+            }
+          }
+        }
+      }
     }
     this.activeDroneCount = livingDrones.length;
 
@@ -3204,11 +3352,20 @@ export class WeaponSystem {
       }
     }
 
-    const hasArmedAutoDrones = livingDrones.some(d => d.turrets && d.turrets.some(t => t.isAutoTurret));
-    const droneAutoContext = hasArmedAutoDrones ? { enemies, shapes, isAutoOverride } : null;
+    let droneAutoContext = null;
+    if (hasArmedAutoDrones) {
+      droneAutoContext = this._droneAutoCtxScratch;
+      droneAutoContext.enemies = enemies;
+      droneAutoContext.shapes = shapes;
+      droneAutoContext.isAutoOverride = isAutoOverride;
+    }
 
     let livingIdx = 0;
     let dWrite = 0;
+    const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
+    const prioritizeSquares = (this.infectSquares && livingDrones.length < (this.maxDrones || 22))
+      ? (this.infectShapeType || 'square')
+      : false;
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i];
       if (!d.dead) {
@@ -3248,25 +3405,25 @@ export class WeaponSystem {
                 const epDx = e.x - player.x;
                 const epDy = e.y - player.y;
                 if (epDx * epDx + epDy * epDy > guardRangeSq) continue;
-                const dd = Math.hypot(e.x - d.x, e.y - d.y);
-                if (dd < bestScore) {
-                  bestScore = dd;
+                const dx = e.x - d.x;
+                const dy = e.y - d.y;
+                const ddSq = dx * dx + dy * dy;
+                if (ddSq < bestScore) {
+                  bestScore = ddSq;
                   targetEntity = e;
                 }
               }
             }
             if (!targetEntity) {
-              const prioritizeSquares = (this.infectSquares && livingDrones.length < (this.maxDrones || 22))
-                ? (this.infectShapeType || 'square')
-                : false;
-              const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-              let groupCount = 0;
-              for (let k = 0; k < livingDrones.length; k++) {
-                if (Boolean(livingDrones[k].isAutoDrone) === Boolean(d.isAutoDrone)) groupCount++;
-              }
-              groupCount = Math.max(1, groupCount);
+              const groupCount = Math.max(1, d.isAutoDrone ? autoDroneCount : manualDroneCount);
               const dPenFactor = Math.min(5.5, Math.max(1.2, ((d.maxPenetration || d.penetration || 3) / shapePenDrain) * 0.65));
               const baseGroupDps = (groupCount * (d.damage || 7) * dPenFactor) / 0.85;
+              const minionHasGun = Boolean((d.isMinion || (d.turrets && d.turrets.length > 0)) && d.minionBulletStats);
+              const mB = minionHasGun ? d.minionBulletStats : null;
+              const mPenHits = mB ? Math.max(1, Math.ceil((mB.penetration || 2) / shapePenDrain)) : 0;
+              const mPxPerFrame = mB ? Math.max(2.5, (mB.speed || 128) / 60) : 2.5;
+              const mRadius2 = mB ? ((mB.radius || 5) * 2) : 10;
+              const mRateFactor = mB ? ((mB.damage || 3) / Math.max(0.25, mB.fireIntervalSec || 1.3)) : 0;
               let bestShapeScore = -Infinity;
               for (let j = 0; j < shapes.length; j++) {
                 const s = shapes[j];
@@ -3275,11 +3432,9 @@ export class WeaponSystem {
                 const spDy = s.y - player.y;
                 if (spDx * spDx + spDy * spDy > guardRangeSq) continue;
                 let groupDps = baseGroupDps;
-                if ((d.isMinion || (d.turrets && d.turrets.length > 0)) && d.minionBulletStats) {
-                  const mB = d.minionBulletStats;
-                  const mPenHits = Math.max(1, Math.ceil((mB.penetration || 2) / shapePenDrain));
-                  const mOverlap = Math.max(1, Math.floor(((s.radius || 30) * 2 + (mB.radius || 5) * 2) / Math.max(2.5, (mB.speed || 128) / 60)));
-                  groupDps += groupCount * (((mB.damage || 3) * Math.min(mPenHits, mOverlap)) / Math.max(0.25, mB.fireIntervalSec || 1.3));
+                if (mB) {
+                  const mOverlap = Math.max(1, Math.floor(((s.radius || 30) * 2 + mRadius2) / mPxPerFrame));
+                  groupDps += groupCount * mRateFactor * Math.min(mPenHits, mOverlap);
                 }
                 const dd = Math.hypot(s.x - d.x, s.y - d.y);
                 const shapeScore = scoreWeaponShapeTarget(s, dd, groupDps, prioritizeSquares);
@@ -3315,8 +3470,11 @@ export class WeaponSystem {
 
     // Update active projectiles (in-place compaction for O(N) performance)
     const initialProjCount = this.projectiles.length;
-    const projAutoCtx = { enemies, shapes };
-    const setTraps = [];
+    const projAutoCtx = this._projAutoCtxScratch;
+    projAutoCtx.enemies = enemies;
+    projAutoCtx.shapes = shapes;
+    const setTraps = this._setTraps;
+    setTraps.length = 0;
     let pWrite = 0;
     for (let i = 0; i < initialProjCount; i++) {
       const p = this.projectiles[i];

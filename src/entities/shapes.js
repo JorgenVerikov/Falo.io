@@ -132,18 +132,20 @@ export class ResourceShape {
   }
 
   update(dt, waveMgr = null) {
-    const cfg = CONFIG.SHAPES.types[this.type];
-    if (cfg) {
-      this.config = cfg;
-      this.sides = cfg.sides;
-      this.baseRadius = cfg.radius;
-      if (!this.isDying) {
-        this.radius = cfg.radius;
+    if (!this.config) {
+      const cfg = CONFIG.SHAPES.types[this.type];
+      if (cfg) {
+        this.config = cfg;
+        this.sides = cfg.sides;
+        this.baseRadius = cfg.radius;
+        if (!this.isDying) {
+          this.radius = cfg.radius;
+        }
+        this.color = cfg.color;
+        this.stroke = cfg.stroke;
+        this.ramDamage = cfg.ramDamage;
+        this.xp = cfg.xp;
       }
-      this.color = cfg.color;
-      this.stroke = cfg.stroke;
-      this.ramDamage = cfg.ramDamage;
-      this.xp = cfg.xp;
     }
 
     // Evolution check: eggs evolve into a square after a long time

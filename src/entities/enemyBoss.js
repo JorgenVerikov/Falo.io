@@ -197,7 +197,9 @@ export class BossDrone {
         const other = allEnemies[i];
         if (other === this || !other.isBossMinion || other.dead || other.destroyed) continue;
         const sdx = this.x - other.x;
+        if (sdx >= sepDist || sdx <= -sepDist) continue;
         const sdy = this.y - other.y;
+        if (sdy >= sepDist || sdy <= -sepDist) continue;
         const dSq = sdx * sdx + sdy * sdy;
         if (dSq > 0.001 && dSq < sepDistSq) {
           const d = Math.sqrt(dSq);

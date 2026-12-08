@@ -28,7 +28,7 @@ export class RoomManager {
     this.rooms = new Map();
     this.wss = null;
     this.tickHz = opts.tickHz || 60;
-    this.snapshotHz = opts.snapshotHz || 60;
+    this.snapshotHz = opts.snapshotHz || 30;
     this._tickMs = 1000 / this.tickHz;
     this._snapshotMs = 1000 / this.snapshotHz;
 
@@ -141,25 +141,46 @@ export class RoomManager {
     }
   }
 
+  _sendRaw(client, rawJson) {
+    if (!client || !client.ws) return;
+    if (client.ws.readyState !== 1) return;
+    try {
+      client.ws.send(rawJson);
+    } catch {
+      // ignore send errors on closing sockets
+    }
+  }
+
   _sendError(client, message) {
     this._send(client, { type: 'error', message: String(message || 'Request failed') });
   }
 
   _broadcastRoom(room, payloadBuilder) {
+    if (typeof payloadBuilder !== 'function') {
+      if (!payloadBuilder) return;
+      const rawJson = JSON.stringify(payloadBuilder);
+      for (let i = 0; i < room.members.length; i++) {
+        const client = this.clients.get(room.members[i].clientId);
+        if (client) this._sendRaw(client, rawJson);
+      }
+      return;
+    }
     for (let i = 0; i < room.members.length; i++) {
       const member = room.members[i];
       const client = this.clients.get(member.clientId);
       if (!client) continue;
-      const payload = typeof payloadBuilder === 'function' ? payloadBuilder(member) : payloadBuilder;
+      const payload = payloadBuilder(member);
       if (payload) this._send(client, payload);
     }
   }
 
   broadcastPublicRooms() {
     const rooms = this.listPublicRooms();
+    let rawJson = null;
     for (const client of this.clients.values()) {
-      if (!client.roomCode) {
-        this._send(client, { type: 'room_list', rooms });
+      if (!client.roomCode && client.ws && client.ws.readyState === 1) {
+        if (rawJson === null) rawJson = JSON.stringify({ type: 'room_list', rooms });
+        this._sendRaw(client, rawJson);
       }
     }
   }
@@ -213,6 +234,7 @@ export class RoomManager {
         fillColor: m.fillColor,
         strokeColor: m.strokeColor,
         activeColor: m.activeColor,
+        isGuest: m.profile?.isGuest === undefined ? true : Boolean(m.profile.isGuest),
         ready: Boolean(m.ready),
         isHost: Boolean(m.isHost)
       }))
@@ -536,15 +558,18 @@ export class RoomManager {
     room.lastSnapshotAt = Date.now();
     room.lastActivityAt = Date.now();
 
-    const serializedRoom = this.serializeRoom(room);
-    const initialWorld = world.getSnapshot();
-    this._broadcastRoom(room, (member) => ({
-      type: 'match_started',
-      selfId: member.playerId,
-      room: serializedRoom,
-      self: world.buildSelfState(member.playerId),
-      world: initialWorld
-    }));
+    const roomJson = JSON.stringify(this.serializeRoom(room));
+    const initialWorldJson = JSON.stringify(world.getSnapshot());
+    for (let i = 0; i < room.members.length; i++) {
+      const member = room.members[i];
+      const client = this.clients.get(member.clientId);
+      if (!client || !client.ws || client.ws.readyState !== 1) continue;
+      const selfJson = JSON.stringify(world.buildSelfState(member.playerId));
+      this._sendRaw(
+        client,
+        `{"type":"match_started","selfId":${JSON.stringify(member.playerId)},"room":${roomJson},"self":${selfJson},"world":${initialWorldJson}}`
+      );
+    }
 
     const fixedDt = 1 / this.tickHz;
     const stepMs = this._tickMs;
@@ -597,15 +622,27 @@ export class RoomManager {
 
   _emitRoomSnapshot(room) {
     const world = room.world;
-    if (!world) return;
+    if (!world || room.members.length === 0) return;
     const events = world.drainEvents();
-    const worldSnap = world.getSnapshot();
-    this._broadcastRoom(room, (member) => ({
-      type: 'snapshot',
-      self: world.buildSelfState(member.playerId),
-      world: worldSnap,
-      events: this._filterEventsForPlayer(events, member.playerId)
-    }));
+    const worldJson = JSON.stringify(world.getSnapshot());
+    let hasTargetedEvent = false;
+    for (let i = 0; i < events.length; i++) {
+      if (events[i].targetId) {
+        hasTargetedEvent = true;
+        break;
+      }
+    }
+    const sharedEventsJson = hasTargetedEvent ? null : JSON.stringify(events);
+    for (let i = 0; i < room.members.length; i++) {
+      const member = room.members[i];
+      const client = this.clients.get(member.clientId);
+      if (!client || !client.ws || client.ws.readyState !== 1) continue;
+      const selfJson = JSON.stringify(world.buildSelfState(member.playerId));
+      const eventsJson = hasTargetedEvent
+        ? JSON.stringify(this._filterEventsForPlayer(events, member.playerId))
+        : sharedEventsJson;
+      this._sendRaw(client, `{"type":"snapshot","self":${selfJson},"world":${worldJson},"events":${eventsJson}}`);
+    }
   }
 
   _handleRoomGameOver(room, summary) {

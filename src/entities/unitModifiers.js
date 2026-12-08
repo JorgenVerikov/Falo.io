@@ -78,8 +78,10 @@ export function syncUnitChassisAndStats({
     lifetime: 3.0
   };
 
-  weaponSys.turrets.forEach((turret, index) => {
-    const chassisTurrets = chassisConfig.turrets || [];
+  const chassisTurrets = chassisConfig.turrets || [];
+  const turretCount = weaponSys.turrets.length;
+  for (let index = 0; index < turretCount; index++) {
+    const turret = weaponSys.turrets[index];
     const turretConfig = chassisTurrets[index] || {};
     const baseW = turretConfig.weapon || chassisConfig.weapon || {};
 
@@ -122,7 +124,7 @@ export function syncUnitChassisAndStats({
     const baseFireSec = baseFireRateTicks / 60;
     turret.fireIntervalSec = Math.max(rCfg.minFireIntervalSec || 0.20, (baseFireSec / reloadFireRateMult) * loaderCrewMult);
 
-    if (!turret.shootsBullet) return;
+    if (!turret.shootsBullet) continue;
 
     const baseDmgVal = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * mDamage;
     turret.damage = baseDmgVal * gunnerCrewMult;
@@ -223,7 +225,7 @@ export function syncUnitChassisAndStats({
         loaderCrewMult
       };
     }
-  });
+  }
 
   if (weaponSys.hasDashAbility || (weaponSys.turrets.length === 0 && (weaponSys.type === WEAPON_TYPE.COOLDOWN || weaponSys.type === WEAPON_TYPE.ENERGY))) {
     const baseW = chassisConfig.weapon || {};

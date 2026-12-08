@@ -1227,7 +1227,10 @@
             <div class="admin-control-with-preview" style="margin-top: 14px;">
               <div id="adm-tank-preview-cube" class="admin-preview-cube" title="Selected Tank Preview"></div>
               <div class="admin-control-rows">
-                <div style="display: flex; gap: 10px; align-items: center; width: 100%;">
+                <div style="display: flex; gap: 10px; align-items: center; width: 100%; flex-wrap: wrap;">
+                  <select id="adm-player-target" class="setting-input hidden" style="flex: 1; min-width: 150px; font-weight: 800; font-size: 13px;">
+                    <option value="self">YOU (LOCAL)</option>
+                  </select>
                   <select id="adm-chassis-select" class="setting-input" style="flex: 1; min-width: 140px; font-weight: 800; font-size: 13px;">
                     <option value="basic">BASIC TANK</option>
                   </select>

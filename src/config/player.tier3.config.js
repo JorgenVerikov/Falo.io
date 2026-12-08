@@ -2820,9 +2820,9 @@ export const TIER3_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 22,
+          width: 14,
           length: 45,
-          frontWidth: 22,
+          frontWidth: 24,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -2837,7 +2837,7 @@ export const TIER3_CHASSIS_CONFIG = {
           damage: 1.0,
           penetration: 1.5,
           bulletSpeed: 1.15,
-          bulletSize: 1.0,
+          bulletSize: 1.22,
           reload: 1.533,
           spread: 0.35,
           recoil: 2.6,

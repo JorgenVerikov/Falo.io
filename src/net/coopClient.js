@@ -19,25 +19,23 @@ function lerpAngle(a, b, t) {
   return a + diff * t;
 }
 
-function indexById(list) {
-  const map = new Map();
-  if (!Array.isArray(list)) return map;
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i];
-    if (item && item.id != null) map.set(item.id, item);
-  }
-  return map;
-}
+const _prevByIdMap = new Map();
 
 function interpolatePositionList(prevList, nextList, t, opts = {}) {
   if (!Array.isArray(nextList)) return [];
-  const prevMap = indexById(prevList);
+  _prevByIdMap.clear();
+  if (Array.isArray(prevList)) {
+    for (let i = 0; i < prevList.length; i++) {
+      const item = prevList[i];
+      if (item && item.id != null) _prevByIdMap.set(item.id, item);
+    }
+  }
   const out = new Array(nextList.length);
   const backSec = opts.spanSec ? (1 - t) * opts.spanSec : 0;
 
   for (let i = 0; i < nextList.length; i++) {
     const next = nextList[i];
-    const prev = prevMap.get(next.id);
+    const prev = _prevByIdMap.get(next.id);
     if (!prev) {
       if (backSec > 0 && (next.vx || next.vy)) {
         out[i] = {
@@ -83,52 +81,72 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
         };
       }
       if (Array.isArray(prev.ts) && Array.isArray(next.ts) && prev.ts.length === next.ts.length) {
-        item.ts = next.ts.map((nt, idx) => {
-          const pt = prev.ts[idx];
-          if (!pt || !nt) return nt;
-          return {
+        const tsLen = next.ts.length;
+        const tsOut = new Array(tsLen);
+        for (let j = 0; j < tsLen; j++) {
+          const nt = next.ts[j];
+          const pt = prev.ts[j];
+          tsOut[j] = (!pt || !nt) ? nt : {
             ...nt,
             da: lerpAngle(pt.da, nt.da, t),
             len: lerp(pt.len, nt.len, t)
           };
-        });
+        }
+        item.ts = tsOut;
       }
     }
     if (opts.lerpTurretPairs && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
-      item.ts = next.ts.map((pair, idx) => {
-        const prevPair = prev.ts[idx];
-        if (!prevPair || !pair) return pair;
-        return [
+      const tsLen = next.ts.length;
+      const tsOut = new Array(tsLen);
+      for (let j = 0; j < tsLen; j++) {
+        const pair = next.ts[j];
+        const prevPair = prev.ts[j];
+        tsOut[j] = (!prevPair || !pair) ? pair : [
           lerp(prevPair[0] || 0, pair[0] || 0, t),
           pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
         ];
-      });
+      }
+      item.ts = tsOut;
     }
     if (opts.lerpEnemyTurrets) {
       if (Array.isArray(prev.ts) && Array.isArray(next.ts)) {
-        item.ts = next.ts.map((ang, idx) => {
-          const pAng = prev.ts[idx];
-          return (ang != null && pAng != null) ? lerpAngle(pAng, ang, t) : ang;
-        });
+        const tsLen = next.ts.length;
+        const tsOut = new Array(tsLen);
+        for (let j = 0; j < tsLen; j++) {
+          const ang = next.ts[j];
+          const pAng = prev.ts[j];
+          tsOut[j] = (ang != null && pAng != null) ? lerpAngle(pAng, ang, t) : ang;
+        }
+        item.ts = tsOut;
       }
       if (Array.isArray(prev.re) && Array.isArray(next.re)) {
-        item.re = next.re.map((val, idx) => lerp(prev.re[idx] ?? val, val ?? 0, t));
+        const reLen = next.re.length;
+        const reOut = new Array(reLen);
+        for (let j = 0; j < reLen; j++) {
+          const val = next.re[j];
+          reOut[j] = lerp(prev.re[j] ?? val, val ?? 0, t);
+        }
+        item.re = reOut;
       }
       if (Array.isArray(prev.sts) && Array.isArray(next.sts)) {
-        item.sts = next.sts.map((pair, idx) => {
-          const prevPair = prev.sts[idx];
-          if (!prevPair || !pair) return pair;
-          return [
+        const stsLen = next.sts.length;
+        const stsOut = new Array(stsLen);
+        for (let j = 0; j < stsLen; j++) {
+          const pair = next.sts[j];
+          const prevPair = prev.sts[j];
+          stsOut[j] = (!prevPair || !pair) ? pair : [
             lerp(prevPair[0] || 0, pair[0] || 0, t),
             pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
           ];
-        });
+        }
+        item.sts = stsOut;
       }
     }
 
     out[i] = item;
   }
 
+  _prevByIdMap.clear();
   return out;
 }
 
@@ -475,7 +493,16 @@ export class CoopClient {
       return null;
     }
 
-    const selfEntity = this.latestWorld?.players?.find(pl => pl.id === this.selfId);
+    let selfEntity = null;
+    const latestPlayers = this.latestWorld?.players;
+    if (Array.isArray(latestPlayers)) {
+      for (let i = 0; i < latestPlayers.length; i++) {
+        if (latestPlayers[i].id === this.selfId) {
+          selfEntity = latestPlayers[i];
+          break;
+        }
+      }
+    }
     if (!selfEntity || selfEntity.dy || selfEntity.dn) {
       this._predSelf = null;
       this._pendingInputs = [];
@@ -593,10 +620,16 @@ export class CoopClient {
     }
 
     if (this._cachedRenderedWorld && Array.isArray(this._cachedRenderedWorld.players)) {
-      const idx = this._cachedRenderedWorld.players.findIndex(pl => pl.id === this.selfId);
-      if (idx !== -1 && !this._cachedRenderedWorld.players[idx].spec && !this._cachedRenderedWorld.players[idx].dy && !this._cachedRenderedWorld.players[idx].dn) {
-        this._cachedRenderedWorld.players[idx].a = p.angle;
-        return p.angle;
+      const players = this._cachedRenderedWorld.players;
+      for (let i = 0; i < players.length; i++) {
+        const pl = players[i];
+        if (pl.id === this.selfId) {
+          if (!pl.spec && !pl.dy && !pl.dn) {
+            pl.a = p.angle;
+            return p.angle;
+          }
+          break;
+        }
       }
     }
     this._worldVersion++;
@@ -609,7 +642,15 @@ export class CoopClient {
       this._pendingInputs = [];
       return;
     }
-    const selfEntity = world.players?.find(pl => pl.id === this.selfId);
+    let selfEntity = null;
+    if (Array.isArray(world.players)) {
+      for (let i = 0; i < world.players.length; i++) {
+        if (world.players[i].id === this.selfId) {
+          selfEntity = world.players[i];
+          break;
+        }
+      }
+    }
     if (!selfEntity || selfEntity.dy || selfEntity.dn) {
       this._predSelf = null;
       this._pendingInputs = [];
@@ -869,7 +910,13 @@ export class CoopClient {
     }
 
     if (this._predSelf && this._predSelf.initialized && Array.isArray(out.players)) {
-      const idx = out.players.findIndex(pl => pl.id === this.selfId);
+      let idx = -1;
+      for (let i = 0; i < out.players.length; i++) {
+        if (out.players[i].id === this.selfId) {
+          idx = i;
+          break;
+        }
+      }
       if (idx !== -1) {
         const base = out.players[idx];
         if (!base.spec && !base.dy && !base.dn) {
@@ -1036,6 +1083,6 @@ export class CoopClient {
   }
 
   sendAdminAction(action, payload = {}) {
-    this._send({ type: 'admin_action', action, ...payload });
+    return this._send({ type: 'admin_action', action, ...payload });
   }
 }

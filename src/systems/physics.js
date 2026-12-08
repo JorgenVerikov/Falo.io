@@ -1,4 +1,4 @@
-import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, getOrbitShieldNodes } from '../core/config.js';
+import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, fillOrbitShieldNodes } from '../core/config.js';
 import { EnemyCommunicationSystem } from '../entities/enemy.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { Projectile, WEAPON_TYPE } from '../entities/weapons.js';
@@ -8,6 +8,126 @@ const _colOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contac
 const _impactOut = { x: 0, y: 0 };
 const _vertsA = Array.from({ length: 16 }, () => ({ x: 0, y: 0 }));
 const _vertsB = Array.from({ length: 16 }, () => ({ x: 0, y: 0 }));
+const _shieldNodesScratch = [];
+const _bossParryOptsScratch = {
+  targetMode: 'friendly',
+  player: null,
+  allies: null,
+  preserveSpeed: false,
+  fillColor: null,
+  strokeColor: null
+};
+const _singleHumanArr = [null];
+const _singleHumanEntry = {
+  id: 'local',
+  name: 'Player',
+  unit: null,
+  weaponSys: null,
+  activeChassis: 'basic',
+  stats: null
+};
+const _humansScratch = [];
+const _humanPropsScratch = [];
+const _standingHumansScratch = [];
+const _friendlyTargetAlliesScratch = [];
+const _healUnitsScratch = [];
+const _healObjectsScratch = [];
+const _healObjectOwnersScratch = [];
+const _queryBufShapes = [];
+const _queryBufEnemies = [];
+const _queryBufEnemyBullets = [];
+const _bossEnemiesScratch = [];
+
+const SPATIAL_KEY_OFFSET = 32768;
+const SPATIAL_KEY_STRIDE = 65536;
+const SPATIAL_COORD_CLAMP = 32760;
+
+class SpatialHashGrid {
+  constructor(cellSize = 200) {
+    this.cellSize = cellSize;
+    this.invCellSize = 1 / cellSize;
+    this.oversizeThreshold = cellSize * 0.6;
+    this.buckets = new Map();
+    this.oversize = [];
+    this.frameStamp = 1;
+    this.maxItemRadius = 0;
+  }
+
+  beginFrame() {
+    this.frameStamp++;
+    if (this.frameStamp > 0x7fffffff) {
+      this.buckets.clear();
+      this.frameStamp = 1;
+    }
+    this.oversize.length = 0;
+    this.maxItemRadius = 0;
+  }
+
+  insert(item, x, y, radius = 20, forceOversize = false) {
+    const r = radius > 0 ? radius : 0;
+    if (forceOversize || r > this.oversizeThreshold) {
+      this.oversize.push(item);
+      return;
+    }
+    if (r > this.maxItemRadius) this.maxItemRadius = r;
+    const inv = this.invCellSize;
+    let cx = Math.floor(x * inv);
+    let cy = Math.floor(y * inv);
+    if (cx < -SPATIAL_COORD_CLAMP) cx = -SPATIAL_COORD_CLAMP;
+    else if (cx > SPATIAL_COORD_CLAMP) cx = SPATIAL_COORD_CLAMP;
+    if (cy < -SPATIAL_COORD_CLAMP) cy = -SPATIAL_COORD_CLAMP;
+    else if (cy > SPATIAL_COORD_CLAMP) cy = SPATIAL_COORD_CLAMP;
+
+    const key = (cx + SPATIAL_KEY_OFFSET) * SPATIAL_KEY_STRIDE + (cy + SPATIAL_KEY_OFFSET);
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      bucket._stamp = this.frameStamp;
+      this.buckets.set(key, bucket);
+    } else if (bucket._stamp !== this.frameStamp) {
+      bucket.length = 0;
+      bucket._stamp = this.frameStamp;
+    }
+    bucket.push(item);
+  }
+
+  query(x, y, radius, out, padding = 24) {
+    out.length = 0;
+    const oversize = this.oversize;
+    for (let i = 0; i < oversize.length; i++) {
+      out.push(oversize[i]);
+    }
+    const reach = (radius > 0 ? radius : 0) + this.maxItemRadius + padding;
+    const inv = this.invCellSize;
+    let minCx = Math.floor((x - reach) * inv);
+    let maxCx = Math.floor((x + reach) * inv);
+    let minCy = Math.floor((y - reach) * inv);
+    let maxCy = Math.floor((y + reach) * inv);
+    if (minCx < -SPATIAL_COORD_CLAMP) minCx = -SPATIAL_COORD_CLAMP;
+    if (maxCx > SPATIAL_COORD_CLAMP) maxCx = SPATIAL_COORD_CLAMP;
+    if (minCy < -SPATIAL_COORD_CLAMP) minCy = -SPATIAL_COORD_CLAMP;
+    if (maxCy > SPATIAL_COORD_CLAMP) maxCy = SPATIAL_COORD_CLAMP;
+
+    const buckets = this.buckets;
+    const stamp = this.frameStamp;
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const rowBase = (cy + SPATIAL_KEY_OFFSET) * SPATIAL_KEY_STRIDE;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const bucket = buckets.get(rowBase + cx + SPATIAL_KEY_OFFSET);
+        if (bucket && bucket._stamp === stamp) {
+          for (let i = 0; i < bucket.length; i++) {
+            out.push(bucket[i]);
+          }
+        }
+      }
+    }
+    return out;
+  }
+}
+
+const _shapeGrid = new SpatialHashGrid(200);
+const _enemyGrid = new SpatialHashGrid(200);
+const _enemyBulletGrid = new SpatialHashGrid(200);
 
 function getProjectileShapeImpactPoint(shape, proj, out = _impactOut) {
   const r = shape.radius || 0;
@@ -302,9 +422,10 @@ function testRegularPolygonVsPolygon(polyA, polyB, out) {
 
 export class PhysicsSystem {
   static getEnemyDamageMultiplier(waveMgr, enemy) {
+    const enemyKills = waveMgr?.storage?.data?.enemyKills;
+    if (!enemyKills) return 1;
     const enemyKey = enemy?.archetypeKey || enemy?.config?.key;
     if (!enemyKey) return 1;
-    const enemyKills = waveMgr?.storage?.data?.enemyKills;
     return getEnemyMasteryBonuses(enemyKills, enemyKey).damageMult;
   }
 
@@ -684,7 +805,7 @@ export class PhysicsSystem {
     if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
     const isTrapProj = Boolean(bullet.isTrap || bullet.isSetTrap);
     if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
-    const shieldNodes = getOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
+    const shieldNodes = fillOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0, _shieldNodesScratch);
     if (shieldNodes.length === 0) return false;
 
     for (let i = 0; i < shieldNodes.length; i++) {
@@ -734,18 +855,29 @@ export class PhysicsSystem {
     const bulletVsBodyDmgScale = CONFIG.WEAPONS.bulletVsBodyDamageScale ?? 0.15;
     const repelStrength = CONFIG.WEAPONS.repelStrength;
 
-    const humans = (Array.isArray(humanEntries))
-      ? humanEntries.filter(h => h && h.unit && !h.isSpectating && !h.unit.dead && !h.unit.destroyed && !h.unit.isDying)
-      : [{
-          id: 'local',
-          name: player?.name || waveMgr.storage?.data?.playerName || 'Player',
-          unit: player,
-          weaponSys: playerWeapon,
-          activeChassis: activeChassisKey || 'basic',
-          stats: playerStats || {}
-        }];
+    const humans = _humansScratch;
+    humans.length = 0;
+    if (Array.isArray(humanEntries)) {
+      for (let i = 0; i < humanEntries.length; i++) {
+        const h = humanEntries[i];
+        if (h && h.unit && !h.isSpectating && !h.unit.dead && !h.unit.destroyed && !h.unit.isDying) {
+          humans.push(h);
+        }
+      }
+    } else {
+      _singleHumanEntry.name = player?.name || waveMgr.storage?.data?.playerName || 'Player';
+      _singleHumanEntry.unit = player;
+      _singleHumanEntry.weaponSys = playerWeapon;
+      _singleHumanEntry.activeChassis = activeChassisKey || 'basic';
+      _singleHumanEntry.stats = playerStats || {};
+      humans.push(_singleHumanEntry);
+    }
 
-    const humanProps = humans.map(h => {
+    const humanProps = _humanPropsScratch;
+    const standingHumans = _standingHumansScratch;
+    standingHumans.length = 0;
+    for (let i = 0; i < humans.length; i++) {
+      const h = humans[i];
       const cKey = h.activeChassis || 'basic';
       const cCfg = CONFIG.CHASSIS[cKey] || CONFIG.CHASSIS.basic;
       const bodyDmgStat = h.stats?.bodyDamage || 0;
@@ -754,26 +886,63 @@ export class PhysicsSystem {
       const ramDamage = ramDmgTank * (cCfg.bodyDamageMultiplier || 1.0);
       const infectShapeType = cCfg ? (cCfg.infectShapeType || (cCfg.infectSquares ? 'square' : null)) : null;
       const isStanding = Boolean(h.unit && !h.unit.isDowned && !h.unit.isDying && !h.unit.dead && !h.unit.destroyed);
-      return {
-        entry: h,
-        unit: h.unit,
-        weaponSys: h.weaponSys,
-        chassisKey: cKey,
-        chassisConfig: cCfg,
-        bodyDmgStat,
-        ramDmgShape,
-        ramDamage,
-        infectShapeType,
-        canNecromancerInfect: Boolean(infectShapeType && h.weaponSys),
-        isStanding
-      };
-    });
+      let hp = humanProps[i];
+      if (!hp) {
+        hp = {};
+        humanProps[i] = hp;
+      }
+      hp.entry = h;
+      hp.unit = h.unit;
+      hp.weaponSys = h.weaponSys;
+      hp.chassisKey = cKey;
+      hp.chassisConfig = cCfg;
+      hp.bodyDmgStat = bodyDmgStat;
+      hp.ramDmgShape = ramDmgShape;
+      hp.ramDamage = ramDamage;
+      hp.infectShapeType = infectShapeType;
+      hp.canNecromancerInfect = Boolean(infectShapeType && h.weaponSys);
+      hp.isStanding = isStanding;
+      if (isStanding) standingHumans.push(hp);
+    }
+    humanProps.length = humans.length;
 
-    const standingHumans = humanProps.filter(hp => hp.isStanding);
     const primaryHuman = standingHumans[0]?.unit || humanProps[0]?.unit || player;
-    const friendlyTargetAllies = standingHumans.length > 1
-      ? standingHumans.slice(1).map(hp => hp.unit).concat(allies)
-      : allies;
+    const friendlyTargetAllies = _friendlyTargetAlliesScratch;
+    friendlyTargetAllies.length = 0;
+    if (standingHumans.length > 1) {
+      for (let i = 1; i < standingHumans.length; i++) {
+        friendlyTargetAllies.push(standingHumans[i].unit);
+      }
+    }
+    for (let i = 0; i < allies.length; i++) {
+      friendlyTargetAllies.push(allies[i]);
+    }
+
+    // Build spatial broadphase indices for shapes and enemies (bosses/orbitShield kept in oversize for exactness)
+    _shapeGrid.beginFrame();
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (!s || s.dead) continue;
+      s._physIdx = i;
+      _shapeGrid.insert(s, s.x, s.y, s.radius || 25, false);
+    }
+
+    _enemyGrid.beginFrame();
+    const bossEnemies = _bossEnemiesScratch;
+    bossEnemies.length = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead) continue;
+      e._physIdx = i;
+      if (e.isBoss || e.config?.orbitShield) {
+        const sCfg = e.config?.orbitShield;
+        const shieldPad = sCfg ? ((sCfg.ringRadiusMultiplier ?? 1.88) + (sCfg.nodeRadiusMultiplier ?? 0.50)) : 1.0;
+        if (e.isBoss) bossEnemies.push(e);
+        _enemyGrid.insert(e, e.x, e.y, (e.radius || 30) * Math.max(1.0, shieldPad), true);
+      } else {
+        _enemyGrid.insert(e, e.x, e.y, e.radius || 25, false);
+      }
+    }
 
     // 1. HUMANS vs RESOURCE SHAPES & 2. HUMANS vs ENEMIES
     for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
@@ -782,8 +951,9 @@ export class PhysicsSystem {
       const hWeapon = hp.weaponSys;
       const hChassisKey = hp.chassisKey;
 
-      for (let i = 0; i < shapes.length; i++) {
-        const shape = shapes[i];
+      const nearbyShapes = _shapeGrid.query(hUnit.x, hUnit.y, hUnit.radius, _queryBufShapes);
+      for (let i = 0; i < nearbyShapes.length; i++) {
+        const shape = nearbyShapes[i];
         if (shape.dead) continue;
 
         const dx = shape.x - hUnit.x;
@@ -850,8 +1020,9 @@ export class PhysicsSystem {
       }
 
       // 2. HUMAN vs ENEMIES
-      for (let i = 0; i < enemies.length; i++) {
-        const enemy = enemies[i];
+      const nearbyEnemies = _enemyGrid.query(hUnit.x, hUnit.y, hUnit.radius, _queryBufEnemies);
+      for (let i = 0; i < nearbyEnemies.length; i++) {
+        const enemy = nearbyEnemies[i];
         if (enemy.dead) continue;
 
         if (!this.testEntityCollision(hUnit, enemy, _colOut)) continue;
@@ -914,14 +1085,16 @@ export class PhysicsSystem {
       }
     }
 
-    // 3. ENEMY vs ENEMY
+    // 3. ENEMY vs ENEMY (Broadphase via _enemyGrid; oversize/bosses also included in query)
     for (let i = 0; i < enemies.length; i++) {
       const enemyA = enemies[i];
-      if (enemyA.dead) continue;
+      if (!enemyA || enemyA.dead) continue;
       const weightA = enemyA.config?.weight || 1.0;
-      for (let j = i + 1; j < enemies.length; j++) {
-        const enemyB = enemies[j];
-        if (enemyB.dead) continue;
+      const idxA = enemyA._physIdx;
+      const nearbyEnemies = _enemyGrid.query(enemyA.x, enemyA.y, enemyA.radius || 25, _queryBufEnemies);
+      for (let j = 0; j < nearbyEnemies.length; j++) {
+        const enemyB = nearbyEnemies[j];
+        if (!enemyB || enemyB.dead || enemyB._physIdx <= idxA) continue;
         // Boss-owned drones emerge from inside/behind their owner's spawner and must not push or snap the boss
         if ((enemyA.isBossDrone && enemyA.owner === enemyB) || (enemyB.isBossDrone && enemyB.owner === enemyA)) {
           continue;
@@ -959,9 +1132,10 @@ export class PhysicsSystem {
     // 4. ENEMY vs SHAPES
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
-      if (enemy.dead) continue;
-      for (let j = 0; j < shapes.length; j++) {
-        const shape = shapes[j];
+      if (!enemy || enemy.dead) continue;
+      const nearbyShapes = _shapeGrid.query(enemy.x, enemy.y, enemy.radius || 25, _queryBufShapes);
+      for (let j = 0; j < nearbyShapes.length; j++) {
+        const shape = nearbyShapes[j];
         if (shape.dead) continue;
         if (enemy.isBoss) {
           const col = this.resolveCircleOverlap(enemy, shape, 0.0, 1.0);
@@ -987,12 +1161,14 @@ export class PhysicsSystem {
     // 4b. SHAPE vs SHAPE
     for (let i = 0; i < shapes.length; i++) {
       const shapeA = shapes[i];
-      if (shapeA.dead) continue;
+      if (!shapeA || shapeA.dead) continue;
       const weightA = shapeA.config.weight || 1.0;
+      const idxA = shapeA._physIdx;
+      const nearbyShapes = _shapeGrid.query(shapeA.x, shapeA.y, shapeA.radius || 25, _queryBufShapes);
 
-      for (let j = i + 1; j < shapes.length; j++) {
-        const shapeB = shapes[j];
-        if (shapeB.dead) continue;
+      for (let j = 0; j < nearbyShapes.length; j++) {
+        const shapeB = nearbyShapes[j];
+        if (!shapeB || shapeB.dead || shapeB._physIdx <= idxA) continue;
 
         const minDist = shapeA.radius + shapeB.radius;
         if (Math.abs(shapeB.x - shapeA.x) >= minDist || Math.abs(shapeB.y - shapeA.y) >= minDist) continue;
@@ -1020,6 +1196,68 @@ export class PhysicsSystem {
       }
     }
 
+    // Lazily populate shared healing contact lists once per frame when needed
+    let healListsReady = false;
+    const ensureHealLists = () => {
+      if (healListsReady) return;
+      healListsReady = true;
+      _healUnitsScratch.length = 0;
+      _healObjectsScratch.length = 0;
+      _healObjectOwnersScratch.length = 0;
+      for (let k = 0; k < humanProps.length; k++) {
+        const hpItem = humanProps[k];
+        if (hpItem.isStanding) {
+          _healUnitsScratch.push(hpItem.unit);
+        }
+        const op = hpItem.weaponSys?.projectiles;
+        const od = hpItem.weaponSys?.drones;
+        if (op && op.length > 0) {
+          for (let m = 0; m < op.length; m++) {
+            _healObjectsScratch.push(op[m]);
+            _healObjectOwnersScratch.push(hpItem.unit);
+          }
+        }
+        if (od && od.length > 0) {
+          for (let m = 0; m < od.length; m++) {
+            _healObjectsScratch.push(od[m]);
+            _healObjectOwnersScratch.push(hpItem.unit);
+          }
+        }
+      }
+      for (let aIdx = 0; aIdx < allies.length; aIdx++) {
+        const allyItem = allies[aIdx];
+        if (!allyItem || allyItem.dead || allyItem.destroyed || allyItem.isDying) continue;
+        if (!allyItem.isDowned) {
+          _healUnitsScratch.push(allyItem);
+        }
+        const ap = allyItem.weaponSys?.projectiles;
+        const ad = allyItem.weaponSys?.drones;
+        if (ap && ap.length > 0) {
+          for (let m = 0; m < ap.length; m++) {
+            _healObjectsScratch.push(ap[m]);
+            _healObjectOwnersScratch.push(allyItem);
+          }
+        }
+        if (ad && ad.length > 0) {
+          for (let m = 0; m < ad.length; m++) {
+            _healObjectsScratch.push(ad[m]);
+            _healObjectOwnersScratch.push(allyItem);
+          }
+        }
+      }
+    };
+
+    // Build enemy bullet spatial index before Section 6 (rebuilt/appended? Boss parry pushes new bullets into enemyBullets; handle both!)
+    const rebuildEnemyBulletGrid = () => {
+      _enemyBulletGrid.beginFrame();
+      for (let j = 0; j < enemyBullets.length; j++) {
+        const eb = enemyBullets[j];
+        if (!eb || eb.dead || eb.damage <= 0) continue;
+        _enemyBulletGrid.insert(eb, eb.x, eb.y, eb.radius || 10, false);
+      }
+    };
+    let enemyBulletGridCount = -1;
+
     // 5 & 6. HUMANS PROJECTILES & DRONES vs SHAPES, ENEMIES, FRIENDLY HEALING & ENEMY BULLETS
     for (let hIdx = 0; hIdx < humanProps.length; hIdx++) {
       const hp = humanProps[hIdx];
@@ -1030,202 +1268,193 @@ export class PhysicsSystem {
       const hProjectiles = hWeapon.projectiles || [];
       const hDrones = hWeapon.drones || [];
       const preCollisionProjLen = hProjectiles.length;
-      const offensiveUnits = hDrones.length > 0 ? hProjectiles.concat(hDrones) : hProjectiles;
 
-      for (let i = 0; i < offensiveUnits.length; i++) {
-        const proj = offensiveUnits[i];
-        if (proj.dead) continue;
+      for (let pass = 0; pass < 2; pass++) {
+        const unitList = pass === 0 ? hProjectiles : hDrones;
+        const listLen = pass === 0 ? preCollisionProjLen : unitList.length;
+        for (let i = 0; i < listLen; i++) {
+          const proj = unitList[i];
+          if (proj.dead) continue;
 
-        if (proj.isHealing) {
-          const healUnits = [];
-          const healObjects = [];
-          for (let otherHIdx = 0; otherHIdx < humanProps.length; otherHIdx++) {
-            if (otherHIdx === hIdx) continue;
-            const otherHp = humanProps[otherHIdx];
-            if (otherHp.isStanding) healUnits.push(otherHp.unit);
-            const op = otherHp.weaponSys?.projectiles;
-            const od = otherHp.weaponSys?.drones;
-            if (op && op.length > 0) {
-              for (let k = 0; k < op.length; k++) healObjects.push(op[k]);
-            }
-            if (od && od.length > 0) {
-              for (let k = 0; k < od.length; k++) healObjects.push(od[k]);
+          if (proj.isHealing) {
+            ensureHealLists();
+            this.applyHealingBulletContacts(waveMgr, proj, _healUnitsScratch, _healObjectsScratch, 1.0, hp.entry, hUnit, _healObjectOwnersScratch);
+            continue;
+          }
+
+          let bouncedThisFrame = false;
+
+          const nearbyShapes = _shapeGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufShapes);
+          for (let j = 0; j < nearbyShapes.length; j++) {
+            const shape = nearbyShapes[j];
+            if (shape.dead || proj.dead) continue;
+            if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
+
+            const dx = proj.x - shape.x;
+            const dy = proj.y - shape.y;
+            const minDist = proj.radius + shape.radius;
+            if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+
+            if (dx * dx + dy * dy < minDist * minDist) {
+              const isNecroInfectHit = hp.canNecromancerInfect && proj.isNecromancerDrone && shape.type === hp.infectShapeType;
+              shape.takeDamage(proj.damage);
+
+              const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
+              const drain = noDrain ? 0 : (isNecroInfectHit ? 1.0 : shapePenDrain);
+              if (proj.isChainBounce) {
+                bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, drain);
+              } else if (!noDrain) {
+                proj.takePenetrationDamage(drain);
+                proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
+              }
+
+              if (Math.random() < 0.35) {
+                const impact = getProjectileShapeImpactPoint(shape, proj);
+                waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
+              }
+
+              const shapeWeight = shape.config.weight || 1.0;
+              const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
+              shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
+              shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
+
+              if (shape.dead) {
+                this.recordShapeKill(waveMgr, shape, hp.entry);
+                const infected = isNecroInfectHit &&
+                  hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
+                if (infected) {
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, hUnit.fillColor || shape.color, 5);
+                  if (waveMgr.onHumanKilledShape) {
+                    waveMgr.onHumanKilledShape(hp.entry, shape, true);
+                  }
+                } else {
+                  if (waveMgr.onHumanKilledShape) {
+                    waveMgr.onHumanKilledShape(hp.entry, shape, false);
+                  } else {
+                    waveMgr.score += shape.xp;
+                  }
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                }
+              }
+
+              if (bouncedThisFrame) break;
             }
           }
-          for (let aIdx = 0; aIdx < allies.length; aIdx++) {
-            const ally = allies[aIdx];
-            if (!ally || ally.dead || ally.destroyed || ally.isDying) continue;
-            if (!ally.isDowned) healUnits.push(ally);
-            const ap = ally.weaponSys?.projectiles;
-            const ad = ally.weaponSys?.drones;
-            if (ap && ap.length > 0) {
-              for (let k = 0; k < ap.length; k++) healObjects.push(ap[k]);
+
+          if (proj.dead || bouncedThisFrame) continue;
+
+          const nearbyEnemies = _enemyGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufEnemies);
+          for (let j = 0; j < nearbyEnemies.length; j++) {
+            const enemy = nearbyEnemies[j];
+            if (enemy.dead || proj.dead) continue;
+            if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
+
+            const isProjectileInst = proj instanceof Projectile;
+            const canBossParryProj = isProjectileInst && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
+            if (isProjectileInst && proj.damage > 0 && enemy.config?.orbitShield) {
+              const sCfg = enemy.config.orbitShield;
+              const maxShieldReach = (enemy.radius || 25) * ((sCfg.ringRadiusMultiplier ?? 1.88) + (sCfg.nodeRadiusMultiplier ?? 0.50)) + (proj.radius || 0);
+              if (Math.abs(proj.x - enemy.x) < maxShieldReach && Math.abs(proj.y - enemy.y) < maxShieldReach) {
+                _bossParryOptsScratch.player = primaryHuman;
+                _bossParryOptsScratch.allies = friendlyTargetAllies;
+                _bossParryOptsScratch.preserveSpeed = Boolean(enemy.config.parryPreserveSpeed);
+                _bossParryOptsScratch.fillColor = enemy.color;
+                _bossParryOptsScratch.strokeColor = enemy.stroke;
+                if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, _bossParryOptsScratch)) {
+                  break;
+                }
+              }
             }
-            if (ad && ad.length > 0) {
-              for (let k = 0; k < ad.length; k++) healObjects.push(ad[k]);
+
+            if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
+
+            if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
+              const nx = _colOut.nx || 1;
+              const ny = _colOut.ny || 0;
+              const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
+              const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
+              this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
+                targetMode: 'friendly',
+                player: primaryHuman,
+                allies: friendlyTargetAllies,
+                preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+                fillColor: enemy.color,
+                strokeColor: enemy.stroke
+              });
+              break;
             }
-          }
-          this.applyHealingBulletContacts(waveMgr, proj, healUnits, healObjects, 1.0, hp.entry);
-          continue;
-        }
 
-        let bouncedThisFrame = false;
-
-        for (let j = 0; j < shapes.length; j++) {
-          const shape = shapes[j];
-          if (shape.dead || proj.dead) continue;
-          if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
-
-          const dx = proj.x - shape.x;
-          const dy = proj.y - shape.y;
-          const minDist = proj.radius + shape.radius;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
-
-          if (dx * dx + dy * dy < minDist * minDist) {
-            const isNecroInfectHit = hp.canNecromancerInfect && proj.isNecromancerDrone && shape.type === hp.infectShapeType;
-            shape.takeDamage(proj.damage);
-
-            const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
-            const drain = noDrain ? 0 : (isNecroInfectHit ? 1.0 : shapePenDrain);
+            const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
+            enemy.takeDamage(proj.damage * masteryDmgMult);
+            const enemyHitDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
             if (proj.isChainBounce) {
-              bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, drain);
-            } else if (!noDrain) {
-              proj.takePenetrationDamage(drain);
-              proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
+              bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, enemyHitDrain);
+            } else {
+              proj.takePenetrationDamage(enemyHitDrain);
+              if (isPolygonBoss(enemy)) {
+                proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+              } else {
+                proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+              }
             }
 
             if (Math.random() < 0.35) {
-              const impact = getProjectileShapeImpactPoint(shape, proj);
-              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
+              const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
             }
 
-            const shapeWeight = shape.config.weight || 1.0;
-            const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
-            shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
-            shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
-
-            if (shape.dead) {
-              this.recordShapeKill(waveMgr, shape, hp.entry);
-              const infected = isNecroInfectHit &&
-                hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
-              if (infected) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, hUnit.fillColor || shape.color, 5);
-                if (waveMgr.onHumanKilledShape) {
-                  waveMgr.onHumanKilledShape(hp.entry, shape, true);
-                }
+            if (enemy.dead) {
+              this.recordEnemyKill(waveMgr, enemy, {
+                isPlayer: true,
+                playerId: hp.entry.id,
+                name: hp.entry.name || hUnit.name || waveMgr.storage?.data?.playerName || 'Player'
+              });
+              if (waveMgr.onHumanKilledEnemy) {
+                waveMgr.onHumanKilledEnemy(hp.entry, enemy);
               } else {
-                if (waveMgr.onHumanKilledShape) {
-                  waveMgr.onHumanKilledShape(hp.entry, shape, false);
-                } else {
-                  waveMgr.score += shape.xp;
-                }
-                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
               }
+              waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
+              AllyCommunicationSystem.onPlayerKilledEnemy(hUnit, enemy, allies);
             }
 
             if (bouncedThisFrame) break;
           }
         }
-
-        if (proj.dead || bouncedThisFrame) continue;
-
-        for (let j = 0; j < enemies.length; j++) {
-          const enemy = enemies[j];
-          if (enemy.dead || proj.dead) continue;
-          if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
-
-          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
-          if (proj instanceof Projectile && proj.damage > 0 && enemy.config?.orbitShield) {
-            const bossParryOpts = {
-              targetMode: 'friendly',
-              player: primaryHuman,
-              allies: friendlyTargetAllies,
-              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
-              fillColor: enemy.color,
-              strokeColor: enemy.stroke
-            };
-            if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, bossParryOpts)) {
-              break;
-            }
-          }
-
-          if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
-
-          if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
-            const nx = _colOut.nx || 1;
-            const ny = _colOut.ny || 0;
-            const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
-            const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
-            this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
-              targetMode: 'friendly',
-              player: primaryHuman,
-              allies: friendlyTargetAllies,
-              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
-              fillColor: enemy.color,
-              strokeColor: enemy.stroke
-            });
-            break;
-          }
-
-          const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
-          enemy.takeDamage(proj.damage * masteryDmgMult);
-          const enemyHitDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
-          if (proj.isChainBounce) {
-            bouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, enemyHitDrain);
-          } else {
-            proj.takePenetrationDamage(enemyHitDrain);
-            if (isPolygonBoss(enemy)) {
-              proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
-            } else {
-              proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
-            }
-          }
-
-          if (Math.random() < 0.35) {
-            const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
-            waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
-          }
-
-          if (enemy.dead) {
-            this.recordEnemyKill(waveMgr, enemy, {
-              isPlayer: true,
-              playerId: hp.entry.id,
-              name: hp.entry.name || hUnit.name || waveMgr.storage?.data?.playerName || 'Player'
-            });
-            if (waveMgr.onHumanKilledEnemy) {
-              waveMgr.onHumanKilledEnemy(hp.entry, enemy);
-            } else {
-              waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
-            }
-            waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
-            AllyCommunicationSystem.onPlayerKilledEnemy(hUnit, enemy, allies);
-          }
-
-          if (bouncedThisFrame) break;
-        }
       }
 
       // 6. HUMAN BULLETS & DRONES vs ENEMY BULLETS
-      for (let i = 0; i < offensiveUnits.length; i++) {
-        const playerProj = offensiveUnits[i];
-        if (playerProj.dead || playerProj.isHealing) continue;
+      if (enemyBullets.length > 0) {
+        if (enemyBulletGridCount !== enemyBullets.length) {
+          rebuildEnemyBulletGrid();
+          enemyBulletGridCount = enemyBullets.length;
+        }
+        for (let pass = 0; pass < 2; pass++) {
+          const unitList = pass === 0 ? hProjectiles : hDrones;
+          const listLen = pass === 0 ? preCollisionProjLen : unitList.length;
+          for (let i = 0; i < listLen; i++) {
+            const playerProj = unitList[i];
+            if (playerProj.dead || playerProj.isHealing) continue;
 
-        for (let j = 0; j < enemyBullets.length; j++) {
-          const enemyProj = enemyBullets[j];
-          if (enemyProj.dead || playerProj.dead || enemyProj.damage <= 0) continue;
+            const nearbyEB = _enemyBulletGrid.query(playerProj.x, playerProj.y, playerProj.radius || 10, _queryBufEnemyBullets);
+            for (let j = 0; j < nearbyEB.length; j++) {
+              const enemyProj = nearbyEB[j];
+              if (enemyProj.dead || playerProj.dead || enemyProj.damage <= 0) continue;
 
-          const dx = playerProj.x - enemyProj.x;
-          const dy = playerProj.y - enemyProj.y;
-          const minDist = playerProj.radius + enemyProj.radius;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+              const dx = playerProj.x - enemyProj.x;
+              const dy = playerProj.y - enemyProj.y;
+              const minDist = playerProj.radius + enemyProj.radius;
+              if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
-          if (dx * dx + dy * dy < minDist * minDist) {
-            const playerDrain = bulletVsBulletDrain + (enemyProj.damage || 0) * bulletVsBulletDmgScale;
-            const enemyDrain = bulletVsBulletDrain + (playerProj.damage || 0) * bulletVsBulletDmgScale;
-            playerProj.takePenetrationDamage(playerDrain);
-            enemyProj.takePenetrationDamage(enemyDrain);
-            playerProj.applyCenterRepulsion(enemyProj.x, enemyProj.y, dt, 120);
-            waveMgr.spawnShatterParticles(playerProj.x, playerProj.y, '#ffffff', 2);
+              if (dx * dx + dy * dy < minDist * minDist) {
+                const playerDrain = bulletVsBulletDrain + (enemyProj.damage || 0) * bulletVsBulletDmgScale;
+                const enemyDrain = bulletVsBulletDrain + (playerProj.damage || 0) * bulletVsBulletDmgScale;
+                playerProj.takePenetrationDamage(playerDrain);
+                enemyProj.takePenetrationDamage(enemyDrain);
+                playerProj.applyCenterRepulsion(enemyProj.x, enemyProj.y, dt, 120);
+                waveMgr.spawnShatterParticles(playerProj.x, playerProj.y, '#ffffff', 2);
+              }
+            }
           }
         }
       }
@@ -1358,8 +1587,9 @@ export class PhysicsSystem {
       }
       if (hitAlly) continue;
 
-      for (let j = 0; j < shapes.length; j++) {
-        const shape = shapes[j];
+      const nearbyShapesEB = _shapeGrid.query(bullet.x, bullet.y, bullet.radius || 10, _queryBufShapes);
+      for (let j = 0; j < nearbyShapesEB.length; j++) {
+        const shape = nearbyShapesEB[j];
         if (shape.dead || bullet.dead) continue;
 
         const dx = bullet.x - shape.x;
@@ -1406,8 +1636,9 @@ export class PhysicsSystem {
 
       if (!ally.isDowned) {
         // 8a. Standing Ally vs Shapes
-        for (let i = 0; i < shapes.length; i++) {
-          const shape = shapes[i];
+        const nearbyShapes = _shapeGrid.query(ally.x, ally.y, ally.radius || 25, _queryBufShapes);
+        for (let i = 0; i < nearbyShapes.length; i++) {
+          const shape = nearbyShapes[i];
           if (shape.dead) continue;
           const dx = shape.x - ally.x;
           const dy = shape.y - ally.y;
@@ -1455,8 +1686,9 @@ export class PhysicsSystem {
         }
 
         // 8b. Standing Ally vs Enemies
-        for (let i = 0; i < enemies.length; i++) {
-          const enemy = enemies[i];
+        const nearbyEnemies = _enemyGrid.query(ally.x, ally.y, ally.radius || 25, _queryBufEnemies);
+        for (let i = 0; i < nearbyEnemies.length; i++) {
+          const enemy = nearbyEnemies[i];
           if (enemy.dead) continue;
 
           if (!this.testEntityCollision(ally, enemy, _colOut)) continue;
@@ -1515,181 +1747,169 @@ export class PhysicsSystem {
       const aProjs = ally.weaponSys?.projectiles || [];
       const aDrones = ally.weaponSys?.drones || [];
       const aPreLen = aProjs.length;
-      const aOffensive = aDrones.length > 0 ? aProjs.concat(aDrones) : aProjs;
+      if (enemyBullets.length > 0 && enemyBulletGridCount !== enemyBullets.length) {
+        rebuildEnemyBulletGrid();
+        enemyBulletGridCount = enemyBullets.length;
+      }
 
-      for (let i = 0; i < aOffensive.length; i++) {
-        const proj = aOffensive[i];
-        if (proj.dead) continue;
+      for (let pass = 0; pass < 2; pass++) {
+        const unitList = pass === 0 ? aProjs : aDrones;
+        const listLen = pass === 0 ? aPreLen : unitList.length;
+        for (let i = 0; i < listLen; i++) {
+          const proj = unitList[i];
+          if (proj.dead) continue;
 
-        if (proj.isHealing) {
-          const healUnits = [];
-          const healObjects = [];
-          for (let hIdx = 0; hIdx < humanProps.length; hIdx++) {
-            const hp = humanProps[hIdx];
-            if (hp.isStanding) healUnits.push(hp.unit);
-            const pProjs = hp.weaponSys?.projectiles;
-            const pDrns = hp.weaponSys?.drones;
-            if (pProjs && pProjs.length > 0) {
-              for (let k = 0; k < pProjs.length; k++) healObjects.push(pProjs[k]);
-            }
-            if (pDrns && pDrns.length > 0) {
-              for (let k = 0; k < pDrns.length; k++) healObjects.push(pDrns[k]);
-            }
+          if (proj.isHealing) {
+            ensureHealLists();
+            this.applyHealingBulletContacts(waveMgr, proj, _healUnitsScratch, _healObjectsScratch, 0.42, null, ally, _healObjectOwnersScratch);
+            continue;
           }
-          for (let bIdx = 0; bIdx < allies.length; bIdx++) {
-            const allyB = allies[bIdx];
-            if (!allyB || allyB === ally || allyB.dead || allyB.destroyed || allyB.isDying) continue;
-            if (!allyB.isDowned) healUnits.push(allyB);
-            const bp = allyB.weaponSys?.projectiles;
-            const bd = allyB.weaponSys?.drones;
-            if (bp && bp.length > 0) {
-              for (let k = 0; k < bp.length; k++) healObjects.push(bp[k]);
-            }
-            if (bd && bd.length > 0) {
-              for (let k = 0; k < bd.length; k++) healObjects.push(bd[k]);
-            }
-          }
-          this.applyHealingBulletContacts(waveMgr, proj, healUnits, healObjects, 0.42);
-          continue;
-        }
 
-        let allyBouncedThisFrame = false;
+          let allyBouncedThisFrame = false;
 
-        for (let j = 0; j < shapes.length; j++) {
-          const shape = shapes[j];
-          if (shape.dead || proj.dead) continue;
-          if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
-          const dx = proj.x - shape.x;
-          const dy = proj.y - shape.y;
-          const minDist = proj.radius + shape.radius;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
-          if (dx * dx + dy * dy < minDist * minDist) {
-            const isNecroHit = allyCanInfect && proj.isNecromancerDrone && shape.type === allyInfectShapeType;
-            shape.takeDamage(proj.damage);
-            const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
-            const aShapeDrain = noDrain ? 0 : (isNecroHit ? 1.0 : shapePenDrain);
-            if (proj.isChainBounce) {
-              allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, aShapeDrain);
-            } else if (!noDrain) {
-              proj.takePenetrationDamage(aShapeDrain);
-              proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
-            }
-            const shapeWeight = shape.config.weight || 1.0;
-            const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
-            shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
-            shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
-
-            if (shape.dead) {
-              const infected = isNecroHit && ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle);
-              if (infected) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, ally.fillColor || shape.color, 5);
-                if (waveMgr.onAllyKilledShape) {
-                  waveMgr.onAllyKilledShape(ally, shape, true);
-                }
-              } else {
-                if (waveMgr.onAllyKilledShape) {
-                  waveMgr.onAllyKilledShape(ally, shape, false);
-                } else {
-                  waveMgr.score += shape.xp;
-                }
-                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+          const nearbyShapes = _shapeGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufShapes);
+          for (let j = 0; j < nearbyShapes.length; j++) {
+            const shape = nearbyShapes[j];
+            if (shape.dead || proj.dead) continue;
+            if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
+            const dx = proj.x - shape.x;
+            const dy = proj.y - shape.y;
+            const minDist = proj.radius + shape.radius;
+            if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+            if (dx * dx + dy * dy < minDist * minDist) {
+              const isNecroHit = allyCanInfect && proj.isNecromancerDrone && shape.type === allyInfectShapeType;
+              shape.takeDamage(proj.damage);
+              const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
+              const aShapeDrain = noDrain ? 0 : (isNecroHit ? 1.0 : shapePenDrain);
+              if (proj.isChainBounce) {
+                allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, shape, proj.x, proj.y, enemies, shapes, aShapeDrain);
+              } else if (!noDrain) {
+                proj.takePenetrationDamage(aShapeDrain);
+                proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
               }
+              const shapeWeight = shape.config.weight || 1.0;
+              const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
+              shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
+              shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
+
+              if (shape.dead) {
+                const infected = isNecroHit && ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle);
+                if (infected) {
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, ally.fillColor || shape.color, 5);
+                  if (waveMgr.onAllyKilledShape) {
+                    waveMgr.onAllyKilledShape(ally, shape, true);
+                  }
+                } else {
+                  if (waveMgr.onAllyKilledShape) {
+                    waveMgr.onAllyKilledShape(ally, shape, false);
+                  } else {
+                    waveMgr.score += shape.xp;
+                  }
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                }
+              }
+
+              if (allyBouncedThisFrame) break;
+            }
+          }
+
+          if (proj.dead || allyBouncedThisFrame) continue;
+
+          const nearbyEnemies = _enemyGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufEnemies);
+          for (let j = 0; j < nearbyEnemies.length; j++) {
+            const enemy = nearbyEnemies[j];
+            if (enemy.dead || proj.dead) continue;
+            if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
+
+            const isProjectileInst = proj instanceof Projectile;
+            const canBossParryProj = isProjectileInst && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
+            if (isProjectileInst && proj.damage > 0 && enemy.config?.orbitShield) {
+              const sCfg = enemy.config.orbitShield;
+              const maxShieldReach = (enemy.radius || 25) * ((sCfg.ringRadiusMultiplier ?? 1.88) + (sCfg.nodeRadiusMultiplier ?? 0.50)) + (proj.radius || 0);
+              if (Math.abs(proj.x - enemy.x) < maxShieldReach && Math.abs(proj.y - enemy.y) < maxShieldReach) {
+                _bossParryOptsScratch.player = primaryHuman;
+                _bossParryOptsScratch.allies = friendlyTargetAllies;
+                _bossParryOptsScratch.preserveSpeed = Boolean(enemy.config.parryPreserveSpeed);
+                _bossParryOptsScratch.fillColor = enemy.color;
+                _bossParryOptsScratch.strokeColor = enemy.stroke;
+                if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, _bossParryOptsScratch)) {
+                  break;
+                }
+              }
+            }
+
+            if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
+
+            if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
+              const nx = _colOut.nx || 1;
+              const ny = _colOut.ny || 0;
+              const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
+              const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
+              this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
+                targetMode: 'friendly',
+                player: primaryHuman,
+                allies: friendlyTargetAllies,
+                preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
+                fillColor: enemy.color,
+                strokeColor: enemy.stroke
+              });
+              break;
+            }
+
+            const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
+            enemy.takeDamage(proj.damage * masteryDmgMult);
+            const aEnemyDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
+            if (proj.isChainBounce) {
+              allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, aEnemyDrain);
+            } else {
+              proj.takePenetrationDamage(aEnemyDrain);
+              if (isPolygonBoss(enemy)) {
+                proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
+              } else {
+                proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
+              }
+            }
+            if (Math.random() < 0.3) {
+              const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
+            }
+            if (enemy.dead) {
+              this.recordEnemyKill(waveMgr, enemy, {
+                isPlayer: false,
+                name: ally.name || 'Ally'
+              });
+              if (waveMgr.onAllyKilledEnemy) {
+                waveMgr.onAllyKilledEnemy(ally, enemy);
+              } else {
+                waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
+              }
+              waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
+              AllyCommunicationSystem.onEnemyKilled(ally, allies, primaryHuman, enemy);
             }
 
             if (allyBouncedThisFrame) break;
           }
-        }
 
-        if (proj.dead || allyBouncedThisFrame) continue;
+          if (proj.dead) continue;
 
-        for (let j = 0; j < enemies.length; j++) {
-          const enemy = enemies[j];
-          if (enemy.dead || proj.dead) continue;
-          if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
-
-          const canBossParryProj = (proj instanceof Projectile) && proj.damage > 0 && !proj.isTrap && !proj.isSetTrap;
-          if (proj instanceof Projectile && proj.damage > 0 && enemy.config?.orbitShield) {
-            const bossParryOpts = {
-              targetMode: 'friendly',
-              player: primaryHuman,
-              allies: friendlyTargetAllies,
-              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
-              fillColor: enemy.color,
-              strokeColor: enemy.stroke
-            };
-            if (this.deflectProjectileWithOrbitShield(waveMgr, enemy, enemy.config, proj, enemyBullets, bossParryOpts)) {
-              break;
+          if (enemyBullets.length > 0) {
+            const nearbyEB = _enemyBulletGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufEnemyBullets);
+            for (let j = 0; j < nearbyEB.length; j++) {
+              const enemyProj = nearbyEB[j];
+              if (enemyProj.dead || proj.dead || enemyProj.damage <= 0) continue;
+              const dx = proj.x - enemyProj.x;
+              const dy = proj.y - enemyProj.y;
+              const minDist = proj.radius + enemyProj.radius;
+              if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+              if (dx * dx + dy * dy < minDist * minDist) {
+                const allyDrain = bulletVsBulletDrain + (enemyProj.damage || 0) * bulletVsBulletDmgScale;
+                const enemyDrain = bulletVsBulletDrain + (proj.damage || 0) * bulletVsBulletDmgScale;
+                proj.takePenetrationDamage(allyDrain);
+                enemyProj.takePenetrationDamage(enemyDrain);
+                proj.applyCenterRepulsion(enemyProj.x, enemyProj.y, dt, 120);
+                waveMgr.spawnShatterParticles(proj.x, proj.y, '#ffffff', 2);
+              }
             }
-          }
-
-          if (!this.testEntityCollision(enemy, proj, _colOut)) continue;
-
-          if (canBossParryProj && (enemy.dashTimer || 0) > 0 && enemy.config?.canDashParry) {
-            const nx = _colOut.nx || 1;
-            const ny = _colOut.ny || 0;
-            const spawnX = enemy.x + nx * (enemy.radius + (proj.radius || 0) + 1.5);
-            const spawnY = enemy.y + ny * (enemy.radius + (proj.radius || 0) + 1.5);
-            this.parryEnemyBullet(waveMgr, enemy, proj, enemyBullets, spawnX, spawnY, nx, ny, {
-              targetMode: 'friendly',
-              player: primaryHuman,
-              allies: friendlyTargetAllies,
-              preserveSpeed: Boolean(enemy.config.parryPreserveSpeed),
-              fillColor: enemy.color,
-              strokeColor: enemy.stroke
-            });
-            break;
-          }
-
-          const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
-          enemy.takeDamage(proj.damage * masteryDmgMult);
-          const aEnemyDrain = enemyPenDrain + (enemy.damage || 0) * bulletVsBodyDmgScale;
-          if (proj.isChainBounce) {
-            allyBouncedThisFrame = this.handleChainBounceImpact(waveMgr, proj, enemy, proj.x, proj.y, enemies, shapes, aEnemyDrain);
-          } else {
-            proj.takePenetrationDamage(aEnemyDrain);
-            if (isPolygonBoss(enemy)) {
-              proj.applyCenterRepulsion(proj.x - _colOut.nx, proj.y - _colOut.ny, dt, repelStrength + 10);
-            } else {
-              proj.applyCenterRepulsion(enemy.x, enemy.y, dt, repelStrength + 10);
-            }
-          }
-          if (Math.random() < 0.3) {
-            const impact = getProjectileEnemyImpactPoint(enemy, proj, _colOut);
-            waveMgr.spawnShatterParticles(impact.x, impact.y, enemy.color, CONFIG.VFX.impactParticleCount);
-          }
-          if (enemy.dead) {
-            this.recordEnemyKill(waveMgr, enemy, {
-              isPlayer: false,
-              name: ally.name || 'Ally'
-            });
-            if (waveMgr.onAllyKilledEnemy) {
-              waveMgr.onAllyKilledEnemy(ally, enemy);
-            } else {
-              waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
-            }
-            waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
-            AllyCommunicationSystem.onEnemyKilled(ally, allies, primaryHuman, enemy);
-          }
-
-          if (allyBouncedThisFrame) break;
-        }
-
-        if (proj.dead) continue;
-
-        for (let j = 0; j < enemyBullets.length; j++) {
-          const enemyProj = enemyBullets[j];
-          if (enemyProj.dead || proj.dead || enemyProj.damage <= 0) continue;
-          const dx = proj.x - enemyProj.x;
-          const dy = proj.y - enemyProj.y;
-          const minDist = proj.radius + enemyProj.radius;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
-          if (dx * dx + dy * dy < minDist * minDist) {
-            const allyDrain = bulletVsBulletDrain + (enemyProj.damage || 0) * bulletVsBulletDmgScale;
-            const enemyDrain = bulletVsBulletDrain + (proj.damage || 0) * bulletVsBulletDmgScale;
-            proj.takePenetrationDamage(allyDrain);
-            enemyProj.takePenetrationDamage(enemyDrain);
-            proj.applyCenterRepulsion(enemyProj.x, enemyProj.y, dt, 120);
-            waveMgr.spawnShatterParticles(proj.x, proj.y, '#ffffff', 2);
           }
         }
       }
@@ -1711,7 +1931,7 @@ export class PhysicsSystem {
     }
   }
 
-  static applyHealingBulletContacts(waveMgr, proj, targetUnits, targetObjects, scoreScale = 1.0, healerEntry = null) {
+  static applyHealingBulletContacts(waveMgr, proj, targetUnits, targetObjects, scoreScale = 1.0, healerEntry = null, excludeOwnerUnit = null, objectOwners = null) {
     if (!proj || proj.dead) return;
     const healedSet = proj._healedEntities || (proj._healedEntities = new Set());
     const wCfg = CONFIG.WEAPONS || {};
@@ -1721,7 +1941,7 @@ export class PhysicsSystem {
     if (targetUnits && targetUnits.length > 0) {
       for (let i = 0; i < targetUnits.length; i++) {
         const unit = targetUnits[i];
-        if (!unit || unit.dead || unit.destroyed || unit.isDying || unit.isDowned || proj.dead) continue;
+        if (!unit || unit === excludeOwnerUnit || unit.dead || unit.destroyed || unit.isDying || unit.isDowned || proj.dead) continue;
         if (!Number.isFinite(unit.maxHp) || unit.hp >= unit.maxHp - 0.01) continue;
         if (healedSet.has(unit)) continue;
 
@@ -1755,7 +1975,7 @@ export class PhysicsSystem {
     if (targetObjects && targetObjects.length > 0 && !proj.dead) {
       for (let i = 0; i < targetObjects.length; i++) {
         const obj = targetObjects[i];
-        if (!obj || obj.dead || proj.dead || obj.isHealing) continue;
+        if (!obj || (excludeOwnerUnit && objectOwners && objectOwners[i] === excludeOwnerUnit) || obj.dead || proj.dead || obj.isHealing) continue;
         if (!Number.isFinite(obj.maxPenetration) || obj.penetration >= obj.maxPenetration - 0.01) continue;
         if (healedSet.has(obj)) continue;
 

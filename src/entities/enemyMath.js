@@ -7,11 +7,16 @@ const _maneuverOut = { steerX: 0, steerY: 0, hasObstacle: false };
 /**
  * Solves exact quadratic ballistic interception for moving targets.
  */
-export function solveBallisticIntercept(shooterX, shooterY, targetX, targetY, targetVx, targetVy, bulletSpeed) {
+export function solveBallisticIntercept(shooterX, shooterY, targetX, targetY, targetVx, targetVy, bulletSpeed, out = null) {
+  const result = out || { x: targetX, y: targetY };
   const dx = targetX - shooterX;
   const dy = targetY - shooterY;
   const distSq = dx * dx + dy * dy;
-  if (distSq === 0 || bulletSpeed <= 0) return { x: targetX, y: targetY };
+  if (distSq === 0 || bulletSpeed <= 0) {
+    result.x = targetX;
+    result.y = targetY;
+    return result;
+  }
 
   const a = (targetVx * targetVx + targetVy * targetVy) - (bulletSpeed * bulletSpeed);
   const b = 2 * (dx * targetVx + dy * targetVy);
@@ -39,24 +44,22 @@ export function solveBallisticIntercept(shooterX, shooterY, targetX, targetY, ta
   }
 
   if (t > 0 && t < 3.2) {
-    return {
-      x: targetX + targetVx * t,
-      y: targetY + targetVy * t
-    };
+    result.x = targetX + targetVx * t;
+    result.y = targetY + targetVy * t;
+    return result;
   }
 
   const dist = Math.sqrt(distSq);
   const simpleT = Math.min(dist / bulletSpeed, 1.0);
-  return {
-    x: targetX + targetVx * simpleT,
-    y: targetY + targetVy * simpleT
-  };
+  result.x = targetX + targetVx * simpleT;
+  result.y = targetY + targetVy * simpleT;
+  return result;
 }
 
 /**
  * Calculates a perpendicular evasion vector steering the enemy away from an incoming projectile.
  */
-export function getBulletEvasionVector(enemyX, enemyY, enemyRadius, proj, enemyVx = 0, enemyVy = 0, maxThreatDist = 210, preferredSide = 0) {
+export function getBulletEvasionVector(enemyX, enemyY, enemyRadius, proj, enemyVx = 0, enemyVy = 0, maxThreatDist = 210, preferredSide = 0, out = null) {
   const relX = enemyX - proj.x;
   const relY = enemyY - proj.y;
   if (Math.abs(relX) > maxThreatDist || Math.abs(relY) > maxThreatDist) return null;
@@ -103,6 +106,13 @@ export function getBulletEvasionVector(enemyX, enemyY, enemyRadius, proj, enemyV
     const side = (preferredSide !== 0) ? preferredSide : ((dot < 0) ? -1 : 1);
     evadeDirX = normX * side;
     evadeDirY = normY * side;
+  }
+
+  if (out) {
+    out.x = evadeDirX;
+    out.y = evadeDirY;
+    out.timeToImpact = tClosest;
+    return out;
   }
 
   return {

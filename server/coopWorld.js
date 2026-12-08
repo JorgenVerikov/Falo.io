@@ -97,6 +97,7 @@ export function sanitizeProfile(raw = {}) {
 
   return {
     playerName,
+    isGuest: raw.isGuest === undefined ? true : Boolean(raw.isGuest),
     activeColor: colors.activeColor,
     customColor: colors.customColor,
     fillColor: colors.fillColor,
@@ -122,6 +123,7 @@ export class CoopPlayer {
     this.world = world;
 
     this.profile = sanitizeProfile(profile);
+    this.isGuest = Boolean(this.profile.isGuest);
     this.name = this.profile.playerName;
     this.fillColor = this.profile.fillColor;
     this.strokeColor = this.profile.strokeColor;
@@ -214,19 +216,23 @@ export class CoopPlayer {
       mobileAimMag: 0
     };
 
+    this._modsDirty = true;
     this.syncModifiers();
   }
 
   applyProfile(profile) {
     this.profile = sanitizeProfile(profile);
+    this.isGuest = Boolean(this.profile.isGuest);
     this.name = this.profile.playerName;
     this.fillColor = this.profile.fillColor;
     this.strokeColor = this.profile.strokeColor;
+    this._modsDirty = true;
     this.syncModifiers();
   }
 
   syncModifiers() {
-    const chassisConfig = syncUnitChassisAndStats({
+    this._modsDirty = false;
+    return syncUnitChassisAndStats({
       unit: this,
       weaponSys: this.weaponSys,
       chassisKey: this.activeChassis,
@@ -235,13 +241,6 @@ export class CoopPlayer {
       crewLevels: this.profile.crewLevels,
       godMode: Boolean(this.godMode)
     });
-    const growthCfg = CONFIG.PLAYER.growthScaling;
-    const growthLevel = Math.min(growthCfg.maxGrowthLevel, this.level);
-    const baseDiameter = growthCfg.baseDiameter || 50;
-    const growthExponent = growthCfg.growthExponent || 1.01;
-    const tankDiameter = baseDiameter * Math.pow(growthExponent, growthLevel - 1);
-    this.radius = (tankDiameter / 2) * ((chassisConfig && chassisConfig.radiusMultiplier) || 1.0);
-    return chassisConfig;
   }
 
   takeDamage(amount, chassisKey, attacker = null) {
@@ -306,6 +305,15 @@ export class CoopWorld {
     this._nextNetId = 1;
     this._pendingEvents = [];
     this._particleBurstCountThisTick = 0;
+    this._humanEntriesScratch = [];
+    this._waveUpdateOpts = {
+      squadStance: this.squadStance,
+      crewLevels: null,
+      playerLevel: 1,
+      allyGodMode: false,
+      humanEntries: this._humanEntriesScratch,
+      hostStorageData: this.hostProfile
+    };
 
     this.waveMgr = new WaveManager();
     this.waveMgr.aresIntroMaxWaitSec = ARES_ENTRANCE_TOTAL_DURATION_SEC + 0.75;
@@ -318,7 +326,6 @@ export class CoopWorld {
   }
 
   _hookWaveManager() {
-    const origSpawnParticles = this.waveMgr.spawnShatterParticles.bind(this.waveMgr);
     this.waveMgr.spawnShatterParticles = (x, y, color, count = 8) => {
       if (this._particleBurstCountThisTick < 28) {
         this._particleBurstCountThisTick++;
@@ -329,9 +336,6 @@ export class CoopWorld {
           color: color || '#ffffff',
           count: Math.min(24, Math.max(2, Math.round(count || 8)))
         });
-      }
-      if (origSpawnParticles && false) {
-        origSpawnParticles(x, y, color, count);
       }
     };
 
@@ -507,6 +511,9 @@ export class CoopWorld {
     if (this.players.has(id)) return this.players.get(id);
 
     const p = new CoopPlayer(id, profile, isHost, this);
+    if (this.allyGodMode && !p.isHost) {
+      p.godMode = true;
+    }
     const anchor = this._findSafeSpawnPoint();
     p.x = anchor.x;
     p.y = anchor.y;
@@ -517,6 +524,7 @@ export class CoopWorld {
       p.isSpawning = true;
       p.spawnTimer = 0;
       p.iFrameTimer = 2.0;
+      p.syncModifiers();
       this._pendingEvents.push({
         kind: 'toast',
         targetId: null,
@@ -592,7 +600,7 @@ export class CoopWorld {
     p.iFrameTimer = iFrames;
     p.timeSinceLastDamage = 999;
     p.syncModifiers();
-    p.hp = Math.max(1, Math.round(p.maxHp * hpRatio));
+    p.hp = p.godMode ? Infinity : Math.max(1, Math.round(p.maxHp * hpRatio));
   }
 
   _handleWaveBreakDeployments(waveNumber) {
@@ -755,11 +763,6 @@ export class CoopWorld {
         targetId: null,
         text: `${player.name.toUpperCase()} ELIMINATED (RESPAWNS WAVE ${player.respawnAtWave})`
       });
-    } else if (anotherActiveHumanExists && this.getStandingHumans().length > 0) {
-      player.isSpectating = true;
-      player.spectateReason = 'dead';
-      player.deathWave = this.waveMgr.waveNumber || 1;
-      player.respawnAtWave = player.deathWave + 2;
     } else {
       player.isSpectating = true;
       player.spectateReason = 'dead';
@@ -911,7 +914,6 @@ export class CoopWorld {
   }
 
   _syncAlliesProgression() {
-    if (!this.allowAI || !this.waveMgr.allies || this.waveMgr.allies.length === 0) return;
     let maxHumanLvl = 1;
     let anchorChassis = 'basic';
     for (let i = 0; i < this.playersOrder.length; i++) {
@@ -919,15 +921,19 @@ export class CoopWorld {
       if (p.level > maxHumanLvl) maxHumanLvl = p.level;
       if (p.isHost) anchorChassis = p.activeChassis;
     }
+    if (!this.allowAI || !this.waveMgr.allies || this.waveMgr.allies.length === 0) {
+      return maxHumanLvl;
+    }
     const unlocked = this.hostProfile.unlockedChassis || ['basic'];
     const crew = this.hostProfile.crewLevels || {};
     for (let i = 0; i < this.waveMgr.allies.length; i++) {
       const a = this.waveMgr.allies[i];
       if (!a || a.dead || a.destroyed) continue;
-      if (a.level !== maxHumanLvl) {
-        a.syncLevelAndProgression(maxHumanLvl, unlocked, crew, Boolean(a.godMode), anchorChassis, this.waveMgr.allies, this.waveMgr.waveNumber);
+      if (a.level !== maxHumanLvl || (this.allyGodMode && !a.godMode)) {
+        a.syncLevelAndProgression(maxHumanLvl, unlocked, crew, Boolean(this.allyGodMode || a.godMode), anchorChassis, this.waveMgr.allies, this.waveMgr.waveNumber);
       }
     }
+    return maxHumanLvl;
   }
 
   handlePlayerInput(playerId, rawInput = {}) {
@@ -1085,12 +1091,238 @@ export class CoopWorld {
     };
   }
 
-  _resolveAdminAllyTargets(targetId) {
-    const allies = Array.isArray(this.waveMgr.allies) ? this.waveMgr.allies.filter(Boolean) : [];
-    if (allies.length === 0) return [];
-    if (!targetId || targetId === 'all') return allies.slice();
-    const match = allies.find(a => String(a.unitId) === String(targetId) || String(a.id) === String(targetId));
+  _resolveAdminPlayerTargets(requesterId, targetId) {
+    const requester = this.players.get(requesterId);
+    if (!targetId || targetId === 'self' || targetId === 'player:self') {
+      return requester ? [requester] : [];
+    }
+    if (targetId === 'all' || targetId === 'player:all') {
+      return this.playersOrder.filter(Boolean);
+    }
+    const raw = String(targetId);
+    const cleanId = raw.startsWith('player:') ? raw.slice(7) : raw;
+    const match = this.playersOrder.find(pl => pl && String(pl.id) === cleanId);
     return match ? [match] : [];
+  }
+
+  _resolveAdminTeammateTargets(requesterId, targetId) {
+    const allies = Array.isArray(this.waveMgr.allies) ? this.waveMgr.allies.filter(Boolean) : [];
+    const humanTeammates = this.playersOrder.filter(pl => pl && String(pl.id) !== String(requesterId));
+    if (!targetId || targetId === 'all') {
+      return { humans: humanTeammates.slice(), allies: allies.slice() };
+    }
+    const raw = String(targetId);
+    if (raw.startsWith('player:')) {
+      const cleanId = raw.slice(7);
+      const match = this.playersOrder.find(pl => pl && String(pl.id) === cleanId);
+      return { humans: match ? [match] : [], allies: [] };
+    }
+    const cleanAllyId = raw.startsWith('ally:') ? raw.slice(5) : raw;
+    const allyMatch = allies.find(a => String(a.unitId) === cleanAllyId || String(a.id) === cleanAllyId);
+    if (allyMatch) {
+      return { humans: [], allies: [allyMatch] };
+    }
+    const humanMatch = this.playersOrder.find(pl => pl && String(pl.id) === raw);
+    if (humanMatch) {
+      return { humans: [humanMatch], allies: [] };
+    }
+    return { humans: [], allies: [] };
+  }
+
+  _emitAdminToast(requesterId, targets, singleText, batchText) {
+    if (!Array.isArray(targets) || targets.length === 0) return;
+    if (targets.length === 1) {
+      const target = targets[0];
+      if (String(target.id) === String(requesterId)) {
+        this._pendingEvents.push({ kind: 'toast', targetId: requesterId, text: singleText });
+      } else {
+        const targetName = String(target.name || 'PLAYER').toUpperCase();
+        this._pendingEvents.push({ kind: 'toast', targetId: requesterId, text: singleText.replace(/^ADMIN:\s*/, `ADMIN (${targetName}): `) });
+        this._pendingEvents.push({ kind: 'toast', targetId: target.id, text: singleText });
+      }
+      return;
+    }
+    this._pendingEvents.push({ kind: 'toast', targetId: null, text: batchText || singleText });
+  }
+
+  _applyAdminLevelsToHuman(target, levelsToAdd) {
+    const startLevel = target.level || 1;
+    if (startLevel >= CONFIG.PLAYER.maxLevel) return 0;
+    const targetLevel = Math.min(CONFIG.PLAYER.maxLevel, startLevel + levelsToAdd);
+    this.waveMgr.score = Math.max(this.waveMgr.score || 0, getTotalXPForLevel(targetLevel));
+    target.level = targetLevel;
+    target.xp = 0;
+    target.xpToNext = getXPRequiredForLevel(targetLevel);
+    this._recomputePlayerStatPoints(target);
+    target.syncModifiers();
+    return targetLevel - startLevel;
+  }
+
+  _applyAdminMaxLevelToHuman(target) {
+    const maxLvl = CONFIG.PLAYER.maxLevel;
+    const maxScore = getTotalXPForLevel(maxLvl);
+    if ((this.waveMgr.score || 0) < maxScore) {
+      this.waveMgr.score = maxScore;
+    }
+    target.level = maxLvl;
+    target.xp = 0;
+    target.xpToNext = getXPRequiredForLevel(maxLvl);
+    this._recomputePlayerStatPoints(target);
+    target.syncModifiers();
+  }
+
+  _applyAdminChassisToHuman(target, chassisKey, statKeys) {
+    target.activeChassis = chassisKey;
+    const meta = this._getChassisStatMeta(chassisKey);
+    if (meta.blockBullets) {
+      meta.blockedStats.forEach(k => {
+        if (target.stats[k] > 0) target.stats[k] = 0;
+      });
+    }
+    statKeys.forEach(k => {
+      if ((target.stats[k] || 0) > meta.maxCap) {
+        target.stats[k] = meta.maxCap;
+      }
+    });
+    this._recomputePlayerStatPoints(target);
+    target.weaponSys.loadChassisConfig(chassisKey);
+    target.sonarTimer = 0;
+    target.syncModifiers();
+  }
+
+  _applyAdminReviveToHuman(target) {
+    const wasDownedOrDying = Boolean(target.isDowned || target.isDying || target.isSpectating);
+    if (target.isSpectating) {
+      this._deployPlayerIntoArena(target, 1.0, CONFIG.ALLIES?.iFrameAfterRevive || 2.0);
+    } else {
+      target.isDying = false;
+      target.deathTimer = 0;
+      target.deathScale = 1.0;
+      target.deathAlpha = 1.0;
+      target.isDowned = false;
+      target.downedTimer = 0;
+      target.reviveProgress = 0;
+      target.isBeingRevived = false;
+      target.syncModifiers();
+      if (wasDownedOrDying) {
+        target.iFrameTimer = CONFIG.ALLIES?.iFrameAfterRevive || 2.0;
+      }
+    }
+    target.hp = target.godMode ? Infinity : target.maxHp;
+    target.timeSinceLastDamage = CONFIG.PLAYER.regenDelay || 30.0;
+    this.waveMgr.spawnShatterParticles(target.x, target.y, '#34d399', wasDownedOrDying ? 16 : 10);
+    if (wasDownedOrDying && this.waveMgr.allies?.length > 0) {
+      AllyCommunicationSystem.onUnitRevived(target, this.waveMgr.allies, true);
+    }
+    return wasDownedOrDying;
+  }
+
+  _applyAdminStatStepToHuman(target, statKey, statKeys, maxTotalPoints, delta, value) {
+    const meta = this._getChassisStatMeta(target.activeChassis || 'basic');
+    if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
+      target.stats[statKey] = 0;
+      this._recomputePlayerStatPoints(target);
+      target.syncModifiers();
+      return;
+    }
+    const curVal = target.stats[statKey] || 0;
+    const rawTarget = Number.isFinite(Number(delta))
+      ? curVal + Math.round(Number(delta))
+      : Math.round(Number(value) || 0);
+    const otherSpent = statKeys.reduce(
+      (sum, k) => sum + (k === statKey ? 0 : (target.stats[k] || 0)),
+      0
+    );
+    const maxAllowed = Math.max(0, Math.min(meta.maxCap, maxTotalPoints - otherSpent));
+    target.stats[statKey] = Math.max(0, Math.min(maxAllowed, rawTarget));
+    this._recomputePlayerStatPoints(target);
+    target.syncModifiers();
+  }
+
+  _applyAdminAllStatsToHuman(target, mode, statKeys, maxTotalPoints) {
+    const meta = this._getChassisStatMeta(target.activeChassis || 'basic');
+    statKeys.forEach((statKey) => {
+      if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
+        target.stats[statKey] = 0;
+      } else if (mode === 'zero') {
+        target.stats[statKey] = 0;
+      }
+    });
+
+    if (mode !== 'zero') {
+      let currentSpent = statKeys.reduce((sum, k) => sum + (target.stats[k] || 0), 0);
+      if (currentSpent > maxTotalPoints) {
+        for (const k of statKeys) {
+          if (currentSpent <= maxTotalPoints) break;
+          const cur = target.stats[k] || 0;
+          const trim = Math.min(cur, currentSpent - maxTotalPoints);
+          target.stats[k] = cur - trim;
+          currentSpent -= trim;
+        }
+      }
+
+      let remaining = Math.max(0, maxTotalPoints - currentSpent);
+      const role = inferChassisRole(target.activeChassis || 'basic');
+      const { map: targetMap, priority } = getDesiredStatMapForRole(role);
+
+      let safety = 0;
+      while (remaining > 0 && safety < 120) {
+        safety++;
+        let invested = false;
+        for (const statKey of priority) {
+          if (remaining <= 0) break;
+          if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+          const desired = Math.min(meta.maxCap, targetMap[statKey] || 0);
+          if ((target.stats[statKey] || 0) < desired) {
+            target.stats[statKey] = (target.stats[statKey] || 0) + 1;
+            remaining--;
+            invested = true;
+          }
+        }
+        if (!invested) break;
+      }
+
+      const fallbackOrder = meta.blockBullets
+        ? ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
+        : ['maxHp', 'bodyDamage', 'reloadSpeed', 'moveSpeed', 'shellPenetration', 'shellDamage', 'shellSpeed', 'regenRate'];
+
+      while (remaining > 0) {
+        let invested = false;
+        for (const statKey of fallbackOrder) {
+          if (remaining <= 0) break;
+          if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
+          if ((target.stats[statKey] || 0) < meta.maxCap) {
+            target.stats[statKey] = (target.stats[statKey] || 0) + 1;
+            remaining--;
+            invested = true;
+          }
+        }
+        if (!invested) break;
+      }
+    }
+
+    this._recomputePlayerStatPoints(target);
+    target.syncModifiers();
+  }
+
+  _applyAdminGodModeToHuman(target, enabled) {
+    target.godMode = Boolean(enabled);
+    if (target.godMode) {
+      if (target.isSpectating) {
+        this._deployPlayerIntoArena(target, 1.0, 2.0);
+      }
+      target.isDowned = false;
+      target.downedTimer = 0;
+      target.reviveProgress = 0;
+      target.isBeingRevived = false;
+      target.isDying = false;
+      target.maxHp = Infinity;
+      target.hp = Infinity;
+    } else {
+      target.maxHp = 0;
+      target.syncModifiers();
+      target.hp = target.maxHp;
+    }
   }
 
   _getMaxHumanLevel() {
@@ -1126,251 +1358,156 @@ export class CoopWorld {
 
     switch (action) {
       case 'grant_levels': {
-        const levelsToAdd = Math.max(1, Math.min(CONFIG.PLAYER.maxLevel, Math.floor(Number(msg.levelsToAdd) || 10)));
-        if (p.level >= CONFIG.PLAYER.maxLevel) {
-          this._pendingEvents.push({
-            kind: 'toast',
-            targetId: p.id,
-            text: `ADMIN: ALREADY AT MAX LEVEL ${CONFIG.PLAYER.maxLevel}`
-          });
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
           return true;
         }
-        const startLevel = p.level;
-        const targetLevel = Math.min(CONFIG.PLAYER.maxLevel, startLevel + levelsToAdd);
-        this.waveMgr.score = Math.max(this.waveMgr.score || 0, getTotalXPForLevel(targetLevel));
-        p.level = targetLevel;
-        p.xp = 0;
-        p.xpToNext = getXPRequiredForLevel(targetLevel);
-        this._recomputePlayerStatPoints(p);
-        p.syncModifiers();
-        this._syncAlliesProgression();
-        const levelsGained = targetLevel - startLevel;
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: `ADMIN: +${levelsGained} LEVELS GRANTED (NOW LVL ${targetLevel})`
+        const levelsToAdd = Math.max(1, Math.min(CONFIG.PLAYER.maxLevel, Math.floor(Number(msg.levelsToAdd) || 10)));
+        if (targets.length === 1 && (targets[0].level || 1) >= CONFIG.PLAYER.maxLevel) {
+          this._emitAdminToast(playerId, targets, `ADMIN: ALREADY AT MAX LEVEL ${CONFIG.PLAYER.maxLevel}`);
+          return true;
+        }
+        let maxGained = 0;
+        targets.forEach((target) => {
+          const gained = this._applyAdminLevelsToHuman(target, levelsToAdd);
+          if (gained > maxGained) maxGained = gained;
         });
+        this._syncAlliesProgression();
+        if (targets.length === 1) {
+          const lvl = targets[0].level;
+          this._emitAdminToast(playerId, targets, `ADMIN: +${maxGained} LEVELS GRANTED (NOW LVL ${lvl})`);
+        } else {
+          this._emitAdminToast(playerId, targets, '', `ADMIN: +${levelsToAdd} LEVELS GRANTED TO ALL PLAYERS`);
+        }
         return true;
       }
 
       case 'grant_max_level': {
-        const maxLvl = CONFIG.PLAYER.maxLevel;
-        const maxScore = getTotalXPForLevel(maxLvl);
-        if ((this.waveMgr.score || 0) < maxScore) {
-          this.waveMgr.score = maxScore;
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
+          return true;
         }
-        p.level = maxLvl;
-        p.xp = 0;
-        p.xpToNext = getXPRequiredForLevel(maxLvl);
-        this._recomputePlayerStatPoints(p);
-        p.syncModifiers();
-        this._syncAlliesProgression();
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: `ADMIN: MAX LEVEL ${maxLvl} GRANTED (${p.statPoints} SKILL PTS)`
+        const maxLvl = CONFIG.PLAYER.maxLevel;
+        targets.forEach((target) => {
+          this._applyAdminMaxLevelToHuman(target);
         });
+        this._syncAlliesProgression();
+        if (targets.length === 1) {
+          this._emitAdminToast(playerId, targets, `ADMIN: MAX LEVEL ${maxLvl} GRANTED (${targets[0].statPoints} SKILL PTS)`);
+        } else {
+          this._emitAdminToast(playerId, targets, '', `ADMIN: MAX LEVEL ${maxLvl} GRANTED TO ALL PLAYERS`);
+        }
         return true;
       }
 
       case 'set_chassis': {
         const chassisKey = typeof msg.chassisKey === 'string' ? msg.chassisKey : '';
         if (!chassisKey || !CONFIG.CHASSIS?.[chassisKey]) return false;
-        p.activeChassis = chassisKey;
-        const meta = this._getChassisStatMeta(chassisKey);
-        if (meta.blockBullets) {
-          meta.blockedStats.forEach(k => {
-            if (p.stats[k] > 0) p.stats[k] = 0;
-          });
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
+          return true;
         }
-        statKeys.forEach(k => {
-          if ((p.stats[k] || 0) > meta.maxCap) {
-            p.stats[k] = meta.maxCap;
-          }
+        targets.forEach((target) => {
+          this._applyAdminChassisToHuman(target, chassisKey, statKeys);
         });
-        this._recomputePlayerStatPoints(p);
-        p.weaponSys.loadChassisConfig(chassisKey);
-        p.sonarTimer = 0;
-        p.syncModifiers();
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: `ADMIN: SWITCHED TO ${chassisKey.toUpperCase()}`
-        });
+        const chassisName = (CONFIG.CHASSIS[chassisKey]?.name || chassisKey).toUpperCase();
+        this._emitAdminToast(
+          playerId,
+          targets,
+          `ADMIN: SWITCHED TO ${chassisName}`,
+          `ADMIN: ALL PLAYERS SWITCHED TO ${chassisName}`
+        );
         return true;
       }
 
       case 'revive_player': {
         if (this.isGameOver) return false;
-        const wasDownedOrDying = Boolean(p.isDowned || p.isDying || p.isSpectating);
-        if (p.isSpectating) {
-          this._deployPlayerIntoArena(p, 1.0, CONFIG.ALLIES?.iFrameAfterRevive || 2.0);
-        } else {
-          p.isDying = false;
-          p.deathTimer = 0;
-          p.deathScale = 1.0;
-          p.deathAlpha = 1.0;
-          p.isDowned = false;
-          p.downedTimer = 0;
-          p.reviveProgress = 0;
-          p.isBeingRevived = false;
-          p.syncModifiers();
-          if (wasDownedOrDying) {
-            p.iFrameTimer = CONFIG.ALLIES?.iFrameAfterRevive || 2.0;
-          }
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
+          return true;
         }
-        p.hp = p.godMode ? Infinity : p.maxHp;
-        p.timeSinceLastDamage = CONFIG.PLAYER.regenDelay || 30.0;
-        this.waveMgr.spawnShatterParticles(p.x, p.y, '#34d399', wasDownedOrDying ? 16 : 10);
-        if (wasDownedOrDying && this.waveMgr.allies?.length > 0) {
-          AllyCommunicationSystem.onUnitRevived(p, this.waveMgr.allies, true);
-        }
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: wasDownedOrDying ? 'ADMIN: PLAYER REVIVED & FULL HEALED' : 'ADMIN: PLAYER FULL HEALED'
+        let anyRevived = false;
+        targets.forEach((target) => {
+          if (this._applyAdminReviveToHuman(target)) anyRevived = true;
         });
+        this._emitAdminToast(
+          playerId,
+          targets,
+          anyRevived ? 'ADMIN: PLAYER REVIVED & FULL HEALED' : 'ADMIN: PLAYER FULL HEALED',
+          anyRevived ? 'ADMIN: ALL PLAYERS REVIVED & FULL HEALED' : 'ADMIN: ALL PLAYERS FULL HEALED'
+        );
         return true;
       }
 
       case 'set_player_stat': {
         const statKey = typeof msg.statKey === 'string' ? msg.statKey : '';
         if (!statKeys.includes(statKey)) return false;
-        const meta = this._getChassisStatMeta(p.activeChassis || 'basic');
-        if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
-          p.stats[statKey] = 0;
-          this._recomputePlayerStatPoints(p);
-          p.syncModifiers();
-          return true;
-        }
-        const curVal = p.stats[statKey] || 0;
-        const rawTarget = Number.isFinite(Number(msg.delta))
-          ? curVal + Math.round(Number(msg.delta))
-          : Math.round(Number(msg.value) || 0);
-        const otherSpent = statKeys.reduce(
-          (sum, k) => sum + (k === statKey ? 0 : (p.stats[k] || 0)),
-          0
-        );
-        const maxAllowed = Math.max(0, Math.min(meta.maxCap, maxTotalPoints - otherSpent));
-        p.stats[statKey] = Math.max(0, Math.min(maxAllowed, rawTarget));
-        this._recomputePlayerStatPoints(p);
-        p.syncModifiers();
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) return false;
+        targets.forEach((target) => {
+          this._applyAdminStatStepToHuman(target, statKey, statKeys, maxTotalPoints, msg.delta, msg.value);
+        });
         return true;
       }
 
       case 'set_all_player_stats': {
         const mode = msg.mode === 'zero' ? 'zero' : 'max';
-        const meta = this._getChassisStatMeta(p.activeChassis || 'basic');
-
-        statKeys.forEach((statKey) => {
-          if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
-            p.stats[statKey] = 0;
-          } else if (mode === 'zero') {
-            p.stats[statKey] = 0;
-          }
-        });
-
-        if (mode !== 'zero') {
-          let currentSpent = statKeys.reduce((sum, k) => sum + (p.stats[k] || 0), 0);
-          if (currentSpent > maxTotalPoints) {
-            for (const k of statKeys) {
-              if (currentSpent <= maxTotalPoints) break;
-              const cur = p.stats[k] || 0;
-              const trim = Math.min(cur, currentSpent - maxTotalPoints);
-              p.stats[k] = cur - trim;
-              currentSpent -= trim;
-            }
-          }
-
-          let remaining = Math.max(0, maxTotalPoints - currentSpent);
-          const role = inferChassisRole(p.activeChassis || 'basic');
-          const { map: targetMap, priority } = getDesiredStatMapForRole(role);
-
-          let safety = 0;
-          while (remaining > 0 && safety < 120) {
-            safety++;
-            let invested = false;
-            for (const statKey of priority) {
-              if (remaining <= 0) break;
-              if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
-              const desired = Math.min(meta.maxCap, targetMap[statKey] || 0);
-              if ((p.stats[statKey] || 0) < desired) {
-                p.stats[statKey] = (p.stats[statKey] || 0) + 1;
-                remaining--;
-                invested = true;
-              }
-            }
-            if (!invested) break;
-          }
-
-          const fallbackOrder = meta.blockBullets
-            ? ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
-            : ['maxHp', 'bodyDamage', 'reloadSpeed', 'moveSpeed', 'shellPenetration', 'shellDamage', 'shellSpeed', 'regenRate'];
-
-          while (remaining > 0) {
-            let invested = false;
-            for (const statKey of fallbackOrder) {
-              if (remaining <= 0) break;
-              if (meta.blockBullets && meta.blockedStats.includes(statKey)) continue;
-              if ((p.stats[statKey] || 0) < meta.maxCap) {
-                p.stats[statKey] = (p.stats[statKey] || 0) + 1;
-                remaining--;
-                invested = true;
-              }
-            }
-            if (!invested) break;
-          }
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
+          return true;
         }
-
-        this._recomputePlayerStatPoints(p);
-        p.syncModifiers();
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: mode === 'zero'
-            ? 'ADMIN: PLAYER UPGRADES ZEROED'
-            : `ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`
+        targets.forEach((target) => {
+          this._applyAdminAllStatsToHuman(target, mode, statKeys, maxTotalPoints);
         });
+        this._emitAdminToast(
+          playerId,
+          targets,
+          mode === 'zero' ? 'ADMIN: PLAYER UPGRADES ZEROED' : `ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`,
+          mode === 'zero' ? 'ADMIN: ALL PLAYERS UPGRADES ZEROED' : `ADMIN: ALL PLAYERS UPGRADES FILLED TO ${maxTotalPoints} PTS`
+        );
         return true;
       }
 
       case 'set_god_mode': {
-        p.godMode = Boolean(msg.enabled);
-        if (p.godMode) {
-          if (p.isSpectating) {
-            this._deployPlayerIntoArena(p, 1.0, 2.0);
-          }
-          p.isDowned = false;
-          p.downedTimer = 0;
-          p.reviveProgress = 0;
-          p.isBeingRevived = false;
-          p.isDying = false;
-          p.maxHp = Infinity;
-          p.hp = Infinity;
-        } else {
-          p.maxHp = 0;
-          p.syncModifiers();
-          p.hp = p.maxHp;
+        const enabled = Boolean(msg.enabled);
+        const targets = this._resolveAdminPlayerTargets(playerId, msg.targetId);
+        if (targets.length === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: SELECTED PLAYER NOT FOUND' });
+          return true;
         }
-        this._pendingEvents.push({
-          kind: 'toast',
-          targetId: p.id,
-          text: `ADMIN: GOD MODE ${p.godMode ? 'ENABLED' : 'DISABLED'}`
+        targets.forEach((target) => {
+          this._applyAdminGodModeToHuman(target, enabled);
         });
+        this._emitAdminToast(
+          playerId,
+          targets,
+          `ADMIN: GOD MODE ${enabled ? 'ENABLED' : 'DISABLED'}`,
+          `ADMIN: GOD MODE ${enabled ? 'ENABLED' : 'DISABLED'} FOR ALL PLAYERS`
+        );
         return true;
       }
 
       case 'ally_set_chassis': {
         const chassisKey = typeof msg.chassisKey === 'string' ? msg.chassisKey : '';
-        const targets = this._resolveAdminAllyTargets(msg.targetId);
-        if (targets.length === 0) {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
           this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
           return true;
         }
         if (!CONFIG.CHASSIS?.[chassisKey]) return false;
 
+        humans.forEach((human) => {
+          this._applyAdminChassisToHuman(human, chassisKey, statKeys);
+        });
+
         const anchorChassis = this._getAnchorChassis();
-        targets.forEach((ally) => {
+        allies.forEach((ally) => {
           if (ally.dead || ally.destroyed || ally.isDying) {
             ally.adminLockedChassis = chassisKey;
           } else {
@@ -1386,20 +1523,31 @@ export class CoopWorld {
           }
         });
         const chassisName = CONFIG.CHASSIS[chassisKey]?.name || chassisKey;
-        const targetLabel = targets.length > 1
+        const singleTarget = humans[0] || allies[0];
+        const targetLabel = totalTargets > 1
           ? 'ALL TEAMMATES'
-          : String(targets[0].name || 'TEAMMATE').toUpperCase();
+          : String(singleTarget?.name || 'TEAMMATE').toUpperCase();
         this._pendingEvents.push({
           kind: 'toast',
           targetId: p.id,
           text: `ADMIN: ${targetLabel} SWITCHED TO ${chassisName.toUpperCase()}`
         });
+        humans.forEach((h) => {
+          if (String(h.id) !== String(p.id)) {
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: h.id,
+              text: `ADMIN: SWITCHED TO ${chassisName.toUpperCase()}`
+            });
+          }
+        });
         return true;
       }
 
       case 'ally_randomize_chassis': {
-        const targets = this._resolveAdminAllyTargets(msg.targetId);
-        if (targets.length === 0) {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
           this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
           return true;
         }
@@ -1408,7 +1556,24 @@ export class CoopWorld {
         const anchorChassis = this._getAnchorChassis();
         let firstPickedKey = null;
 
-        targets.forEach((ally) => {
+        humans.forEach((human) => {
+          const pool = chassisKeys.length > 1
+            ? chassisKeys.filter(k => k !== human.activeChassis)
+            : chassisKeys;
+          const randomKey = pool[Math.floor(Math.random() * pool.length)] || chassisKeys[0];
+          if (!firstPickedKey) firstPickedKey = randomKey;
+          this._applyAdminChassisToHuman(human, randomKey, statKeys);
+          if (String(human.id) !== String(p.id)) {
+            const cName = (CONFIG.CHASSIS[randomKey]?.name || randomKey).toUpperCase();
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: human.id,
+              text: `ADMIN: CHASSIS RANDOMIZED TO ${cName}`
+            });
+          }
+        });
+
+        allies.forEach((ally) => {
           const pool = chassisKeys.length > 1
             ? chassisKeys.filter(k => k !== ally.activeChassis)
             : chassisKeys;
@@ -1429,24 +1594,39 @@ export class CoopWorld {
           }
         });
 
-        const msgText = targets.length > 1
+        const singleTarget = humans[0] || allies[0];
+        const msgText = totalTargets > 1
           ? 'ADMIN: RANDOMIZED CHASSIS FOR ALL TEAMMATES'
-          : `ADMIN: ${String(targets[0].name || 'TEAMMATE').toUpperCase()} RANDOMIZED TO ${(CONFIG.CHASSIS[firstPickedKey]?.name || firstPickedKey).toUpperCase()}`;
+          : `ADMIN: ${String(singleTarget?.name || 'TEAMMATE').toUpperCase()} RANDOMIZED TO ${(CONFIG.CHASSIS[firstPickedKey]?.name || firstPickedKey).toUpperCase()}`;
         this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: msgText });
         return true;
       }
 
       case 'ally_revive': {
-        const targets = this._resolveAdminAllyTargets(msg.targetId);
-        if (targets.length === 0) {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
           this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
           return true;
         }
+        if (!this.isGameOver) {
+          humans.forEach((human) => {
+            const wasDowned = this._applyAdminReviveToHuman(human);
+            if (String(human.id) !== String(p.id)) {
+              this._pendingEvents.push({
+                kind: 'toast',
+                targetId: human.id,
+                text: wasDowned ? 'ADMIN: PLAYER REVIVED & FULL HEALED' : 'ADMIN: PLAYER FULL HEALED'
+              });
+            }
+          });
+        }
+
         const maxHumanLvl = this._getMaxHumanLevel();
         const anchorChassis = this._getAnchorChassis();
-        targets.forEach((ally, idx) => {
+        allies.forEach((ally, idx) => {
           if (ally.dead || ally.destroyed || ally.isDying) {
-            const angle = ((idx - (targets.length - 1) / 2) * 0.95) + Math.PI * 0.85;
+            const angle = ((idx - (allies.length - 1) / 2) * 0.95) + Math.PI * 0.85;
             const ax = (spawnAnchor.x || 0) + Math.cos(angle) * 125;
             const ay = (spawnAnchor.y || 0) + Math.sin(angle) * 125;
             ally.godMode = Boolean(this.allyGodMode || ally.godMode);
@@ -1468,9 +1648,10 @@ export class CoopWorld {
             ally.isRetreatingToHeal = false;
           }
         });
-        const label = targets.length > 1
+        const singleTarget = humans[0] || allies[0];
+        const label = totalTargets > 1
           ? 'ALL TEAMMATES REVIVED & HEALED'
-          : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} REVIVED & HEALED`;
+          : `${String(singleTarget?.name || 'TEAMMATE').toUpperCase()} REVIVED & HEALED`;
         this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: ${label}` });
         return true;
       }
@@ -1478,9 +1659,12 @@ export class CoopWorld {
       case 'ally_set_stat': {
         const statKey = typeof msg.statKey === 'string' ? msg.statKey : '';
         if (!statKeys.includes(statKey)) return false;
-        const targets = this._resolveAdminAllyTargets(msg.targetId);
-        if (targets.length === 0) return false;
-        targets.forEach((ally) => {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        if (humans.length + allies.length === 0) return false;
+        humans.forEach((human) => {
+          this._applyAdminStatStepToHuman(human, statKey, statKeys, maxTotalPoints, msg.delta, msg.value);
+        });
+        allies.forEach((ally) => {
           const cur = ally.stats?.[statKey] || 0;
           const nextVal = Number.isFinite(Number(msg.delta))
             ? cur + Math.round(Number(msg.delta))
@@ -1492,17 +1676,29 @@ export class CoopWorld {
 
       case 'ally_set_all_stats': {
         const mode = msg.mode === 'zero' ? 'zero' : 'max';
-        const targets = this._resolveAdminAllyTargets(msg.targetId);
-        if (targets.length === 0) {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
           this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
           return true;
         }
-        targets.forEach((ally) => {
+        humans.forEach((human) => {
+          this._applyAdminAllStatsToHuman(human, mode, statKeys, maxTotalPoints);
+          if (String(human.id) !== String(p.id)) {
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: human.id,
+              text: mode === 'zero' ? 'ADMIN: PLAYER UPGRADES ZEROED' : `ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`
+            });
+          }
+        });
+        allies.forEach((ally) => {
           ally.setAllAdminStats(mode, crew, Boolean(this.allyGodMode || ally.godMode));
         });
+        const singleTarget = humans[0] || allies[0];
         const label = mode === 'zero'
-          ? (targets.length > 1 ? 'ALL TEAMMATES UPGRADES ZEROED' : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} UPGRADES ZEROED`)
-          : (targets.length > 1 ? `ALL TEAMMATES FILLED TO ${maxTotalPoints} PTS` : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} FILLED TO ${maxTotalPoints} PTS`);
+          ? (totalTargets > 1 ? 'ALL TEAMMATES UPGRADES ZEROED' : `${String(singleTarget?.name || 'TEAMMATE').toUpperCase()} UPGRADES ZEROED`)
+          : (totalTargets > 1 ? `ALL TEAMMATES FILLED TO ${maxTotalPoints} PTS` : `${String(singleTarget?.name || 'TEAMMATE').toUpperCase()} FILLED TO ${maxTotalPoints} PTS`);
         this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: ${label}` });
         return true;
       }
@@ -1513,6 +1709,18 @@ export class CoopWorld {
           ...(this.waveMgr._lastExtraCtx || {}),
           allyGodMode: this.allyGodMode
         };
+
+        // Apply to all non-requester human teammates in the room (both logged-in and guest)
+        this.playersOrder.forEach((teammate) => {
+          if (!teammate || String(teammate.id) === String(p.id)) return;
+          this._applyAdminGodModeToHuman(teammate, this.allyGodMode);
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: teammate.id,
+            text: `ADMIN: TEAMMATE GOD MODE ${this.allyGodMode ? 'ENABLED' : 'DISABLED'}`
+          });
+        });
+
         if (Array.isArray(this.waveMgr.allies)) {
           const maxHumanLvl = this._getMaxHumanLevel();
           const anchorChassis = this._getAnchorChassis();
@@ -1643,7 +1851,7 @@ export class CoopWorld {
       return;
     }
 
-    p.syncModifiers();
+    if (p._modsDirty) p.syncModifiers();
 
     if (p.iFrameTimer > 0) p.iFrameTimer = Math.max(0, p.iFrameTimer - dt);
     if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
@@ -1655,13 +1863,18 @@ export class CoopWorld {
     }
 
     p.timeSinceLastDamage += dt;
-    const regenStat = p.stats.regenRate || 0;
-    const regenRate = CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint);
-    if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
-      const activeRegen = (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
-        ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
-        : regenRate;
-      p.hp = Math.min(p.maxHp, p.hp + activeRegen * dt * (p.maxHp / CONFIG.PLAYER.baseMaxHp));
+    if (p.godMode) {
+      p.maxHp = Infinity;
+      p.hp = Infinity;
+    } else {
+      const regenStat = p.stats.regenRate || 0;
+      const regenRate = CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint);
+      if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
+        const activeRegen = (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
+          ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
+          : regenRate;
+        p.hp = Math.min(p.maxHp, p.hp + activeRegen * dt * (p.maxHp / CONFIG.PLAYER.baseMaxHp));
+      }
     }
 
     const armorLayers = getOuterArmorLayers(chassisConfig);
@@ -1693,9 +1906,9 @@ export class CoopWorld {
     const isMobileMode = inp.isMobile;
     const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
     const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
-    const hasRightClickDetonate = !isMobileMode && Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
-    const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
-    const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
+    const hasRightClickDetonate = !isMobileMode && p.weaponSys.hasRightClickDetonate;
+    const hasSecondaryFire = p.weaponSys.hasSecondaryFire;
+    const hasManualDroneSpawn = p.weaponSys.hasManualDroneSpawn;
 
     const isAimLocked = hasRightClickAimLock && inp.isRightDown;
     const detonatePressed = hasRightClickDetonate && inp.isRightDown && !inp.wasRightDown;
@@ -1996,38 +2209,53 @@ export class CoopWorld {
       this._updatePlayer(this.playersOrder[i], safeDt);
     }
 
-    const activeHumans = [];
+    const humanEntries = this._humanEntriesScratch;
+    humanEntries.length = 0;
+    let anchor = null;
     for (let i = 0; i < this.playersOrder.length; i++) {
       const p = this.playersOrder[i];
-      if (!p.isSpectating && !p.dead && !p.destroyed) {
-        activeHumans.push(p);
+      if (!anchor && !p.isSpectating && !p.dead && !p.destroyed) {
+        anchor = p;
       }
+      let entry = p._humanEntry;
+      if (!entry) {
+        entry = {
+          id: p.id,
+          name: p.name,
+          unit: p,
+          player: p,
+          weaponSys: p.weaponSys,
+          activeChassis: p.activeChassis,
+          activeChassisKey: p.activeChassis,
+          stats: p.stats,
+          crewLevels: p.profile.crewLevels,
+          isSpectating: Boolean(p.isSpectating)
+        };
+        p._humanEntry = entry;
+      } else {
+        entry.name = p.name;
+        entry.weaponSys = p.weaponSys;
+        entry.activeChassis = p.activeChassis;
+        entry.activeChassisKey = p.activeChassis;
+        entry.stats = p.stats;
+        entry.crewLevels = p.profile.crewLevels;
+        entry.isSpectating = Boolean(p.isSpectating);
+      }
+      humanEntries.push(entry);
     }
 
-    const humanEntries = this.playersOrder.map(p => ({
-      id: p.id,
-      name: p.name,
-      unit: p,
-      player: p,
-      weaponSys: p.weaponSys,
-      activeChassis: p.activeChassis,
-      activeChassisKey: p.activeChassis,
-      stats: p.stats,
-      crewLevels: p.profile.crewLevels,
-      isSpectating: Boolean(p.isSpectating)
-    }));
-
-    const anchor = activeHumans[0] || this.playersOrder[0] || null;
+    if (!anchor) anchor = this.playersOrder[0] || null;
     if (!anchor) return;
 
-    let maxHumanLevel = 1;
-    for (let i = 0; i < this.playersOrder.length; i++) {
-      if (this.playersOrder[i].level > maxHumanLevel) {
-        maxHumanLevel = this.playersOrder[i].level;
-      }
-    }
+    const maxHumanLevel = this._syncAlliesProgression();
 
-    this._syncAlliesProgression();
+    const waveOpts = this._waveUpdateOpts;
+    waveOpts.squadStance = this.squadStance;
+    waveOpts.crewLevels = anchor.profile.crewLevels;
+    waveOpts.playerLevel = maxHumanLevel;
+    waveOpts.allyGodMode = this.allyGodMode;
+    waveOpts.humanEntries = humanEntries;
+    waveOpts.hostStorageData = this.hostProfile;
 
     this.waveMgr.update(
       safeDt,
@@ -2035,14 +2263,7 @@ export class CoopWorld {
       anchor.weaponSys,
       anchor.activeChassis,
       anchor.stats,
-      {
-        squadStance: this.squadStance,
-        crewLevels: anchor.profile.crewLevels,
-        playerLevel: maxHumanLevel,
-        allyGodMode: this.allyGodMode,
-        humanEntries,
-        hostStorageData: this.hostProfile
-      }
+      waveOpts
     );
 
     this._updateRevivesAndSpectate(safeDt);
@@ -2184,18 +2405,24 @@ export class CoopWorld {
       };
     }
     if (proj.isMissile && proj.missileTurrets && proj.missileTurrets.length > 0) {
-      out.mt = proj.missileTurrets.map(mt => ({
-        w: mt.width,
-        fw: mt.frontWidth,
-        len: roundNum(Math.max(proj.radius + 2, proj.radius + mt.protrudeLength - (mt.recoilOffset || 0)), 1),
-        ao: roundNum(mt.angleOffset || 0, 3),
-        bx: mt.xOffset || 0,
-        by: mt.yOffset || 0,
-        c: mt.fillColor || null,
-        sc: mt.strokeColor || null,
-        sw: mt.strokeWidth || 3,
-        lj: mt.lineJoin || 'round'
-      }));
+      const mts = proj.missileTurrets;
+      const mtOut = new Array(mts.length);
+      for (let i = 0; i < mts.length; i++) {
+        const mt = mts[i];
+        mtOut[i] = {
+          w: mt.width,
+          fw: mt.frontWidth,
+          len: roundNum(Math.max(proj.radius + 2, proj.radius + mt.protrudeLength - (mt.recoilOffset || 0)), 1),
+          ao: roundNum(mt.angleOffset || 0, 3),
+          bx: mt.xOffset || 0,
+          by: mt.yOffset || 0,
+          c: mt.fillColor || null,
+          sc: mt.strokeColor || null,
+          sw: mt.strokeWidth || 3,
+          lj: mt.lineJoin || 'round'
+        };
+      }
+      out.mt = mtOut;
     }
     return out;
   }
@@ -2228,7 +2455,10 @@ export class CoopWorld {
       out.da = roundNum(Math.max(0, 1 - (d.deathTimer / Math.max(0.01, d.deathDuration))), 2);
     }
     if (d.turrets && d.turrets.length > 0) {
-      out.ts = d.turrets.map(t => {
+      const dTurrets = d.turrets;
+      const tsOut = new Array(dTurrets.length);
+      for (let i = 0; i < dTurrets.length; i++) {
+        const t = dTurrets[i];
         const sizeMult = t.sizeMultiplier ?? 1.0;
         const mountXOff = (t.mountXOffset !== null ? t.mountXOffset : d.radius * (t.mountXOffsetScale || 0)) * sizeMult;
         const mountYOff = (t.mountYOffset !== null ? t.mountYOffset : d.radius * (t.mountYOffsetScale || 0)) * sizeMult;
@@ -2236,7 +2466,7 @@ export class CoopWorld {
         const frontW = (t.frontWidth !== null ? t.frontWidth : (t.width !== null ? t.width : d.radius * t.frontWidthScale)) * sizeMult;
         const baseLen = (t.length !== null ? t.length : d.radius * t.lengthScale) * sizeMult;
         const recoil = Math.min(d.radius * (t.maxRecoilRatio ?? 0.32), t.recoilOffset || 0);
-        return {
+        tsOut[i] = {
           ia: t.isAutoTurret ? 1 : 0,
           hm: t.hideMount ? 1 : 0,
           ly: t.layer ?? (t.isAutoTurret ? 1 : -1),
@@ -2253,7 +2483,8 @@ export class CoopWorld {
           sc: t.strokeColor || '#727272',
           sw: t.strokeWidth ?? 2.5
         };
-      });
+      }
+      out.ts = tsOut;
     }
     return out;
   }
@@ -2266,22 +2497,40 @@ export class CoopWorld {
     const projectiles = [];
     const drones = [];
 
-    const players = this.playersOrder.map(p => {
+    const players = new Array(this.playersOrder.length);
+    for (let pi = 0; pi < this.playersOrder.length; pi++) {
+      const p = this.playersOrder[pi];
       if (!p.isSpectating && !p.dead && !p.destroyed) {
-        const wsProj = p.weaponSys.projectiles || [];
-        for (let i = 0; i < wsProj.length; i++) {
-          if (!wsProj[i].destroyed) projectiles.push(this._serializeProjectile(wsProj[i]));
+        const wsProj = p.weaponSys.projectiles;
+        if (wsProj) {
+          for (let i = 0; i < wsProj.length; i++) {
+            if (!wsProj[i].destroyed) projectiles.push(this._serializeProjectile(wsProj[i]));
+          }
         }
-        const wsDrones = p.weaponSys.drones || [];
-        for (let i = 0; i < wsDrones.length; i++) {
-          if (!wsDrones[i].destroyed) drones.push(this._serializeDrone(wsDrones[i]));
+        const wsDrones = p.weaponSys.drones;
+        if (wsDrones) {
+          for (let i = 0; i < wsDrones.length; i++) {
+            if (!wsDrones[i].destroyed) drones.push(this._serializeDrone(wsDrones[i]));
+          }
         }
       }
 
-      return {
+      const rawTs = p.weaponSys.turretStates;
+      const tsLen = rawTs ? rawTs.length : 0;
+      const ts = new Array(tsLen);
+      for (let i = 0; i < tsLen; i++) {
+        const st = rawTs[i];
+        ts[i] = [
+          roundNum(st.recoilOffset || 0, 1),
+          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+        ];
+      }
+
+      players[pi] = {
         id: p.id,
         name: p.name,
         isHost: p.isHost,
+        isGuest: p.isGuest ? 1 : 0,
         x: roundNum(p.x, 1),
         y: roundNum(p.y, 1),
         vx: roundNum(p.vx, 1),
@@ -2293,6 +2542,8 @@ export class CoopWorld {
         gm: p.godMode ? 1 : 0,
         ch: p.activeChassis,
         lvl: p.level,
+        statPoints: p.statPoints || 0,
+        stats: { ...p.stats },
         fc: p.fillColor,
         sc: p.strokeColor,
         oat: roundNum(p.outerArmorTime, 2),
@@ -2309,144 +2560,187 @@ export class CoopWorld {
         dy: p.isDying ? 1 : 0,
         dya: roundNum(p.deathAlpha, 2),
         dys: roundNum(p.deathScale, 2),
+        dead: p.dead ? 1 : 0,
+        destroyed: p.destroyed ? 1 : 0,
         spec: p.isSpectating ? 1 : 0,
         specR: p.spectateReason,
         respW: p.respawnAtWave || 0,
-        ts: (p.weaponSys.turretStates || []).map(st => [
-          roundNum(st.recoilOffset || 0, 1),
-          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
-        ])
+        ts
       };
-    });
+    }
 
-    const allies = (this.waveMgr.allies || [])
-      .filter(a => a && !a.destroyed)
-      .map(a => {
-        const aProj = a.weaponSys?.projectiles || [];
+    const rawAllies = this.waveMgr.allies || [];
+    const allies = [];
+    for (let ai = 0; ai < rawAllies.length; ai++) {
+      const a = rawAllies[ai];
+      if (!a || a.destroyed) continue;
+      const aProj = a.weaponSys?.projectiles;
+      if (aProj) {
         for (let i = 0; i < aProj.length; i++) {
           if (!aProj[i].destroyed) projectiles.push(this._serializeProjectile(aProj[i]));
         }
-        const aDrones = a.weaponSys?.drones || [];
+      }
+      const aDrones = a.weaponSys?.drones;
+      if (aDrones) {
         for (let i = 0; i < aDrones.length; i++) {
           if (!aDrones[i].destroyed) drones.push(this._serializeDrone(aDrones[i]));
         }
-        const out = {
-          id: a.unitId,
-          name: a.name,
-          x: roundNum(a.x, 1),
-          y: roundNum(a.y, 1),
-          a: roundNum(a.angle, 3),
-          r: roundNum(a.radius, 1),
-          hp: Number.isFinite(a.hp) ? roundNum(a.hp, 1) : 999999,
-          mhp: Number.isFinite(a.maxHp) ? Math.round(a.maxHp) : 999999,
-          gm: a.godMode ? 1 : 0,
-          ch: a.activeChassis,
-          lvl: a.level,
-          fc: a.fillColor,
-          sc: a.strokeColor,
-          oat: roundNum(a.outerArmorTime || 0, 2),
-          ca: roundNum(a.cloakAlpha ?? 1, 2),
-          ifm: a.iFrameTimer > 0 ? 1 : 0,
-          dt: roundNum(a.dashTimer || 0, 2),
-          dn: a.isDowned ? 1 : 0,
-          dnt: roundNum(a.downedTimer || 0, 1),
-          rvp: roundNum(a.reviveProgress || 0, 2),
-          rvb: a.isBeingRevived ? 1 : 0,
-          dead: a.dead ? 1 : 0,
-          dy: a.isDying ? 1 : 0,
-          da: a.isDying ? roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2) : 1,
-          respW: a.respawnAtWave || 0,
-          task: a.currentTask || 'IDLE',
-          stats: { ...a.stats },
-          ct: a.chatTimer > 0 ? a.chatText : null,
-          ctm: roundNum(a.chatTimer || 0, 2),
-          cd: roundNum(a.chatDuration || 2.1, 2),
-          ms: a.moraleState || 'NORMAL',
-          ts: (a.weaponSys?.turretStates || []).map(st => [
+      }
+
+      const rawTs = a.weaponSys?.turretStates;
+      const tsLen = rawTs ? rawTs.length : 0;
+      const ts = new Array(tsLen);
+      for (let i = 0; i < tsLen; i++) {
+        const st = rawTs[i];
+        ts[i] = [
+          roundNum(st.recoilOffset || 0, 1),
+          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+        ];
+      }
+
+      const out = {
+        id: a.unitId,
+        name: a.name,
+        x: roundNum(a.x, 1),
+        y: roundNum(a.y, 1),
+        a: roundNum(a.angle, 3),
+        r: roundNum(a.radius, 1),
+        hp: Number.isFinite(a.hp) ? roundNum(a.hp, 1) : 999999,
+        mhp: Number.isFinite(a.maxHp) ? Math.round(a.maxHp) : 999999,
+        gm: a.godMode ? 1 : 0,
+        ch: a.activeChassis,
+        lvl: a.level,
+        fc: a.fillColor,
+        sc: a.strokeColor,
+        oat: roundNum(a.outerArmorTime || 0, 2),
+        ca: roundNum(a.cloakAlpha ?? 1, 2),
+        ifm: a.iFrameTimer > 0 ? 1 : 0,
+        dt: roundNum(a.dashTimer || 0, 2),
+        dn: a.isDowned ? 1 : 0,
+        dnt: roundNum(a.downedTimer || 0, 1),
+        rvp: roundNum(a.reviveProgress || 0, 2),
+        rvb: a.isBeingRevived ? 1 : 0,
+        dead: a.dead ? 1 : 0,
+        dy: a.isDying ? 1 : 0,
+        da: a.isDying ? roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2) : 1,
+        respW: a.respawnAtWave || 0,
+        task: a.currentTask || 'IDLE',
+        stats: { ...a.stats },
+        ct: a.chatTimer > 0 ? a.chatText : null,
+        ctm: roundNum(a.chatTimer || 0, 2),
+        cd: roundNum(a.chatDuration || 2.1, 2),
+        ms: a.moraleState || 'NORMAL',
+        ts
+      };
+      if (Math.abs(a.vx || 0) >= 1) out.vx = Math.round(a.vx);
+      if (Math.abs(a.vy || 0) >= 1) out.vy = Math.round(a.vy);
+      allies.push(out);
+    }
+
+    const rawShapes = this.waveMgr.shapes || [];
+    const shapes = [];
+    for (let si = 0; si < rawShapes.length; si++) {
+      const s = rawShapes[si];
+      if (!s || s.destroyed) continue;
+      const out = {
+        id: this._netId(s),
+        t: s.type,
+        x: roundNum(s.x, 1),
+        y: roundNum(s.y, 1),
+        a: roundNum(s.angle, 3),
+        r: roundNum(s.radius, 1),
+        hp: roundNum(s.hp, 1),
+        mhp: roundNum(s.maxHp, 1),
+        ft: s.flashTimer > 0 ? roundNum(s.flashTimer, 2) : 0,
+        dy: s.isDying ? 1 : 0,
+        da: s.isDying ? roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2) : 1
+      };
+      if (Math.abs(s.vx || 0) >= 0.5) out.vx = Math.round(s.vx);
+      if (Math.abs(s.vy || 0) >= 0.5) out.vy = Math.round(s.vy);
+      if (Math.abs(s.rotSpeed || 0) >= 0.02) out.va = roundNum(s.rotSpeed, 2);
+      shapes.push(out);
+    }
+
+    const rawEnemies = this.waveMgr.enemies || [];
+    const enemies = [];
+    for (let ei = 0; ei < rawEnemies.length; ei++) {
+      const e = rawEnemies[ei];
+      if (!e || e.destroyed) continue;
+
+      const rawRe = e.barrelRecoilOffsets;
+      const reLen = rawRe ? rawRe.length : 0;
+      const re = new Array(reLen);
+      for (let i = 0; i < reLen; i++) {
+        re[i] = roundNum(rawRe[i] || 0, 1);
+      }
+
+      const rawTs = e.turretStates;
+      const tsLen = rawTs ? rawTs.length : 0;
+      const ts = new Array(tsLen);
+      for (let i = 0; i < tsLen; i++) {
+        const st = rawTs[i];
+        ts[i] = st.worldAngle != null ? roundNum(st.worldAngle, 3) : null;
+      }
+
+      const out = {
+        id: e.unitId,
+        k: e.archetypeKey,
+        x: roundNum(e.x, 1),
+        y: roundNum(e.y, 1),
+        a: roundNum(e.angle, 3),
+        r: roundNum(e.radius, 1),
+        hp: roundNum(e.hp, 1),
+        mhp: Math.round(e.maxHp),
+        c: e.color,
+        sc: e.stroke,
+        oaa: roundNum(e.outerArmorAngle || 0, 3),
+        oat: roundNum(e.outerArmorTime || 0, 2),
+        ca: roundNum(e.cloakAlpha ?? 1, 2),
+        ft: e.flashTimer > 0 ? roundNum(e.flashTimer, 2) : 0,
+        dy: e.isDying ? 1 : 0,
+        da: e.isDying ? roundNum(Math.max(0, 1 - (e.deathTimer / Math.max(0.01, e.deathDuration))), 2) : 1,
+        dt: roundNum(e.dashTimer || 0, 2),
+        dd: roundNum(e.dashDuration || 0.34, 2),
+        wh: roundNum(e.weaponHeat || 0, 1),
+        oh: e.isOverheated ? 1 : 0,
+        rm: e.isReloadingMag ? 1 : 0,
+        rt: roundNum(e.magReloadTimer || 0, 2),
+        rd: roundNum(e.magReloadDuration || 0, 2),
+        re,
+        ts,
+        ib: e.isBoss ? 1 : 0
+      };
+      if (Math.abs(e.vx || 0) >= 1) out.vx = Math.round(e.vx);
+      if (Math.abs(e.vy || 0) >= 1) out.vy = Math.round(e.vy);
+      if (e.shieldTurretStates && e.shieldTurretStates.length > 0) {
+        const rawSts = e.shieldTurretStates;
+        const sts = new Array(rawSts.length);
+        for (let i = 0; i < rawSts.length; i++) {
+          const st = rawSts[i];
+          sts[i] = [
             roundNum(st.recoilOffset || 0, 1),
             st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
-          ])
-        };
-        if (Math.abs(a.vx || 0) >= 1) out.vx = Math.round(a.vx);
-        if (Math.abs(a.vy || 0) >= 1) out.vy = Math.round(a.vy);
-        return out;
-      });
-
-    const shapes = (this.waveMgr.shapes || [])
-      .filter(s => s && !s.destroyed)
-      .map(s => {
-        const out = {
-          id: this._netId(s),
-          t: s.type,
-          x: roundNum(s.x, 1),
-          y: roundNum(s.y, 1),
-          a: roundNum(s.angle, 3),
-          r: roundNum(s.radius, 1),
-          hp: roundNum(s.hp, 1),
-          mhp: roundNum(s.maxHp, 1),
-          ft: s.flashTimer > 0 ? roundNum(s.flashTimer, 2) : 0,
-          dy: s.isDying ? 1 : 0,
-          da: s.isDying ? roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2) : 1
-        };
-        if (Math.abs(s.vx || 0) >= 0.5) out.vx = Math.round(s.vx);
-        if (Math.abs(s.vy || 0) >= 0.5) out.vy = Math.round(s.vy);
-        if (Math.abs(s.rotSpeed || 0) >= 0.02) out.va = roundNum(s.rotSpeed, 2);
-        return out;
-      });
-
-    const enemies = (this.waveMgr.enemies || [])
-      .filter(e => e && !e.destroyed)
-      .map(e => {
-        const out = {
-          id: e.unitId,
-          k: e.archetypeKey,
-          x: roundNum(e.x, 1),
-          y: roundNum(e.y, 1),
-          a: roundNum(e.angle, 3),
-          r: roundNum(e.radius, 1),
-          hp: roundNum(e.hp, 1),
-          mhp: Math.round(e.maxHp),
-          c: e.color,
-          sc: e.stroke,
-          oaa: roundNum(e.outerArmorAngle || 0, 3),
-          oat: roundNum(e.outerArmorTime || 0, 2),
-          ca: roundNum(e.cloakAlpha ?? 1, 2),
-          ft: e.flashTimer > 0 ? roundNum(e.flashTimer, 2) : 0,
-          dy: e.isDying ? 1 : 0,
-          da: e.isDying ? roundNum(Math.max(0, 1 - (e.deathTimer / Math.max(0.01, e.deathDuration))), 2) : 1,
-          dt: roundNum(e.dashTimer || 0, 2),
-          dd: roundNum(e.dashDuration || 0.34, 2),
-          wh: roundNum(e.weaponHeat || 0, 1),
-          oh: e.isOverheated ? 1 : 0,
-          rm: e.isReloadingMag ? 1 : 0,
-          rt: roundNum(e.magReloadTimer || 0, 2),
-          rd: roundNum(e.magReloadDuration || 0, 2),
-          re: (e.barrelRecoilOffsets || []).map(v => roundNum(v || 0, 1)),
-          ts: (e.turretStates || []).map(st => st.worldAngle != null ? roundNum(st.worldAngle, 3) : null),
-          ib: e.isBoss ? 1 : 0
-        };
-        if (Math.abs(e.vx || 0) >= 1) out.vx = Math.round(e.vx);
-        if (Math.abs(e.vy || 0) >= 1) out.vy = Math.round(e.vy);
-        if (e.shieldTurretStates && e.shieldTurretStates.length > 0) {
-          out.sts = e.shieldTurretStates.map(st => [
-            roundNum(st.recoilOffset || 0, 1),
-            st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
-          ]);
+          ];
         }
-        if (e.chatTimer > 0 && e.chatText) {
-          out.ct = e.chatText;
-          out.ctm = roundNum(e.chatTimer, 2);
-          out.cd = roundNum(e.chatDuration || 2.2, 2);
-          out.ms = e.moraleState || 'NORMAL';
-          if (e.isRetreating) out.ret = 1;
-          if (e.isLastStand) out.ls = 1;
-        }
-        return out;
-      });
+        out.sts = sts;
+      }
+      if (e.chatTimer > 0 && e.chatText) {
+        out.ct = e.chatText;
+        out.ctm = roundNum(e.chatTimer, 2);
+        out.cd = roundNum(e.chatDuration || 2.2, 2);
+        out.ms = e.moraleState || 'NORMAL';
+        if (e.isRetreating) out.ret = 1;
+        if (e.isLastStand) out.ls = 1;
+      }
+      enemies.push(out);
+    }
 
-    const enemyBullets = (this.waveMgr.enemyBullets || [])
-      .filter(b => b && !b.destroyed)
-      .map(b => this._serializeProjectile(b));
+    const rawEBullets = this.waveMgr.enemyBullets || [];
+    const enemyBullets = [];
+    for (let i = 0; i < rawEBullets.length; i++) {
+      const b = rawEBullets[i];
+      if (b && !b.destroyed) enemyBullets.push(this._serializeProjectile(b));
+    }
 
     return {
       t: this.simTime,
@@ -2477,6 +2771,7 @@ export class CoopWorld {
     return {
       id: p.id,
       isHost: p.isHost,
+      isGuest: Boolean(p.isGuest),
       name: p.name,
       level: p.level,
       xp: Math.round(p.xp),

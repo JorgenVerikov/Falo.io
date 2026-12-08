@@ -73,18 +73,67 @@ const ROLE_STAT_PROFILES = {
   }
 };
 
+const HEALER_CHASSIS_SET = new Set(['healer', 'medic', 'ambulance', 'paramedic']);
+const SMASHER_ONLY_SET = new Set(['smasher', 'landmine', 'spike', 'pion']);
+const ALL_SMASHER_SET = new Set(['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner']);
+const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor']);
+const DRONE_CHASSIS_SET = new Set([
+  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock',
+  'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee',
+  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'
+]);
+const LONG_SNIPER_CHASSIS_SET = new Set([
+  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'xhunter', 'poacher', 'ordnance', 'predator'
+]);
+const SNIPER_CHASSIS_SET = new Set([
+  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'
+]);
+const HEAVY_CHASSIS_SET = new Set([
+  'pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
+  'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
+  'glider', 'firework', 'gustav'
+]);
+const TRAPPER_CHASSIS_SET = new Set([
+  'trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper',
+  'fortress', 'septatrapper', 'barricade', 'builder', 'autobuilder', 'architect',
+  'constructor', 'engineer', 'boomer', 'assembler'
+]);
+const SKIRMISHER_CHASSIS_SET = new Set([
+  'triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'surfer',
+  'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'
+]);
+
+const _evadeThreatsPool = [];
+const _evadeThreatsActive = [];
+const _evadeNearShapesScratch = [];
+const _evadeNearEnemiesScratch = [];
+const _evadeResultScratch = {
+  x: 0,
+  y: 0,
+  bulletDirX: 0,
+  bulletDirY: 0,
+  chosenSide: 1,
+  timeToImpact: 0,
+  urgency: 0
+};
+const _interceptScratch = { x: 0, y: 0 };
+
 export function inferChassisRole(chassisKey) {
   if (!chassisKey || chassisKey === 'basic') return 'bullet';
-  if (['healer', 'medic', 'ambulance', 'paramedic'].includes(chassisKey)) return 'healer';
+  if (HEALER_CHASSIS_SET.has(chassisKey)) return 'healer';
   if (chassisKey === 'autosmasher' || chassisKey === 'revolutioner') return 'autosmasher';
-  if (['smasher', 'landmine', 'spike', 'pion'].includes(chassisKey)) return 'smasher';
+  if (SMASHER_ONLY_SET.has(chassisKey)) return 'smasher';
   if (chassisKey === 'booster') return 'rammer';
-  if (['underseer', 'necromancer', 'maleficitor', 'infestor'].includes(chassisKey)) return 'necromancer';
-  if (['director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'].includes(chassisKey)) return 'drone';
-  if (['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'].includes(chassisKey)) return 'sniper';
-  if (['pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher', 'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer', 'glider', 'firework', 'gustav'].includes(chassisKey)) return 'heavy';
-  if (['trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder', 'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'].includes(chassisKey)) return 'trapper';
-  if (['triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'surfer', 'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'].includes(chassisKey)) return 'skirmisher';
+  if (NECRO_CHASSIS_SET.has(chassisKey)) return 'necromancer';
+  if (DRONE_CHASSIS_SET.has(chassisKey)) return 'drone';
+  if (SNIPER_CHASSIS_SET.has(chassisKey)) return 'sniper';
+  if (HEAVY_CHASSIS_SET.has(chassisKey)) return 'heavy';
+  if (TRAPPER_CHASSIS_SET.has(chassisKey)) return 'trapper';
+  if (SKIRMISHER_CHASSIS_SET.has(chassisKey)) return 'skirmisher';
 
   const cfg = CONFIG.CHASSIS[chassisKey];
   if (!cfg) return 'bullet';
@@ -186,7 +235,8 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
   const baseMaxDist = activeSmasher ? 175 : ((isRammer && !isRetreating) ? 250 : 370);
   const maxTimeHorizon = activeSmasher ? 0.45 : ((isRammer && !isRetreating) ? 0.72 : 1.05);
   const extraPad = activeSmasher ? 14 : ((isRammer && !isRetreating) ? 24 : 40);
-  const threats = [];
+  const threats = _evadeThreatsActive;
+  threats.length = 0;
 
   for (let i = 0; i < enemyBullets.length; i++) {
     const proj = enemyBullets[i];
@@ -197,10 +247,12 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
     const pSpeedSq = pVx * pVx + pVy * pVy;
     if (pSpeedSq <= 4) continue;
 
-    const pSpeed = Math.sqrt(pSpeedSq);
-    const maxDist = Math.min(480, Math.max(baseMaxDist, pSpeed * maxTimeHorizon + ally.radius + 40));
     const relX = ally.x - proj.x;
     const relY = ally.y - proj.y;
+    if (Math.abs(relX) > 480 || Math.abs(relY) > 480) continue;
+
+    const pSpeed = Math.sqrt(pSpeedSq);
+    const maxDist = Math.min(480, Math.max(baseMaxDist, pSpeed * maxTimeHorizon + ally.radius + 40));
     if (Math.abs(relX) > maxDist || Math.abs(relY) > maxDist) continue;
 
     const distSq = relX * relX + relY * relY;
@@ -227,28 +279,66 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
     const damageFactor = Math.min(1.6, 0.8 + (proj.damage || 10) * 0.015);
     const weight = clearanceRatio * timeWeight * damageFactor;
 
-    threats.push({
-      proj,
-      pVx,
-      pVy,
-      pSpeed,
-      tClosest,
-      perpX,
-      perpY,
-      perpDist,
-      dangerRadius,
-      weight
-    });
+    const idx = threats.length;
+    let slot = _evadeThreatsPool[idx];
+    if (!slot) {
+      slot = { proj: null, pVx: 0, pVy: 0, pSpeed: 0, tClosest: 0, perpX: 0, perpY: 0, perpDist: 0, weight: 0 };
+      _evadeThreatsPool[idx] = slot;
+    }
+    slot.proj = proj;
+    slot.pVx = pVx;
+    slot.pVy = pVy;
+    slot.pSpeed = pSpeed;
+    slot.tClosest = tClosest;
+    slot.perpX = perpX;
+    slot.perpY = perpY;
+    slot.perpDist = perpDist;
+    slot.weight = weight;
+    threats.push(slot);
   }
 
   if (threats.length === 0) return null;
 
-  threats.sort((a, b) => a.tClosest - b.tClosest);
+  if (threats.length > 1) {
+    threats.sort((a, b) => a.tClosest - b.tClosest);
+  }
   const primary = threats[0];
   const bux = primary.pVx / primary.pSpeed;
   const buy = primary.pVy / primary.pSpeed;
   const normX = -buy;
   const normY = bux;
+
+  const probeDist = ally.radius + 78;
+  const nearShapes = _evadeNearShapesScratch;
+  nearShapes.length = 0;
+  if (shapes && shapes.length > 0) {
+    const shapeCull = probeDist + ally.radius + 115;
+    for (let j = 0; j < shapes.length; j++) {
+      const sh = shapes[j];
+      if (!sh || sh.dead || sh.destroyed || sh.type === 'egg') continue;
+      if (Math.abs(sh.x - ally.x) <= shapeCull && Math.abs(sh.y - ally.y) <= shapeCull) {
+        nearShapes.push(sh);
+      }
+    }
+  }
+
+  const nearEnemies = _evadeNearEnemiesScratch;
+  nearEnemies.length = 0;
+  if (enemies && enemies.length > 0 && !(isSmasher && !isRetreating)) {
+    for (let j = 0; j < enemies.length; j++) {
+      const en = enemies[j];
+      if (!en || en.dead || en.isDying || en.destroyed) continue;
+      if (en.cloakAlpha !== undefined && en.cloakAlpha < 0.28) continue;
+      const isBoss = Boolean(en.isBoss);
+      if (!isBoss && isRammer && !isRetreating) continue;
+      const maxEnReach = isBoss
+        ? (getBossDangerRadius(ally, en) + probeDist)
+        : (probeDist + ally.radius + (en.radius || 24) + 55);
+      if (Math.abs(en.x - ally.x) <= maxEnReach && Math.abs(en.y - ally.y) <= maxEnReach) {
+        nearEnemies.push(en);
+      }
+    }
+  }
 
   // Evaluate both perpendicular dodge sides (+1 and -1) against nearby bullets, shapes, and enemies
   let chosenSide = 1;
@@ -274,55 +364,52 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
     }
 
     // Sample a short sidestep point and penalize secondary bullet overlap or obstacle hazards
-    const probeDist = ally.radius + 78;
     const probeX = ally.x + candX * probeDist;
     const probeY = ally.y + candY * probeDist;
 
     const checkLimit = Math.min(threats.length, 6);
     for (let j = 1; j < checkLimit; j++) {
       const t2 = threats[j];
-      const futX = t2.proj.x + t2.pVx * Math.min(0.42, t2.tClosest);
-      const futY = t2.proj.y + t2.pVy * Math.min(0.42, t2.tClosest);
-      const pd = Math.hypot(probeX - futX, probeY - futY);
+      const stepT = Math.min(0.42, t2.tClosest);
+      const futX = t2.proj.x + t2.pVx * stepT;
+      const futY = t2.proj.y + t2.pVy * stepT;
+      const pdx = probeX - futX;
+      const pdy = probeY - futY;
       const safeR = ally.radius + (t2.proj.radius || 9) + 28;
-      if (pd < safeR) {
-        score -= ((safeR - pd) / safeR) * 3.4;
-      }
-    }
-
-    if (shapes && shapes.length > 0) {
-      for (let j = 0; j < shapes.length; j++) {
-        const sh = shapes[j];
-        if (!sh || sh.dead || sh.destroyed || sh.type === 'egg') continue;
-        const dx = sh.x - probeX;
-        const dy = sh.y - probeY;
-        const minR = ally.radius + (sh.radius || 20) + 26;
-        if (Math.abs(dx) > minR || Math.abs(dy) > minR) continue;
-        const d = Math.hypot(dx, dy);
-        if (d < minR) {
-          score -= ((minR - d) / minR) * (sh.type === 'alpha_pentagon' || sh.type === 'pentagon' ? 3.2 : 1.8);
+      if (Math.abs(pdx) < safeR && Math.abs(pdy) < safeR) {
+        const pdSq = pdx * pdx + pdy * pdy;
+        if (pdSq < safeR * safeR) {
+          score -= ((safeR - Math.sqrt(pdSq)) / safeR) * 3.4;
         }
       }
     }
 
-    if (enemies && enemies.length > 0) {
-      for (let j = 0; j < enemies.length; j++) {
-        const en = enemies[j];
-        if (!en || en.dead || en.isDying || en.destroyed) continue;
-        if (en.cloakAlpha !== undefined && en.cloakAlpha < 0.28) continue;
-        const isBoss = Boolean(en.isBoss);
-        if (isSmasher && !isRetreating) continue;
-        if (!isBoss && isRammer && !isRetreating) continue;
-        const dx = en.x - probeX;
-        const dy = en.y - probeY;
-        const minR = isBoss
-          ? getBossDangerRadius(ally, en)
-          : (ally.radius + (en.radius || 24) + 55);
-        if (Math.abs(dx) > minR || Math.abs(dy) > minR) continue;
-        const d = Math.hypot(dx, dy);
-        if (d < minR) {
-          score -= ((minR - d) / minR) * (isBoss ? 6.5 : 2.8);
-        }
+    for (let j = 0; j < nearShapes.length; j++) {
+      const sh = nearShapes[j];
+      const dx = sh.x - probeX;
+      const dy = sh.y - probeY;
+      const minR = ally.radius + (sh.radius || 20) + 26;
+      if (Math.abs(dx) > minR || Math.abs(dy) > minR) continue;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minR * minR) {
+        const d = Math.sqrt(dSq);
+        score -= ((minR - d) / minR) * (sh.type === 'alpha_pentagon' || sh.type === 'pentagon' ? 3.2 : 1.8);
+      }
+    }
+
+    for (let j = 0; j < nearEnemies.length; j++) {
+      const en = nearEnemies[j];
+      const isBoss = Boolean(en.isBoss);
+      const dx = en.x - probeX;
+      const dy = en.y - probeY;
+      const minR = isBoss
+        ? getBossDangerRadius(ally, en)
+        : (ally.radius + (en.radius || 24) + 55);
+      if (Math.abs(dx) > minR || Math.abs(dy) > minR) continue;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minR * minR) {
+        const d = Math.sqrt(dSq);
+        score -= ((minR - d) / minR) * (isBoss ? 6.5 : 2.8);
       }
     }
 
@@ -364,15 +451,14 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
 
   const urgency = Math.max(0.35, Math.min(1.5, 1.35 - (primary.tClosest / maxTimeHorizon) * 0.85 + Math.min(0.35, (threats.length - 1) * 0.12)));
 
-  return {
-    x: evadeX,
-    y: evadeY,
-    bulletDirX: bux,
-    bulletDirY: buy,
-    chosenSide,
-    timeToImpact: primary.tClosest,
-    urgency
-  };
+  _evadeResultScratch.x = evadeX;
+  _evadeResultScratch.y = evadeY;
+  _evadeResultScratch.bulletDirX = bux;
+  _evadeResultScratch.bulletDirY = buy;
+  _evadeResultScratch.chosenSide = chosenSide;
+  _evadeResultScratch.timeToImpact = primary.tClosest;
+  _evadeResultScratch.urgency = urgency;
+  return _evadeResultScratch;
 }
 
 let nextAllyUnitId = 1;
@@ -518,6 +604,35 @@ export class AllyTank {
     this.banterCooldown = 7.0 + Math.random() * 8.0 + slotIndex * 2.5;
     this.jeerCooldown = 5.5 + Math.random() * 6.5;
     this.pendingReply = null;
+
+    this._activeHumansScratch = [];
+    this._shapeDpsTickMap = new Map();
+    this._healCandidatesScratch = [];
+    this._healDronePoolsScratch = [];
+    this._activeBossScratch = [];
+    this._weaponFireInputScratch = { primary: false, secondary: false };
+    this._droneCtrlScratch = {
+      mode: 'IDLE',
+      targetX: 0,
+      targetY: 0,
+      attackTarget: null,
+      spinReverse: false,
+      autoCycleCharge: true,
+      detonatePressed: false
+    };
+    this._searchTargetScratch = {
+      enemy: null,
+      x: 0,
+      y: 0,
+      navX: 0,
+      navY: 0,
+      vx: 0,
+      vy: 0,
+      radius: 24,
+      distToMe: 0,
+      lostAge: 0
+    };
+    this._fallbackAnchor = { x: this.x, y: this.y, radius: 25, isDowned: true };
 
     this.syncLevelAndProgression(1, unlockedChassis, {}, false, initialPlayerChassis, []);
   }
@@ -1082,7 +1197,7 @@ export class AllyTank {
 
   isSmasherClass() {
     const cfg = CONFIG.CHASSIS[this.activeChassis] || {};
-    if (['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner'].includes(this.activeChassis)) return true;
+    if (ALL_SMASHER_SET.has(this.activeChassis)) return true;
     if (cfg.outerArmor || (cfg.statRules && cfg.statRules.maxStatLevel >= 10)) return true;
     return this.currentRole === 'smasher' || this.currentRole === 'autosmasher';
   }
@@ -1109,20 +1224,29 @@ export class AllyTank {
     }
 
     if (isDrone) {
-      const livingManual = (this.weaponSys.drones || []).filter(d => !d.dead && !d.isAutoDrone).length;
+      const drones = this.weaponSys.drones || [];
+      let livingManual = 0;
+      let hasArmedDrone = false;
+      for (let i = 0; i < drones.length; i++) {
+        const d = drones[i];
+        if (!d.dead) {
+          if (!d.isAutoDrone) livingManual++;
+          if (!hasArmedDrone && d.turrets && d.turrets.length > 0) hasArmedDrone = true;
+        }
+      }
       const activeSwarm = Math.max(livingManual, Math.min(12, this.weaponSys.maxDrones || 4));
       if (this.weaponSys.infectSquares && this.weaponSys.necromancerStats) {
         const nStats = this.weaponSys.necromancerStats;
         const nPenFactor = Math.min(5.0, Math.max(1.2, ((nStats.penetration || 4) / shapePenDrain) * 0.65));
         totalDps += (activeSwarm * (nStats.damage || 12) * nPenFactor) / 0.85;
       } else {
-        const dTurret = this.weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);
+        const dTurret = (this.weaponSys._droneTurrets && this.weaponSys._droneTurrets[0]) || null;
         const dDmg = dTurret ? (dTurret.damage || 5) : 5;
         const dPen = dTurret ? (dTurret.penetration || 4) : 4;
         const dPenFactor = Math.min(5.5, Math.max(1.2, (dPen / shapePenDrain) * 0.65));
         totalDps += (activeSwarm * dDmg * dPenFactor) / 0.85;
       }
-      if ((this.weaponSys.isFactoryClass || (this.weaponSys.drones || []).some(d => d.turrets && d.turrets.length > 0)) && this.weaponSys.minionBulletStats) {
+      if ((this.weaponSys.isFactoryClass || hasArmedDrone) && this.weaponSys.minionBulletStats) {
         const mB = this.weaponSys.minionBulletStats;
         const mPenHits = Math.max(1, Math.ceil((mB.penetration || 2) / shapePenDrain));
         const mOverlap = Math.max(1, Math.floor((shapeDiameter + (mB.radius || 5) * 2) / Math.max(2.5, (mB.speed || 128) / 60)));
@@ -1172,10 +1296,18 @@ export class AllyTank {
 
   update(dt, ctx) {
     const { player, humanPlayers, allies, enemies, shapes, enemyBullets, waveMgr, squadStance = 'AUTO', crewLevels = {}, allyGodMode } = ctx;
-    const rawHumans = (Array.isArray(humanPlayers) && humanPlayers.length > 0)
-      ? humanPlayers
-      : (player ? [player] : []);
-    const activeHumans = rawHumans.filter(h => h && !h.isSpectating && !h.dead && !h.destroyed && !h.isDying);
+    const activeHumans = this._activeHumansScratch;
+    activeHumans.length = 0;
+    if (Array.isArray(humanPlayers) && humanPlayers.length > 0) {
+      for (let i = 0; i < humanPlayers.length; i++) {
+        const h = humanPlayers[i];
+        if (h && !h.isSpectating && !h.dead && !h.destroyed && !h.isDying) {
+          activeHumans.push(h);
+        }
+      }
+    } else if (player && !player.isSpectating && !player.dead && !player.destroyed && !player.isDying) {
+      activeHumans.push(player);
+    }
     let anchorPlayer = player && !player.isSpectating && !player.dead && !player.destroyed && !player.isDying ? player : null;
     if (activeHumans.length > 0) {
       let bestAnchorDistSq = Infinity;
@@ -1183,7 +1315,9 @@ export class AllyTank {
       let anyAnchor = activeHumans[0];
       for (let i = 0; i < activeHumans.length; i++) {
         const h = activeHumans[i];
-        const dSq = (h.x - this.x) ** 2 + (h.y - this.y) ** 2;
+        const dx = h.x - this.x;
+        const dy = h.y - this.y;
+        const dSq = dx * dx + dy * dy;
         if (!h.isDowned && dSq < bestAnchorDistSq) {
           bestAnchorDistSq = dSq;
           anchorPlayer = h;
@@ -1196,7 +1330,13 @@ export class AllyTank {
       if (!anchorPlayer) anchorPlayer = anyAnchor;
     }
     if (!anchorPlayer) {
-      anchorPlayer = player || { x: this.x, y: this.y, radius: 25, isDowned: true };
+      if (player) {
+        anchorPlayer = player;
+      } else {
+        this._fallbackAnchor.x = this.x;
+        this._fallbackAnchor.y = this.y;
+        anchorPlayer = this._fallbackAnchor;
+      }
     }
     if (allyGodMode !== undefined) {
       this.godMode = Boolean(allyGodMode);
@@ -1327,7 +1467,7 @@ export class AllyTank {
     const isRammer = this.isRammerBuild();
     const isSmasher = this.isSmasherClass();
     const isDrone = Boolean(this.weaponSys.isDroneClass || this.weaponSys.infectSquares);
-    const isSniper = ['sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter', 'xhunter', 'poacher', 'ordnance', 'predator'].includes(this.activeChassis);
+    const isSniper = LONG_SNIPER_CHASSIS_SET.has(this.activeChassis);
     const scopeMaxDist = chassisConfig.cameraScope?.maxDistance || 0;
     const isLongRange = isSniper || this.activeChassis === 'gustav' || scopeMaxDist > 0;
     const baseEngageRange = Math.max(820, scopeMaxDist ? (scopeMaxDist - 50) : (isSniper ? 1020 : 840));
@@ -1354,7 +1494,14 @@ export class AllyTank {
     };
 
     // Morale Passive Drift
-    const downedMates = activeHumans.filter(h => h.isDowned && !h.isDying).length + allies.filter(a => a !== this && a.isDowned).length;
+    let downedMates = 0;
+    for (let i = 0; i < activeHumans.length; i++) {
+      if (activeHumans[i].isDowned && !activeHumans[i].isDying) downedMates++;
+    }
+    for (let i = 0; i < allies.length; i++) {
+      const al = allies[i];
+      if (al !== this && al.isDowned) downedMates++;
+    }
     const moraleFloor = isSmasher ? 38 : 10;
     const smasherMoraleBonus = isSmasher ? 16 : 0;
     const targetMorale = Math.max(
@@ -1495,18 +1642,18 @@ export class AllyTank {
           }
 
           const velDecay = Math.max(0, 1.0 - this.lostSightTimer * 0.85);
-          searchTarget = {
-            enemy: ghost,
-            x: predX,
-            y: predY,
-            navX,
-            navY,
-            vx: this.lastSeenEnemyVx * velDecay,
-            vy: this.lastSeenEnemyVy * velDecay,
-            radius: this.lastSeenEnemyRadius,
-            distToMe: distToPred,
-            lostAge: this.lostSightTimer
-          };
+          const st = this._searchTargetScratch;
+          st.enemy = ghost;
+          st.x = predX;
+          st.y = predY;
+          st.navX = navX;
+          st.navY = navY;
+          st.vx = this.lastSeenEnemyVx * velDecay;
+          st.vy = this.lastSeenEnemyVy * velDecay;
+          st.radius = this.lastSeenEnemyRadius;
+          st.distToMe = distToPred;
+          st.lostAge = this.lostSightTimer;
+          searchTarget = st;
         }
       } else {
         this.lastSeenEnemy = null;
@@ -1523,17 +1670,29 @@ export class AllyTank {
     let bestShapeDist = Infinity;
     const infectShapeType = this.weaponSys.infectShapeType || (this.weaponSys.infectSquares ? 'square' : null);
     const needsSquares = Boolean(infectShapeType && this.weaponSys.activeDroneCount < (this.weaponSys.maxDrones || 22));
+    const dpsMap = this._shapeDpsTickMap;
+    dpsMap.clear();
+    const anchorX = anchorPlayer.x;
+    const anchorY = anchorPlayer.y;
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
       if (!s || s.dead || s.isDying || s.destroyed) continue;
-      const dPlayer = Math.hypot(s.x - anchorPlayer.x, s.y - anchorPlayer.y);
-      if (dPlayer > 880) continue;
+      const adx = s.x - anchorX;
+      if (adx > 880 || adx < -880) continue;
+      const ady = s.y - anchorY;
+      if (ady > 880 || ady < -880) continue;
+      if (adx * adx + ady * ady > 774400) continue;
       const dMe = Math.hypot(s.x - this.x, s.y - this.y);
 
       const remHp = Math.max(1, s.hp || 1);
       const maxHp = Math.max(remHp, s.maxHp || remHp);
       const xp = s.xp || 1;
-      const shapeDps = this.estimateShapeDps(s.radius || 30);
+      const sRadius = s.radius || 30;
+      let shapeDps = dpsMap.get(sRadius);
+      if (shapeDps === undefined) {
+        shapeDps = this.estimateShapeDps(sRadius);
+        dpsMap.set(sRadius, shapeDps);
+      }
       const ttk = remHp / shapeDps;
 
       let sScore;
@@ -1579,13 +1738,15 @@ export class AllyTank {
     let healTarget = null;
     if (isHealer && !reviveTarget) {
       let bestHealScore = -Infinity;
-      const candidates = [];
+      const candidates = this._healCandidatesScratch;
+      candidates.length = 0;
       for (let i = 0; i < activeHumans.length; i++) {
         const h = activeHumans[i];
         if (!h.dead && !h.destroyed && !h.isDying && !h.isDowned && Number.isFinite(h.maxHp)) {
           candidates.push(h);
         }
       }
+      const humanCandCount = candidates.length;
       for (let i = 0; i < allies.length; i++) {
         const a = allies[i];
         if (a && a !== this && !a.dead && !a.destroyed && !a.isDying && !a.isDowned && Number.isFinite(a.maxHp)) {
@@ -1598,7 +1759,7 @@ export class AllyTank {
         if (missing <= 0.5) continue;
         const missingRatio = missing / Math.max(1, mate.maxHp);
         const dMate = Math.hypot(mate.x - this.x, mate.y - this.y);
-        const isHumanCandidate = activeHumans.includes(mate);
+        const isHumanCandidate = i < humanCandCount;
         const hScore = missingRatio * 600 - dMate * 0.35 + (isHumanCandidate ? 45 : 0);
         if (hScore > bestHealScore) {
           bestHealScore = hScore;
@@ -1606,7 +1767,8 @@ export class AllyTank {
         }
       }
       if (!healTarget) {
-        const dronePools = [];
+        const dronePools = this._healDronePoolsScratch;
+        dronePools.length = 0;
         for (let i = 0; i < activeHumans.length; i++) {
           if (activeHumans[i]?.weaponSys?.drones) dronePools.push(activeHumans[i].weaponSys.drones);
         }
@@ -1634,7 +1796,8 @@ export class AllyTank {
       }
     }
 
-    const activeBossList = [];
+    const activeBossList = this._activeBossScratch;
+    activeBossList.length = 0;
     if (Array.isArray(enemies)) {
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
@@ -1643,24 +1806,6 @@ export class AllyTank {
         }
       }
     }
-    const pushGoalOutOfBossZone = (gx, gy) => {
-      let outX = gx;
-      let outY = gy;
-      for (let i = 0; i < activeBossList.length; i++) {
-        const b = activeBossList[i];
-        if (isSmasher && !this.isRetreatingToHeal && canSafelyRam(b)) continue;
-        const safeR = getBossDangerRadius(this, b);
-        const dx = outX - b.x;
-        const dy = outY - b.y;
-        const d = Math.hypot(dx, dy);
-        if (d < safeR) {
-          const ang = d > 1 ? Math.atan2(dy, dx) : Math.atan2(this.y - b.y, this.x - b.x);
-          outX = b.x + Math.cos(ang) * safeR;
-          outY = b.y + Math.sin(ang) * safeR;
-        }
-      }
-      return [outX, outY];
-    };
 
     const enemyEngageLimit = bestEnemy?.isBoss ? (baseEngageRange + 220) : baseEngageRange;
     const searchEngageLimit = searchTarget?.enemy?.isBoss ? (baseEngageRange + 220) : baseEngageRange;
@@ -1916,7 +2061,19 @@ export class AllyTank {
     }
 
     if (!reviveTarget && activeBossList.length > 0) {
-      [moveGoalX, moveGoalY] = pushGoalOutOfBossZone(moveGoalX, moveGoalY);
+      for (let i = 0; i < activeBossList.length; i++) {
+        const b = activeBossList[i];
+        if (isSmasher && !this.isRetreatingToHeal && canSafelyRam(b)) continue;
+        const safeR = getBossDangerRadius(this, b);
+        const dx = moveGoalX - b.x;
+        const dy = moveGoalY - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d < safeR) {
+          const ang = d > 1 ? Math.atan2(dy, dx) : Math.atan2(this.y - b.y, this.x - b.x);
+          moveGoalX = b.x + Math.cos(ang) * safeR;
+          moveGoalY = b.y + Math.sin(ang) * safeR;
+        }
+      }
     }
 
     // ====================================================
@@ -2182,9 +2339,17 @@ export class AllyTank {
       this.smoothTargetVx += (tVx - this.smoothTargetVx) * vAlpha;
       this.smoothTargetVy += (tVy - this.smoothTargetVy) * vAlpha;
 
-      const primaryTurret = this.weaponSys.turrets.find(t => t.shootsBullet && !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER)
-        || this.weaponSys.turrets.find(t => t.shootsBullet && !t.isAutoTurret)
-        || this.weaponSys.turrets[0];
+      const wsTurrets = this.weaponSys.turrets;
+      let primaryTurret = this.weaponSys._primaryManualTurrets?.[0] || null;
+      if (!primaryTurret) {
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            primaryTurret = wsTurrets[ti];
+            break;
+          }
+        }
+        if (!primaryTurret) primaryTurret = wsTurrets[0];
+      }
       const fallbackSpd = this.weaponSys.infectSquares
         ? (this.weaponSys.necromancerStats?.speed || 160)
         : 220;
@@ -2197,7 +2362,8 @@ export class AllyTank {
         combatTarget.y,
         this.smoothTargetVx,
         this.smoothTargetVy,
-        projSpeed
+        projSpeed,
+        _interceptScratch
       );
 
       // Add subtle natural human tracking drift around the predicted point (zero drift when healing teammates)
@@ -2238,12 +2404,18 @@ export class AllyTank {
         } else {
           this.isFiringLatched = absDiff < 0.42 && this.aimReactionTimer <= 0.04;
         }
-        const canFireManualTurret = this.weaponSys.turrets.some(t => t.shootsBullet && !t.isAutoTurret);
+        let canFireManualTurret = false;
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            canFireManualTurret = true;
+            break;
+          }
+        }
         shouldFire = (canFireManualTurret && this.isFiringLatched) || (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25);
       }
 
       // Smasher Kinetic Surge Dash Trigger (uses surface-to-surface gap so large bosses are dashed reliably)
-      if (this.weaponSys.hasDashAbility || (this.weaponSys.turrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
+      if (this.weaponSys.hasDashAbility || (wsTurrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
         const targetDist = Math.hypot(combatTarget.x - this.x, combatTarget.y - this.y);
         const surfaceDist = Math.max(0, targetDist - (this.radius || 25) - (combatTarget.radius || 25));
         const minDashGap = combatTarget.isBoss ? 12 : 45;
@@ -2273,8 +2445,14 @@ export class AllyTank {
         } else {
           droneMode = 'ATTRACT';
           droneAttackTarget = combatTarget;
-          const droneTurret = this.weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER && !t.isAutoDrone)
-            || this.weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);
+          const droneListT = this.weaponSys._droneTurrets || [];
+          let droneTurret = droneListT[0] || null;
+          for (let ti = 0; ti < droneListT.length; ti++) {
+            if (!droneListT[ti].isAutoDrone) {
+              droneTurret = droneListT[ti];
+              break;
+            }
+          }
           const droneSpd = this.weaponSys.infectSquares
             ? (this.weaponSys.necromancerStats?.speed || 160)
             : ((droneTurret && droneTurret.shellSpeed) ? droneTurret.shellSpeed : 160);
@@ -2311,7 +2489,7 @@ export class AllyTank {
       }
 
       // Firework Rocket Smart Airburst Detonation
-      if (chassisConfig.turrets?.some(t => t.missileProfile?.detonation?.onRightClick)) {
+      if (this.weaponSys.hasRightClickDetonate) {
         for (let i = 0; i < this.weaponSys.projectiles.length; i++) {
           const p = this.weaponSys.projectiles[i];
           if (!p || p.dead || p.hasDetonated || !p.detonateConfig?.onRightClick) continue;
@@ -2331,9 +2509,17 @@ export class AllyTank {
     } else if (activeSearchTarget) {
       this.searchSweepPhase += dt * (isSniper ? 2.4 : 4.2);
 
-      const primaryTurret = this.weaponSys.turrets.find(t => t.shootsBullet && !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER)
-        || this.weaponSys.turrets.find(t => t.shootsBullet && !t.isAutoTurret)
-        || this.weaponSys.turrets[0];
+      const wsTurrets = this.weaponSys.turrets;
+      let primaryTurret = this.weaponSys._primaryManualTurrets?.[0] || null;
+      if (!primaryTurret) {
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            primaryTurret = wsTurrets[ti];
+            break;
+          }
+        }
+        if (!primaryTurret) primaryTurret = wsTurrets[0];
+      }
       const fallbackSpd = this.weaponSys.infectSquares
         ? (this.weaponSys.necromancerStats?.speed || 160)
         : 220;
@@ -2346,7 +2532,8 @@ export class AllyTank {
         activeSearchTarget.y,
         activeSearchTarget.vx,
         activeSearchTarget.vy,
-        projSpeed
+        projSpeed,
+        _interceptScratch
       );
 
       // Widen sweeping spray over the predicted last-seen position as time since losing sight grows
@@ -2384,12 +2571,18 @@ export class AllyTank {
         } else {
           this.isFiringLatched = absDiff < 0.52;
         }
-        const canSprayWeapon = this.weaponSys.turrets.some(t => t.shootsBullet && !t.isAutoTurret);
+        let canSprayWeapon = false;
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            canSprayWeapon = true;
+            break;
+          }
+        }
         shouldFire = (canSprayWeapon && this.isFiringLatched)
           || (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25);
       }
 
-      if (this.weaponSys.hasDashAbility || (this.weaponSys.turrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
+      if (this.weaponSys.hasDashAbility || (wsTurrets.length === 0 && (this.weaponSys.type === WEAPON_TYPE.COOLDOWN || this.weaponSys.type === WEAPON_TYPE.ENERGY))) {
         const targetDist = Math.hypot(activeSearchTarget.x - this.x, activeSearchTarget.y - this.y);
         const surfaceDist = Math.max(0, targetDist - (this.radius || 25) - (activeSearchTarget.radius || 25));
         const minDashGap = activeSearchTarget.enemy?.isBoss ? 12 : 45;
@@ -2414,7 +2607,7 @@ export class AllyTank {
         }
       }
 
-      if (chassisConfig.turrets?.some(t => t.missileProfile?.detonation?.onRightClick)) {
+      if (this.weaponSys.hasRightClickDetonate) {
         for (let i = 0; i < this.weaponSys.projectiles.length; i++) {
           const p = this.weaponSys.projectiles[i];
           if (!p || p.dead || p.hasDetonated || !p.detonateConfig?.onRightClick) continue;
@@ -2458,58 +2651,42 @@ export class AllyTank {
       }
     }
 
-    const primaryEnergyTurrets = this.weaponSys.turrets.filter(
-      t => t.shootsBullet && !t.isAutoTurret && t.type === WEAPON_TYPE.ENERGY && t.fireTrigger !== 'secondary'
-    );
-    if (primaryEnergyTurrets.length > 0) {
-      let needsRecharge = false;
-      let allFull = true;
-      for (let i = 0; i < primaryEnergyTurrets.length; i++) {
-        const t = primaryEnergyTurrets[i];
-        const st = this.weaponSys.turretStates[t.index];
-        if (!st) continue;
-        const cost = t.costPerShot ?? 10;
-        const maxE = t.maxEnergy ?? 100;
-        if (st.energy <= 0 || st.energy < cost) {
-          needsRecharge = true;
-        }
-        if (st.energy < maxE - 0.01) {
-          allFull = false;
-        }
+    const energyTurrets = this.weaponSys._energyTurrets || [];
+    let hasPrimaryEnergy = false;
+    let primaryNeedsRecharge = false;
+    let primaryAllFull = true;
+    let hasSecondaryEnergy = false;
+    let secondaryNeedsRecharge = false;
+    let secondaryAllFull = true;
+
+    for (let i = 0; i < energyTurrets.length; i++) {
+      const t = energyTurrets[i];
+      if (!t.shootsBullet || t.isAutoTurret) continue;
+      const st = this.weaponSys.turretStates[t.index];
+      if (!st) continue;
+      const cost = t.costPerShot ?? 10;
+      const maxE = t.maxEnergy ?? 100;
+      if (t.fireTrigger === 'secondary') {
+        hasSecondaryEnergy = true;
+        if (st.energy <= 0 || st.energy < cost) secondaryNeedsRecharge = true;
+        if (st.energy < maxE - 0.01) secondaryAllFull = false;
+      } else {
+        hasPrimaryEnergy = true;
+        if (st.energy <= 0 || st.energy < cost) primaryNeedsRecharge = true;
+        if (st.energy < maxE - 0.01) primaryAllFull = false;
       }
-      if (needsRecharge) {
-        this.isRechargingEnergy = true;
-      } else if (allFull) {
-        this.isRechargingEnergy = false;
-      }
+    }
+
+    if (hasPrimaryEnergy) {
+      if (primaryNeedsRecharge) this.isRechargingEnergy = true;
+      else if (primaryAllFull) this.isRechargingEnergy = false;
     } else {
       this.isRechargingEnergy = false;
     }
 
-    const secondaryEnergyTurrets = this.weaponSys.turrets.filter(
-      t => t.shootsBullet && !t.isAutoTurret && t.type === WEAPON_TYPE.ENERGY && t.fireTrigger === 'secondary'
-    );
-    if (secondaryEnergyTurrets.length > 0) {
-      let needsRecharge = false;
-      let allFull = true;
-      for (let i = 0; i < secondaryEnergyTurrets.length; i++) {
-        const t = secondaryEnergyTurrets[i];
-        const st = this.weaponSys.turretStates[t.index];
-        if (!st) continue;
-        const cost = t.costPerShot ?? 10;
-        const maxE = t.maxEnergy ?? 100;
-        if (st.energy <= 0 || st.energy < cost) {
-          needsRecharge = true;
-        }
-        if (st.energy < maxE - 0.01) {
-          allFull = false;
-        }
-      }
-      if (needsRecharge) {
-        this.isRechargingSecondaryEnergy = true;
-      } else if (allFull) {
-        this.isRechargingSecondaryEnergy = false;
-      }
+    if (hasSecondaryEnergy) {
+      if (secondaryNeedsRecharge) this.isRechargingSecondaryEnergy = true;
+      else if (secondaryAllFull) this.isRechargingSecondaryEnergy = false;
     } else {
       this.isRechargingSecondaryEnergy = false;
     }
@@ -2520,24 +2697,27 @@ export class AllyTank {
       this.isFiringLatched = false;
     }
 
-    const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
-    const weaponFireInput = hasSecondaryFire
-      ? { primary: primaryShouldFire, secondary: secondaryShouldFire }
-      : primaryShouldFire;
+    let weaponFireInput = primaryShouldFire;
+    if (this.weaponSys.hasSecondaryFire) {
+      this._weaponFireInputScratch.primary = primaryShouldFire;
+      this._weaponFireInputScratch.secondary = secondaryShouldFire;
+      weaponFireInput = this._weaponFireInputScratch;
+    }
+
+    const droneCtrl = this._droneCtrlScratch;
+    droneCtrl.mode = droneMode;
+    droneCtrl.targetX = droneTargetX;
+    droneCtrl.targetY = droneTargetY;
+    droneCtrl.attackTarget = droneAttackTarget;
+    droneCtrl.spinReverse = false;
+    droneCtrl.autoCycleCharge = true;
+    droneCtrl.detonatePressed = detonatePressed;
 
     const recoilImpulse = this.weaponSys.update(
       dt,
       this,
       weaponFireInput,
-      {
-        mode: droneMode,
-        targetX: droneTargetX,
-        targetY: droneTargetY,
-        attackTarget: droneAttackTarget,
-        spinReverse: false,
-        autoCycleCharge: true,
-        detonatePressed
-      },
+      droneCtrl,
       enemies,
       shapes
     );

@@ -62,6 +62,22 @@ const _moveOut = {
   targetWaypointY: 0
 };
 
+const _interceptScratch = { x: 0, y: 0 };
+const _evadeTmpScratch = { x: 0, y: 0, timeToImpact: 0 };
+const _bestEvadeScratch = { x: 0, y: 0, timeToImpact: 0 };
+const _perceivedPlayerScratch = {
+  x: 0,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  radius: 25,
+  hp: 50,
+  maxHp: 50,
+  angle: 0,
+  cloakAlpha: 0
+};
+const ZERO_SHAPE_MANEUVER = Object.freeze({ steerX: 0, steerY: 0, hasObstacle: false });
+
 export class EnemyUnit {
   constructor(x, y, archetypeKey, waveNumber = 1, opts = {}) {
     this.unitId = nextEnemyUnitId++;
@@ -482,11 +498,17 @@ export class EnemyUnit {
     }
   }
 
-  update(dt, playerArg, enemyBullets, playerMoveSpeedStat = 0, allEnemies = [], playerProjectiles = [], remainingWaveEnemies = null, shapes = [], allies = []) {
+  update(dt, playerArg, enemyBullets, playerMoveSpeedStat = 0, allEnemies = [], playerProjectiles = [], remainingWaveEnemies = null, shapes = [], allies = [], frameNowMs = null) {
     this.allEnemiesRef = allEnemies;
-    this.remainingWaveEnemies = (remainingWaveEnemies !== null && remainingWaveEnemies !== undefined)
-      ? remainingWaveEnemies
-      : allEnemies.filter(enemy => !enemy.dead).length;
+    if (remainingWaveEnemies !== null && remainingWaveEnemies !== undefined) {
+      this.remainingWaveEnemies = remainingWaveEnemies;
+    } else {
+      let aliveCount = 0;
+      for (let i = 0; i < allEnemies.length; i++) {
+        if (!allEnemies[i].dead) aliveCount++;
+      }
+      this.remainingWaveEnemies = aliveCount;
+    }
 
     if (this.chatCooldown > 0) this.chatCooldown -= dt;
     if (this.chatTimer > 0) {
@@ -557,7 +579,7 @@ export class EnemyUnit {
       }
     }
 
-    const nowMs = performance.now();
+    const nowMs = frameNowMs !== null ? frameNowMs : performance.now();
     let nearViewerDist = Infinity;
     if (this.config.stealth && this.config.stealth.nearAlpha !== undefined) {
       if (playerArg && !playerArg.dead && !playerArg.destroyed && !playerArg.isDowned) {
@@ -636,9 +658,19 @@ export class EnemyUnit {
       }
     }
 
-    const perceivedPlayer = playerCloaked
-      ? { ...player, x: searchTargetX, y: searchTargetY, vx: 0, vy: 0 }
-      : player;
+    let perceivedPlayer = player;
+    if (playerCloaked) {
+      _perceivedPlayerScratch.x = searchTargetX;
+      _perceivedPlayerScratch.y = searchTargetY;
+      _perceivedPlayerScratch.vx = 0;
+      _perceivedPlayerScratch.vy = 0;
+      _perceivedPlayerScratch.radius = player.radius || 25;
+      _perceivedPlayerScratch.hp = player.hp;
+      _perceivedPlayerScratch.maxHp = player.maxHp;
+      _perceivedPlayerScratch.angle = player.angle;
+      _perceivedPlayerScratch.cloakAlpha = player.cloakAlpha;
+      perceivedPlayer = _perceivedPlayerScratch;
+    }
 
     const dx = perceivedPlayer.x - this.x;
     const dy = perceivedPlayer.y - this.y;
@@ -695,7 +727,7 @@ export class EnemyUnit {
         this.smoothTargetVx += (pVx - this.smoothTargetVx) * filterAlpha;
         this.smoothTargetVy += (pVy - this.smoothTargetVy) * filterAlpha;
 
-        const intercept = solveBallisticIntercept(this.x, this.y, perceivedPlayer.x, perceivedPlayer.y, this.smoothTargetVx, this.smoothTargetVy, bSpeed);
+        const intercept = solveBallisticIntercept(this.x, this.y, perceivedPlayer.x, perceivedPlayer.y, this.smoothTargetVx, this.smoothTargetVy, bSpeed, _interceptScratch);
         targetAimAngle = Math.atan2(intercept.y - this.y, intercept.x - this.x);
       }
 
@@ -963,19 +995,23 @@ export class EnemyUnit {
 
       if (canAttemptDodge) {
         let minTimeToImpact = Infinity;
-        let bestEvade = null;
+        let hasBestEvade = false;
 
         for (let i = 0; i < playerProjectiles.length; i++) {
           const proj = playerProjectiles[i];
           if (proj.dead || proj.destroyed) continue;
-          const evade = getBulletEvasionVector(this.x, this.y, this.radius, proj, this.vx, this.vy, maxThreatDist, this.evadeCommitSide);
+          const evade = getBulletEvasionVector(this.x, this.y, this.radius, proj, this.vx, this.vy, maxThreatDist, this.evadeCommitSide, _evadeTmpScratch);
           if (evade && evade.timeToImpact < minTimeToImpact) {
             minTimeToImpact = evade.timeToImpact;
-            bestEvade = evade;
+            _bestEvadeScratch.x = evade.x;
+            _bestEvadeScratch.y = evade.y;
+            _bestEvadeScratch.timeToImpact = evade.timeToImpact;
+            hasBestEvade = true;
           }
         }
 
-        if (bestEvade) {
+        if (hasBestEvade) {
+          const bestEvade = _bestEvadeScratch;
           if (isRanged) {
             if (this.isEvading) {
               shouldEvade = true;
@@ -1088,7 +1124,7 @@ export class EnemyUnit {
       const goalDirY = dirY / rawMag;
 
       const shapeManeuver = this.isBoss
-        ? { steerX: 0, steerY: 0 }
+        ? ZERO_SHAPE_MANEUVER
         : getShapeManeuverVector(this.x, this.y, this.radius, goalDirX, goalDirY, shapes, this.unitId);
       let blendedX = goalDirX + shapeManeuver.steerX;
       let blendedY = goalDirY + shapeManeuver.steerY;

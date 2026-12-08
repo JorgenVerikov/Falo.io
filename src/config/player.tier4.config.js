@@ -13924,10 +13924,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   medic: {
     name: 'Medic',
-    desc: 'Healer and Sniper evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds and wide Sniper vision.',
+    desc: 'Healer evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds and wide Sniper vision.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['healer', 'sniper'],
+    upgradesFrom: ['healer'],
     shopCost: 1500,
     cameraZoom: 0.74,
     sides: 0,
@@ -13948,9 +13948,9 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 22,
+          width: 14,
           length: 58,
-          frontWidth: 22,
+          frontWidth: 24,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -13965,7 +13965,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 1.15,
           penetration: 1.65,
           bulletSpeed: 1.45,
-          bulletSize: 0.95,
+          bulletSize: 1.16,
           reload: 1.533,
           spread: 0.04,
           recoil: 2.2,
@@ -13992,7 +13992,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 26,
-          length: 42,
+          length: 53,
           frontWidth: 26,
           angleOffset: 0,
           xOffset: 0,
@@ -14013,10 +14013,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   ambulance: {
     name: 'Ambulance',
-    desc: 'Healer and Tri-Angle evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage.',
+    desc: 'Healer evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['healer', 'triangle'],
+    upgradesFrom: ['healer'],
     shopCost: 1500,
     cameraZoom: 0.80,
     sides: 0,
@@ -14039,9 +14039,9 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 22,
+          width: 14,
           length: 45,
-          frontWidth: 22,
+          frontWidth: 24,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -14056,7 +14056,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 1.05,
           penetration: 1.55,
           bulletSpeed: 1.18,
-          bulletSize: 1.0,
+          bulletSize: 1.22,
           reload: 1.45,
           spread: 0.30,
           recoil: 0.8,
@@ -14182,10 +14182,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
   paramedic: {
     name: 'Paramedic',
-    desc: 'Healer and Triple Shot evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously.',
+    desc: 'Healer evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['healer', 'tripleshot'],
+    upgradesFrom: ['healer'],
     shopCost: 1500,
     cameraZoom: 0.80,
     sides: 0,
@@ -14207,9 +14207,9 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 19,
+          width: 14,
           length: 44,
-          frontWidth: 19,
+          frontWidth: 21,
           angleOffset: -25,
           xOffset: 0,
           yOffset: 0,
@@ -14224,7 +14224,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 0.72,
           penetration: 1.25,
           bulletSpeed: 1.15,
-          bulletSize: 0.95,
+          bulletSize: 1.2,
           reload: 1.533,
           spread: 0.35,
           recoil: 1.05,
@@ -14270,9 +14270,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 19,
+          width: 14,
           length: 44,
-          frontWidth: 19,
+          frontWidth: 21,
           angleOffset: 25,
           xOffset: 0,
           yOffset: 0,
@@ -14287,7 +14287,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 0.72,
           penetration: 1.25,
           bulletSpeed: 1.15,
-          bulletSize: 0.95,
+          bulletSize: 1.2,
           reload: 1.533,
           spread: 0.35,
           recoil: 1.05,
@@ -14333,9 +14333,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 20,
+          width: 14,
           length: 45,
-          frontWidth: 20,
+          frontWidth: 22,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -14350,7 +14350,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 0.72,
           penetration: 1.25,
           bulletSpeed: 1.15,
-          bulletSize: 0.95,
+          bulletSize: 1.19,
           reload: 1.533,
           spread: 0.35,
           recoil: 1.05,
