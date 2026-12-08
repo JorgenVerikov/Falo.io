@@ -30,30 +30,32 @@ export const ARES_SPEECH_CUES = [
 export function getBossMusicTrackForConfig(cfgOrKey) {
   if (!cfgOrKey) return null;
   if (typeof cfgOrKey === 'string') {
-    const normalized = cfgOrKey.trim();
-    if (normalized === 'dreadnought' || normalized === 'Ares') return 'ares';
-    if (normalized === 'ares' || normalized === 'Dreadnought') return 'dreadnought';
+    const normalized = cfgOrKey.trim().toLowerCase();
+    if (normalized === 'ares') return 'ares';
+    if (normalized === 'dreadnought') return 'dreadnought';
     return null;
   }
-  const key = cfgOrKey.key || cfgOrKey.archetypeKey || cfgOrKey.k;
-  const name = cfgOrKey.name;
-  const fullName = cfgOrKey.fullName;
-  if (key === 'dreadnought' || name === 'Ares' || fullName === 'Ares') return 'ares';
-  if (key === 'ares' || name === 'Dreadnought' || fullName === 'Dreadnought') return 'dreadnought';
+  const key = (cfgOrKey.key || cfgOrKey.archetypeKey || cfgOrKey.k || '').toLowerCase();
+  const name = (cfgOrKey.name || '').toLowerCase();
+  const fullName = (cfgOrKey.fullName || '').toLowerCase();
+  if (key === 'ares' || name === 'ares' || fullName === 'ares') return 'ares';
+  if (key === 'dreadnought' || name === 'dreadnought' || fullName === 'dreadnought') return 'dreadnought';
   return null;
 }
 
 export function getBossMusicTrackForEntity(boss) {
   if (!boss) return null;
-  const directKey = boss.archetypeKey || boss.k;
-  if (directKey === 'dreadnought') return 'ares';
-  if (directKey === 'ares') return 'dreadnought';
+  const directKey = (boss.archetypeKey || boss.k || '').toLowerCase();
+  if (directKey === 'ares') return 'ares';
+  if (directKey === 'dreadnought') return 'dreadnought';
   if (boss.config) {
     const cfgTrack = getBossMusicTrackForConfig(boss.config);
     if (cfgTrack) return cfgTrack;
   }
-  if (boss.name === 'Ares' || boss.fullName === 'Ares') return 'ares';
-  if (boss.name === 'Dreadnought' || boss.fullName === 'Dreadnought') return 'dreadnought';
+  const name = (boss.name || '').toLowerCase();
+  const fullName = (boss.fullName || '').toLowerCase();
+  if (name === 'ares' || fullName === 'ares') return 'ares';
+  if (name === 'dreadnought' || fullName === 'dreadnought') return 'dreadnought';
   return null;
 }
 

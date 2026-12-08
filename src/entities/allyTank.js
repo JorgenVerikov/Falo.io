@@ -4,6 +4,9 @@ import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
 
+const _allyShapeQueryScratch = [];
+const _allyEnemyQueryScratch = [];
+
 function getSkillPointsForLevel(level) {
   const cfg = CONFIG.PLAYER.skillPointSchedule;
   if (level <= 1) return 0;
@@ -313,8 +316,11 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
   nearShapes.length = 0;
   if (shapes && shapes.length > 0) {
     const shapeCull = probeDist + ally.radius + 115;
-    for (let j = 0; j < shapes.length; j++) {
-      const sh = shapes[j];
+    const shapeSource = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+      ? shapes._spatialGrid.query(ally.x, ally.y, shapeCull, _allyShapeQueryScratch, 40)
+      : shapes;
+    for (let j = 0; j < shapeSource.length; j++) {
+      const sh = shapeSource[j];
       if (!sh || sh.dead || sh.destroyed || sh.type === 'egg') continue;
       if (Math.abs(sh.x - ally.x) <= shapeCull && Math.abs(sh.y - ally.y) <= shapeCull) {
         nearShapes.push(sh);
@@ -325,8 +331,11 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
   const nearEnemies = _evadeNearEnemiesScratch;
   nearEnemies.length = 0;
   if (enemies && enemies.length > 0 && !(isSmasher && !isRetreating)) {
-    for (let j = 0; j < enemies.length; j++) {
-      const en = enemies[j];
+    const enemySource = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
+      ? enemies._spatialGrid.query(ally.x, ally.y, probeDist + ally.radius + 95, _allyEnemyQueryScratch, 40)
+      : enemies;
+    for (let j = 0; j < enemySource.length; j++) {
+      const en = enemySource[j];
       if (!en || en.dead || en.isDying || en.destroyed) continue;
       if (en.cloakAlpha !== undefined && en.cloakAlpha < 0.28) continue;
       const isBoss = Boolean(en.isBoss);
@@ -1217,9 +1226,9 @@ export class AllyTank {
 
     if (isRammer && !this.isRetreatingToHeal) {
       const bodyDmgStat = this.stats.bodyDamage || 0;
-      const bodyInc = CONFIG.PLAYER.statIncrements?.bodyDmgMult || 10;
-      const baseBodyDmg = CONFIG.PLAYER.baseBodyDamage || 20;
-      const ramMult = CONFIG.PHYSICS?.collision?.shapeRamDamageMultiplier || 1.6;
+      const bodyInc = CONFIG.PLAYER.bodyDmgPerPointShape || 12;
+      const baseBodyDmg = CONFIG.PLAYER.baseBodyDamageShapes || 30;
+      const ramMult = CONFIG.PLAYER.collision?.shapeRamDamageMultiplier || 2.0;
       totalDps += (baseBodyDmg + bodyDmgStat * bodyInc) * ramMult;
     }
 
@@ -1674,8 +1683,11 @@ export class AllyTank {
     dpsMap.clear();
     const anchorX = anchorPlayer.x;
     const anchorY = anchorPlayer.y;
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
+    const evalShapeSource = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+      ? shapes._spatialGrid.query(anchorX, anchorY, 880, _allyShapeQueryScratch, 40)
+      : shapes;
+    for (let i = 0; i < evalShapeSource.length; i++) {
+      const s = evalShapeSource[i];
       if (!s || s.dead || s.isDying || s.destroyed) continue;
       const adx = s.x - anchorX;
       if (adx > 880 || adx < -880) continue;
@@ -2179,8 +2191,11 @@ export class AllyTank {
 
     // Direct 360-degree proximity repulsion from shapes (so non-rammers & healing rammers never clip into Pentagons/Squares)
     if (shapes && shapes.length > 0) {
-      for (let i = 0; i < shapes.length; i++) {
-        const s = shapes[i];
+      const repShapeSource = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+        ? shapes._spatialGrid.query(this.x, this.y, this.radius + 190, _allyShapeQueryScratch, 40)
+        : shapes;
+      for (let i = 0; i < repShapeSource.length; i++) {
+        const s = repShapeSource[i];
         if (!s || s.dead || s.destroyed) continue;
         // Rammers at healthy HP intentionally collide with shapes they're targeting or minor shapes
         if (!shouldAvoidContact && canSafelyRam(s)) continue;
@@ -2208,8 +2223,11 @@ export class AllyTank {
     // Direct Enemy Hull Avoidance (prevents non-rammers & low-HP rammers from running into visible enemy tanks/crashers)
     if (shouldAvoidContact && enemies && enemies.length > 0) {
       const enemySafePad = this.isRetreatingToHeal ? 145 : (hpRatio < 0.55 ? 125 : 100);
-      for (let i = 0; i < enemies.length; i++) {
-        const e = enemies[i];
+      const hullEnemySource = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
+        ? enemies._spatialGrid.query(this.x, this.y, this.radius + enemySafePad + 50, _allyEnemyQueryScratch, 40)
+        : enemies;
+      for (let i = 0; i < hullEnemySource.length; i++) {
+        const e = hullEnemySource[i];
         if (!e || e.dead || e.isDying || e.destroyed || e.isBoss) continue;
         if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
         const ex = e.x + (e.vx || 0) * 0.2;

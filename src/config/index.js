@@ -3,7 +3,18 @@
  * Combines player, enemy, shape, environment, weapons, and game configurations.
  */
 
-import { PLAYER_CONFIG, CHASSIS_CONFIG, EVOLUTION_CONFIG, getXPRequiredForLevel, FALO_LEVEL_SCORES, getTotalXPForLevel } from './player.config.js';
+import {
+  PLAYER_CONFIG,
+  CHASSIS_CONFIG,
+  EVOLUTION_CONFIG,
+  getXPRequiredForLevel,
+  FALO_LEVEL_SCORES,
+  getTotalXPForLevel,
+  SNIPER_LEAN_CHASSIS_SET,
+  isSniperLeanChassis,
+  BREECH_LOADER_CHASSIS_SET,
+  BREECH_LOADER_TURRET_CHASSIS_SET
+} from './player.config.js';
 import { ENEMY_CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave, getEnemyGrowthScale } from './enemy.config.js';
 import {
   GLOSSARY_MILESTONES,
@@ -62,7 +73,11 @@ export {
   getAchievementCounts,
   getXPRequiredForLevel,
   FALO_LEVEL_SCORES,
-  getTotalXPForLevel
+  getTotalXPForLevel,
+  SNIPER_LEAN_CHASSIS_SET,
+  isSniperLeanChassis,
+  BREECH_LOADER_CHASSIS_SET,
+  BREECH_LOADER_TURRET_CHASSIS_SET
 };
 
 export const CONFIG = {

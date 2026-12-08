@@ -77,6 +77,8 @@ const _perceivedPlayerScratch = {
   cloakAlpha: 0
 };
 const ZERO_SHAPE_MANEUVER = Object.freeze({ steerX: 0, steerY: 0, hasObstacle: false });
+const _enemyQueryScratch = [];
+const _projQueryScratch = [];
 
 export class EnemyUnit {
   constructor(x, y, archetypeKey, waveNumber = 1, opts = {}) {
@@ -96,6 +98,28 @@ export class EnemyUnit {
     this.minionGroupKey = opts?.minionGroupKey || null;
     this.noGlossaryRecord = Boolean(opts?.noGlossaryRecord);
     this.neverRetreat = Boolean(opts?.neverRetreat || this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat);
+    this.isRanged = (archetypeKey === 'ranged' || archetypeKey === 'suppressor' || archetypeKey === 'howitzer' || archetypeKey === 'watcher' || archetypeKey === 'sapper' || archetypeKey === 'auto_hex' || archetypeKey === 'operative');
+    this.isMeleeChaser = (archetypeKey === 'chaser' || archetypeKey === 'heavy' || archetypeKey === 'phantom');
+    this.isHeavyArchetype = (archetypeKey === 'heavy' || archetypeKey === 'auto_hex');
+    const cTurrets = this.config?.turrets;
+    let hasSpawnerTurret = false;
+    let hasBossWeaponTurret = false;
+    let hasAutoWeaponTurret = false;
+    let hasAlternatingTurret = false;
+    if (Array.isArray(cTurrets)) {
+      for (let ti = 0; ti < cTurrets.length; ti++) {
+        const t = cTurrets[ti];
+        if (!t) continue;
+        if (t.type === WEAPON_TYPE.DRONE_SPAWNER) hasSpawnerTurret = true;
+        if (t.shootsBullet !== false && t.type !== WEAPON_TYPE.DRONE_SPAWNER) hasBossWeaponTurret = true;
+        if (t.isAutoTurret && t.shootsBullet !== false) hasAutoWeaponTurret = true;
+        if (!t.isAutoTurret && t.shootsBullet !== false && (t.fireDelay || 0) > 0) hasAlternatingTurret = true;
+      }
+    }
+    this.hasSpawner = Boolean(this.config?.spawner || hasSpawnerTurret);
+    this.hasBossWeaponTurrets = Boolean(hasBossWeaponTurret || this.config?.orbitShield?.turret);
+    this.hasAutoWeaponTurrets = hasAutoWeaponTurret;
+    this.hasAlternatingTurrets = (this.config?.firingMode === 'alternating') || hasAlternatingTurret;
     this.aggressiveAI = Boolean(opts?.aggressiveAI);
     this.ownedDrones = this.isBoss ? [] : null;
     this.bossSpawnTimer = 0;
@@ -408,17 +432,14 @@ export class EnemyUnit {
   }
 
   decideDesperationState(remainingInWave = 99) {
-    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) return;
+    if (this.neverRetreat) return;
     if (this.isRetreating || this.isLastStand) return;
 
     const retreatChanceMultiplier = getRetreatChanceMultiplier(remainingInWave);
     if (retreatChanceMultiplier <= 0) return;
 
-    const neverRetreat = Boolean(this.neverRetreat || this.config.neverRetreat || (this.config.ai && this.config.ai.neverRetreat));
-
     if (remainingInWave <= 2) {
-      const retreatChance = (neverRetreat ? 0
-                          : (this.archetypeKey === 'heavy' || this.archetypeKey === 'auto_hex') ? 0.08
+      const retreatChance = (this.isHeavyArchetype ? 0.08
                           : (this.archetypeKey === 'chaser') ? 0.20
                           : 0.25) * retreatChanceMultiplier;
 
@@ -431,9 +452,9 @@ export class EnemyUnit {
         this.isRetreating = false;
         EnemyCommunicationSystem.tryBroadcast(this, 'LAST_STAND', true, 2.4);
       }
-    } else if (!neverRetreat && this.morale < 15 && this.lastMoraleRetreatCheckRemaining !== remainingInWave) {
+    } else if (this.morale < 15 && this.lastMoraleRetreatCheckRemaining !== remainingInWave) {
       this.lastMoraleRetreatCheckRemaining = remainingInWave;
-      const retreatChance = (this.archetypeKey === 'heavy' || this.archetypeKey === 'auto_hex') ? 0.03
+      const retreatChance = this.isHeavyArchetype ? 0.03
                           : (this.archetypeKey === 'chaser') ? 0.12
                           : 0.15;
       if (Math.random() < retreatChance * retreatChanceMultiplier) {
@@ -445,7 +466,7 @@ export class EnemyUnit {
   }
 
   addMorale(delta) {
-    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
+    if (this.neverRetreat) {
       this.morale = 100;
       this.moraleState = 'HIGH';
       return;
@@ -680,7 +701,7 @@ export class EnemyUnit {
     const pVy = perceivedPlayer.vy || 0;
 
     // 1. Turret Aiming & Ballistic Lead Prediction (or Area Sweep when player is invisible)
-    if (this.isRangedArchetype() && this.config.weapon) {
+    if (this.isRanged && this.config.weapon) {
       let targetAimAngle;
       if (playerCloaked) {
         this.searchSweepPhase = (this.searchSweepPhase || Math.random() * Math.PI * 2) + dt * 1.8;
@@ -776,59 +797,146 @@ export class EnemyUnit {
     let minAllyDistSq = 9999 * 9999;
     let livingAlliesTotal = 0;
     let hasLivingHeavy = false;
-    const isRanged = this.isRangedArchetype();
+    const isRanged = this.isRanged;
     const needsSuppressorAlly = (this.archetypeKey === 'suppressor');
+    const hasWaveMeta = Boolean(allEnemies._metaLen === allEnemies.length && allEnemies._spatialGrid && allEnemies._spatialGridLen === allEnemies.length);
 
-    for (let i = 0; i < allEnemies.length; i++) {
-      const ally = allEnemies[i];
-      if (ally === this || ally.dead || ally.destroyed) continue;
+    if (hasWaveMeta) {
+      livingAlliesTotal = Math.max(0, (allEnemies._livingCount || 0) - (!this.dead && !this.destroyed ? 1 : 0));
+      const heavyList = allEnemies._heavyList;
+      hasLivingHeavy = Boolean(allEnemies._hasLivingHeavy) && (!this.isHeavyArchetype || (heavyList && heavyList.length > 1));
 
-      livingAlliesTotal++;
-      const isAllyHeavy = (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex');
-      if (isAllyHeavy) hasLivingHeavy = true;
+      const searchRadius = Math.max(desiredSep, 425);
+      const nearbyAllies = allEnemies._spatialGrid.query(this.x, this.y, searchRadius, _enemyQueryScratch, 40);
+      for (let i = 0; i < nearbyAllies.length; i++) {
+        const ally = nearbyAllies[i];
+        if (ally === this || ally.dead || ally.destroyed) continue;
+        const adx = this.x - ally.x;
+        const ady = this.y - ally.y;
+        const aDistSq = adx * adx + ady * ady;
+        if (aDistSq < minAllyDistSq) minAllyDistSq = aDistSq;
 
-      const adx = this.x - ally.x;
-      const ady = this.y - ally.y;
-      const aDistSq = adx * adx + ady * ady;
-      if (aDistSq < minAllyDistSq) minAllyDistSq = aDistSq;
+        const effectiveSep = (!this.isBoss && !this.isBossDrone && ally.isBoss)
+          ? Math.max(desiredSep, (ally.radius || 150) + (this.radius || 25) + 46)
+          : desiredSep;
+        const effectiveSepSq = (effectiveSep === desiredSep) ? desiredSepSq : (effectiveSep * effectiveSep);
 
-      const effectiveSep = (!this.isBoss && !this.isBossDrone && ally.isBoss)
-        ? Math.max(desiredSep, (ally.radius || 150) + (this.radius || 25) + 46)
-        : desiredSep;
-      const effectiveSepSq = (effectiveSep === desiredSep) ? desiredSepSq : (effectiveSep * effectiveSep);
-
-      if (aDistSq < effectiveSepSq && aDistSq > 0.001 && (!this.isBoss || ally.isBoss)) {
-        const aDist = Math.sqrt(aDistSq);
-        const force = (effectiveSep - aDist) / effectiveSep;
-        const radX = adx / aDist;
-        const radY = ady / aDist;
-        sepX += radX * force;
-        sepY += radY * force;
-        if (ally.isBoss && !this.isBoss && !this.isBossDrone) {
-          const orbitSign = (this.unitId % 2 === 0) ? 1 : -1;
-          sepX += (-radY * orbitSign) * force * 0.85;
-          sepY += (radX * orbitSign) * force * 0.85;
+        if (aDistSq < effectiveSepSq && aDistSq > 0.001 && (!this.isBoss || ally.isBoss)) {
+          const aDist = Math.sqrt(aDistSq);
+          const force = (effectiveSep - aDist) / effectiveSep;
+          const radX = adx / aDist;
+          const radY = ady / aDist;
+          sepX += radX * force;
+          sepY += radY * force;
+          if (ally.isBoss && !this.isBoss && !this.isBossDrone) {
+            const orbitSign = (this.unitId % 2 === 0) ? 1 : -1;
+            sepX += (-radY * orbitSign) * force * 0.85;
+            sepY += (radX * orbitSign) * force * 0.85;
+          }
         }
       }
 
-      if (ally.archetypeKey === this.archetypeKey) {
-        totalSquadCount++;
-        if (ally.unitId < this.unitId) squadRank++;
-      }
-
-      if (needsSuppressorAlly && (ally.archetypeKey === 'chaser' || isAllyHeavy) && !ally.isRetreating) {
-        const apx = player.x - ally.x;
-        const apy = player.y - ally.y;
-        const apDistSq = apx * apx + apy * apy;
-        if (apDistSq < closestAdvancingAllyPlayerDistSq) {
-          closestAdvancingAllyPlayerDistSq = apDistSq;
-          closestAdvancingAlly = ally;
+      if (minAllyDistSq === 9999 * 9999 && livingAlliesTotal > 0 && !this.isBoss) {
+        for (let i = 0; i < allEnemies.length; i++) {
+          const ally = allEnemies[i];
+          if (ally === this || ally.dead || ally.destroyed) continue;
+          const adx = this.x - ally.x;
+          const ady = this.y - ally.y;
+          const aDistSq = adx * adx + ady * ady;
+          if (aDistSq < minAllyDistSq) minAllyDistSq = aDistSq;
         }
       }
 
-      if (isRanged && isAllyHeavy && aDistSq < closestHeavyDistSq) {
-        closestHeavyDistSq = aDistSq;
-        friendlyHeavy = ally;
+      const sameArchList = allEnemies._archetypeMap?.get(this.archetypeKey);
+      if (sameArchList) {
+        for (let i = 0; i < sameArchList.length; i++) {
+          const ally = sameArchList[i];
+          if (ally === this || ally.dead || ally.destroyed) continue;
+          totalSquadCount++;
+          if (ally.unitId < this.unitId) squadRank++;
+        }
+      }
+
+      if (needsSuppressorAlly) {
+        const advList = allEnemies._advancingList;
+        for (let i = 0; i < advList.length; i++) {
+          const ally = advList[i];
+          if (ally === this || ally.dead || ally.destroyed || ally.isRetreating) continue;
+          const apx = player.x - ally.x;
+          const apy = player.y - ally.y;
+          const apDistSq = apx * apx + apy * apy;
+          if (apDistSq < closestAdvancingAllyPlayerDistSq) {
+            closestAdvancingAllyPlayerDistSq = apDistSq;
+            closestAdvancingAlly = ally;
+          }
+        }
+      }
+
+      if (isRanged && heavyList) {
+        for (let i = 0; i < heavyList.length; i++) {
+          const ally = heavyList[i];
+          if (ally === this || ally.dead || ally.destroyed) continue;
+          const adx = this.x - ally.x;
+          const ady = this.y - ally.y;
+          const aDistSq = adx * adx + ady * ady;
+          if (aDistSq < closestHeavyDistSq) {
+            closestHeavyDistSq = aDistSq;
+            friendlyHeavy = ally;
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < allEnemies.length; i++) {
+        const ally = allEnemies[i];
+        if (ally === this || ally.dead || ally.destroyed) continue;
+
+        livingAlliesTotal++;
+        const isAllyHeavy = (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex');
+        if (isAllyHeavy) hasLivingHeavy = true;
+
+        const adx = this.x - ally.x;
+        const ady = this.y - ally.y;
+        const aDistSq = adx * adx + ady * ady;
+        if (aDistSq < minAllyDistSq) minAllyDistSq = aDistSq;
+
+        const effectiveSep = (!this.isBoss && !this.isBossDrone && ally.isBoss)
+          ? Math.max(desiredSep, (ally.radius || 150) + (this.radius || 25) + 46)
+          : desiredSep;
+        const effectiveSepSq = (effectiveSep === desiredSep) ? desiredSepSq : (effectiveSep * effectiveSep);
+
+        if (aDistSq < effectiveSepSq && aDistSq > 0.001 && (!this.isBoss || ally.isBoss)) {
+          const aDist = Math.sqrt(aDistSq);
+          const force = (effectiveSep - aDist) / effectiveSep;
+          const radX = adx / aDist;
+          const radY = ady / aDist;
+          sepX += radX * force;
+          sepY += radY * force;
+          if (ally.isBoss && !this.isBoss && !this.isBossDrone) {
+            const orbitSign = (this.unitId % 2 === 0) ? 1 : -1;
+            sepX += (-radY * orbitSign) * force * 0.85;
+            sepY += (radX * orbitSign) * force * 0.85;
+          }
+        }
+
+        if (ally.archetypeKey === this.archetypeKey) {
+          totalSquadCount++;
+          if (ally.unitId < this.unitId) squadRank++;
+        }
+
+        if (needsSuppressorAlly && (ally.archetypeKey === 'chaser' || isAllyHeavy) && !ally.isRetreating) {
+          const apx = player.x - ally.x;
+          const apy = player.y - ally.y;
+          const apDistSq = apx * apx + apy * apy;
+          if (apDistSq < closestAdvancingAllyPlayerDistSq) {
+            closestAdvancingAllyPlayerDistSq = apDistSq;
+            closestAdvancingAlly = ally;
+          }
+        }
+
+        if (isRanged && isAllyHeavy && aDistSq < closestHeavyDistSq) {
+          closestHeavyDistSq = aDistSq;
+          friendlyHeavy = ally;
+        }
       }
     }
 
@@ -840,8 +948,11 @@ export class EnemyUnit {
     if (isRanged && this.archetypeKey !== 'sapper' && Array.isArray(enemyBullets) && enemyBullets.length > 0) {
       const toPlayerX = dx / dist;
       const toPlayerY = dy / dist;
-      for (let i = 0; i < enemyBullets.length; i++) {
-        const b = enemyBullets[i];
+      const trapList = (enemyBullets._activeTraps && enemyBullets._activeTrapsLen === enemyBullets.length)
+        ? enemyBullets._activeTraps
+        : enemyBullets;
+      for (let i = 0; i < trapList.length; i++) {
+        const b = trapList[i];
         if (!b || b.dead || !b.isTrap) continue;
         const tdx = b.x - this.x;
         const tdy = b.y - this.y;
@@ -871,7 +982,7 @@ export class EnemyUnit {
     const isInPlayerFiringCone = (aimDiffWithPlayer < 0.52 && dist < 480);
     const isStranded = (livingAlliesTotal > 0 && minAllyDist > 420);
 
-    if (this.isBoss || this.neverRetreat || this.config?.neverRetreat || this.config?.ai?.neverRetreat) {
+    if (this.neverRetreat) {
       this.morale = 100;
       this.moraleState = 'HIGH';
       this.isRetreating = false;
@@ -893,7 +1004,7 @@ export class EnemyUnit {
       else if (livingAlliesTotal === 0) moraleRate -= 0.5;
 
       if (hasLivingHeavy) moraleRate += 0.6;
-      else if (allEnemies.length > 2 && this.archetypeKey !== 'heavy' && this.archetypeKey !== 'auto_hex') moraleRate -= 0.15;
+      else if (allEnemies.length > 2 && !this.isHeavyArchetype) moraleRate -= 0.15;
 
       if (friendlyHeavy && closestHeavyDist < 180 && (dist > closestHeavyDist)) moraleRate += 0.8;
       if (aimDiffWithPlayer > 1.8) moraleRate += 0.6;
@@ -988,7 +1099,7 @@ export class EnemyUnit {
       if (this.evadeThreatTimer <= 0) this.evadeCommitSide = 0;
     }
 
-    const canEvade = !this.isBoss && !this.config?.neverRetreat && !this.config?.ai?.neverRetreat;
+    const canEvade = !this.neverRetreat;
     if (canEvade && this.config.ai && this.config.ai.evasion && playerProjectiles && playerProjectiles.length > 0) {
       const maxThreatDist = isRanged ? (this.config.ai.evasionDangerDist || 210) : 180;
       const canAttemptDodge = !isRanged || this.isEvading || (this.dodgeCooldown <= 0);
@@ -996,9 +1107,12 @@ export class EnemyUnit {
       if (canAttemptDodge) {
         let minTimeToImpact = Infinity;
         let hasBestEvade = false;
+        const projList = (playerProjectiles._spatialGrid && playerProjectiles._spatialGridLen === playerProjectiles.length)
+          ? playerProjectiles._spatialGrid.query(this.x, this.y, maxThreatDist + 60, _projQueryScratch, 40)
+          : playerProjectiles;
 
-        for (let i = 0; i < playerProjectiles.length; i++) {
-          const proj = playerProjectiles[i];
+        for (let i = 0; i < projList.length; i++) {
+          const proj = projList[i];
           if (proj.dead || proj.destroyed) continue;
           const evade = getBulletEvasionVector(this.x, this.y, this.radius, proj, this.vx, this.vy, maxThreatDist, this.evadeCommitSide, _evadeTmpScratch);
           if (evade && evade.timeToImpact < minTimeToImpact) {
@@ -1057,7 +1171,7 @@ export class EnemyUnit {
       }
     }
 
-    if (!shouldEvade && this.isMeleeChaserArchetype()) {
+    if (!shouldEvade && this.isMeleeChaser) {
       const decayAlpha = Math.min(1.0, 3.5 * dt);
       this.smoothEvadeX += (0 - this.smoothEvadeX) * decayAlpha;
       this.smoothEvadeY += (0 - this.smoothEvadeY) * decayAlpha;
@@ -1069,7 +1183,7 @@ export class EnemyUnit {
     if (this.config.ai && this.config.ai.forwardOnly) {
       dirX = Math.cos(this.angle);
       dirY = Math.sin(this.angle);
-    } else if (this.isMeleeChaserArchetype()) {
+    } else if (this.isMeleeChaser) {
       const toWpX = targetWaypointX - this.x;
       const toWpY = targetWaypointY - this.y;
       const wpDist = Math.hypot(toWpX, toWpY) || 1;
@@ -1198,13 +1312,13 @@ export class EnemyUnit {
     this.y += this.vy * dt;
 
     if (this.isBoss) {
-      if (this.config.spawner || this.config.turrets?.some(t => t.type === WEAPON_TYPE.DRONE_SPAWNER)) {
+      if (this.hasSpawner) {
         updateBossSpawner(this, dt, allEnemies);
       }
-      if (this.config.turrets?.some(t => t.shootsBullet !== false && t.type !== WEAPON_TYPE.DRONE_SPAWNER) || this.config.orbitShield?.turret) {
+      if (this.hasBossWeaponTurrets) {
         updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
       }
-    } else if (this.config.turrets?.some(t => t.isAutoTurret && t.shootsBullet !== false)) {
+    } else if (this.hasAutoWeaponTurrets) {
       updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
     }
 
@@ -1368,8 +1482,7 @@ export class EnemyUnit {
       ? this.config.turrets
       : [{ length: 48, width: 20, angleOffset: 0, xOffset: 0, yOffset: 0, shootsBullet: true }];
 
-    const isAlternating = this.config.firingMode === 'alternating'
-      || turrets.some(t => !t.isAutoTurret && t.shootsBullet !== false && (t.fireDelay || 0) > 0);
+    const isAlternating = this.hasAlternatingTurrets;
 
     if (isAlternating) {
       if (!Array.isArray(this.turretStates) || this.turretStates.length !== turrets.length) {

@@ -11,7 +11,7 @@ import {
 } from './storage.js';
 import { BossMusicManager, AresSpeechManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity, isAresBossConfig, isAresBossEntity } from './audio.js';
 import { UIManager } from '../ui/ui.js';
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
@@ -359,15 +359,6 @@ async function initGame() {
       uiMgr?.showToast(`${upperName} MASTERED — ${reward.perkSummary.toUpperCase()} ACTIVE`);
     }
   };
-  const handleAchievementsUnlocked = (unlocked) => {
-    if (!Array.isArray(unlocked) || unlocked.length === 0) return;
-    uiMgr?.showAchievementUnlocks?.(unlocked);
-    uiMgr?.updateAchievementsButtonCount?.();
-    if (uiMgr?.achievementsModal?.classList.contains('active')) {
-      uiMgr.achievements?.render();
-    }
-  };
-
   waveMgr.onEnemyGlossaryProgress = () => {
     if (uiMgr?.enemyGlossaryModal?.classList.contains('active')) uiMgr.enemyGlossary.render();
   };
@@ -856,24 +847,10 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
   player.respawnAtWave = self.respawnAtWave || 0;
 
   if (world && typeof world.score === 'number' && !self.isSpectating) {
-    const scoreUnlocked = storageMgr.recordAchievementScore?.(world.score);
-    if (scoreUnlocked?.length) {
-      uiMgr?.showAchievementUnlocks?.(scoreUnlocked);
-      uiMgr?.updateAchievementsButtonCount?.();
-      if (uiMgr?.achievementsModal?.classList.contains('active')) {
-        uiMgr.achievements?.render();
-      }
-    }
+    handleAchievementsUnlocked(storageMgr.recordAchievementScore?.(world.score));
   }
   if (!self.isSpectating && state.activeChassis === 'basic' && state.level > (storageMgr.data?.achievementStats?.basicMaxLevel || 0)) {
-    const basicUnlocked = storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis);
-    if (basicUnlocked?.length) {
-      uiMgr?.showAchievementUnlocks?.(basicUnlocked);
-      uiMgr?.updateAchievementsButtonCount?.();
-      if (uiMgr?.achievementsModal?.classList.contains('active')) {
-        uiMgr.achievements?.render();
-      }
-    }
+    handleAchievementsUnlocked(storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis));
   }
   if (!self.isSpectating && state.isPlaying && !state.isGameOver && !state.inMenu) {
     checkStatAchievements();
@@ -1023,25 +1000,11 @@ function handleCoopSnapshot(msg) {
         }
       }
       if (ev.killerId && ev.killerId === state.coopSelfId) {
-        const unlocked = storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss), Boolean(ev.isRam));
-        if (unlocked?.length) {
-          uiMgr?.showAchievementUnlocks?.(unlocked);
-          uiMgr?.updateAchievementsButtonCount?.();
-          if (uiMgr?.achievementsModal?.classList.contains('active')) {
-            uiMgr.achievements?.render();
-          }
-        }
+        handleAchievementsUnlocked(storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss), Boolean(ev.isRam)));
       }
     } else if (ev.kind === 'shape_kill') {
       if (ev.killerId && ev.killerId === state.coopSelfId) {
-        const unlocked = storageMgr.recordShapeKill?.(ev.shapeType, Boolean(ev.isRam));
-        if (unlocked?.length) {
-          uiMgr?.showAchievementUnlocks?.(unlocked);
-          uiMgr?.updateAchievementsButtonCount?.();
-          if (uiMgr?.achievementsModal?.classList.contains('active')) {
-            uiMgr.achievements?.render();
-          }
-        }
+        handleAchievementsUnlocked(storageMgr.recordShapeKill?.(ev.shapeType, Boolean(ev.isRam)));
       }
     } else if (ev.kind === 'ares_intro') {
       if (bossMusicMgr.shouldPlay) {
@@ -1201,14 +1164,7 @@ function updateCoopFrame(dt) {
     const curMaxPing = storageMgr.data?.achievementStats?.maxLatencyMs || 0;
     const effectivePing = coopClient.pingMs > 1000 ? Math.round(coopClient.pingMs) : Math.min(999, Math.floor(coopClient.pingMs));
     if (effectivePing > curMaxPing) {
-      const pingUnlocked = storageMgr.recordAchievementLatency?.(coopClient.pingMs);
-      if (pingUnlocked?.length) {
-        uiMgr?.showAchievementUnlocks?.(pingUnlocked);
-        uiMgr?.updateAchievementsButtonCount?.();
-        if (uiMgr?.achievementsModal?.classList.contains('active')) {
-          uiMgr.achievements?.render();
-        }
-      }
+      handleAchievementsUnlocked(storageMgr.recordAchievementLatency?.(coopClient.pingMs));
     }
   }
 
@@ -1365,17 +1321,7 @@ function updateCoopFrame(dt) {
   } else {
     camera.isScoping = false;
     if (!state.autoSpin && !isMobileMode) {
-      const isSniperLeanChassis = Boolean(chassisConfig.cameraScope) ||
-        state.activeChassis === 'sniper' || state.activeChassis === 'assassin' ||
-        state.activeChassis === 'autoassassin' || state.activeChassis === 'deadeye' ||
-        state.activeChassis === 'ranger' || state.activeChassis === 'stalker' ||
-        state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
-        state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' || state.activeChassis === 'nimrod' ||
-        state.activeChassis === 'rifle' || state.activeChassis === 'crossbow' || state.activeChassis === 'armsman' || state.activeChassis === 'revolver' ||
-        state.activeChassis === 'marksman' || state.activeChassis === 'fork' || state.activeChassis === 'bushwhacker' || state.activeChassis === 'minigun' ||
-        state.activeChassis === 'streamliner' || state.activeChassis === 'cropduster' ||
-        state.activeChassis === 'vulture';
-      const leanFactor = isSniperLeanChassis
+      const leanFactor = isSniperLeanChassis(state.activeChassis, chassisConfig)
         ? CONFIG.CAMERA.sniperLeanFactor
         : (CONFIG.CAMERA.globalLeanFactor ?? 0.04);
       camTargetX += (input.mouse.worldX - player.x) * leanFactor;
@@ -1615,15 +1561,17 @@ function applyCrewAndStatModifiers() {
   }
 }
 
-function checkStatAchievements() {
-  const unlocked = storageMgr.recordAchievementMaxStats?.(state.stats, state.activeChassis);
-  if (unlocked?.length) {
-    uiMgr?.showAchievementUnlocks?.(unlocked);
-    uiMgr?.updateAchievementsButtonCount?.();
-    if (uiMgr?.achievementsModal?.classList.contains('active')) {
-      uiMgr.achievements?.render();
-    }
+function handleAchievementsUnlocked(unlocked) {
+  if (!Array.isArray(unlocked) || unlocked.length === 0) return;
+  uiMgr?.showAchievementUnlocks?.(unlocked);
+  uiMgr?.updateAchievementsButtonCount?.();
+  if (uiMgr?.achievementsModal?.classList.contains('active')) {
+    uiMgr.achievements?.render();
   }
+}
+
+function checkStatAchievements() {
+  handleAchievementsUnlocked(storageMgr.recordAchievementMaxStats?.(state.stats, state.activeChassis));
 }
 
 function toggleAutoFire() {
@@ -2055,17 +2003,7 @@ function updatePlayer(dt) {
     let camTargetY = player.y;
     const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
     if (!state.autoSpin && !isMobileMode) {
-      const isSniperLeanChassis = Boolean(chassisConfig.cameraScope) ||
-        state.activeChassis === 'sniper' || state.activeChassis === 'assassin' ||
-        state.activeChassis === 'autoassassin' || state.activeChassis === 'deadeye' ||
-        state.activeChassis === 'ranger' || state.activeChassis === 'stalker' ||
-        state.activeChassis === 'hunter' || state.activeChassis === 'xhunter' ||
-        state.activeChassis === 'poacher' || state.activeChassis === 'ordnance' || state.activeChassis === 'nimrod' ||
-        state.activeChassis === 'rifle' || state.activeChassis === 'crossbow' || state.activeChassis === 'armsman' || state.activeChassis === 'revolver' ||
-        state.activeChassis === 'marksman' || state.activeChassis === 'fork' || state.activeChassis === 'bushwhacker' || state.activeChassis === 'minigun' ||
-        state.activeChassis === 'streamliner' || state.activeChassis === 'cropduster' ||
-        state.activeChassis === 'vulture';
-      const leanFactor = isSniperLeanChassis
+      const leanFactor = isSniperLeanChassis(state.activeChassis, chassisConfig)
         ? CONFIG.CAMERA.sniperLeanFactor
         : (CONFIG.CAMERA.globalLeanFactor ?? 0.04);
       const mouseWorldX = (input.mouse.screenX - canvasMgr.width / 2) / camera.zoom + camera.x;
@@ -2270,30 +2208,7 @@ function updatePlayer(dt) {
   let camTargetX = player.x;
   let camTargetY = player.y;
 
-  const isSniperLeanChassis =
-    hasCameraScope ||
-    state.activeChassis === 'sniper' ||
-    state.activeChassis === 'assassin' ||
-    state.activeChassis === 'autoassassin' ||
-    state.activeChassis === 'deadeye' ||
-    state.activeChassis === 'ranger' ||
-    state.activeChassis === 'stalker' ||
-    state.activeChassis === 'hunter' ||
-    state.activeChassis === 'xhunter' ||
-    state.activeChassis === 'poacher' ||
-    state.activeChassis === 'ordnance' ||
-    state.activeChassis === 'nimrod' ||
-    state.activeChassis === 'rifle' ||
-    state.activeChassis === 'crossbow' ||
-    state.activeChassis === 'armsman' ||
-    state.activeChassis === 'revolver' ||
-    state.activeChassis === 'marksman' ||
-    state.activeChassis === 'fork' ||
-    state.activeChassis === 'bushwhacker' ||
-    state.activeChassis === 'minigun' ||
-    state.activeChassis === 'streamliner' ||
-    state.activeChassis === 'cropduster' ||
-    state.activeChassis === 'vulture';
+  const sniperLeanActive = isSniperLeanChassis(state.activeChassis, chassisConfig);
 
   if (hasCameraScope && isScopeHeld) {
     if (!camera.isScoping) {
@@ -2313,7 +2228,7 @@ function updatePlayer(dt) {
   } else {
     camera.isScoping = false;
     if (!state.autoSpin && !isMobileMode) {
-      const leanFactor = isSniperLeanChassis
+      const leanFactor = sniperLeanActive
         ? CONFIG.CAMERA.sniperLeanFactor
         : (CONFIG.CAMERA.globalLeanFactor ?? 0.04);
       camTargetX += (input.mouse.worldX - player.x) * leanFactor;
@@ -2960,24 +2875,10 @@ function gameLoop(timestamp) {
         addXP(waveMgr.score - prevScore);
       }
       if (Math.floor(waveMgr.score || 0) > (storageMgr.data?.achievementStats?.maxPoints || 0)) {
-        const scoreUnlocked = storageMgr.recordAchievementScore?.(waveMgr.score);
-        if (scoreUnlocked?.length) {
-          uiMgr?.showAchievementUnlocks?.(scoreUnlocked);
-          uiMgr?.updateAchievementsButtonCount?.();
-          if (uiMgr?.achievementsModal?.classList.contains('active')) {
-            uiMgr.achievements?.render();
-          }
-        }
+        handleAchievementsUnlocked(storageMgr.recordAchievementScore?.(waveMgr.score));
       }
       if (state.activeChassis === 'basic' && state.level > (storageMgr.data?.achievementStats?.basicMaxLevel || 0)) {
-        const basicUnlocked = storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis);
-        if (basicUnlocked?.length) {
-          uiMgr?.showAchievementUnlocks?.(basicUnlocked);
-          uiMgr?.updateAchievementsButtonCount?.();
-          if (uiMgr?.achievementsModal?.classList.contains('active')) {
-            uiMgr.achievements?.render();
-          }
-        }
+        handleAchievementsUnlocked(storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis));
       }
     }
   }

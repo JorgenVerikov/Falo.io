@@ -18,7 +18,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 3,
     radiusMultiplier: 10,
-    hp: 50000,
+    hp: 120000,
     regenPerSec: 3.0,
     speedMultiplier: 0.30,
     drag: 2.8,
@@ -81,7 +81,7 @@ export const BOSS_ENEMIES_CONFIG = {
     sides: 4,
     bodyAngleOffset: Math.PI / 4,
     radiusMultiplier: 10,
-    hp: 50000,
+    hp: 120000,
     regenPerSec: 3.0,
     speedMultiplier: 0.30,
     drag: 2.8,
@@ -145,7 +145,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 3,
     radiusMultiplier: 10,
-    hp: 50000,
+    hp: 120000,
     regenPerSec: 3.0,
     speedMultiplier: 0.22,
     drag: 2.8,
@@ -246,7 +246,7 @@ export const BOSS_ENEMIES_CONFIG = {
 
   fallen_booster: {
     key: 'fallen_booster',
-    minWave: 30,
+    minWave: 45,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -256,7 +256,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
-    hp: 100000,
+    hp: 220000,
     regenPerSec: 3.0,
     speedMultiplier: 0.15,
     drag: 2.6,
@@ -334,7 +334,7 @@ export const BOSS_ENEMIES_CONFIG = {
 
   fallen_overlord: {
     key: 'fallen_overlord',
-    minWave: 30,
+    minWave: 45,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -344,7 +344,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
-    hp: 100000,
+    hp: 220000,
     regenPerSec: 3.0,
     speedMultiplier: 0.30,
     drag: 2.8,
@@ -399,7 +399,7 @@ export const BOSS_ENEMIES_CONFIG = {
 
   hivemind: {
     key: 'hivemind',
-    minWave: 30,
+    minWave: 60,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -409,7 +409,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 6,
     radiusMultiplier: 8,
-    hp: 100000,
+    hp: 240000,
     regenPerSec: 3.0,
     speedMultiplier: 0.28,
     drag: 2.8,
@@ -417,8 +417,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#e0313d',
-    stroke: '#961922',
+    color: '#8e3840',
+    stroke: '#5e2228',
     turrets: [
       ...[Math.PI / 2, -Math.PI / 6, (-5 * Math.PI) / 6].map((angleOffset) => ({
         type: WEAPON_TYPE.DRONE_SPAWNER,
@@ -449,8 +449,8 @@ export const BOSS_ENEMIES_CONFIG = {
         droneAggroRange: 1050,
         droneOrbitRadius: 295,
         recoilForce: 0,
-        droneColor: '#eb4954',
-        droneStroke: '#a1222b'
+        droneColor: '#9c464e',
+        droneStroke: '#6b2c32'
       })),
 
       ...[-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6].flatMap((angleOffset) =>
@@ -483,8 +483,8 @@ export const BOSS_ENEMIES_CONFIG = {
           droneAggroRange: 1050,
           droneOrbitRadius: 280,
           recoilForce: 0,
-          droneColor: '#f57880',
-          droneStroke: '#b53a42'
+          droneColor: '#a85960',
+          droneStroke: '#75393f'
         }))
       ),
 
@@ -541,7 +541,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
-    hp: 100000,
+    hp: 250000,
     regenPerSec: 3.0,
     speedMultiplier: 1,
     drag: 4.0,
@@ -549,8 +549,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#c92238',
-    stroke: '#82101f',
+    color: '#7b353c',
+    stroke: '#522126',
     turrets: [
       ...[140, -140].map((deg) => ({
         type: WEAPON_TYPE.DRONE_SPAWNER,
@@ -580,8 +580,8 @@ export const BOSS_ENEMIES_CONFIG = {
         droneAggroRange: 1050,
         droneOrbitRadius: 215,
         recoilForce: 0,
-        droneColor: '#db3047',
-        droneStroke: '#911627'
+        droneColor: '#8d434a',
+        droneStroke: '#5e282e'
       })),
 
       ...[-1, 1].map((side, idx) => ({
@@ -694,7 +694,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
-    hp: 100000,
+    hp: 220000,
     regenPerSec: 3.0,
     speedMultiplier: 0.3,
     drag: 2.8,
@@ -702,8 +702,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#f14e54',
-    stroke: '#b82a30',
+    color: '#96474b',
+    stroke: '#662d30',
     turrets: [
       // Two angled rear propulsion cannons (fire simultaneously on the off-beat)
       ...[155, -155].map((deg) => ({
@@ -832,7 +832,7 @@ export const BOSS_ENEMIES_CONFIG = {
 
   mirage: {
     key: 'mirage',
-    minWave: 30,
+    minWave: 60,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -842,7 +842,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 6,
-    hp: 90000,
+    hp: 195000,
     regenPerSec: 3.0,
     speedMultiplier: 0.45,
     drag: 2.4,
@@ -850,8 +850,8 @@ export const BOSS_ENEMIES_CONFIG = {
     xp: 25000,
     weight: 300.0,
     spawnWeight: 0,
-    color: '#5a131c',
-    stroke: '#36090f',
+    color: '#542a30',
+    stroke: '#35181c',
     bodyEmblem: {
       type: 'polygon',
       sides: 3,
@@ -963,9 +963,9 @@ export const BOSS_ENEMIES_CONFIG = {
     }
   },
 
-  ares: {
-    key: 'ares',
-    minWave: 30,
+  dreadnought: {
+    key: 'dreadnought',
+    minWave: 75,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -975,7 +975,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 8.5,
-    hp: 175000,
+    hp: 300000,
     regenPerSec: 4.5,
     speedMultiplier: 0.34,
     drag: 2.6,
@@ -1034,7 +1034,7 @@ export const BOSS_ENEMIES_CONFIG = {
         maxDronesForType: 16,
         spawnInterval: 1,
         initialBurst: 4,
-        droneKey: 'ares_ranged',
+        droneKey: 'dreadnought_ranged',
         spawnArchetype: 'ranged',
         spawnOpts: {
           color: '#843d3d',
@@ -1088,7 +1088,7 @@ export const BOSS_ENEMIES_CONFIG = {
         maxDronesForType: 16,
         spawnInterval: 2,
         initialBurst: 4,
-        droneKey: 'ares_operative',
+        droneKey: 'dreadnought_operative',
         spawnArchetype: 'operative',
         spawnOpts: {
           color: '#843d3d',
@@ -1136,7 +1136,7 @@ export const BOSS_ENEMIES_CONFIG = {
       }))
     ],
     ai: {
-      role: 'boss_ares',
+      role: 'boss_dreadnought',
       neverRetreat: true,
       forwardOnly: false,
       strafe: true,
@@ -1151,9 +1151,9 @@ export const BOSS_ENEMIES_CONFIG = {
     }
   },
 
-  dreadnought: {
-    key: 'dreadnought',
-    minWave: 45,
+  ares: {
+    key: 'ares',
+    minWave: 80,
     bossWaveInterval: 15,
     isBoss: true,
     skipWaveStatScaling: true,
@@ -1163,7 +1163,7 @@ export const BOSS_ENEMIES_CONFIG = {
     enemyClass: 'Boss',
     sides: 0,
     radiusMultiplier: 10.5,
-    hp: 240000,
+    hp: 450000,
     regenPerSec: 6.0,
     damageResistance: 0.25,
     speedMultiplier: 0.25,
@@ -1217,7 +1217,6 @@ export const BOSS_ENEMIES_CONFIG = {
       }
     },
     turrets: [
-      // Rear center heavy escort bay deploying Armored Hex vanguard units
       // Rear center grooved Factory spawner deploying Armored Hex vanguard units
       {
         type: WEAPON_TYPE.DRONE_SPAWNER,
@@ -1236,7 +1235,7 @@ export const BOSS_ENEMIES_CONFIG = {
         maxDronesForType: 6,
         spawnInterval: 3.0,
         initialBurst: 2,
-        droneKey: 'dreadnought_heavy',
+        droneKey: 'ares_heavy',
         spawnArchetype: 'heavy',
         spawnOpts: {
           color: '#634144',
@@ -1293,7 +1292,7 @@ export const BOSS_ENEMIES_CONFIG = {
             maxDronesForType: 10,
             spawnInterval: 2.2,
             initialBurst: 2,
-            droneKey: 'dreadnought_ranged',
+            droneKey: 'ares_ranged',
             spawnArchetype: 'ranged',
             spawnOpts: {
               color: '#634144',
@@ -1416,7 +1415,7 @@ export const BOSS_ENEMIES_CONFIG = {
       ]))
     ],
     ai: {
-      role: 'boss_dreadnought',
+      role: 'boss_ares',
       neverRetreat: true,
       forwardOnly: false,
       strafe: true,

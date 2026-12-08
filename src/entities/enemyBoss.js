@@ -1,10 +1,13 @@
 import { CONFIG, ENEMY_UPGRADE_CONFIG } from '../core/config.js';
-import { WEAPON_TYPE, getOrbitShieldNodes } from '../config/weapons.config.js';
+import { WEAPON_TYPE, fillOrbitShieldNodes } from '../config/weapons.config.js';
 import { Projectile, extractBulletOptions } from './weapons.js';
 import { getShapeManeuverVector, solveBallisticIntercept } from './enemyMath.js';
 import { tintHexColor } from './shapes.js';
 
 let nextBossDroneId = 1;
+const _candidatesScratch = [];
+const _shieldNodesScratch = [];
+const _interceptScratch = { x: 0, y: 0 };
 
 /**
  * Controlled Pink Drone spawned by the Guardian of the Pentagons.
@@ -444,7 +447,7 @@ function updateMirageBehavior(unit, dt, ctx, out, ai) {
   unit.mirageShouldFireSniper = !ctx.playerCloaked && ctx.dist <= 1350 && aimErr <= 0.055;
 }
 
-function updateAresBehavior(unit, dt, ctx, out, ai) {
+function updateDreadnoughtBehavior(unit, dt, ctx, out, ai) {
   let targetAngle = ctx.directAngle;
   if (ai.leadBulletSpeed && !ctx.playerCloaked) {
     const intercept = solveBallisticIntercept(
@@ -545,7 +548,7 @@ function updateAresBehavior(unit, dt, ctx, out, ai) {
   out.targetWaypointY = ctx.player.y;
 }
 
-function updateDreadnoughtBehavior(unit, dt, ctx, out, ai) {
+function updateAresBehavior(unit, dt, ctx, out, ai) {
   let targetAngle = ctx.directAngle;
   if (ai.leadBulletSpeed && !ctx.playerCloaked) {
     const intercept = solveBallisticIntercept(
@@ -759,7 +762,8 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
   const reloadMult = upgStats ? (1.0 + (upgStats.reloadSpeed || 0) * inc.reloadSpeed) : 1.0;
 
   // Gather all standing non-cloaked candidates for independent auto turrets
-  const candidates = [];
+  const candidates = _candidatesScratch;
+  candidates.length = 0;
   const considerCand = (cand) => {
     if (!cand || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
     const distFromBoss = Math.hypot(cand.x - unit.x, cand.y - unit.y);
@@ -802,8 +806,20 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       state.spinOffset = (state.spinOffset || 0) + t.autoSpinSpeed * dt;
       state.worldAngle = mountAngle + state.spinOffset;
       const autoRange = t.autoRange ?? 1050;
-      state.shouldFire = Boolean(t.alwaysFire)
-        || candidates.some((cand) => Math.hypot(cand.x - mx, cand.y - my) <= autoRange);
+      const autoRangeSq = autoRange * autoRange;
+      let anyInRange = Boolean(t.alwaysFire);
+      if (!anyInRange) {
+        for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+          const cand = candidates[cIdx];
+          const cdx = cand.x - mx;
+          const cdy = cand.y - my;
+          if (cdx * cdx + cdy * cdy <= autoRangeSq) {
+            anyInRange = true;
+            break;
+          }
+        }
+      }
+      state.shouldFire = anyInRange;
     } else if (t.isAutoTurret) {
       const autoRange = t.autoRange ?? 980;
       const fovHalf = (((t.autoFov ?? 200) * Math.PI) / 180) * 0.5;
@@ -832,7 +848,8 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
           bestTarget.y,
           bestTarget.vx || 0,
           bestTarget.vy || 0,
-          bSpeed
+          bSpeed,
+          _interceptScratch
         );
         const rawAim = Math.atan2(intercept.y - my, intercept.x - mx);
         const relAim = Math.atan2(Math.sin(rawAim - mountAngle), Math.cos(rawAim - mountAngle));
@@ -865,7 +882,16 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
     if (!state.shouldFire && state.fireTimer > fireRateSec) {
       state.fireTimer = fireRateSec;
     }
-    state._mount = { mountAngle, xOff, yOff, cosM, sinM, mx, my, bSpeed, fireRateSec };
+    const m = state._mount || (state._mount = {});
+    m.mountAngle = mountAngle;
+    m.xOff = xOff;
+    m.yOff = yOff;
+    m.cosM = cosM;
+    m.sinM = sinM;
+    m.mx = mx;
+    m.my = my;
+    m.bSpeed = bSpeed;
+    m.fireRateSec = fireRateSec;
   }
 
   // Offset alternating barrels (fireDelay > 0) when transitioning from idle/ready into firing
@@ -876,14 +902,19 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
     const { fireRateSec } = state._mount;
     if (state.fireTimer < fireRateSec) continue;
 
-    const allGroupReady = turrets.every((other, oIdx) => {
-      if (!other || other.type === WEAPON_TYPE.DRONE_SPAWNER || other.shootsBullet === false) return true;
-      if (Boolean(other.isAutoTurret) !== Boolean(t.isAutoTurret)) return true;
-      if (Math.abs((other.angleOffset || 0) - (t.angleOffset || 0)) >= 0.001) return true;
+    let allGroupReady = true;
+    for (let oIdx = 0; oIdx < turrets.length; oIdx++) {
+      const other = turrets[oIdx];
+      if (!other || other.type === WEAPON_TYPE.DRONE_SPAWNER || other.shootsBullet === false) continue;
+      if (Boolean(other.isAutoTurret) !== Boolean(t.isAutoTurret)) continue;
+      if (Math.abs((other.angleOffset || 0) - (t.angleOffset || 0)) >= 0.001) continue;
       const oState = unit.turretStates[oIdx];
       const oRate = oState?._mount?.fireRateSec ?? other.fireRateSec ?? wCfg.fireRateSec ?? 0.7;
-      return oState && oState.fireTimer >= oRate;
-    });
+      if (!oState || oState.fireTimer < oRate) {
+        allGroupReady = false;
+        break;
+      }
+    }
 
     if (allGroupReady) {
       state.fireTimer = (1 - t.fireDelay) * fireRateSec;
@@ -1002,7 +1033,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
   }
 
   if (shieldTurret && unit.config?.orbitShield) {
-    const shieldNodes = getOrbitShieldNodes(unit.config, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0);
+    const shieldNodes = fillOrbitShieldNodes(unit.config, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0, _shieldNodesScratch);
     if (!Array.isArray(unit.shieldTurretStates) || unit.shieldTurretStates.length !== shieldNodes.length) {
       unit.shieldTurretStates = shieldNodes.map((node, i) => ({
         worldAngle: node.orbitAngle,
@@ -1053,7 +1084,8 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
           bestTarget.y,
           bestTarget.vx || 0,
           bestTarget.vy || 0,
-          sSpeed
+          sSpeed,
+          _interceptScratch
         );
         const desiredAngle = Math.atan2(intercept.y - node.y, intercept.x - node.x);
         const diff = Math.atan2(Math.sin(desiredAngle - sState.worldAngle), Math.cos(desiredAngle - sState.worldAngle));
@@ -1104,28 +1136,32 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 export function updateBossSpawner(unit, dt, allEnemies = []) {
   if (!unit || unit.dead || unit.isDying || unit.destroyed) return;
 
-  const turrets = unit.config?.turrets || [];
-  const legacySpawner = unit.config?.spawner || null;
-  const spawnerEntries = [];
+  let spawnerEntries = unit._cachedSpawnerEntries;
+  if (!spawnerEntries) {
+    const turrets = unit.config?.turrets || [];
+    const legacySpawner = unit.config?.spawner || null;
+    spawnerEntries = [];
 
-  for (let idx = 0; idx < turrets.length; idx++) {
-    const t = turrets[idx];
-    if (t && t.type === WEAPON_TYPE.DRONE_SPAWNER) {
+    for (let idx = 0; idx < turrets.length; idx++) {
+      const t = turrets[idx];
+      if (t && t.type === WEAPON_TYPE.DRONE_SPAWNER) {
+        spawnerEntries.push({
+          turretIdx: idx,
+          turret: t,
+          cfg: { ...(legacySpawner || {}), ...(t.spawner || {}), ...t }
+        });
+      }
+    }
+
+    if (spawnerEntries.length === 0 && legacySpawner) {
+      const fallbackTurret = turrets[0] || { angleOffset: Math.PI, length: 16, xOffset: 0, yOffset: 0 };
       spawnerEntries.push({
-        turretIdx: idx,
-        turret: t,
-        cfg: { ...(legacySpawner || {}), ...(t.spawner || {}), ...t }
+        turretIdx: 0,
+        turret: fallbackTurret,
+        cfg: { ...fallbackTurret, ...legacySpawner }
       });
     }
-  }
-
-  if (spawnerEntries.length === 0 && legacySpawner) {
-    const fallbackTurret = turrets[0] || { angleOffset: Math.PI, length: 16, xOffset: 0, yOffset: 0 };
-    spawnerEntries.push({
-      turretIdx: 0,
-      turret: fallbackTurret,
-      cfg: { ...fallbackTurret, ...legacySpawner }
-    });
+    unit._cachedSpawnerEntries = spawnerEntries;
   }
 
   if (spawnerEntries.length === 0) return;

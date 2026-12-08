@@ -171,7 +171,7 @@ export const ENEMY_MASTERY_REWARDS = {
     perkLabel: '+5% Damage vs Mirages',
     perkDesc: 'Deals 5% extra damage against Mirage bosses.'
   },
-  ares: {
+  dreadnought: {
     masteryKills: 10,
     damageBonus: 0.05,
     xpBonus: 0,
@@ -179,7 +179,7 @@ export const ENEMY_MASTERY_REWARDS = {
     perkLabel: '+5% Damage vs Dreadnoughts',
     perkDesc: 'Deals 5% extra damage against Dreadnought bosses.'
   },
-  dreadnought: {
+  ares: {
     masteryKills: 10,
     damageBonus: 0.05,
     xpBonus: 0,

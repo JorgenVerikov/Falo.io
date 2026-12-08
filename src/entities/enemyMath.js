@@ -122,6 +122,8 @@ export function getBulletEvasionVector(enemyX, enemyY, enemyRadius, proj, enemyV
   };
 }
 
+const _shapeManeuverQueryBuf = [];
+
 /**
  * Calculates fluid lateral steering deflection and tangential perimeter sliding
  * around destructible resource shapes (excluding eggs).
@@ -140,9 +142,12 @@ export function getShapeManeuverVector(posX, posY, radius, goalDirX, goalDirY, s
 
   const perpLeftX = -goalDirY;
   const perpLeftY = goalDirX;
+  const shapeList = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+    ? shapes._spatialGrid.query(posX, posY, radius + 111, _shapeManeuverQueryBuf, 26)
+    : shapes;
 
-  for (let i = 0; i < shapes.length; i++) {
-    const shape = shapes[i];
+  for (let i = 0; i < shapeList.length; i++) {
+    const shape = shapeList[i];
     if (shape.dead || shape.destroyed || shape.type === 'egg') continue;
 
     const toShapeX = shape.x - posX;

@@ -156,3 +156,26 @@ export function getTotalXPForLevel(targetLevel) {
   const maxScore = FALO_LEVEL_SCORES[44];
   return maxScore + (targetLevel - 45) * getXPRequiredForLevel(44);
 }
+
+export const SNIPER_LEAN_CHASSIS_SET = new Set([
+  'sniper', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker',
+  'hunter', 'xhunter', 'poacher', 'ordnance', 'nimrod', 'rifle',
+  'crossbow', 'armsman', 'revolver', 'marksman', 'fork', 'bushwhacker',
+  'minigun', 'streamliner', 'cropduster', 'vulture'
+]);
+
+export function isSniperLeanChassis(chassisKey, chassisConfig) {
+  return Boolean(chassisConfig?.cameraScope) || SNIPER_LEAN_CHASSIS_SET.has(chassisKey);
+}
+
+export const BREECH_LOADER_CHASSIS_SET = new Set([
+  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver',
+  'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye',
+  'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'gustav'
+]);
+
+export const BREECH_LOADER_TURRET_CHASSIS_SET = new Set([
+  ...BREECH_LOADER_CHASSIS_SET,
+  'ranger', 'stalker', 'falcon', 'vulture'
+]);
+

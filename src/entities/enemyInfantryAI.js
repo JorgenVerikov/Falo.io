@@ -2,9 +2,10 @@ import { EnemyCommunicationSystem } from './enemyComms.js';
 import { getRetreatChanceMultiplier } from './enemyRetreat.js';
 
 /**
- * Reusable scratch map for zero-allocation Operative squad grouping per unit tick.
+ * Reusable scratch map and pool for zero-allocation Operative squad grouping per unit tick.
  */
 const _squadMap = new Map();
+const _squadPool = [];
 
 /**
  * Evaluates squad membership, merging below threshold, isolated panic retreat,
@@ -25,60 +26,97 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
   let bestCoverTankDist = Infinity;
   let bestCoverScore = -Infinity;
 
-  // Clear pooled entries without reallocating objects if possible
+  let poolIdx = 0;
   _squadMap.clear();
+  const hasWaveMeta = Boolean(allEnemies._metaLen === allEnemies.length && allEnemies._operativeList && allEnemies._coverTankList);
 
-  for (let i = 0; i < allEnemies.length; i++) {
-    const ally = allEnemies[i];
-    if (ally === unit || ally.dead || ally.destroyed) continue;
-
-    const adx = unit.x - ally.x;
-    const ady = unit.y - ally.y;
-    const aDistSq = adx * adx + ady * ady;
-
-    if (ally.archetypeKey === 'operative') {
-      if (ally.squadId === unit.squadId) {
-        mySquadCount++;
-        mySquadSumX += ally.x;
-        mySquadSumY += ally.y;
-        if (ally.unitId < unit.unitId) {
-          mySquadRank++;
-        }
-      } else {
-        let grp = _squadMap.get(ally.squadId);
+  const considerOperative = (ally) => {
+    if (ally === unit || ally.dead || ally.destroyed) return;
+    if (ally.squadId === unit.squadId) {
+      mySquadCount++;
+      mySquadSumX += ally.x;
+      mySquadSumY += ally.y;
+      if (ally.unitId < unit.unitId) {
+        mySquadRank++;
+      }
+    } else {
+      let grp = _squadMap.get(ally.squadId);
+      if (!grp) {
+        grp = _squadPool[poolIdx++];
         if (!grp) {
-          grp = { id: ally.squadId, count: 0, sumX: 0, sumY: 0, anyRetreating: false };
-          _squadMap.set(ally.squadId, grp);
+          grp = { id: 0, count: 0, sumX: 0, sumY: 0, anyRetreating: false };
+          _squadPool[poolIdx - 1] = grp;
         }
-        grp.count++;
-        grp.sumX += ally.x;
-        grp.sumY += ally.y;
-        if (ally.isRetreating) grp.anyRetreating = true;
+        grp.id = ally.squadId;
+        grp.count = 0;
+        grp.sumX = 0;
+        grp.sumY = 0;
+        grp.anyRetreating = false;
+        _squadMap.set(ally.squadId, grp);
+      }
+      grp.count++;
+      grp.sumX += ally.x;
+      grp.sumY += ally.y;
+      if (ally.isRetreating) grp.anyRetreating = true;
+    }
+  };
+
+  const considerCoverTank = (ally, aDistSq) => {
+    const tpdx = player.x - ally.x;
+    const tpdy = player.y - ally.y;
+    const tpDistSq = tpdx * tpdx + tpdy * tpdy;
+    if (tpDistSq >= 12100 && tpDistSq <= 409600) { // 110^2 .. 640^2
+      const aDist = Math.sqrt(aDistSq);
+      const tpDist = Math.sqrt(tpDistSq);
+      const armorBonus = (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex') ? 260
+                       : (ally.archetypeKey === 'howitzer') ? 140
+                       : (ally.archetypeKey === 'sapper') ? 120
+                       : (ally.archetypeKey === 'suppressor') ? 105
+                       : 85;
+      const forwardBonus = (tpDist < dist) ? 75 : 0;
+      const score = armorBonus + forwardBonus - aDist * 0.45;
+      if (score > bestCoverScore) {
+        bestCoverScore = score;
+        bestCoverTank = ally;
+        bestCoverTankDist = aDist;
       }
     }
+  };
 
-    if (
-      !ally.isRetreating &&
-      aDistSq <= coverSearchDistSq &&
-      (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex' || ally.archetypeKey === 'howitzer' || ally.archetypeKey === 'ranged' || ally.archetypeKey === 'suppressor' || ally.archetypeKey === 'sapper')
-    ) {
-      const tpdx = player.x - ally.x;
-      const tpdy = player.y - ally.y;
-      const tpDistSq = tpdx * tpdx + tpdy * tpdy;
-      if (tpDistSq >= 12100 && tpDistSq <= 409600) { // 110^2 .. 640^2
-        const aDist = Math.sqrt(aDistSq);
-        const tpDist = Math.sqrt(tpDistSq);
-        const armorBonus = (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex') ? 260
-                         : (ally.archetypeKey === 'howitzer') ? 140
-                         : (ally.archetypeKey === 'sapper') ? 120
-                         : (ally.archetypeKey === 'suppressor') ? 105
-                         : 85;
-        const forwardBonus = (tpDist < dist) ? 75 : 0;
-        const score = armorBonus + forwardBonus - aDist * 0.45;
-        if (score > bestCoverScore) {
-          bestCoverScore = score;
-          bestCoverTank = ally;
-          bestCoverTankDist = aDist;
+  if (hasWaveMeta) {
+    const opList = allEnemies._operativeList;
+    for (let i = 0; i < opList.length; i++) {
+      considerOperative(opList[i]);
+    }
+    const coverList = allEnemies._coverTankList;
+    for (let i = 0; i < coverList.length; i++) {
+      const ally = coverList[i];
+      if (ally === unit || ally.dead || ally.destroyed || ally.isRetreating) continue;
+      const adx = unit.x - ally.x;
+      const ady = unit.y - ally.y;
+      const aDistSq = adx * adx + ady * ady;
+      if (aDistSq <= coverSearchDistSq) {
+        considerCoverTank(ally, aDistSq);
+      }
+    }
+  } else {
+    for (let i = 0; i < allEnemies.length; i++) {
+      const ally = allEnemies[i];
+      if (ally === unit || ally.dead || ally.destroyed) continue;
+
+      if (ally.archetypeKey === 'operative') {
+        considerOperative(ally);
+      }
+
+      if (
+        !ally.isRetreating &&
+        (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex' || ally.archetypeKey === 'howitzer' || ally.archetypeKey === 'ranged' || ally.archetypeKey === 'suppressor' || ally.archetypeKey === 'sapper')
+      ) {
+        const adx = unit.x - ally.x;
+        const ady = unit.y - ally.y;
+        const aDistSq = adx * adx + ady * ady;
+        if (aDistSq <= coverSearchDistSq) {
+          considerCoverTank(ally, aDistSq);
         }
       }
     }
@@ -121,7 +159,13 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
     unit.squadRetreatLastCheckedRemaining = null;
   } else if (!hasOtherOperativeSquad) {
     const retreatMaxSize = aiCfg.squadRetreatMaxSize || 2;
-    const remainingEnemies = unit.remainingWaveEnemies ?? allEnemies.filter(enemy => !enemy.dead).length;
+    let remainingEnemies = unit.remainingWaveEnemies;
+    if (remainingEnemies === undefined || remainingEnemies === null) {
+      remainingEnemies = 0;
+      for (let i = 0; i < allEnemies.length; i++) {
+        if (allEnemies[i] && !allEnemies[i].dead) remainingEnemies++;
+      }
+    }
     if (mySquadCount <= retreatMaxSize && !unit.isRetreating && !unit.isLastStand &&
         getRetreatChanceMultiplier(remainingEnemies) > 0 && unit.squadRetreatLastCheckedRemaining !== remainingEnemies) {
       unit.squadRetreatLastCheckedRemaining = remainingEnemies;

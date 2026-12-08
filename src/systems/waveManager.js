@@ -3,6 +3,7 @@ import { ResourceShape, EnemyUnit, Particle } from '../entities/enemy.js';
 import { AllyTank } from '../entities/allyTank.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { PhysicsSystem } from './physics.js';
+import { SpatialHashGrid } from './spatialGrid.js';
 
 let _cachedShapeTypesRef = null;
 let _cachedShapeKeys = [];
@@ -80,6 +81,18 @@ export class WaveManager {
     this._exhaustedRefsScratch = [];
     this._refCandidatesScratch = [];
     this._shapeBossScratch = [];
+    this._spawnShapeGrid = new SpatialHashGrid(180);
+    this._spawnQueryScratch = [];
+    this._aiShapeGrid = new SpatialHashGrid(220);
+    this._aiEnemyGrid = new SpatialHashGrid(240);
+    this._aiProjGrid = new SpatialHashGrid(200);
+    this._heavyListScratch = [];
+    this._advancingListScratch = [];
+    this._coverTankListScratch = [];
+    this._operativeListScratch = [];
+    this._archetypeMap = new Map();
+    this._archetypeArrayPool = [];
+    this._activeTrapBulletsScratch = [];
     this._allyCtxScratch = {
       player: null,
       humanPlayers: null,
@@ -95,6 +108,125 @@ export class WaveManager {
     this._fallbackAnchor = { x: 0, y: 0, radius: 25 };
 
     // Do not load or start arena wave until run begins
+  }
+
+  refreshShapeGrid() {
+    const shapes = this.shapes;
+    const grid = this._aiShapeGrid;
+    grid.beginFrame();
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (!s || s.dead || s.destroyed) continue;
+      grid.insert(s, s.x, s.y, s.radius || 30, false);
+    }
+    shapes._spatialGrid = grid;
+    shapes._spatialGridLen = shapes.length;
+  }
+
+  refreshEnemyGrid() {
+    const enemies = this.enemies;
+    const grid = this._aiEnemyGrid;
+    grid.beginFrame();
+
+    const heavyList = this._heavyListScratch;
+    const advancingList = this._advancingListScratch;
+    const coverTankList = this._coverTankListScratch;
+    const operativeList = this._operativeListScratch;
+    heavyList.length = 0;
+    advancingList.length = 0;
+    coverTankList.length = 0;
+    operativeList.length = 0;
+
+    let poolIdx = 0;
+    for (const arr of this._archetypeMap.values()) {
+      arr.length = 0;
+      this._archetypeArrayPool[poolIdx++] = arr;
+    }
+    this._archetypeMap.clear();
+    let poolCursor = 0;
+
+    let livingCount = 0;
+    let hasLivingHeavy = false;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.destroyed) continue;
+
+      livingCount++;
+      const forceOversize = Boolean(e.isBoss || e.config?.orbitShield);
+      grid.insert(e, e.x, e.y, e.radius || 25, forceOversize);
+
+      const key = e.archetypeKey;
+      let archList = this._archetypeMap.get(key);
+      if (!archList) {
+        archList = poolCursor < poolIdx ? this._archetypeArrayPool[poolCursor++] : [];
+        archList.length = 0;
+        this._archetypeMap.set(key, archList);
+      }
+      archList.push(e);
+
+      const isHeavy = (key === 'heavy' || key === 'auto_hex');
+      if (isHeavy) {
+        hasLivingHeavy = true;
+        heavyList.push(e);
+      }
+      if ((key === 'chaser' || isHeavy) && !e.isRetreating) {
+        advancingList.push(e);
+      }
+      if (key === 'operative') {
+        operativeList.push(e);
+      }
+      if (
+        !e.isRetreating &&
+        (isHeavy || key === 'howitzer' || key === 'ranged' || key === 'suppressor' || key === 'sapper')
+      ) {
+        coverTankList.push(e);
+      }
+    }
+
+    enemies._spatialGrid = grid;
+    enemies._spatialGridLen = enemies.length;
+    enemies._metaLen = enemies.length;
+    enemies._livingCount = livingCount;
+    enemies._hasLivingHeavy = hasLivingHeavy;
+    enemies._heavyList = heavyList;
+    enemies._advancingList = advancingList;
+    enemies._coverTankList = coverTankList;
+    enemies._operativeList = operativeList;
+    enemies._archetypeMap = this._archetypeMap;
+  }
+
+  refreshEnemyBulletTraps() {
+    const enemyBullets = this.enemyBullets;
+    const traps = this._activeTrapBulletsScratch;
+    traps.length = 0;
+    for (let i = 0; i < enemyBullets.length; i++) {
+      const b = enemyBullets[i];
+      if (b && !b.dead && b.isTrap) {
+        traps.push(b);
+      }
+    }
+    enemyBullets._activeTraps = traps;
+    enemyBullets._activeTrapsLen = enemyBullets.length;
+  }
+
+  refreshProjGrid(playerProjectiles) {
+    if (!playerProjectiles || playerProjectiles.length <= 16) {
+      if (playerProjectiles) {
+        playerProjectiles._spatialGrid = null;
+        playerProjectiles._spatialGridLen = playerProjectiles.length;
+      }
+      return;
+    }
+    const grid = this._aiProjGrid;
+    grid.beginFrame();
+    for (let i = 0; i < playerProjectiles.length; i++) {
+      const p = playerProjectiles[i];
+      if (!p || p.dead || p.destroyed) continue;
+      grid.insert(p, p.x, p.y, p.radius || 10, false);
+    }
+    playerProjectiles._spatialGrid = grid;
+    playerProjectiles._spatialGridLen = playerProjectiles.length;
   }
 
   clearAll() {
@@ -462,6 +594,8 @@ export class WaveManager {
     }
 
     this.maintainShapes(primaryTarget, spawnRefUnits);
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
 
     const allyCtx = this._allyCtxScratch;
     allyCtx.player = primaryTarget;
@@ -541,6 +675,10 @@ export class WaveManager {
     const frameNowMs = performance.now();
     const pMoveSpeed = playerStats.moveSpeed || 0;
     const enemiesList = this.enemies;
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
+    this.refreshEnemyBulletTraps();
+    this.refreshProjGrid(playerProjectiles);
     for (let i = 0; i < enemiesList.length; i++) {
       enemiesList[i].update(dt, primaryTarget, this.enemyBullets, pMoveSpeed, enemiesList, playerProjectiles, totalRemainingEnemies, shapesList, enemyAllyList, frameNowMs);
     }
@@ -593,6 +731,8 @@ export class WaveManager {
     PhysicsSystem.resolvePhysicalCollisions(this, dt, player, playerWeapon, activeChassisKey, playerStats, rawHumanEntries);
 
     this.compactDestroyedEntities();
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
 
     // Immediate check if wave cleared after despawns and collisions
     if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
@@ -751,6 +891,15 @@ export class WaveManager {
       return candidates[Math.floor(Math.random() * candidates.length)];
     };
 
+    const spawnGrid = this._spawnShapeGrid;
+    const spawnQuery = this._spawnQueryScratch;
+    spawnGrid.beginFrame();
+    for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
+      const existing = shapes[sIdx];
+      if (!existing || existing.dead || existing.destroyed) continue;
+      spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
+    }
+
     while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
       const refIdx = pickLeastCrowdedRefIndex();
       if (refIdx < 0) break;
@@ -777,8 +926,9 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
-          const existing = shapes[sIdx];
+        spawnGrid.query(x, y, 32, spawnQuery, 24);
+        for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+          const existing = spawnQuery[sIdx];
           if (existing.dead || existing.destroyed) continue;
           const r = existing.radius + 30;
           const edx = existing.x - x;
@@ -848,13 +998,17 @@ export class WaveManager {
             }
           }
           if (!insideBoss) {
-            shapes.push(new ResourceShape(eggX, eggY, selectedType));
+            const newShape = new ResourceShape(eggX, eggY, selectedType);
+            shapes.push(newShape);
+            spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
             activeShapesCount++;
             addedCount++;
           }
         }
       } else {
-        shapes.push(new ResourceShape(x, y, selectedType));
+        const newShape = new ResourceShape(x, y, selectedType);
+        shapes.push(newShape);
+        spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
         activeShapesCount++;
         addedCount = 1;
       }
@@ -1011,7 +1165,7 @@ export class WaveManager {
 
   isAresArchetype(archetype) {
     if (!archetype) return false;
-    if (archetype === 'dreadnought') return true;
+    if (archetype === 'ares') return true;
     const cfg = CONFIG.ENEMIES?.[archetype];
     return Boolean(cfg && (cfg.name === 'Ares' || cfg.fullName === 'Ares'));
   }
@@ -1021,8 +1175,8 @@ export class WaveManager {
       const e = this.enemies[i];
       if (!e || e.dead || e.destroyed || e.isDying) continue;
       if (
-        e.archetypeKey === 'dreadnought' ||
-        e.config?.key === 'dreadnought' ||
+        e.archetypeKey === 'ares' ||
+        e.config?.key === 'ares' ||
         e.config?.name === 'Ares' ||
         e.config?.fullName === 'Ares'
       ) {

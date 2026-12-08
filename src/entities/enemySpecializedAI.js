@@ -1,6 +1,8 @@
 import { EnemyCommunicationSystem } from './enemyComms.js';
 import { computeStandardRangedMovement, computeHeavyMovement } from './enemyNormalAI.js';
 
+const _sapperQueryScratch = [];
+
 /**
  * Specialized Class: Phantom ('phantom') stealth ambush and high-speed charge waypoint logic
  */
@@ -195,8 +197,11 @@ export function computeSapperMovement(unit, dt, ctx, out) {
   let bestScore = -Infinity;
 
   if (Array.isArray(allEnemies)) {
-    for (let i = 0; i < allEnemies.length; i++) {
-      const ally = allEnemies[i];
+    const candEnemies = (allEnemies._spatialGrid && allEnemies._spatialGridLen === allEnemies.length)
+      ? allEnemies._spatialGrid.query(unit.x, unit.y, searchDist, (_sapperQueryScratch), 40)
+      : allEnemies;
+    for (let i = 0; i < candEnemies.length; i++) {
+      const ally = candEnemies[i];
       if (!ally || ally === unit || ally.dead || ally.destroyed || ally.isDying || ally.isBossMinion) continue;
       if (ally.archetypeKey === 'sapper') continue;
 

@@ -3,6 +3,89 @@ import { WEAPON_TYPE } from '../config/weapons.config.js';
 
 export { WEAPON_TYPE };
 
+const _wepEnemyQueryScratch = [];
+const _wepShapeQueryScratch = [];
+const _autoTargetOutScratch = {
+  bestRel: null,
+  bestWorld: null,
+  bestTargetX: null,
+  bestTargetY: null
+};
+
+function normalizeAngRad(a) {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+function clampAngRad(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function findAutoTurretTarget(mx, my, mountAngle, isFullRot, fovHalf, range, rangeSq, enemies, shapes, penHits, pxPerFrame, rateFactor, projDiameter, isTrap, out) {
+  out.bestRel = null;
+  out.bestWorld = null;
+  out.bestTargetX = null;
+  out.bestTargetY = null;
+
+  let bestDistSq = rangeSq;
+  if (enemies && enemies.length > 0) {
+    const eList = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
+      ? enemies._spatialGrid.query(mx, my, range, _wepEnemyQueryScratch, 40)
+      : enemies;
+    for (let j = 0; j < eList.length; j++) {
+      const e = eList[j];
+      if (!e || e.dead || e.isDying || e.destroyed) continue;
+      if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
+      const dx = e.x - mx;
+      const dy = e.y - my;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > bestDistSq) continue;
+      const worldA = Math.atan2(dy, dx);
+      const rel = normalizeAngRad(worldA - mountAngle);
+      if (isFullRot || Math.abs(rel) <= fovHalf) {
+        bestDistSq = dSq;
+        out.bestRel = rel;
+        out.bestWorld = worldA;
+        out.bestTargetX = e.x;
+        out.bestTargetY = e.y;
+      }
+    }
+  }
+
+  if (out.bestRel === null && shapes && shapes.length > 0) {
+    const sList = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+      ? shapes._spatialGrid.query(mx, my, range, _wepShapeQueryScratch, 40)
+      : shapes;
+    let bestShapeScore = -Infinity;
+    for (let j = 0; j < sList.length; j++) {
+      const s = sList[j];
+      if (!s || s.dead || s.destroyed) continue;
+      const dx = s.x - mx;
+      const dy = s.y - my;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > rangeSq) continue;
+      const worldA = Math.atan2(dy, dx);
+      const rel = normalizeAngRad(worldA - mountAngle);
+      if (isFullRot || Math.abs(rel) <= fovHalf) {
+        const overlapFrames = isTrap
+          ? penHits
+          : Math.max(1, Math.floor(((s.radius || 30) * 2 + projDiameter) / pxPerFrame));
+        const effHits = Math.min(penHits, overlapFrames);
+        const turretDps = rateFactor * effHits;
+        const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), turretDps, false);
+        if (shapeScore > bestShapeScore) {
+          bestShapeScore = shapeScore;
+          out.bestRel = rel;
+          out.bestWorld = worldA;
+          out.bestTargetX = s.x;
+          out.bestTargetY = s.y;
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
 function scoreWeaponShapeTarget(shape, dist, estDps = 25, prioritizeShapeType = false) {
   const xp = shape.xp || 1;
   const hp = Math.max(1, shape.hp || 1);
@@ -916,8 +999,11 @@ export class Projectile {
             let bestDistSq = rangeSq;
             let targetEntity = null;
 
-            for (let j = 0; j < autoEnemies.length; j++) {
-              const e = autoEnemies[j];
+            const eList = (autoEnemies._spatialGrid && autoEnemies._spatialGridLen === autoEnemies.length)
+              ? autoEnemies._spatialGrid.query(this.x, this.y, range, _wepEnemyQueryScratch, 40)
+              : autoEnemies;
+            for (let j = 0; j < eList.length; j++) {
+              const e = eList[j];
               if (!e || e.dead || e.isDying || e.destroyed) continue;
               if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
               const dx = e.x - this.x;
@@ -934,8 +1020,11 @@ export class Projectile {
               const pxPerFrame = Math.max(2.5, this.speed / 60);
               const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
               const penHits = Math.max(1, Math.ceil((this.penetration || 1) / shapePenDrain));
-              for (let j = 0; j < autoShapes.length; j++) {
-                const s = autoShapes[j];
+              const sList = (autoShapes._spatialGrid && autoShapes._spatialGridLen === autoShapes.length)
+                ? autoShapes._spatialGrid.query(this.x, this.y, range, _wepShapeQueryScratch, 40)
+                : autoShapes;
+              for (let j = 0; j < sList.length; j++) {
+                const s = sList[j];
                 if (!s || s.dead || s.destroyed) continue;
                 const dx = s.x - this.x;
                 const dy = s.y - this.y;
@@ -1044,9 +1133,7 @@ export class Projectile {
       t.recoilOffset = Math.max(0, (t.recoilOffset || 0) - dt * (t.recoilDecay ?? (CONFIG.WEAPONS.barrelRecoilDecay || 35)));
       if (t.shootTimer > 0) t.shootTimer = Math.max(0, t.shootTimer - dt);
 
-      const normalizeAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-      const clampAng = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-      const mountAngle = normalizeAng(this.renderAngle + (t.angleOffset || 0));
+      const mountAngle = normalizeAngRad(this.renderAngle + (t.angleOffset || 0));
       const fovDeg = t.autoFov ?? 360;
       const isFullRot = fovDeg >= 360;
       const fovHalf = isFullRot ? Math.PI : ((fovDeg * Math.PI) / 360);
@@ -1056,8 +1143,8 @@ export class Projectile {
       if (t.aimAngle === null || t.aimAngle === undefined) {
         t.aimAngle = mountAngle;
       } else if (!isFullRot) {
-        const clampedPrev = clampAng(normalizeAng(t.aimAngle - mountAngle), -fovHalf, fovHalf);
-        t.aimAngle = normalizeAng(mountAngle + clampedPrev);
+        const clampedPrev = clampAngRad(normalizeAngRad(t.aimAngle - mountAngle), -fovHalf, fovHalf);
+        t.aimAngle = normalizeAngRad(mountAngle + clampedPrev);
       }
 
       const autoEnemies = autoTargetContext?.enemies || [];
@@ -1075,73 +1162,46 @@ export class Projectile {
       const tLife = t.lifetime !== null ? t.lifetime : 1.3;
       const tInterval = t.fireIntervalSec ?? Math.max(0.20, (((t.fireRateTicks || 75) / 60) / reloadRate) * loaderMult);
 
-      let bestDistSq = rangeSq;
-      let bestRel = null;
-      let bestWorld = null;
-
-      for (let j = 0; j < autoEnemies.length; j++) {
-        const e = autoEnemies[j];
-        if (!e || e.dead || e.isDying || e.destroyed) continue;
-        if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
-        const dx = e.x - this.x;
-        const dy = e.y - this.y;
-        const dSq = dx * dx + dy * dy;
-        if (dSq > bestDistSq) continue;
-        const worldA = Math.atan2(dy, dx);
-        const rel = normalizeAng(worldA - mountAngle);
-        if (isFullRot || Math.abs(rel) <= fovHalf) {
-          bestDistSq = dSq;
-          bestRel = rel;
-          bestWorld = worldA;
-        }
-      }
-
-      if (bestRel === null && autoShapes.length > 0) {
-        const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-        const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
-        const pxPerFrame = Math.max(2.5, tSpeed / 60);
-        let bestShapeScore = -Infinity;
-        for (let j = 0; j < autoShapes.length; j++) {
-          const s = autoShapes[j];
-          if (!s || s.dead || s.destroyed) continue;
-          const dx = s.x - this.x;
-          const dy = s.y - this.y;
-          const dSq = dx * dx + dy * dy;
-          if (dSq > rangeSq) continue;
-          const worldA = Math.atan2(dy, dx);
-          const rel = normalizeAng(worldA - mountAngle);
-          if (isFullRot || Math.abs(rel) <= fovHalf) {
-            const overlapFrames = Math.max(1, Math.floor(((s.radius || 30) * 2 + tRad * 2) / pxPerFrame));
-            const effHits = Math.min(penHits, overlapFrames);
-            const turretDps = (tDmg * Math.max(1, t.bulletsPerShot || 1) * effHits) / Math.max(0.18, tInterval);
-            const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), turretDps, false);
-            if (shapeScore > bestShapeScore) {
-              bestShapeScore = shapeScore;
-              bestRel = rel;
-              bestWorld = worldA;
-            }
-          }
-        }
-      }
+      const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
+      const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
+      const pxPerFrame = Math.max(2.5, tSpeed / 60);
+      const rateFactor = (tDmg * Math.max(1, t.bulletsPerShot || 1)) / Math.max(0.18, tInterval);
+      const { bestRel, bestWorld } = findAutoTurretTarget(
+        this.x,
+        this.y,
+        mountAngle,
+        isFullRot,
+        fovHalf,
+        range,
+        rangeSq,
+        autoEnemies,
+        autoShapes,
+        penHits,
+        pxPerFrame,
+        rateFactor,
+        tRad * 2,
+        false,
+        _autoTargetOutScratch
+      );
 
       let desiredRel = 0;
       let desiredWorld = mountAngle;
       let autoFire = false;
       if (bestRel !== null) {
-        desiredRel = isFullRot ? bestRel : clampAng(bestRel, -fovHalf, fovHalf);
-        desiredWorld = isFullRot ? normalizeAng(bestWorld) : normalizeAng(mountAngle + desiredRel);
-        autoFire = Math.abs(normalizeAng(desiredWorld - t.aimAngle)) < 0.38;
+        desiredRel = isFullRot ? bestRel : clampAngRad(bestRel, -fovHalf, fovHalf);
+        desiredWorld = isFullRot ? normalizeAngRad(bestWorld) : normalizeAngRad(mountAngle + desiredRel);
+        autoFire = Math.abs(normalizeAngRad(desiredWorld - t.aimAngle)) < 0.38;
       }
 
       const maxStep = (t.turnSpeed ?? 9.5) * dt;
       if (isFullRot) {
-        const diff = normalizeAng(desiredWorld - t.aimAngle);
-        t.aimAngle = Math.abs(diff) <= maxStep ? desiredWorld : normalizeAng(t.aimAngle + Math.sign(diff) * maxStep);
+        const diff = normalizeAngRad(desiredWorld - t.aimAngle);
+        t.aimAngle = Math.abs(diff) <= maxStep ? desiredWorld : normalizeAngRad(t.aimAngle + Math.sign(diff) * maxStep);
       } else {
-        const curRel = clampAng(normalizeAng(t.aimAngle - mountAngle), -fovHalf, fovHalf);
+        const curRel = clampAngRad(normalizeAngRad(t.aimAngle - mountAngle), -fovHalf, fovHalf);
         const diff = desiredRel - curRel;
         const nextRel = Math.abs(diff) <= maxStep ? desiredRel : curRel + Math.sign(diff) * maxStep;
-        t.aimAngle = normalizeAng(mountAngle + clampAng(nextRel, -fovHalf, fovHalf));
+        t.aimAngle = normalizeAngRad(mountAngle + clampAngRad(nextRel, -fovHalf, fovHalf));
       }
       t.autoShouldFire = autoFire;
 
@@ -1819,8 +1879,6 @@ export class Drone {
       const aimStep = Math.abs(aimDiff) > maxAimTurn ? Math.sign(aimDiff) * maxAimTurn : aimDiff;
       this.aimAngle += aimStep;
 
-      const normalizeAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-      const clampAng = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
       const autoEnemies = autoTargetContext?.enemies || [];
       const autoShapes = autoTargetContext?.shapes || [];
       const isAutoOverride = Boolean(autoTargetContext?.isAutoOverride);
@@ -1839,7 +1897,7 @@ export class Drone {
         let barrelAngle = this.aimAngle + (t.angleOffset || 0);
 
         if (t.isAutoTurret) {
-          const mountAngle = normalizeAng(this.angle + (t.angleOffset || 0));
+          const mountAngle = normalizeAngRad(this.angle + (t.angleOffset || 0));
           const fovDeg = t.autoFov ?? 360;
           const isFullRot = fovDeg >= 360;
           const fovHalf = isFullRot ? Math.PI : ((fovDeg * Math.PI) / 360);
@@ -1849,8 +1907,8 @@ export class Drone {
           if (t.aimAngle === null || t.aimAngle === undefined) {
             t.aimAngle = mountAngle;
           } else if (!isFullRot) {
-            const clampedPrev = clampAng(normalizeAng(t.aimAngle - mountAngle), -fovHalf, fovHalf);
-            t.aimAngle = normalizeAng(mountAngle + clampedPrev);
+            const clampedPrev = clampAngRad(normalizeAngRad(t.aimAngle - mountAngle), -fovHalf, fovHalf);
+            t.aimAngle = normalizeAngRad(mountAngle + clampedPrev);
           }
 
           let desiredRel = 0;
@@ -1861,84 +1919,56 @@ export class Drone {
           if (!t.uncontrolled && isAutoOverride && controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
             manualOverrideUsed = true;
             const cAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
-            const relC = normalizeAng(cAngle - mountAngle);
-            desiredRel = isFullRot ? relC : clampAng(relC, -fovHalf, fovHalf);
-            desiredWorld = normalizeAng(mountAngle + desiredRel);
+            const relC = normalizeAngRad(cAngle - mountAngle);
+            desiredRel = isFullRot ? relC : clampAngRad(relC, -fovHalf, fovHalf);
+            desiredWorld = normalizeAngRad(mountAngle + desiredRel);
             const inFov = isFullRot || Math.abs(relC) <= fovHalf + 0.14;
-            autoFire = inFov && Math.abs(normalizeAng(desiredWorld - t.aimAngle)) < 0.42;
+            autoFire = inFov && Math.abs(normalizeAngRad(desiredWorld - t.aimAngle)) < 0.42;
           } else if (!t.uncontrolled && controlState && (controlState.mode === 'ATTRACT' || controlState.mode === 'REPEL')) {
             const cAngle = Math.atan2(controlState.targetY - my, controlState.targetX - mx);
-            const relC = normalizeAng(cAngle - mountAngle);
+            const relC = normalizeAngRad(cAngle - mountAngle);
             if (isFullRot || Math.abs(relC) <= fovHalf + 0.14) {
               manualOverrideUsed = true;
               desiredRel = controlState.mode === 'REPEL'
-                ? (isFullRot ? normalizeAng(relC + Math.PI) : ((relC >= 0) ? -fovHalf : fovHalf))
-                : (isFullRot ? relC : clampAng(relC, -fovHalf, fovHalf));
-              desiredWorld = normalizeAng(mountAngle + desiredRel);
-              autoFire = Math.abs(normalizeAng(desiredWorld - t.aimAngle)) < 0.38;
+                ? (isFullRot ? normalizeAngRad(relC + Math.PI) : ((relC >= 0) ? -fovHalf : fovHalf))
+                : (isFullRot ? relC : clampAngRad(relC, -fovHalf, fovHalf));
+              desiredWorld = normalizeAngRad(mountAngle + desiredRel);
+              autoFire = Math.abs(normalizeAngRad(desiredWorld - t.aimAngle)) < 0.38;
             }
           }
 
           if (!manualOverrideUsed) {
-            let bestDistSq = rangeSq;
-            let bestRel = null;
-            let bestWorld = null;
-
-            for (let j = 0; j < autoEnemies.length; j++) {
-              const e = autoEnemies[j];
-              if (!e || e.dead || e.isDying || e.destroyed) continue;
-              if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
-              const dx = e.x - mx;
-              const dy = e.y - my;
-              const dSq = dx * dx + dy * dy;
-              if (dSq > bestDistSq) continue;
-              const worldA = Math.atan2(dy, dx);
-              const rel = normalizeAng(worldA - mountAngle);
-              if (isFullRot || Math.abs(rel) <= fovHalf) {
-                bestDistSq = dSq;
-                bestRel = rel;
-                bestWorld = worldA;
-              }
-            }
-
-            if (bestRel === null && autoShapes.length > 0) {
-              const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-              const tSpeed = t.shellSpeed !== null ? t.shellSpeed : ((bStats?.speed || 136) * (t.bulletSpeedMult ?? 1.0));
-              const tRad = t.bulletRadius !== null ? (t.bulletRadius * (t.bulletSizeMult ?? 1.0)) : ((bStats?.radius || 4.5) * (t.bulletSizeMult ?? 1.0));
-              const tDmg = t.bulletDamage !== null ? t.bulletDamage : ((bStats?.damage || 2.1) * (t.damageMult ?? 1.0));
-              const tPen = t.bulletPenetration !== null ? t.bulletPenetration : ((bStats?.penetration || 0.7) * (t.penetrationMult ?? 1.0));
-              const tIntervalEst = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(0.20, t.fireRateTicks / 60) : Math.max(0.20, baseInterval * (t.reloadMult ?? 1.0)));
-              const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
-              const pxPerFrame = Math.max(2.5, tSpeed / 60);
-              let bestShapeScore = -Infinity;
-
-              for (let j = 0; j < autoShapes.length; j++) {
-                const s = autoShapes[j];
-                if (!s || s.dead || s.destroyed) continue;
-                const dx = s.x - mx;
-                const dy = s.y - my;
-                const dSq = dx * dx + dy * dy;
-                if (dSq > rangeSq) continue;
-                const worldA = Math.atan2(dy, dx);
-                const rel = normalizeAng(worldA - mountAngle);
-                if (isFullRot || Math.abs(rel) <= fovHalf) {
-                  const overlapFrames = Math.max(1, Math.floor(((s.radius || 30) * 2 + tRad * 2) / pxPerFrame));
-                  const effHits = Math.min(penHits, overlapFrames);
-                  const turretDps = (tDmg * Math.max(1, t.bulletsPerShot || 1) * effHits) / Math.max(0.18, tIntervalEst);
-                  const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), turretDps, false);
-                  if (shapeScore > bestShapeScore) {
-                    bestShapeScore = shapeScore;
-                    bestRel = rel;
-                    bestWorld = worldA;
-                  }
-                }
-              }
-            }
+            const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
+            const tSpeed = t.shellSpeed !== null ? t.shellSpeed : ((bStats?.speed || 136) * (t.bulletSpeedMult ?? 1.0));
+            const tRad = t.bulletRadius !== null ? (t.bulletRadius * (t.bulletSizeMult ?? 1.0)) : ((bStats?.radius || 4.5) * (t.bulletSizeMult ?? 1.0));
+            const tDmg = t.bulletDamage !== null ? t.bulletDamage : ((bStats?.damage || 2.1) * (t.damageMult ?? 1.0));
+            const tPen = t.bulletPenetration !== null ? t.bulletPenetration : ((bStats?.penetration || 0.7) * (t.penetrationMult ?? 1.0));
+            const tIntervalEst = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(0.20, t.fireRateTicks / 60) : Math.max(0.20, baseInterval * (t.reloadMult ?? 1.0)));
+            const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
+            const pxPerFrame = Math.max(2.5, tSpeed / 60);
+            const rateFactor = (tDmg * Math.max(1, t.bulletsPerShot || 1)) / Math.max(0.18, tIntervalEst);
+            const { bestRel, bestWorld } = findAutoTurretTarget(
+              mx,
+              my,
+              mountAngle,
+              isFullRot,
+              fovHalf,
+              range,
+              rangeSq,
+              autoEnemies,
+              autoShapes,
+              penHits,
+              pxPerFrame,
+              rateFactor,
+              tRad * 2,
+              false,
+              _autoTargetOutScratch
+            );
 
             if (bestRel !== null) {
-              desiredRel = isFullRot ? bestRel : clampAng(bestRel, -fovHalf, fovHalf);
-              desiredWorld = isFullRot ? normalizeAng(bestWorld) : normalizeAng(mountAngle + desiredRel);
-              autoFire = Math.abs(normalizeAng(desiredWorld - t.aimAngle)) < 0.38;
+              desiredRel = isFullRot ? bestRel : clampAngRad(bestRel, -fovHalf, fovHalf);
+              desiredWorld = isFullRot ? normalizeAngRad(bestWorld) : normalizeAngRad(mountAngle + desiredRel);
+              autoFire = Math.abs(normalizeAngRad(desiredWorld - t.aimAngle)) < 0.38;
             } else {
               desiredRel = 0;
               desiredWorld = mountAngle;
@@ -1949,13 +1979,13 @@ export class Drone {
           const tTurnRate = t.turnSpeed ?? 9.5;
           const maxStep = tTurnRate * dt;
           if (isFullRot) {
-            const diff = normalizeAng(desiredWorld - t.aimAngle);
-            t.aimAngle = Math.abs(diff) <= maxStep ? desiredWorld : normalizeAng(t.aimAngle + Math.sign(diff) * maxStep);
+            const diff = normalizeAngRad(desiredWorld - t.aimAngle);
+            t.aimAngle = Math.abs(diff) <= maxStep ? desiredWorld : normalizeAngRad(t.aimAngle + Math.sign(diff) * maxStep);
           } else {
-            const curRel = clampAng(normalizeAng(t.aimAngle - mountAngle), -fovHalf, fovHalf);
+            const curRel = clampAngRad(normalizeAngRad(t.aimAngle - mountAngle), -fovHalf, fovHalf);
             const diff = desiredRel - curRel;
             const nextRel = Math.abs(diff) <= maxStep ? desiredRel : curRel + Math.sign(diff) * maxStep;
-            t.aimAngle = normalizeAng(mountAngle + clampAng(nextRel, -fovHalf, fovHalf));
+            t.aimAngle = normalizeAngRad(mountAngle + clampAngRad(nextRel, -fovHalf, fovHalf));
           }
           t.autoShouldFire = autoFire;
           turretShouldShoot = autoFire;
@@ -2151,6 +2181,7 @@ export class WeaponSystem {
     this._recoilScratch = { x: 0, y: 0 };
     this._droneAutoCtxScratch = { enemies: null, shapes: null, isAutoOverride: false };
     this._projAutoCtxScratch = { enemies: null, shapes: null };
+    this._bundledFlagsScratch = new Uint8Array(64);
     this.loadChassisConfig(chassisKey);
   }
 
@@ -2423,6 +2454,8 @@ export class WeaponSystem {
     this.firingMode = chassis.firingMode || 'simultaneous';
     this.wasFiring = false;
     this.wasDroneFiring = false;
+    this._autoGroupResults?.clear();
+    this._autoGroupMembers?.clear();
 
     // Bind primary HUD readouts across each distinct weapon system on the tank
     const shootingTurrets = this.turrets.filter(t => t.shootsBullet);
@@ -2627,10 +2660,8 @@ export class WeaponSystem {
     const isAutoOverride = Boolean(controlState && controlState.overrideAuto);
     const autoGroupResults = this._autoGroupResults;
     const autoGroupMembers = this._autoGroupMembers;
-    if (this._autoTurrets.length > 0) {
-      autoGroupResults.clear();
-      autoGroupMembers.clear();
-    }
+    if (autoGroupResults.size > 0) autoGroupResults.clear();
+    if (autoGroupMembers.size > 0) autoGroupMembers.clear();
     this._autoTurrets.forEach(turret => {
       const state = this.turretStates[turret.index];
       if (turret.autoGroup) {
@@ -2735,62 +2766,27 @@ export class WeaponSystem {
       }
 
       if (!manualControlled) {
-        let bestDistSq = autoRangeSq;
-        let bestRel = null;
-        let bestWorld = null;
-        let bestTargetX = null;
-        let bestTargetY = null;
-
-        for (let i = 0; i < enemies.length; i++) {
-          const e = enemies[i];
-          if (!e || e.dead || e.isDying || e.destroyed) continue;
-          if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
-          const dx = e.x - mx;
-          const dy = e.y - my;
-          const dSq = dx * dx + dy * dy;
-          if (dSq > bestDistSq) continue;
-          const worldA = Math.atan2(dy, dx);
-          const rel = normalizeAngle(worldA - mountAngle);
-          if (isFullRotation || Math.abs(rel) <= fovHalf) {
-            bestDistSq = dSq;
-            bestRel = rel;
-            bestWorld = worldA;
-            bestTargetX = e.x;
-            bestTargetY = e.y;
-          }
-        }
-
-        if (bestRel === null) {
-          const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-          const penHits = Math.max(1, Math.ceil((turret.penetration || 2) / shapePenDrain));
-          const pxPerFrame = Math.max(2.5, (turret.shellSpeed || 160) / 60);
-          let bestShapeScore = -Infinity;
-          for (let i = 0; i < shapes.length; i++) {
-            const s = shapes[i];
-            if (s.dead || s.destroyed) continue;
-            const dx = s.x - mx;
-            const dy = s.y - my;
-            const dSq = dx * dx + dy * dy;
-            if (dSq > autoRangeSq) continue;
-            const worldA = Math.atan2(dy, dx);
-            const rel = normalizeAngle(worldA - mountAngle);
-            if (isFullRotation || Math.abs(rel) <= fovHalf) {
-              const overlapFrames = turret.isTrap
-                ? penHits
-                : Math.max(1, Math.floor(((s.radius || 30) * 2 + (turret.shellRadius || 9) * 2) / pxPerFrame));
-              const effHits = Math.min(penHits, overlapFrames);
-              const turretDps = ((turret.damage || 7) * (turret.bulletsPerShot || 1) * effHits) / Math.max(0.18, turret.fireIntervalSec || 0.5);
-              const shapeScore = scoreWeaponShapeTarget(s, Math.sqrt(dSq), turretDps, false);
-              if (shapeScore > bestShapeScore) {
-                bestShapeScore = shapeScore;
-                bestRel = rel;
-                bestWorld = worldA;
-                bestTargetX = s.x;
-                bestTargetY = s.y;
-              }
-            }
-          }
-        }
+        const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
+        const penHits = Math.max(1, Math.ceil((turret.penetration || 2) / shapePenDrain));
+        const pxPerFrame = Math.max(2.5, (turret.shellSpeed || 160) / 60);
+        const rateFactor = ((turret.damage || 7) * (turret.bulletsPerShot || 1)) / Math.max(0.18, turret.fireIntervalSec || 0.5);
+        const { bestRel, bestWorld, bestTargetX, bestTargetY } = findAutoTurretTarget(
+          mx,
+          my,
+          mountAngle,
+          isFullRotation,
+          fovHalf,
+          autoRange,
+          autoRangeSq,
+          enemies,
+          shapes,
+          penHits,
+          pxPerFrame,
+          rateFactor,
+          (turret.shellRadius || 9) * 2,
+          Boolean(turret.isTrap),
+          _autoTargetOutScratch
+        );
 
         if (bestRel !== null) {
           desiredRelAngle = isFullRotation ? bestRel : clampVal(bestRel, -fovHalf, fovHalf);
@@ -3306,8 +3302,8 @@ export class WeaponSystem {
     this.activeDroneCount = livingDrones.length;
 
     const isIdleMode = !controlState || controlState.mode === 'IDLE';
-    const manualGuardRangeSq = this.isFactoryClass ? 740 * 740 : 500 * 500;
-    const autoGuardRangeSq = 820 * 820;
+    const manualGuardRange = this.isFactoryClass ? 740 : 500;
+    const autoGuardRange = 820;
     const manualLeashSq = this.isFactoryClass ? 880 * 880 : 640 * 640;
     const autoLeashSq = 920 * 920;
 
@@ -3378,9 +3374,9 @@ export class WeaponSystem {
           const pDx = d.x - player.x;
           const pDy = d.y - player.y;
           const customLeashSq = d.leashRange !== null ? (d.leashRange * d.leashRange) : null;
-          const customGuardSq = d.guardRange !== null ? (d.guardRange * d.guardRange) : null;
           const leashSq = customLeashSq ?? (d.isAutoDrone ? autoLeashSq : manualLeashSq);
-          const guardRangeSq = customGuardSq ?? (d.isAutoDrone ? autoGuardRangeSq : manualGuardRangeSq);
+          const guardRange = d.guardRange !== null ? d.guardRange : (d.isAutoDrone ? autoGuardRange : manualGuardRange);
+          const guardRangeSq = guardRange * guardRange;
           if (pDx * pDx + pDy * pDy <= leashSq) {
             if (
               this.isFactoryClass &&
@@ -3398,8 +3394,11 @@ export class WeaponSystem {
             }
             let bestScore = Infinity;
             if (!targetEntity) {
-              for (let j = 0; j < enemies.length; j++) {
-                const e = enemies[j];
+              const eList = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
+                ? enemies._spatialGrid.query(player.x, player.y, guardRange, _wepEnemyQueryScratch, 40)
+                : enemies;
+              for (let j = 0; j < eList.length; j++) {
+                const e = eList[j];
                 if (e.dead || e.isDying || e.destroyed) continue;
                 if (e.cloakAlpha !== undefined && e.cloakAlpha < 0.28) continue;
                 const epDx = e.x - player.x;
@@ -3425,8 +3424,11 @@ export class WeaponSystem {
               const mRadius2 = mB ? ((mB.radius || 5) * 2) : 10;
               const mRateFactor = mB ? ((mB.damage || 3) / Math.max(0.25, mB.fireIntervalSec || 1.3)) : 0;
               let bestShapeScore = -Infinity;
-              for (let j = 0; j < shapes.length; j++) {
-                const s = shapes[j];
+              const sList = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+                ? shapes._spatialGrid.query(player.x, player.y, guardRange, _wepShapeQueryScratch, 40)
+                : shapes;
+              for (let j = 0; j < sList.length; j++) {
+                const s = sList[j];
                 if (s.dead || s.destroyed) continue;
                 const spDx = s.x - player.x;
                 const spDy = s.y - player.y;
@@ -3537,7 +3539,11 @@ export class WeaponSystem {
         this.projectiles.length = compactIdx;
       }
 
-      const bundledFlags = new Uint8Array(setTraps.length);
+      if (this._bundledFlagsScratch.length < setTraps.length) {
+        this._bundledFlagsScratch = new Uint8Array(Math.max(setTraps.length, this._bundledFlagsScratch.length * 2));
+      }
+      const bundledFlags = this._bundledFlagsScratch;
+      bundledFlags.fill(0, 0, setTraps.length);
       for (let i = 0; i < setTraps.length; i++) {
         const a = setTraps[i];
         if (!a || a.dead || a.destroyed || !a.anchorSettled) continue;
