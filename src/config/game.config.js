@@ -605,7 +605,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'cropduster', 'nailgun', 'machinegunner', 'auto4', 'mega3', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'gunner'],
+    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'nailgun', 'machinegunner', 'auto4', 'autoauto3', 'mega3', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -616,7 +616,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Heavy frontal or wide-arc suppressive bullet wall build.',
     targetPath: ['twin', 'tripleshot', 'pentashot'],
-    fallbackTargets: ['triplet', 'spreadshot', 'benthybrid', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'sprayer', 'tripleshot'],
+    fallbackTargets: ['doubletriplet', 'benttriple', 'triplet', 'spreadshot', 'benthybrid', 'autotripleshot', 'autohexatank', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'sprayer', 'tripleshot'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -627,7 +627,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/5/7',
     desc: 'Long-range precision glass cannon with high bullet velocity.',
     targetPath: ['sniper', 'assassin', 'ranger'],
-    fallbackTargets: ['stalker', 'predator', 'xhunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'autoassassin', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'assassin'],
+    fallbackTargets: ['stalker', 'predator', 'xhunter', 'autohunter', 'poacher', 'ordnance', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'autoassassin', 'hitman', 'duo', 'single', 'dual', 'musket', 'crossbow', 'armsman', 'autorifle', 'assassin'],
     stats: [0, 0, 0, 7, 7, 7, 5, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -649,7 +649,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/2/6/6/6/5/6',
     desc: 'Close-to-mid range twin pellet burst skirmisher.',
     targetPath: ['pounder', 'shotgun', 'dualbarrel'],
-    fallbackTargets: ['pelletshot', 'shotgun'],
+    fallbackTargets: ['bruiser', 'pelletshot', 'shotgun'],
     stats: [0, 2, 2, 6, 6, 6, 5, 6],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'bodyDamage']
   },
@@ -671,7 +671,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'bulwark', 'bushwhacker', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'boomer', 'assembler', 'fortress', 'septatrapper', 'architect', 'barricade', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'autotrapguard', 'automachinetrapper', 'bulwark', 'bushwhacker', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'boomer', 'assembler', 'fortress', 'septatrapper', 'architect', 'barricade', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },
@@ -693,7 +693,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/0/7/7/7/7',
     desc: 'High-agility strafing tri-angle fighter with strong side cannons.',
     targetPath: ['flank', 'triangle', 'fighter'],
-    fallbackTargets: ['autobooster', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
+    fallbackTargets: ['drifter', 'sidewinder', 'skyfinder', 'interceptor', 'autobooster', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
     stats: [0, 2, 3, 0, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed', 'bodyDamage', 'maxHp']
   },

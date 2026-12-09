@@ -161,10 +161,10 @@ export function getTotalXPForLevel(targetLevel) {
 }
 
 export const SNIPER_LEAN_CHASSIS_SET = new Set([
-  'sniper', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker',
-  'hunter', 'xhunter', 'poacher', 'ordnance', 'nimrod', 'rifle',
+  'sniper', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker',
+  'hunter', 'autohunter', 'xhunter', 'poacher', 'ordnance', 'nimrod', 'rifle', 'autorifle',
   'crossbow', 'armsman', 'revolver', 'marksman', 'fork', 'bushwhacker',
-  'minigun', 'streamliner', 'cropduster', 'vulture'
+  'minigun', 'autominigun', 'streamliner', 'cropduster', 'vulture'
 ]);
 
 export function isSniperLeanChassis(chassisKey, chassisConfig) {
@@ -172,9 +172,9 @@ export function isSniperLeanChassis(chassisKey, chassisConfig) {
 }
 
 export const BREECH_LOADER_CHASSIS_SET = new Set([
-  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver',
-  'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'deadeye',
-  'hunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'gustav'
+  'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver',
+  'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye',
+  'hunter', 'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'gustav'
 ]);
 
 export const BREECH_LOADER_TURRET_CHASSIS_SET = new Set([

@@ -1417,6 +1417,7 @@ export class Drone {
     this.strokeColor = this.customStrokeColor || strokeColor;
     this.lifetime = (typeof options.lifetime === 'number' && options.lifetime < 9000) ? options.lifetime : null;
     this.isAutoDrone = Boolean(options.isAutoDrone);
+    this.isSatellite = Boolean(options.isSatellite);
     this.isMinion = Boolean(options.isMinion);
     this.turretIndex = (options.turretIndex !== undefined) ? options.turretIndex : null;
     this.aimAngle = (options.aimAngle !== undefined) ? options.aimAngle : this.angle;
@@ -1570,6 +1571,43 @@ export class Drone {
           t.aimAngle = this.angle + (t.angleOffset || 0);
           t.autoShouldFire = false;
         }
+      }
+      return;
+    }
+
+    if (this.isSatellite) {
+      const satOrbitR = controlState?.satelliteOrbitRadius ?? 135;
+      const satBaseAngle = controlState?.satelliteOrbitAngle ?? (idleOrbitTime * 2.15);
+      const satAngularSpeed = controlState?.satelliteAngularSpeed ?? 2.15;
+      const slotAngle = satBaseAngle + (droneIndex / Math.max(1, totalDrones)) * Math.PI * 2;
+      const targetX = player.x + Math.cos(slotAngle) * satOrbitR;
+      const targetY = player.y + Math.sin(slotAngle) * satOrbitR;
+
+      const slotVx = (player.vx || 0) - Math.sin(slotAngle) * satOrbitR * satAngularSpeed;
+      const slotVy = (player.vy || 0) + Math.cos(slotAngle) * satOrbitR * satAngularSpeed;
+      const dx = targetX - this.x;
+      const dy = targetY - this.y;
+      const pullGain = 10.5;
+      const satDesiredVx = slotVx + dx * pullGain;
+      const satDesiredVy = slotVy + dy * pullGain;
+
+      const blend = 1 - Math.exp(-12.0 * dt);
+      this.vx += (satDesiredVx - this.vx) * blend;
+      this.vy += (satDesiredVy - this.vy) * blend;
+
+      const maxSatSpd = Math.max(480, satOrbitR * Math.abs(satAngularSpeed) * 1.45 + 320);
+      const curSatSpd = Math.hypot(this.vx, this.vy);
+      if (curSatSpd > maxSatSpd) {
+        this.vx = (this.vx / curSatSpd) * maxSatSpd;
+        this.vy = (this.vy / curSatSpd) * maxSatSpd;
+      }
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.angle = slotAngle + Math.PI / 2;
+
+      if (this.penetration <= 0) {
+        this.kill();
       }
       return;
     }
@@ -2172,7 +2210,12 @@ export class WeaponSystem {
     this.activeDroneCount = 0;
     this.maxDrones = 0;
     this.isDroneClass = false;
+    this.isSatelliteClass = false;
     this.isFactoryClass = false;
+    this.satelliteConfig = null;
+    this.satelliteOrbitAngle = 0;
+    this.satelliteOrbitRadius = 135;
+    this.satelliteAngularSpeed = 2.15;
     this.minionBulletStats = null;
     this._livingDrones = [];
     this._setTraps = [];
@@ -2196,7 +2239,13 @@ export class WeaponSystem {
     const chassis = CONFIG.CHASSIS[key];
     const defaultWeapon = chassis.weapon || {};
     this.isDroneClass = Boolean(chassis.isDroneClass);
+    this.isSatelliteClass = Boolean(chassis.isSatelliteClass || chassis.satelliteConfig);
     this.isFactoryClass = Boolean(chassis.isFactoryClass);
+    this.satelliteConfig = chassis.satelliteConfig ? { ...chassis.satelliteConfig } : null;
+    if (prevKey !== key || !this.satelliteConfig) {
+      this.satelliteOrbitRadius = this.satelliteConfig ? (this.satelliteConfig.defaultOrbitRadius ?? 135) : 135;
+      this.satelliteAngularSpeed = this.satelliteConfig ? (this.satelliteConfig.orbitAngularSpeed ?? 2.15) : 2.15;
+    }
     this.unlimitedDrones = Boolean(chassis.unlimitedDrones);
     this.manualDroneSpawn = Boolean(chassis.manualDroneSpawn);
     this.infectSquares = Boolean(chassis.infectSquares || chassis.infectShapeType);
@@ -2344,6 +2393,8 @@ export class WeaponSystem {
         uncontrolled: Boolean(t.uncontrolled || w.uncontrolled),
         manualAutoAim: Boolean(t.manualAutoAim || w.manualAutoAim),
         isAutoDrone: Boolean(t.isAutoDrone || w.isAutoDrone),
+        isSatellite: Boolean(t.isSatellite || w.isSatellite),
+        hidden: Boolean(t.hidden || w.hidden),
         manualDroneSpawn: Boolean(w.manualDroneSpawn ?? t.manualDroneSpawn ?? chassis.manualDroneSpawn),
         droneLifetimePenScale: w.droneLifetimePenScale ?? t.droneLifetimePenScale ?? 0,
         maxDronesForType: w.maxDronesForType ?? t.maxDronesForType ?? null,
@@ -3350,17 +3401,67 @@ export class WeaponSystem {
       }
     }
 
+    // Update orbiting satellite ring radius (LMB expands, RMB contracts) and phase
+    if (this.satelliteConfig) {
+      const satCfg = this.satelliteConfig;
+      const satSizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
+      const minR = (satCfg.minOrbitRadius ?? 58) * satSizeScale;
+      const maxR = (satCfg.maxOrbitRadius ?? 390) * satSizeScale;
+      const defaultR = (satCfg.defaultOrbitRadius ?? 135) * satSizeScale;
+      const satTurret = this._droneTurrets.find(t => t.isSatellite) || this._droneTurrets[0] || null;
+      const speedRatio = satTurret
+        ? Math.max(0.75, Math.min(2.2, (satTurret.shellSpeed || 160) / 160))
+        : 1.0;
+      const radialSpeedScale = 0.78 + 0.22 * speedRatio;
+      const expandRate = (satCfg.expandSpeed ?? 245) * satSizeScale * radialSpeedScale;
+      const contractRate = (satCfg.contractSpeed ?? 245) * satSizeScale * radialSpeedScale;
+
+      if (!Number.isFinite(this.satelliteOrbitRadius)) {
+        this.satelliteOrbitRadius = defaultR;
+      }
+
+      if (controlState && typeof controlState.satelliteTargetRadius === 'number' && Number.isFinite(controlState.satelliteTargetRadius)) {
+        const clampedTarget = Math.max(minR, Math.min(maxR, controlState.satelliteTargetRadius * satSizeScale));
+        const delta = clampedTarget - this.satelliteOrbitRadius;
+        const maxStep = (delta >= 0 ? expandRate : contractRate) * dt;
+        if (Math.abs(delta) <= maxStep) {
+          this.satelliteOrbitRadius = clampedTarget;
+        } else {
+          this.satelliteOrbitRadius += Math.sign(delta) * maxStep;
+        }
+      } else {
+        const expandHeld = Boolean(controlState && controlState.satelliteExpand);
+        const contractHeld = Boolean(controlState && controlState.satelliteContract);
+        if (expandHeld && !contractHeld) {
+          this.satelliteOrbitRadius = Math.min(maxR, this.satelliteOrbitRadius + expandRate * dt);
+        } else if (contractHeld && !expandHeld) {
+          this.satelliteOrbitRadius = Math.max(minR, this.satelliteOrbitRadius - contractRate * dt);
+        }
+      }
+      this.satelliteOrbitRadius = Math.max(minR, Math.min(maxR, this.satelliteOrbitRadius));
+
+      const baseAngularSpeed = (satCfg.orbitAngularSpeed ?? 2.15) * (0.70 + 0.30 * speedRatio);
+      const radiusDamp = Math.pow(defaultR / Math.max(minR, this.satelliteOrbitRadius), 0.35);
+      this.satelliteAngularSpeed = baseAngularSpeed * Math.max(0.55, Math.min(1.45, radiusDamp));
+      this.satelliteOrbitAngle += this.satelliteAngularSpeed * dt;
+      if (this.satelliteOrbitAngle > Math.PI * 2) {
+        this.satelliteOrbitAngle -= Math.PI * 2;
+      }
+    }
+
     // Update active drones (behavior, idle targeting, compaction)
     const livingDrones = this._livingDrones;
     livingDrones.length = 0;
     let hasArmedAutoDrones = false;
     let autoDroneCount = 0;
     let manualDroneCount = 0;
+    let livingSatelliteCount = 0;
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i];
       if (!d.dead) {
         livingDrones.push(d);
-        if (d.isAutoDrone) autoDroneCount++;
+        if (d.isSatellite) livingSatelliteCount++;
+        else if (d.isAutoDrone) autoDroneCount++;
         else manualDroneCount++;
         if (!hasArmedAutoDrones && d.turrets) {
           for (let ti = 0; ti < d.turrets.length; ti++) {
@@ -3430,14 +3531,30 @@ export class WeaponSystem {
     }
 
     let livingIdx = 0;
+    let livingSatIdx = 0;
     let dWrite = 0;
     const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
     const prioritizeSquares = (this.infectSquares && livingDrones.length < (this.maxDrones || 22))
       ? (this.infectShapeType || 'square')
       : false;
+    const satControlState = livingSatelliteCount > 0
+      ? {
+          satelliteOrbitRadius: this.satelliteOrbitRadius,
+          satelliteOrbitAngle: this.satelliteOrbitAngle,
+          satelliteAngularSpeed: this.satelliteAngularSpeed
+        }
+      : null;
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i];
       if (!d.dead) {
+        if (d.isSatellite) {
+          d.updateBehavior(dt, player, satControlState, null, livingSatIdx, livingSatelliteCount, livingDrones, this.idleOrbitTime, this.projectiles, null);
+          livingSatIdx++;
+          if (!d.destroyed) {
+            this.drones[dWrite++] = d;
+          }
+          continue;
+        }
         if ((d.isMinion || (d.turrets && d.turrets.length > 0)) && this.minionBulletStats) {
           d.minionBulletStats = this.minionBulletStats;
         }
@@ -3691,17 +3808,30 @@ export class WeaponSystem {
       }
     }
 
-    const barrelAngle = angle + turret.angleOffset;
-    const perpAngle = barrelAngle + Math.PI / 2;
-    const barrelTipLen = turret.length * sizeScale;
-
-    const spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * (turret.yOffset * sizeScale);
-    const spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * (turret.yOffset * sizeScale);
-
     const chassis = CONFIG.CHASSIS[this.chassisKey] || {};
+    const isSatTurret = Boolean(turret.isSatellite || turret.droneOptions?.isSatellite || chassis.satelliteConfig);
+    let barrelAngle = angle + turret.angleOffset;
+    let spawnX;
+    let spawnY;
+    if (isSatTurret) {
+      let livingSatCount = 0;
+      for (let i = 0; i < this.drones.length; i++) {
+        if (!this.drones[i].dead && this.drones[i].isSatellite) livingSatCount++;
+      }
+      const satCap = Math.max(1, chassis.satelliteConfig?.maxSatellites || this.maxDrones || 6);
+      barrelAngle = this.satelliteOrbitAngle + (livingSatCount / satCap) * Math.PI * 2;
+      spawnX = player.x;
+      spawnY = player.y;
+    } else {
+      const perpAngle = barrelAngle + Math.PI / 2;
+      const barrelTipLen = turret.length * sizeScale;
+      spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * (turret.yOffset * sizeScale);
+      spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * (turret.yOffset * sizeScale);
+    }
+
     const droneOpts = extractDroneOptions(chassis, turret, {
-      sides: this.isFactoryClass ? 0 : 3,
-      shape: this.isFactoryClass ? 'circle' : 'polygon',
+      sides: (this.isFactoryClass || isSatTurret) ? 0 : 3,
+      shape: (this.isFactoryClass || isSatTurret) ? 'circle' : 'polygon',
       angleOffset: 0
     });
 
@@ -3711,7 +3841,7 @@ export class WeaponSystem {
       ? (droneOpts.radius * (sizeScale / (chassis.radiusMultiplier || 1.0)) * (droneOpts.sizeMultiplier ?? 1.0))
       : (turret.shellRadius * sizeScale * (droneOpts.sizeMultiplier ?? 1.0));
     const maxSpeed = Math.min(440, turret.shellSpeed * (droneOpts.speedMultiplier ?? 1.0));
-    const ejectSpeed = maxSpeed * (droneOpts.ejectSpeedMultiplier ?? 0.9);
+    const ejectSpeed = maxSpeed * (droneOpts.ejectSpeedMultiplier ?? (isSatTurret ? 1.15 : 0.9));
     const vx = Math.cos(barrelAngle) * ejectSpeed;
     const vy = Math.sin(barrelAngle) * ejectSpeed;
 
@@ -3731,6 +3861,7 @@ export class WeaponSystem {
           ...droneOpts,
           lifetime: droneOpts.lifetime ?? turret.lifetime,
           isAutoDrone: turret.isAutoDrone,
+          isSatellite: isSatTurret,
           droneGroup: turret.droneGroup,
           isMinion: droneOpts.isMinion !== undefined ? Boolean(droneOpts.isMinion) : this.isFactoryClass,
           turretIndex: turret.index,

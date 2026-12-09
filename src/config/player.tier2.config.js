@@ -603,5 +603,86 @@ export const TIER2_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  whirlwind: {
+    name: 'Whirlwind',
+    desc: 'Circular hull with a spinning center hexagon that deploys 6 orbiting satellites. Hold Left Click to expand their orbit farther out and Right Click to pull them closer; satellites pass through walls and friendly entities.',
+    reqLevel: 15,
+    tier: 1,
+    upgradesFrom: ['basic'],
+    shopCost: 500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 6,
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 6,
+      sizeRatio: 0.48,
+      angleOffset: 15,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.65
+    },
+    satelliteConfig: {
+      maxSatellites: 6,
+      minOrbitRadius: 58,
+      defaultOrbitRadius: 135,
+      maxOrbitRadius: 390,
+      expandSpeed: 245,
+      contractSpeed: 245,
+      orbitAngularSpeed: 2.15,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 0,
+          frontWidth: 22,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 0.85,
+          penetration: 1.45,
+          bulletSpeed: 1.0,
+          bulletSize: 1.08,
+          reload: 1.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.0,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
   }
 };

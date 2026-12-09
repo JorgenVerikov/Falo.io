@@ -3218,6 +3218,168 @@ export const TIER3_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  tornado: {
+    name: 'Tornado',
+    desc: 'Whirlwind Tier 3 evolution replacing its center hexagon with a larger spinning square that deploys 4 larger, heavier orbiting satellites. Hold Left Click to expand their orbit farther out and Right Click to pull them closer.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['whirlwind'],
+    shopCost: 1000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 4,
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 4,
+      sizeRatio: 0.68,
+      angleOffset: 0,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.65
+    },
+    satelliteConfig: {
+      maxSatellites: 4,
+      minOrbitRadius: 64,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 245,
+      contractSpeed: 245,
+      orbitAngularSpeed: 2.05,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 26,
+          length: 0,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 1.32,
+          penetration: 2.25,
+          bulletSpeed: 1.0,
+          bulletSize: 1.24,
+          reload: 1.05,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.15,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 4,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
+  },
+
+  hurricane: {
+    name: 'Hurricane',
+    desc: 'Whirlwind Tier 3 evolution replacing its center hexagon with a spinning octagon that deploys 8 slightly smaller orbiting satellites for denser coverage. Hold Left Click to expand their orbit farther out and Right Click to pull them closer.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['whirlwind'],
+    shopCost: 1000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 8,
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 8,
+      sizeRatio: 0.48,
+      angleOffset: 22.5,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.75
+    },
+    satelliteConfig: {
+      maxSatellites: 8,
+      minOrbitRadius: 58,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 250,
+      contractSpeed: 250,
+      orbitAngularSpeed: 2.25,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 0,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 0.72,
+          penetration: 1.25,
+          bulletSpeed: 1.02,
+          bulletSize: 1.02,
+          reload: 0.80,
+          spread: 0,
+          recoil: 0,
+          knockback: 0.92,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 8,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
   }
 };
 

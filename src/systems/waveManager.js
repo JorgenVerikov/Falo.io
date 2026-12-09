@@ -264,9 +264,9 @@ export class WaveManager {
 
     const unlockedChassis = storageData?.unlockedChassis || ['basic'];
     const crewLevels = storageData?.crewLevels || {};
-    const playerColor = {
-      fill: player?.fillColor || '#00b2e1',
-      stroke: player?.strokeColor || '#0083a8'
+    const allyColor = {
+      fill: storageData?.fillColor || player?.fillColor || '#00b2e1',
+      stroke: storageData?.strokeColor || player?.strokeColor || '#0083a8'
     };
 
     for (let i = 0; i < hired.length; i++) {
@@ -276,7 +276,7 @@ export class WaveManager {
       const ax = (player?.x || 0) + Math.cos(angle) * dist;
       const ay = (player?.y || 0) + Math.sin(angle) * dist;
 
-      const ally = new AllyTank(slotCfg, i, ax, ay, unlockedChassis, playerColor, playerChassis);
+      const ally = new AllyTank(slotCfg, i, ax, ay, unlockedChassis, allyColor, playerChassis);
       ally.godMode = Boolean(allyGodMode);
       ally.syncLevelAndProgression(initialLevel, unlockedChassis, crewLevels, Boolean(allyGodMode), playerChassis, this.allies, this.waveNumber);
       this.allies.push(ally);
@@ -344,6 +344,11 @@ export class WaveManager {
       const dist = 125;
       const ax = (player.x || 0) + Math.cos(angle) * dist;
       const ay = (player.y || 0) + Math.sin(angle) * dist;
+      const hostFill = storageData?.fillColor || (entries ? null : player?.fillColor);
+      const hostStroke = storageData?.strokeColor || (entries ? null : player?.strokeColor);
+      if (hostFill) {
+        ally.setColorTheme(hostFill, hostStroke);
+      }
       ally.godMode = Boolean(this._lastExtraCtx?.allyGodMode || ally.godMode);
       ally.respawn(ax, ay, this, unlockedChassis, crewLevels, playerLevel, playerChassis, this.allies);
       respawned.push(ally);

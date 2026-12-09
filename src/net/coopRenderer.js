@@ -436,7 +436,8 @@ function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode
                   stroke: tintHexColor(cfg.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
                 }
               : cfg.bodyEmblem,
-            3
+            3,
+            e.oat || 0
           );
         }
         continue;
@@ -762,7 +763,7 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
                 stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
               }
             : chassis.bodyEmblem;
-          canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
+          canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, unit.oat || 0);
         }
       } else {
         drawSingleTurret(part.turret, part.index);

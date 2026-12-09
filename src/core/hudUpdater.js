@@ -532,7 +532,7 @@ export class HUDUpdater {
       }
 
       const roleTag = h.isHost ? 'HOST' : 'CO-OP';
-      const rowSig = `H|${h.id}|${h.name}|${roleTag}|${chassisKey}|${h.lvl}|${hpPct}|${stateLabel}|${stateClass}|${h.fc}`;
+      const rowSig = `H|${h.id}|${h.name}|${roleTag}|${chassisKey}|${h.lvl}|${hpPct}|${stateLabel}|${stateClass}|${serializeFillKey(h.fc)}`;
       sig += `;${rowSig}`;
       rowsData.push({
         isHuman: true,
@@ -624,7 +624,7 @@ export class HUDUpdater {
         statSig += blocked ? 'x' : String(val);
       }
 
-      const rowSig = `A|${a.name}|${chassisKey}|${hpPct}|${stateLabel}|${stateClass}|${fillColor}|${statSig}`;
+      const rowSig = `A|${a.name}|${chassisKey}|${hpPct}|${stateLabel}|${stateClass}|${serializeFillKey(fillColor)}|${statSig}`;
       sig += `;${rowSig}`;
       rowsData.push({
         isHuman: false,
@@ -702,7 +702,8 @@ export class HUDUpdater {
       view.root.classList.add(d.stateClass);
       if (d.isHuman) view.root.classList.add('is-human-teammate');
       if (d.isSpectating) view.root.classList.add('is-spectating');
-      view.dot.style.backgroundColor = d.color;
+      const cssFill = resolveCssFill(d.color, '#38bdf8');
+      view.dot.style.background = cssFill;
       view.name.textContent = d.name;
       if (view.roleTag) {
         view.roleTag.classList.toggle('hidden', !d.roleTag);
@@ -712,7 +713,7 @@ export class HUDUpdater {
       view.chassis.textContent = d.chassisName;
       if (view.pts) view.pts.textContent = d.subRight;
       view.hpFill.style.width = `${d.hpPct}%`;
-      view.hpFill.style.backgroundColor = d.color;
+      view.hpFill.style.background = cssFill;
 
       if (view.statsRow) {
         view.statsRow.classList.toggle('hidden', !d.stats);
@@ -1174,8 +1175,12 @@ export class HUDUpdater {
         });
       } else {
         const maxCount = weaponSys.maxDrones || 8;
-        const swarmTitle = weaponSys.isFactoryClass ? 'MINION SWARM' : 'DRONE SWARM';
-        const swarmUnitLabel = weaponSys.isFactoryClass ? 'MINIONS' : 'DRONES';
+        const swarmTitle = weaponSys.isSatelliteClass
+          ? 'ORBITAL SATELLITES'
+          : (weaponSys.isFactoryClass ? 'MINION SWARM' : 'DRONE SWARM');
+        const swarmUnitLabel = weaponSys.isSatelliteClass
+          ? 'SATELLITES'
+          : (weaponSys.isFactoryClass ? 'MINIONS' : 'DRONES');
         if (maxCount <= 16) {
           gauges.push({
             kind: 'rack',

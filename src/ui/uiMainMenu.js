@@ -289,7 +289,7 @@ export class MainMenuController {
           strokeWidth
         );
         if (chassis.bodyEmblem) {
-          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9);
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
         }
       } else {
         drawTurret(part.turret);

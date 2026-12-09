@@ -12,7 +12,7 @@ import {
 } from './storage.js';
 import { BossMusicManager, AresSpeechManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity, isAresBossConfig, isAresBossEntity } from './audio.js';
 import { UIManager } from '../ui/ui.js';
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
@@ -475,7 +475,8 @@ async function initGame() {
     if (coopLobbyUI) coopLobbyUI.open();
   };
   uiMgr.onCoopProfileSync = () => {
-    if (coopClient?.connected && coopClient?.room && coopLobbyUI) {
+    coopLobbyUI?.refreshPilotHeader();
+    if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
       coopClient.updateProfile(coopLobbyUI.getLocalProfile());
     }
   };
@@ -535,8 +536,8 @@ async function initGame() {
   uiMgr.getCurrentWave = () => (state.isCoopMode ? (coopClient.latestWorld?.wave || 1) : (waveMgr ? waveMgr.waveNumber : 1));
   uiMgr.onColorChangeCallback = () => {
     applyCrewAndStatModifiers();
-    if (coopLobbyUI?.currentRoom && !state.isPlaying) {
-      coopLobbyUI.refreshPilotHeader();
+    coopLobbyUI?.refreshPilotHeader();
+    if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
       coopClient.updateProfile(coopLobbyUI.getLocalProfile());
     }
   };
@@ -555,8 +556,8 @@ async function initGame() {
     if (uiMgr) {
       uiMgr.refreshAllUIFromStorage();
     }
-    if (coopLobbyUI?.currentRoom && !state.isPlaying) {
-      coopLobbyUI.refreshPilotHeader();
+    coopLobbyUI?.refreshPilotHeader();
+    if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
       coopClient.updateProfile(coopLobbyUI.getLocalProfile());
     }
   };
@@ -900,12 +901,12 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
     const allySig = allies.map(a => {
       const s = a.stats || {};
       const sVals = CONFIG.PLAYER.statDefinitions.map(d => s[d.key] || 0).join(',');
-      return `${a.id}:${a.name || ''}:${a.ch}:${a.lvl}:${a.dn ? 1 : 0}:${a.dy ? 1 : 0}:${a.dead ? 1 : 0}:${a.gm ? 1 : 0}:${a.fc || ''}:${sVals}`;
+      return `${a.id}:${a.name || ''}:${a.ch}:${a.lvl}:${a.dn ? 1 : 0}:${a.dy ? 1 : 0}:${a.dead ? 1 : 0}:${a.gm ? 1 : 0}:${serializeFillKey(a.fc)}:${sVals}`;
     }).join(';');
     const playersSig = playersList.map(pl => {
       const s = pl.stats || {};
       const sVals = CONFIG.PLAYER.statDefinitions.map(d => s[d.key] || 0).join(',');
-      return `${pl.id}:${pl.name || ''}:${pl.isGuest ? 1 : 0}:${pl.ch}:${pl.lvl}:${pl.statPoints || 0}:${pl.dn ? 1 : 0}:${pl.dy ? 1 : 0}:${pl.dead ? 1 : 0}:${pl.spec ? 1 : 0}:${pl.gm ? 1 : 0}:${pl.fc || ''}:${sVals}`;
+      return `${pl.id}:${pl.name || ''}:${pl.isGuest ? 1 : 0}:${pl.ch}:${pl.lvl}:${pl.statPoints || 0}:${pl.dn ? 1 : 0}:${pl.dy ? 1 : 0}:${pl.dead ? 1 : 0}:${pl.spec ? 1 : 0}:${pl.gm ? 1 : 0}:${serializeFillKey(pl.fc)}:${sVals}`;
     }).join(';');
     const adminSig = `${state.activeChassis}|${state.level}|${state.statPoints}|${state.godMode ? 1 : 0}|${state.allyGodMode ? 1 : 0}|${waveMgr.isPaused ? 1 : 0}|${world?.wave || 1}|${statSig}|${playersSig}|${allySig}`;
     if (forceUi || adminSig !== coopLastAdminSyncSig) {
@@ -1570,7 +1571,7 @@ function applyCrewAndStatModifiers() {
     godMode: state.godMode
   });
 
-  if (waveMgr && waveMgr.allies && waveMgr.allies.length > 0) {
+  if (!state.isCoopMode && waveMgr && waveMgr.allies && waveMgr.allies.length > 0) {
     for (let i = 0; i < waveMgr.allies.length; i++) {
       waveMgr.allies[i].setColorTheme(player.fillColor, player.strokeColor);
     }
@@ -2089,7 +2090,7 @@ function updatePlayer(dt) {
   }
 
   const armorLayers = getOuterArmorLayers(chassisConfig);
-  if (armorLayers.length > 0 || chassisConfig.orbitShield) {
+  if (armorLayers.length > 0 || chassisConfig.orbitShield || chassisConfig.bodyEmblem?.spinSpeed) {
     state.outerArmorTime += dt;
     player.outerArmorTime = state.outerArmorTime;
     if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
@@ -2141,11 +2142,12 @@ function updatePlayer(dt) {
   const hasRightClickDetonate = !isMobileMode && Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
   const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
   const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
+  const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
   const isScopeHeld = hasCameraScope && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
   const isAimLocked = hasRightClickAimLock && input.mouse.isRightDown;
   const detonatePressed = hasRightClickDetonate && input.mouse.isRightDown && !input.mouse.wasRightDown;
   input.mouse.wasRightDown = input.mouse.isRightDown;
-  const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && input.mouse.isRightDown));
+  const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && input.mouse.isRightDown));
   const primarySharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
   const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
   const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed) || mobileFiring;
@@ -2187,6 +2189,16 @@ function updatePlayer(dt) {
   }
 
   const manualPrimaryHeld = (!isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']))) || mobileFiring;
+  const satelliteExpand = !isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']));
+  const satelliteContract = !isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
+  let satelliteTargetRadius;
+  if (isMobileMode && hasSatelliteControl && mobileControls && mobileControls.aimState.isFiring) {
+    const satCfg = chassisConfig.satelliteConfig;
+    const minSatR = satCfg.minOrbitRadius ?? 58;
+    const maxSatR = satCfg.maxOrbitRadius ?? 390;
+    const mag = Math.max(0, Math.min(1, mobileControls.aimState.magnitude || 0));
+    satelliteTargetRadius = minSatR + (maxSatR - minSatR) * mag;
+  }
   const dashPressed = Boolean(state.dashRequested || (!isMobileMode && input.keys && input.keys['q']));
   state.dashRequested = false;
   const recoilImpulse = weaponSys.update(
@@ -2199,6 +2211,9 @@ function updatePlayer(dt) {
       targetY: droneTargetY,
       spinReverse: Boolean(!isMobileMode && input.mouse.isRightDown),
       waveInvert: Boolean(!isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))),
+      satelliteExpand,
+      satelliteContract,
+      satelliteTargetRadius,
       overrideAuto: Boolean(state.overrideAuto),
       autoCycleCharge: Boolean(state.autoFire && !manualPrimaryHeld),
       detonatePressed,
@@ -2520,7 +2535,7 @@ function renderPlayerChassis(showOverlays = true) {
               stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
             }
           : chassis.bodyEmblem;
-        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
+        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, state.outerArmorTime);
       }
     } else {
       drawSingleTurret(part.turret, part.index);

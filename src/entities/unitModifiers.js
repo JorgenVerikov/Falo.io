@@ -314,7 +314,7 @@ export function syncUnitChassisAndStats({
         d.color = d.customColor || unit.fillColor;
         d.strokeColor = d.customStrokeColor || unit.strokeColor;
       }
-    } else if (weaponSys.isFactoryClass || weaponSys.turrets.length > 0) {
+    } else if (weaponSys.isFactoryClass || weaponSys.isSatelliteClass || weaponSys.turrets.length > 0) {
       const fallbackTurret = weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || weaponSys.turrets[0];
       for (let i = 0; i < weaponSys.drones.length; i++) {
         const d = weaponSys.drones[i];

@@ -1,4 +1,4 @@
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, serializeFillKey } from './config.js';
 import { inferChassisRole, getDesiredStatMapForRole } from '../entities/allyTank.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 
@@ -232,7 +232,7 @@ export function populateAdminPlayerSelect(deps, syncChassisDropdown = true) {
 
   const cube = document.getElementById('adm-tank-preview-cube');
   const nextCh = refPlayer?.activeChassis || state?.activeChassis || 'basic';
-  const colorSig = refPlayer?.fillColor || '';
+  const colorSig = serializeFillKey(refPlayer?.fillColor);
   if (uiMgr && (!cube || cube.dataset.chassisKey !== nextCh || cube.dataset.colorKey !== colorSig || !cube.innerHTML)) {
     if (cube) {
       cube.dataset.chassisKey = nextCh;
@@ -380,14 +380,15 @@ export function populateAdminAllySelect(waveMgr, uiMgr, syncChassisDropdown = tr
 
   const allyCube = document.getElementById('adm-ally-tank-preview-cube');
   const previewKey = chassisSelect?.value || refAlly?.activeChassis || 'basic';
-  const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || '') : '';
+  const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || null) : null;
+  const refColorSig = serializeFillKey(refColor);
   const refStroke = selectedTargets.length === 1 ? (refAlly?.strokeColor || null) : null;
-  if (uiMgr && (!allyCube || allyCube.dataset.chassisKey !== previewKey || allyCube.dataset.colorKey !== refColor || !allyCube.innerHTML)) {
+  if (uiMgr && (!allyCube || allyCube.dataset.chassisKey !== previewKey || allyCube.dataset.colorKey !== refColorSig || !allyCube.innerHTML)) {
     if (allyCube) {
       allyCube.dataset.chassisKey = previewKey;
-      allyCube.dataset.colorKey = refColor;
+      allyCube.dataset.colorKey = refColorSig;
     }
-    uiMgr.updateAdminAllyPreview(previewKey, refColor || null, refStroke);
+    uiMgr.updateAdminAllyPreview(previewKey, refColor, refStroke);
   }
   renderAdminAllyUpgrades(waveMgr, uiMgr, state, coopClient);
 }
@@ -990,7 +991,7 @@ export function setupAdminPanelListeners(deps) {
     const nextCh = refPlayer?.activeChassis || chassisSelect?.value || state?.activeChassis || 'basic';
     if (cube) {
       cube.dataset.chassisKey = nextCh;
-      cube.dataset.colorKey = refPlayer?.fillColor || '';
+      cube.dataset.colorKey = serializeFillKey(refPlayer?.fillColor);
     }
     uiMgr?.updateAdminTankPreview(nextCh, refPlayer?.fillColor || null, refPlayer?.strokeColor || null);
     renderAdminPlayerUpgrades(deps);
@@ -1140,13 +1141,13 @@ export function setupAdminPanelListeners(deps) {
         chassisSelect.value = refAlly.activeChassis;
       }
       const allyCube = document.getElementById('adm-ally-tank-preview-cube');
-      const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || '') : '';
+      const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || null) : null;
       const refStroke = selectedTargets.length === 1 ? (refAlly?.strokeColor || null) : null;
       if (allyCube) {
         allyCube.dataset.chassisKey = chassisSelect.value;
-        allyCube.dataset.colorKey = refColor;
+        allyCube.dataset.colorKey = serializeFillKey(refColor);
       }
-      if (uiMgr) uiMgr.updateAdminAllyPreview(chassisSelect.value, refColor || null, refStroke);
+      if (uiMgr) uiMgr.updateAdminAllyPreview(chassisSelect.value, refColor, refStroke);
     }
     renderAdminAllyUpgrades(waveMgr, uiMgr, state, coopClient);
   });
@@ -1206,7 +1207,7 @@ export function setupAdminPanelListeners(deps) {
     const allyCube = document.getElementById('adm-ally-tank-preview-cube');
     if (allyCube) {
       allyCube.dataset.chassisKey = e.target.value;
-      allyCube.dataset.colorKey = refAlly?.fillColor || '';
+      allyCube.dataset.colorKey = serializeFillKey(refAlly?.fillColor);
     }
     if (uiMgr) uiMgr.updateAdminAllyPreview(e.target.value, refAlly?.fillColor || null, refAlly?.strokeColor || null);
     applyAllyChassisModification(e.target.value);

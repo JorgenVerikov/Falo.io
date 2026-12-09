@@ -197,6 +197,8 @@ export class RoomManager {
         code: room.code,
         name: room.name,
         hostName: host ? host.name : 'Host',
+        hostFillColor: host ? host.fillColor : '#00b2e1',
+        hostStrokeColor: host ? host.strokeColor : '#0083a8',
         allowAI: room.allowAI,
         maxPlayers: room.maxPlayers,
         playerCount: room.members.length,
@@ -287,6 +289,9 @@ export class RoomManager {
       room.hostClientId = nextHost.clientId;
       if (room.world) {
         room.world.setHost(nextHost.playerId, nextHost.profile);
+        if (room.state === 'playing' && !room.world.isGameOver) {
+          this._emitRoomSnapshot(room);
+        }
       }
     }
 
@@ -369,6 +374,26 @@ export class RoomManager {
         return;
       }
       if (client.roomCode === code) {
+        if (msg.profile) {
+          client.profile = sanitizeProfile(msg.profile);
+          const existingMember = room.members.find(m => m.clientId === client.id);
+          if (existingMember) {
+            existingMember.name = client.profile.playerName;
+            existingMember.fillColor = client.profile.fillColor;
+            existingMember.strokeColor = client.profile.strokeColor;
+            existingMember.activeColor = client.profile.activeColor;
+            existingMember.profile = client.profile;
+          }
+          if (room.world) {
+            const existingPlayer = room.world.players.get(client.id);
+            if (existingPlayer) existingPlayer.applyProfile(client.profile);
+            if (room.hostClientId === client.id) {
+              room.world.hostProfile = client.profile;
+              room.world.waveMgr.storage.data = client.profile;
+              room.world.syncAlliesColorToHost();
+            }
+          }
+        }
         this._send(client, {
           type: 'room_joined',
           selfId: client.id,
@@ -457,6 +482,10 @@ export class RoomManager {
         if (room.hostClientId === client.id) {
           room.world.hostProfile = client.profile;
           room.world.waveMgr.storage.data = client.profile;
+          room.world.syncAlliesColorToHost();
+        }
+        if (room.state === 'playing' && !room.world.isGameOver) {
+          this._emitRoomSnapshot(room);
         }
       }
       this._broadcastRoom(room, { type: 'room_state', room: this.serializeRoom(room) });

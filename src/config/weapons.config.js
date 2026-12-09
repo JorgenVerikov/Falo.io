@@ -97,6 +97,8 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const barrelYOffset = geom.barrelYOffset ?? weaponExtra.barrelYOffset ?? multipliers.barrelYOffset ?? 0;
   const barrelXOffset = geom.barrelXOffset ?? weaponExtra.barrelXOffset ?? multipliers.barrelXOffset ?? 0;
   const hideMount = Boolean(geom.hideMount ?? weaponExtra.hideMount ?? multipliers.hideMount);
+  const hidden = Boolean(geom.hidden ?? weaponExtra.hidden ?? multipliers.hidden);
+  const isSatellite = Boolean(geom.isSatellite ?? weaponExtra.isSatellite ?? multipliers.isSatellite);
   const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
   const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
   const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
@@ -207,6 +209,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     isAutoTurret,
     uncontrolled,
     isAutoDrone,
+    ...(isSatellite ? { isSatellite } : {}),
     ...(trapDrag !== undefined ? { trapDrag } : {}),
     ...(autoRange !== undefined ? { autoRange } : {}),
     ...(autoFov !== undefined ? { autoFov } : {}),
@@ -235,6 +238,8 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(barrelYOffset ? { barrelYOffset } : {}),
     ...(barrelXOffset ? { barrelXOffset } : {}),
     ...(hideMount ? { hideMount } : {}),
+    ...(hidden ? { hidden } : {}),
+    ...(isSatellite ? { isSatellite } : {}),
     ...(autoGroup !== undefined ? { autoGroup } : {}),
     ...(manualAutoAim ? { manualAutoAim } : {}),
     ...(setTrapCursorAnchor ? { setTrapCursorAnchor } : {}),
@@ -371,6 +376,7 @@ export function getTankRenderParts(chassis = {}, turretsOverride = null) {
 
   for (let i = 0; i < turrets.length; i++) {
     const t = turrets[i];
+    if (t?.hidden) continue;
     const isCenteredAuto = Boolean(t?.isAutoTurret && (t.xOffset || 0) === 0 && (t.yOffset || 0) === 0);
     const tLayer = (typeof t?.layer === 'number' && Number.isFinite(t.layer))
       ? t.layer

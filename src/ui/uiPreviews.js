@@ -43,9 +43,12 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
   ctx.restore();
 }
 
-export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8) {
+export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8, spinTime = 0) {
   if (!emblem) return;
   const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
+  const resolvedAngle = emblem.spinSpeed
+    ? (emblemAngleRad + spinTime * emblem.spinSpeed)
+    : (angle + emblemAngleRad);
   if (emblem.type === 'polygon' || emblem.type === 'square') {
     const outer = radius * (emblem.sizeRatio ?? 0.60);
     const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
@@ -56,7 +59,7 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
       y,
       outer,
       sides,
-      angle + emblemAngleRad,
+      resolvedAngle,
       emblem.color || '#999999',
       emblem.stroke || '#727272',
       strokeWidth,
@@ -70,7 +73,7 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(angle + emblemAngleRad);
+  ctx.rotate(resolvedAngle);
 
   ctx.beginPath();
   ctx.moveTo(outer, -halfArm);
@@ -251,7 +254,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     if (part.type === 'body') {
       drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), playerFillColor, playerStrokeColor, 3.5);
       if (chassis.bodyEmblem) {
-        drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0);
+        drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0, spinAngle);
       }
     } else {
       drawTurret(part.turret);
@@ -309,6 +312,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   if (cfg.turrets && cfg.turrets.length > 0) {
     for (let i = 0; i < cfg.turrets.length; i++) {
       const t = cfg.turrets[i];
+      if (t?.hidden) continue;
       const xOff = (t.xOffset || 0) * turretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
       const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
@@ -462,6 +466,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   if (cfg.turrets && cfg.turrets.length > 0) {
     for (let i = 0; i < cfg.turrets.length; i++) {
       const t = cfg.turrets[i];
+      if (t?.hidden) continue;
       const xOff = (t.xOffset || 0) * rawTurretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
       const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * rawTurretScale;

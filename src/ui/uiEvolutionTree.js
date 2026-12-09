@@ -1,221 +1,240 @@
-import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
-const WORLD_WIDTH = 5720;
-const WORLD_HEIGHT = 5720;
-const ROOT_X = 2860;
-const ROOT_Y = 2860;
+const CARD_WIDTH_STD = 224;
+const CARD_HEIGHT_STD = 48;
+const CARD_WIDTH_PROM = 232;
+const CARD_HEIGHT_PROM = 54;
 
-const TIER_NODE_RADIUS = {
-  1: 52,
-  2: 41,
-  3: 37,
-  4: 33,
-  5: 42,
-  6: 46
-};
+const ROW_PITCH = 58;
+const COL_STEP = 296;
+const WING_LEFT_GUTTER = 76;
+const WING_RIGHT_PAD = 30;
+const CENTER_GUTTER = 160;
+const OUTER_MARGIN_X = 64;
+const TOP_ORIGIN_Y = 114;
+const WING_TOP_Y = 236;
+const SWIMLANE_HEADER_H = 40;
+const SWIMLANE_TOP_PAD = 18;
+const SWIMLANE_BOTTOM_PAD = 16;
+const SWIMLANE_GAP = 24;
 
-const TIER_ZONES = [
-  { tier: 1, innerR: 0, outerR: 220, label: 'TIER 1 · LVL 1', tagAngles: [90] },
-  { tier: 2, innerR: 220, outerR: 520, label: 'TIER 2 · LVL 15', tagAngles: [163.5, -18.5] },
-  { tier: 3, innerR: 520, outerR: 1040, label: 'TIER 3 · LVL 30', tagAngles: [-18.5, 163.5] },
-  { tier: 4, innerR: 1040, outerR: 1860, label: 'TIER 4 · LVL 45', tagAngles: [-147.5, 21.5] },
-  { tier: 5, innerR: 1860, outerR: 2260, label: 'TIER 5 · LVL 60', tagAngles: [-147.5, 21.5, 163.5] },
-  { tier: 6, innerR: 2260, outerR: 2660, label: 'TIER 6 · LVL 75', tagAngles: [-147.5, 21.5, 163.5] }
+const TIER_META = [
+  { tier: 2, label: 'TIER 2 · LVL 15' },
+  { tier: 3, label: 'TIER 3 · LVL 30' },
+  { tier: 4, label: 'TIER 4 · LVL 45' },
+  { tier: 5, label: 'TIER 5 · LVL 60' },
+  { tier: 6, label: 'TIER 6 · LVL 75' }
 ];
 
 const CLADES = {
   origin: { key: 'origin', label: 'Origin & Specials', short: 'Specials', color: '#00b2e1', bright: '#38bdf8' },
-  smasher: { key: 'smasher', label: 'Smasher', short: 'Smasher', color: '#94a3b8', bright: '#cbd5e1' },
-  desmos: { key: 'desmos', label: 'Desmos', short: 'Desmos', color: '#f472b6', bright: '#f9a8d4' },
   twin: { key: 'twin', label: 'Twin', short: 'Twin', color: '#f59e0b', bright: '#fbbf24' },
   flank: { key: 'flank', label: 'Flank Guard', short: 'Flank', color: '#22c55e', bright: '#4ade80' },
   director: { key: 'director', label: 'Director', short: 'Director', color: '#a855f7', bright: '#c084fc' },
   trapper: { key: 'trapper', label: 'Trapper', short: 'Trapper', color: '#fb923c', bright: '#fdba74' },
-  pounder: { key: 'pounder', label: 'Pounder', short: 'Pounder', color: '#ef4444', bright: '#f87171' },
+  desmos: { key: 'desmos', label: 'Desmos', short: 'Desmos', color: '#f472b6', bright: '#f9a8d4' },
+  sniper: { key: 'sniper', label: 'Sniper', short: 'Sniper', color: '#3b82f6', bright: '#60a5fa' },
   machinegun: { key: 'machinegun', label: 'Machine Gun & Gunner', short: 'Gunner', color: '#84cc16', bright: '#a3e635' },
-  sniper: { key: 'sniper', label: 'Sniper', short: 'Sniper', color: '#3b82f6', bright: '#60a5fa' }
+  pounder: { key: 'pounder', label: 'Pounder', short: 'Pounder', color: '#ef4444', bright: '#f87171' },
+  smasher: { key: 'smasher', label: 'Smasher', short: 'Smasher', color: '#94a3b8', bright: '#cbd5e1' },
+  whirlwind: { key: 'whirlwind', label: 'Whirlwind', short: 'Whirlwind', color: '#06b6d4', bright: '#22d3ee' }
 };
 
-// [key, clade, primaryParent, angleDeg, radiusFromRoot] — expanded 360-degree radial cladogram
-const RADIAL_SLOTS = [
-  ['basic', 'origin', null, -90, 0],
+const LEFT_WING_CLADES = ['twin', 'flank', 'director', 'trapper', 'desmos'];
+const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
 
-  // 1. Smasher wing (-194 .. -180)
-  ['smasher', 'smasher', 'basic', -187, 760],
-  ['landmine', 'smasher', 'smasher', -194, 1340],
-  ['autosmasher', 'smasher', 'smasher', -189.5, 1660],
-  ['spike', 'smasher', 'smasher', -184.5, 1340],
-  ['pion', 'smasher', 'smasher', -180, 1660],
-  ['revolutioner', 'smasher', 'pion', -180, 2050],
+// Curated [key, clade, primaryParent] assignments in display order for balanced left-to-right subtrees
+const TREE_ASSIGNMENTS = [
+  ['basic', 'origin', null],
 
-  // 2. Specials wing (-175 .. -165)
-  ['healer', 'origin', 'basic', -173, 760],
-  ['medic', 'origin', 'healer', -175.5, 1340],
-  ['ambulance', 'origin', 'healer', -173, 1600],
-  ['paramedic', 'origin', 'healer', -170.5, 1340],
-  ['autotank', 'origin', 'basic', -166, 1360],
-  ['tesla', 'origin', 'basic', -170, 2460],
+  // Twin clade (Left Wing)
+  ['twin', 'twin', 'basic'],
+  ['tripleshot', 'twin', 'twin'],
+  ['triplet', 'twin', 'tripleshot'],
+  ['doubletriplet', 'twin', 'triplet'],
+  ['pentashot', 'twin', 'tripleshot'],
+  ['spreadshot', 'twin', 'tripleshot'],
+  ['benthybrid', 'twin', 'tripleshot'],
+  ['autotripleshot', 'twin', 'tripleshot'],
+  ['bentdouble', 'twin', 'tripleshot'],
+  ['benttriple', 'twin', 'bentdouble'],
+  ['twinflank', 'twin', 'twin'],
+  ['tripletwin', 'twin', 'twinflank'],
+  ['quadflank', 'twin', 'tripletwin'],
+  ['hewndouble', 'twin', 'twinflank'],
+  ['autotwinflank', 'twin', 'twinflank'],
+  ['hexatank', 'twin', 'twin'],
+  ['octotank', 'twin', 'hexatank'],
+  ['auto5', 'twin', 'hexatank'],
+  ['autohexatank', 'twin', 'hexatank'],
+  ['cyclone', 'twin', 'hexatank'],
 
-  // 3. Desmos (-160 .. -150)
-  ['desmos', 'desmos', 'basic', -155, 370],
-  ['helix', 'desmos', 'desmos', -155, 760],
-  ['triplex', 'desmos', 'helix', -159.5, 1340],
-  ['quadruplex', 'desmos', 'helix', -150.5, 1620],
+  // Flank Guard clade (Left Wing)
+  ['flank', 'flank', 'basic'],
+  ['auto3', 'flank', 'flank'],
+  ['mega3', 'flank', 'auto3'],
+  ['auto4', 'flank', 'auto3'],
+  ['autoauto3', 'flank', 'auto3'],
+  ['triangle', 'flank', 'flank'],
+  ['booster', 'flank', 'triangle'],
+  ['autobooster', 'flank', 'booster'],
+  ['interceptor', 'flank', 'booster'],
+  ['fighter', 'flank', 'triangle'],
+  ['drifter', 'flank', 'fighter'],
+  ['sidewinder', 'flank', 'fighter'],
+  ['skyfinder', 'flank', 'fighter'],
+  ['vulture', 'flank', 'triangle'],
+  ['autotriangle', 'flank', 'triangle'],
+  ['surfer', 'flank', 'triangle'],
+  ['phoenix', 'flank', 'triangle'],
+  ['eagle', 'flank', 'triangle'],
+  ['trapguard', 'flank', 'flank'],
+  ['bomber', 'flank', 'trapguard'],
+  ['autotrapguard', 'flank', 'trapguard'],
+  ['bushwhacker', 'flank', 'trapguard'],
+  ['bulwark', 'flank', 'trapguard'],
+  ['gunnertrapper', 'flank', 'trapguard'],
 
-  // 4. Twin (-145 .. -111)
-  ['twin', 'twin', 'basic', -128, 370],
-  ['tripleshot', 'twin', 'twin', -140, 725],
-  ['benthybrid', 'twin', 'tripleshot', -145, 1700],
-  ['triplet', 'twin', 'tripleshot', -141.5, 1230],
-  ['pentashot', 'twin', 'tripleshot', -138, 1485],
-  ['spreadshot', 'twin', 'tripleshot', -134.5, 1230],
-  ['bentdouble', 'twin', 'tripleshot', -131, 1700],
-  ['twinflank', 'twin', 'twin', -127, 865],
-  ['hewndouble', 'twin', 'twinflank', -127.5, 1485],
-  ['tripletwin', 'twin', 'twinflank', -124, 1230],
-  ['autotwinflank', 'twin', 'twinflank', -120.5, 1700],
-  ['hexatank', 'twin', 'twin', -114, 725],
-  ['octotank', 'twin', 'hexatank', -117, 1485],
-  ['auto5', 'twin', 'hexatank', -114, 1230],
-  ['cyclone', 'twin', 'hexatank', -111, 1700],
-  ['quadflank', 'twin', 'tripletwin', -121, 2050],
+  // Director clade (Left Wing)
+  ['director', 'director', 'basic'],
+  ['cruiser', 'director', 'director'],
+  ['battleship', 'director', 'cruiser'],
+  ['carrier', 'director', 'cruiser'],
+  ['autocruiser', 'director', 'cruiser'],
+  ['commander', 'director', 'cruiser'],
+  ['underseer', 'director', 'director'],
+  ['necromancer', 'director', 'underseer'],
+  ['maleficitor', 'director', 'underseer'],
+  ['infestor', 'director', 'underseer'],
+  ['manager', 'director', 'director'],
+  ['overclock', 'director', 'director'],
+  ['dualclock', 'director', 'overclock'],
+  ['clockdriver', 'director', 'overclock'],
+  ['spawner', 'director', 'director'],
+  ['factory', 'director', 'spawner'],
+  ['autofactory', 'director', 'spawner'],
+  ['overseer', 'director', 'director'],
+  ['overlord', 'director', 'overseer'],
+  ['autooverseer', 'director', 'overseer'],
+  ['overdrive', 'director', 'overseer'],
+  ['banshee', 'director', 'overseer'],
+  ['overtrapper', 'director', 'overseer'],
 
-  // 5. Flank Guard (-107 .. -67)
-  ['flank', 'flank', 'basic', -88, 370],
-  ['auto3', 'flank', 'flank', -104, 845],
-  ['mega3', 'flank', 'auto3', -106.5, 1340],
-  ['auto4', 'flank', 'auto3', -103.5, 1680],
-  ['triangle', 'flank', 'flank', -88, 720],
-  ['booster', 'flank', 'triangle', -100, 1485],
-  ['vulture', 'flank', 'triangle', -97, 1230],
-  ['autotriangle', 'flank', 'triangle', -94, 1700],
-  ['surfer', 'flank', 'triangle', -90.5, 1485],
-  ['phoenix', 'flank', 'triangle', -87, 1230],
-  ['fighter', 'flank', 'triangle', -83.5, 1700],
-  ['eagle', 'flank', 'triangle', -80, 1485],
-  ['autobooster', 'flank', 'booster', -97, 2050],
-  ['trapguard', 'flank', 'flank', -74, 845],
-  ['bomber', 'flank', 'trapguard', -76.5, 1230],
-  ['bushwhacker', 'flank', 'trapguard', -73, 1485],
-  ['bulwark', 'flank', 'trapguard', -69.5, 1700],
-  ['gunnertrapper', 'trapper', 'trapguard', -67, 1420],
+  // Trapper clade (Left Wing)
+  ['trapper', 'trapper', 'basic'],
+  ['tritrapper', 'trapper', 'trapper'],
+  ['hexatrapper', 'trapper', 'tritrapper'],
+  ['fortress', 'trapper', 'tritrapper'],
+  ['septatrapper', 'trapper', 'tritrapper'],
+  ['twintrapper', 'trapper', 'trapper'],
+  ['autotrapper', 'trapper', 'trapper'],
+  ['megatrapper', 'trapper', 'trapper'],
+  ['builder', 'trapper', 'trapper'],
+  ['autobuilder', 'trapper', 'builder'],
+  ['architect', 'trapper', 'builder'],
+  ['constructor', 'trapper', 'builder'],
+  ['boomer', 'trapper', 'builder'],
+  ['assembler', 'trapper', 'builder'],
+  ['engineer', 'trapper', 'builder'],
+  ['machinetrapper', 'trapper', 'trapper'],
+  ['automachinetrapper', 'trapper', 'machinetrapper'],
 
-  // 6. Director (-65 .. -21)
-  ['director', 'director', 'basic', -43, 370],
-  ['cruiser', 'director', 'director', -59, 720],
-  ['underseer', 'director', 'director', -48, 865],
-  ['spawner', 'director', 'director', -37, 720],
-  ['overseer', 'director', 'director', -26, 865],
-  ['battleship', 'director', 'cruiser', -64.5, 1230],
-  ['carrier', 'director', 'cruiser', -61.5, 1700],
-  ['autocruiser', 'director', 'cruiser', -58, 1485],
-  ['commander', 'director', 'cruiser', -55, 1230],
-  ['necromancer', 'director', 'underseer', -52, 1700],
-  ['maleficitor', 'director', 'underseer', -48, 1510],
-  ['infestor', 'director', 'underseer', -49.5, 1270],
-  ['manager', 'director', 'director', -43.5, 1230],
-  ['overclock', 'director', 'director', -41.5, 1700],
-  ['factory', 'director', 'spawner', -38, 1230],
-  ['autofactory', 'director', 'spawner', -35, 1485],
-  ['overlord', 'director', 'overseer', -32.5, 1700],
-  ['autooverseer', 'director', 'overseer', -29.5, 1230],
-  ['overdrive', 'director', 'overseer', -26.5, 1485],
-  ['banshee', 'director', 'overseer', -23.5, 1700],
-  ['overtrapper', 'director', 'overseer', -20.5, 1230],
+  // Desmos clade (Left Wing)
+  ['desmos', 'desmos', 'basic'],
+  ['helix', 'desmos', 'desmos'],
+  ['triplex', 'desmos', 'helix'],
+  ['quadruplex', 'desmos', 'helix'],
 
-  // 7. Trapper (-16 .. +19)
-  ['trapper', 'trapper', 'basic', 1.5, 370],
-  ['tritrapper', 'trapper', 'trapper', -11, 725],
-  ['twintrapper', 'trapper', 'trapper', -3, 865],
-  ['builder', 'trapper', 'trapper', 6, 725],
-  ['machinetrapper', 'trapper', 'trapper', 15, 865],
-  ['hexatrapper', 'trapper', 'tritrapper', -16, 1485],
-  ['fortress', 'trapper', 'tritrapper', -12.5, 1700],
-  ['autotrapper', 'trapper', 'trapper', -9.5, 1230],
-  ['megatrapper', 'trapper', 'trapper', -4.5, 1485],
-  ['septatrapper', 'trapper', 'tritrapper', -1, 1700],
-  ['autobuilder', 'trapper', 'builder', 3, 1230],
-  ['architect', 'trapper', 'builder', 6.5, 1520],
-  ['constructor', 'trapper', 'builder', 9.5, 1230],
-  ['boomer', 'trapper', 'builder', 13, 1520],
-  ['assembler', 'trapper', 'builder', 16, 1700],
-  ['engineer', 'trapper', 'builder', 19, 1230],
+  // Whirlwind clade (Right Wing)
+  ['whirlwind', 'whirlwind', 'basic'],
+  ['tornado', 'whirlwind', 'whirlwind'],
+  ['hurricane', 'whirlwind', 'whirlwind'],
 
-  // 8. Pounder (+24 .. +60)
-  ['pounder', 'pounder', 'basic', 41.5, 370],
-  ['launcher', 'pounder', 'pounder', 30, 725],
-  ['destroyer', 'pounder', 'pounder', 46, 860],
-  ['shotgun', 'pounder', 'pounder', 56.5, 725],
-  ['fieldgun', 'pounder', 'launcher', 23.5, 1485],
-  ['beehive', 'pounder', 'launcher', 26.5, 1700],
-  ['twister', 'pounder', 'launcher', 29.5, 1230],
-  ['rocketeer', 'pounder', 'launcher', 33, 1485],
-  ['glider', 'pounder', 'launcher', 36, 1700],
-  ['firework', 'pounder', 'launcher', 39, 1230],
-  ['skimmer', 'pounder', 'launcher', 41.5, 1680],
-  ['hybrid', 'pounder', 'destroyer', 45, 1450],
-  ['conqueror', 'pounder', 'destroyer', 48.5, 1230],
-  ['annihilator', 'pounder', 'destroyer', 52, 1500],
-  ['gustav', 'pounder', 'annihilator', 52, 2460],
-  ['pelletshot', 'pounder', 'shotgun', 56, 1230],
-  ['dualbarrel', 'pounder', 'shotgun', 59.5, 1700],
+  // Sniper clade (Right Wing)
+  ['sniper', 'sniper', 'basic'],
+  ['minigun', 'sniper', 'sniper'],
+  ['barricade', 'sniper', 'minigun'],
+  ['cropduster', 'sniper', 'minigun'],
+  ['streamliner', 'sniper', 'minigun'],
+  ['autominigun', 'sniper', 'minigun'],
+  ['hunter', 'sniper', 'sniper'],
+  ['predator', 'sniper', 'hunter'],
+  ['autohunter', 'sniper', 'hunter'],
+  ['xhunter', 'sniper', 'hunter'],
+  ['poacher', 'sniper', 'hunter'],
+  ['nimrod', 'sniper', 'hunter'],
+  ['dual', 'sniper', 'hunter'],
+  ['assassin', 'sniper', 'sniper'],
+  ['falcon', 'sniper', 'assassin'],
+  ['ranger', 'sniper', 'assassin'],
+  ['hitman', 'sniper', 'assassin'],
+  ['single', 'sniper', 'assassin'],
+  ['duo', 'sniper', 'single'],
+  ['autoassassin', 'sniper', 'assassin'],
+  ['stalker', 'sniper', 'assassin'],
+  ['rifle', 'sniper', 'sniper'],
+  ['autorifle', 'sniper', 'rifle'],
+  ['armsman', 'sniper', 'rifle'],
+  ['musket', 'sniper', 'rifle'],
+  ['crossbow', 'sniper', 'rifle'],
+  ['marksman', 'sniper', 'sniper'],
+  ['fork', 'sniper', 'marksman'],
+  ['deadeye', 'sniper', 'marksman'],
+  ['revolver', 'sniper', 'marksman'],
 
-  // 9. Machine Gun & Gunner (+64 .. +96)
-  ['machinegun', 'machinegun', 'basic', 80, 370],
-  ['artillery', 'machinegun', 'machinegun', 69, 855],
-  ['sprayer', 'machinegun', 'machinegun', 80, 720],
-  ['gunner', 'machinegun', 'machinegun', 91, 855],
-  ['ordnance', 'machinegun', 'artillery', 64, 1230],
-  ['mortar', 'machinegun', 'artillery', 67, 1700],
-  ['beekeeper', 'machinegun', 'artillery', 70.5, 1485],
-  ['redistributor', 'machinegun', 'sprayer', 73.5, 1230],
-  ['atomizer', 'machinegun', 'sprayer', 77, 1700],
-  ['focal', 'machinegun', 'sprayer', 80, 1485],
-  ['overgunner', 'machinegun', 'gunner', 83.5, 1230],
-  ['autogunner', 'machinegun', 'gunner', 87.5, 1520],
-  ['machinegunner', 'machinegun', 'gunner', 91.5, 1230],
-  ['nailgun', 'machinegun', 'gunner', 95.5, 1680],
+  // Machine Gun & Gunner clade (Right Wing)
+  ['machinegun', 'machinegun', 'basic'],
+  ['artillery', 'machinegun', 'machinegun'],
+  ['ordnance', 'machinegun', 'artillery'],
+  ['mortar', 'machinegun', 'artillery'],
+  ['beekeeper', 'machinegun', 'artillery'],
+  ['autoartillery', 'machinegun', 'artillery'],
+  ['sprayer', 'machinegun', 'machinegun'],
+  ['redistributor', 'machinegun', 'sprayer'],
+  ['atomizer', 'machinegun', 'sprayer'],
+  ['focal', 'machinegun', 'sprayer'],
+  ['gunner', 'machinegun', 'machinegun'],
+  ['overgunner', 'machinegun', 'gunner'],
+  ['autogunner', 'machinegun', 'gunner'],
+  ['machinegunner', 'machinegun', 'gunner'],
+  ['nailgun', 'machinegun', 'gunner'],
 
-  // 10. Sniper (+101 .. +161)
-  ['sniper', 'sniper', 'basic', 131, 370],
-  ['minigun', 'sniper', 'sniper', 107, 720],
-  ['hunter', 'sniper', 'sniper', 119, 865],
-  ['assassin', 'sniper', 'sniper', 132, 720],
-  ['rifle', 'sniper', 'sniper', 145, 865],
-  ['marksman', 'sniper', 'sniper', 156, 720],
-  ['barricade', 'sniper', 'minigun', 101.5, 1230],
-  ['cropduster', 'sniper', 'minigun', 105, 1485],
-  ['streamliner', 'sniper', 'minigun', 108.5, 1700],
-  ['predator', 'sniper', 'hunter', 112, 1230],
-  ['xhunter', 'sniper', 'hunter', 115, 1485],
-  ['poacher', 'sniper', 'hunter', 118, 1700],
-  ['nimrod', 'sniper', 'hunter', 121.5, 1230],
-  ['dual', 'sniper', 'hunter', 124.5, 1485],
-  ['falcon', 'sniper', 'assassin', 128, 1700],
-  ['ranger', 'sniper', 'assassin', 131.5, 1230],
-  ['single', 'sniper', 'assassin', 134.5, 1485],
-  ['autoassassin', 'sniper', 'assassin', 137.5, 1700],
-  ['stalker', 'sniper', 'assassin', 141, 1230],
-  ['armsman', 'sniper', 'rifle', 144.5, 1485],
-  ['musket', 'sniper', 'rifle', 148, 1700],
-  ['crossbow', 'sniper', 'rifle', 151.5, 1230],
-  ['fork', 'sniper', 'marksman', 155, 1485],
-  ['deadeye', 'sniper', 'marksman', 158, 1700],
-  ['revolver', 'sniper', 'marksman', 161, 1230]
-];
+  // Pounder clade (Right Wing)
+  ['pounder', 'pounder', 'basic'],
+  ['launcher', 'pounder', 'pounder'],
+  ['fieldgun', 'pounder', 'launcher'],
+  ['beehive', 'pounder', 'launcher'],
+  ['twister', 'pounder', 'launcher'],
+  ['rocketeer', 'pounder', 'launcher'],
+  ['glider', 'pounder', 'launcher'],
+  ['firework', 'pounder', 'launcher'],
+  ['skimmer', 'pounder', 'launcher'],
+  ['destroyer', 'pounder', 'pounder'],
+  ['hybrid', 'pounder', 'destroyer'],
+  ['conqueror', 'pounder', 'destroyer'],
+  ['annihilator', 'pounder', 'destroyer'],
+  ['gustav', 'pounder', 'annihilator'],
+  ['shotgun', 'pounder', 'pounder'],
+  ['pelletshot', 'pounder', 'shotgun'],
+  ['bruiser', 'pounder', 'shotgun'],
+  ['dualbarrel', 'pounder', 'shotgun'],
 
-const CLADE_TRUNK_LABELS = [
-  { clade: 'smasher', text: 'Smasher', angleDeg: -187, radius: 565 },
-  { clade: 'origin', text: 'Specials', angleDeg: -170, radius: 565 },
-  { clade: 'desmos', text: 'Desmos', angleDeg: -155, radius: 565 },
-  { clade: 'twin', text: 'Twin', angleDeg: -128, radius: 565 },
-  { clade: 'flank', text: 'Flank', angleDeg: -88, radius: 565 },
-  { clade: 'director', text: 'Director', angleDeg: -43, radius: 565 },
-  { clade: 'trapper', text: 'Trapper', angleDeg: 1.5, radius: 565 },
-  { clade: 'pounder', text: 'Pounder', angleDeg: 41.5, radius: 565 },
-  { clade: 'machinegun', text: 'Machine Gun', angleDeg: 80, radius: 565 },
-  { clade: 'sniper', text: 'Sniper', angleDeg: 131, radius: 565 }
+  // Smasher clade (Right Wing)
+  ['smasher', 'smasher', 'basic'],
+  ['landmine', 'smasher', 'smasher'],
+  ['autosmasher', 'smasher', 'smasher'],
+  ['spike', 'smasher', 'smasher'],
+  ['pion', 'smasher', 'smasher'],
+  ['revolutioner', 'smasher', 'pion'],
+
+  // Specials / Origin clade (Right Wing branches from basic)
+  ['healer', 'origin', 'basic'],
+  ['medic', 'origin', 'healer'],
+  ['ambulance', 'origin', 'healer'],
+  ['paramedic', 'origin', 'healer'],
+  ['autotank', 'origin', 'basic'],
+  ['tesla', 'origin', 'basic']
 ];
 
 function getDisplayTier(chassis) {
@@ -230,69 +249,442 @@ function getDisplayTier(chassis) {
   return 1;
 }
 
-function getNodeRadius(tier) {
-  return TIER_NODE_RADIUS[tier] || 35;
+function getCardMetrics(tier) {
+  if (tier === 1 || tier >= 5) {
+    return { w: CARD_WIDTH_PROM, h: CARD_HEIGHT_PROM };
+  }
+  return { w: CARD_WIDTH_STD, h: CARD_HEIGHT_STD };
 }
 
-function buildTreeLayout() {
-  const positions = Object.create(null);
-  const placed = new Set();
+function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
+  const x1 = fromPos.x + fromPos.cardW / 2;
+  const y1 = fromPos.y;
+  const x2 = toPos.x - toPos.cardW / 2;
+  const y2 = toPos.y;
 
-  RADIAL_SLOTS.forEach(([key, clade, primaryParent, angleDeg, radius]) => {
-    const cfg = CONFIG.CHASSIS[key];
-    if (!cfg) return;
-    const tier = getDisplayTier(cfg);
-    const rad = (angleDeg * Math.PI) / 180;
-    const x = ROOT_X + Math.cos(rad) * radius;
-    const y = ROOT_Y + Math.sin(rad) * radius;
-    positions[key] = {
-      x,
-      y,
-      tier,
-      nodeRadius: getNodeRadius(tier),
-      clade,
-      primaryParent,
-      angleDeg,
-      radius
+  // Root (Basic Tank) branching out to Left/Right wing vertical spines in All-Branches overview
+  if (fromPos.tier === 1 && wingGeom && !wingGeom.isolated) {
+    const spineX = wingGeom.spineX;
+    if (toPos.wing === 'left') {
+      const startX = fromPos.x - fromPos.cardW / 2;
+      const dy1 = y2 - y1;
+      const r1 = Math.min(14, Math.abs(startX - spineX) * 0.45, Math.abs(dy1) * 0.45);
+      const r2 = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
+      const sy = dy1 >= 0 ? 1 : -1;
+      return `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(spineX + r1).toFixed(1)} ${y1.toFixed(1)} Q ${spineX.toFixed(1)} ${y1.toFixed(1)} ${spineX.toFixed(1)} ${(y1 + sy * r1).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy * r2).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + r2).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    }
+    const startX = fromPos.x + fromPos.cardW / 2;
+    const dropY = y1 + 48;
+    const midX = startX + 34;
+    const dy1 = y2 - dropY;
+    const sy2 = dy1 >= 0 ? 1 : -1;
+    const rTurn = 10;
+    const rSpine = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
+    return `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(midX - rTurn).toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${y1.toFixed(1)} ${midX.toFixed(1)} ${(y1 + rTurn).toFixed(1)} L ${midX.toFixed(1)} ${(dropY - rTurn).toFixed(1)} Q ${midX.toFixed(1)} ${dropY.toFixed(1)} ${(midX + rTurn).toFixed(1)} ${dropY.toFixed(1)} L ${(spineX - rTurn).toFixed(1)} ${dropY.toFixed(1)} Q ${spineX.toFixed(1)} ${dropY.toFixed(1)} ${spineX.toFixed(1)} ${(dropY + sy2 * rTurn).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * rSpine).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + rSpine).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+
+  const dy = y2 - y1;
+  if (Math.abs(dy) < 1) {
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+
+  // Find the next populated column left edge after fromPos.tier for clean gutter bus alignment
+  let nextColLeft = x2;
+  if (wingGeom?.colLefts) {
+    for (let t = fromPos.tier + 1; t <= 6; t++) {
+      if (wingGeom.colLefts[t] !== undefined) {
+        nextColLeft = Math.min(nextColLeft, wingGeom.colLefts[t]);
+        break;
+      }
+    }
+  }
+  const busX = x1 + Math.min(30, Math.max(16, (nextColLeft - x1) * 0.42));
+  const sy = dy > 0 ? 1 : -1;
+  const r = Math.min(10, Math.abs(busX - x1) * 0.55, Math.abs(dy) * 0.45, Math.abs(x2 - busX) * 0.55);
+
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${(busX - r).toFixed(1)} ${y1.toFixed(1)} Q ${busX.toFixed(1)} ${y1.toFixed(1)} ${busX.toFixed(1)} ${(y1 + sy * r).toFixed(1)} L ${busX.toFixed(1)} ${(y2 - sy * r).toFixed(1)} Q ${busX.toFixed(1)} ${y2.toFixed(1)} ${(busX + r).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
+
+function createHybridArcPath(fromPos, toPos) {
+  const sameWing = fromPos.wing === toPos.wing;
+  const x1 = fromPos.x + fromPos.cardW / 2;
+  const y1 = fromPos.y;
+  const x2 = toPos.x - toPos.cardW / 2;
+  const y2 = toPos.y;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  if (!sameWing) {
+    // Graceful S-curve across center divider
+    const exitX = fromPos.wing === 'left' ? (fromPos.x + fromPos.cardW / 2) : (fromPos.x - fromPos.cardW / 2);
+    const enterX = toPos.wing === 'left' ? (toPos.x + toPos.cardW / 2) : (toPos.x - toPos.cardW / 2);
+    const dir1 = fromPos.wing === 'left' ? 1 : -1;
+    const dir2 = toPos.wing === 'left' ? 1 : -1;
+    const span = Math.max(110, Math.hypot(enterX - exitX, dy) * 0.36);
+    const c1x = exitX + dir1 * span;
+    const c1y = y1;
+    const c2x = enterX + dir2 * span;
+    const c2y = y2;
+    const angle = Math.atan2(y2 - c2y, enterX - c2x);
+    return {
+      d: `M ${exitX.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${enterX.toFixed(1)} ${y2.toFixed(1)}`,
+      endX: enterX,
+      endY: y2,
+      endAngle: Number.isFinite(angle) ? angle : (toPos.wing === 'right' ? 0 : Math.PI)
     };
-    placed.add(key);
+  }
+
+  // Same wing: sweep smoothly in gutter or bow outward
+  const bow = Math.max(48, Math.min(130, Math.abs(dy) * 0.24 + 42));
+  const c1x = x1 + bow;
+  const c1y = y1 + dy * 0.18;
+  const c2x = x2 - bow;
+  const c2y = y2 - dy * 0.18;
+  return {
+    d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    endX: x2,
+    endY: y2,
+    endAngle: Math.atan2(y2 - c2y, x2 - c2x)
+  };
+}
+
+function buildTreeLayout(activeClade = 'all') {
+  const assignMap = new Map();
+  const orderIndex = new Map();
+  const allNodeClades = Object.create(null);
+
+  TREE_ASSIGNMENTS.forEach(([key, clade, primaryParent], idx) => {
+    if (!CONFIG.CHASSIS[key]) return;
+    assignMap.set(key, { key, clade, primaryParent });
+    orderIndex.set(key, idx);
+    allNodeClades[key] = clade;
   });
 
-  // Fallback placement for any future chassis added to CONFIG.CHASSIS
-  let extraIdx = 0;
+  // Automatic fallback for any future chassis added to CONFIG.CHASSIS
+  let fallbackIdx = TREE_ASSIGNMENTS.length;
   Object.keys(CONFIG.CHASSIS).forEach(key => {
-    if (placed.has(key)) return;
+    if (assignMap.has(key)) return;
     const cfg = CONFIG.CHASSIS[key];
-    const tier = getDisplayTier(cfg);
-    const angleDeg = 35 + extraIdx * 7;
-    const radius = tier >= 6 ? 2460 : tier === 5 ? 2050 : tier === 4 ? 1485 : tier === 3 ? 780 : 370;
-    const rad = (angleDeg * Math.PI) / 180;
-    positions[key] = {
-      x: ROOT_X + Math.cos(rad) * radius,
-      y: ROOT_Y + Math.sin(rad) * radius,
-      tier,
-      nodeRadius: getNodeRadius(tier),
-      clade: 'origin',
-      primaryParent: cfg.upgradesFrom?.[0] || null,
-      angleDeg,
-      radius
-    };
-    placed.add(key);
-    extraIdx++;
+    const firstParent = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom.find(p => assignMap.has(p)) : null;
+    const inferredClade = firstParent && firstParent !== 'basic'
+      ? assignMap.get(firstParent).clade
+      : 'origin';
+    assignMap.set(key, {
+      key,
+      clade: inferredClade,
+      primaryParent: firstParent || (key === 'basic' ? null : 'basic')
+    });
+    orderIndex.set(key, fallbackIdx++);
+    allNodeClades[key] = inferredClade;
   });
 
+  // Global parent/child maps across all 164 tanks (so preview drawer & search stay complete even when isolated)
+  const allParentsMap = Object.create(null);
+  const allChildrenMap = Object.create(null);
+  Object.keys(CONFIG.CHASSIS).forEach(childKey => {
+    const cfg = CONFIG.CHASSIS[childKey];
+    const parents = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom.filter(p => Boolean(CONFIG.CHASSIS[p])) : [];
+    allParentsMap[childKey] = parents;
+    parents.forEach(p => {
+      (allChildrenMap[p] ||= []).push(childKey);
+    });
+  });
+
+  // Group nodes into clades
+  const cladeNodes = Object.create(null);
+  Object.keys(CLADES).forEach(c => { cladeNodes[c] = []; });
+  assignMap.forEach((entry) => {
+    if (entry.key === 'basic') return;
+    (cladeNodes[entry.clade] ||= []).push(entry);
+  });
+
+  const positions = Object.create(null);
+  const swimlanes = [];
+  const topColHeaders = [];
+  const isIsolated = activeClade !== 'all' && Boolean(CLADES[activeClade]);
+
+  let wings;
+  let rootX;
+  let leftBottomY = 0;
+  let rightBottomY = 0;
+  let legendPos;
+  let worldWidth;
+  let worldHeight;
+
+  const layoutSingleCladeEntries = (entries, cladeKey, wingGeom, laneStartY, wingTag) => {
+    const entrySet = new Set(entries.map(e => e.key));
+    const intraChildren = Object.create(null);
+    entries.forEach(e => { intraChildren[e.key] = []; });
+
+    const roots = [];
+    entries.forEach(e => {
+      if (e.primaryParent && entrySet.has(e.primaryParent)) {
+        intraChildren[e.primaryParent].push(e.key);
+      } else {
+        roots.push(e.key);
+      }
+    });
+
+    let leafCursorY = laneStartY + SWIMLANE_HEADER_H + SWIMLANE_TOP_PAD + ROW_PITCH / 2;
+    let totalLeaves = 0;
+
+    const placeNode = (key) => {
+      const cfg = CONFIG.CHASSIS[key];
+      const entry = assignMap.get(key);
+      const tier = getDisplayTier(cfg);
+      const m = getCardMetrics(tier);
+      const kids = intraChildren[key] || [];
+
+      let y;
+      if (kids.length === 0) {
+        y = leafCursorY;
+        leafCursorY += ROW_PITCH;
+        totalLeaves++;
+      } else {
+        const childYs = kids.map(k => placeNode(k));
+        y = (childYs[0] + childYs[childYs.length - 1]) / 2;
+      }
+
+      const x = wingGeom.colCenters[tier] ?? wingGeom.colCenters[wingGeom.fallbackTier || 4];
+      positions[key] = {
+        key,
+        x,
+        y,
+        tier,
+        cardW: m.w,
+        cardH: m.h,
+        clade: cladeKey,
+        wing: wingTag,
+        primaryParent: entry?.primaryParent || null
+      };
+      return y;
+    };
+
+    const rootYs = roots.map(r => placeNode(r));
+
+    const contentH = Math.max(ROW_PITCH, totalLeaves * ROW_PITCH);
+    const laneH = SWIMLANE_HEADER_H + SWIMLANE_TOP_PAD + contentH + SWIMLANE_BOTTOM_PAD;
+    const cladeInfo = CLADES[cladeKey] || CLADES.origin;
+
+    const laneObj = {
+      clade: cladeKey,
+      wing: wingTag,
+      label: cladeInfo.label,
+      color: cladeInfo.color,
+      bright: cladeInfo.bright,
+      count: entries.length,
+      x: wingGeom.x,
+      y: laneStartY,
+      w: wingGeom.width,
+      h: laneH,
+      headerH: SWIMLANE_HEADER_H
+    };
+    swimlanes.push(laneObj);
+    return { laneObj, rootYs };
+  };
+
+  if (isIsolated) {
+    // War Thunder-style focused tree: Basic Tank on left + isolated category columns left-to-right
+    const entries = (cladeNodes[activeClade] || [])
+      .slice()
+      .sort((a, b) => (orderIndex.get(a.key) ?? 0) - (orderIndex.get(b.key) ?? 0));
+
+    const presentTiers = [2, 3, 4, 5, 6];
+
+    const basicMetrics = getCardMetrics(1);
+    const basicX = OUTER_MARGIN_X + basicMetrics.w / 2;
+    const laneX = basicX + basicMetrics.w / 2 + 78;
+    const laneTopY = 128;
+
+    const colCenters = { 1: basicX };
+    const colLefts = { 1: basicX - basicMetrics.w / 2 };
+
+    presentTiers.forEach((tier, idx) => {
+      const m = getCardMetrics(tier);
+      const cx = laneX + 34 + m.w / 2 + idx * COL_STEP;
+      colCenters[tier] = cx;
+      colLefts[tier] = cx - m.w / 2;
+    });
+
+    const lastTier = presentTiers[presentTiers.length - 1];
+    const maxColRight = colCenters[lastTier] + getCardMetrics(lastTier).w / 2;
+    const laneWidth = Math.max(420, (maxColRight - laneX) + 34);
+
+    const isolatedWingGeom = {
+      wing: 'isolated',
+      isolated: true,
+      x: laneX,
+      width: laneWidth,
+      right: laneX + laneWidth,
+      colCenters,
+      colLefts,
+      tiers: presentTiers,
+      fallbackTier: presentTiers[0]
+    };
+
+    const { laneObj, rootYs } = layoutSingleCladeEntries(entries, activeClade, isolatedWingGeom, laneTopY, 'isolated');
+
+    // Center Basic Tank vertically on the clade's root entries (straight balanced feed)
+    const basicY = rootYs.length > 0
+      ? (rootYs[0] + rootYs[rootYs.length - 1]) / 2
+      : (laneObj.y + laneObj.headerH + (laneObj.h - laneObj.headerH) / 2);
+
+    if (CONFIG.CHASSIS.basic) {
+      positions.basic = {
+        key: 'basic',
+        x: basicX,
+        y: basicY,
+        tier: 1,
+        cardW: basicMetrics.w,
+        cardH: basicMetrics.h,
+        clade: 'origin',
+        wing: 'isolated',
+        primaryParent: null
+      };
+    }
+
+    // Column headers above Tier 1 & Tier columns
+    topColHeaders.push({
+      x: basicX,
+      y: laneTopY - 40,
+      tier: 1,
+      label: 'TIER 1 · LVL 1',
+      isOrigin: true
+    });
+    presentTiers.forEach(tier => {
+      const meta = TIER_META.find(m => m.tier === tier);
+      if (meta) {
+        topColHeaders.push({
+          x: colCenters[tier],
+          y: laneTopY - 40,
+          tier,
+          label: meta.label,
+          isOrigin: false
+        });
+      }
+    });
+
+    wings = {
+      isolated: isolatedWingGeom,
+      guideTopY: laneTopY - 22,
+      guideBottomY: laneObj.y + laneObj.h + 8
+    };
+    rootX = basicX;
+    worldWidth = Math.max(laneX + laneWidth + OUTER_MARGIN_X, 940);
+    legendPos = {
+      x: OUTER_MARGIN_X,
+      y: Math.max(laneObj.y + laneObj.h, basicY + basicMetrics.h / 2) + 22,
+      w: worldWidth - OUTER_MARGIN_X * 2
+    };
+    worldHeight = legendPos.y + 104;
+  } else {
+    // Full 2-Column Swimlane Overview
+    const makeWingGeom = (wingName, startX) => {
+      const colCenters = {};
+      const colLefts = {};
+      for (let t = 2; t <= 6; t++) {
+        const m = getCardMetrics(t);
+        const centerX = startX + WING_LEFT_GUTTER + m.w / 2 + (t - 2) * COL_STEP;
+        colCenters[t] = centerX;
+        colLefts[t] = centerX - m.w / 2;
+      }
+      const maxColRight = colCenters[6] + getCardMetrics(6).w / 2;
+      const width = (maxColRight - startX) + WING_RIGHT_PAD;
+      return {
+        wing: wingName,
+        isolated: false,
+        x: startX,
+        width,
+        right: startX + width,
+        spineX: startX + 26,
+        colCenters,
+        colLefts,
+        tiers: [2, 3, 4, 5, 6]
+      };
+    };
+
+    const leftWing = makeWingGeom('left', OUTER_MARGIN_X);
+    const rightWing = makeWingGeom('right', leftWing.right + CENTER_GUTTER);
+    worldWidth = rightWing.right + OUTER_MARGIN_X;
+    rootX = (leftWing.right + rightWing.x) / 2;
+
+    if (CONFIG.CHASSIS.basic) {
+      const m = getCardMetrics(1);
+      positions.basic = {
+        key: 'basic',
+        x: rootX,
+        y: TOP_ORIGIN_Y,
+        tier: 1,
+        cardW: m.w,
+        cardH: m.h,
+        clade: 'origin',
+        wing: 'center',
+        primaryParent: null
+      };
+    }
+
+    const layoutWingClades = (wingGeom, cladeOrder) => {
+      let curY = WING_TOP_Y;
+      cladeOrder.forEach(cladeKey => {
+        const entries = (cladeNodes[cladeKey] || []).slice().sort((a, b) => (orderIndex.get(a.key) ?? 0) - (orderIndex.get(b.key) ?? 0));
+        if (entries.length === 0) return;
+        const { laneObj } = layoutSingleCladeEntries(entries, cladeKey, wingGeom, curY, wingGeom.wing);
+        curY = laneObj.y + laneObj.h + SWIMLANE_GAP;
+      });
+      return curY;
+    };
+
+    leftBottomY = layoutWingClades(leftWing, LEFT_WING_CLADES);
+    rightBottomY = layoutWingClades(rightWing, RIGHT_WING_CLADES);
+
+    [leftWing, rightWing].forEach(wingGeom => {
+      TIER_META.forEach(({ tier, label }) => {
+        topColHeaders.push({
+          x: wingGeom.colCenters[tier],
+          y: WING_TOP_Y - 46,
+          tier,
+          label,
+          isOrigin: false
+        });
+      });
+    });
+
+    topColHeaders.push({
+      x: rootX,
+      y: TOP_ORIGIN_Y - 56,
+      tier: 1,
+      label: 'TIER 1 · STARTER CHASSIS',
+      isOrigin: true
+    });
+
+    const legendOnRight = rightBottomY <= leftBottomY;
+    legendPos = {
+      x: legendOnRight ? rightWing.x : leftWing.x,
+      y: (legendOnRight ? rightBottomY : leftBottomY) + 4,
+      w: legendOnRight ? rightWing.width : leftWing.width
+    };
+
+    worldHeight = Math.max(leftBottomY, rightBottomY, legendPos.y + 130) + 56;
+    wings = {
+      left: leftWing,
+      right: rightWing,
+      leftBottomY,
+      rightBottomY
+    };
+  }
+
+  // Collect visible edges & maps strictly for rendered nodes
   const edges = [];
   const childrenMap = Object.create(null);
   const parentsMap = Object.create(null);
 
-  Object.keys(CONFIG.CHASSIS).forEach(childKey => {
+  Object.keys(positions).forEach(childKey => {
     const cfg = CONFIG.CHASSIS[childKey];
     const parents = Array.isArray(cfg.upgradesFrom) ? cfg.upgradesFrom.filter(p => Boolean(positions[p])) : [];
     parentsMap[childKey] = parents;
 
     const childPos = positions[childKey];
-    if (!childPos) return;
-
     const primaryParent = (childPos.primaryParent && parents.includes(childPos.primaryParent))
       ? childPos.primaryParent
       : (parents[0] || null);
@@ -313,54 +705,38 @@ function buildTreeLayout() {
     });
   });
 
+  // Build ordered node reading lists per tier/wing for keyboard navigation
+  const orderedKeys = Object.keys(positions).sort((a, b) => {
+    const pa = positions[a];
+    const pb = positions[b];
+    if (pa.wing !== pb.wing) {
+      const rank = { center: 0, isolated: 0, left: 1, right: 2 };
+      return (rank[pa.wing] ?? 3) - (rank[pb.wing] ?? 3);
+    }
+    if (pa.y !== pb.y) return pa.y - pb.y;
+    return pa.x - pb.x;
+  });
+
   return {
     positions,
     edges,
     childrenMap,
     parentsMap,
-    worldWidth: WORLD_WIDTH,
-    worldHeight: WORLD_HEIGHT
+    allParentsMap,
+    allChildrenMap,
+    allNodeClades,
+    swimlanes,
+    wings,
+    rootX,
+    topColHeaders,
+    leftBottomY,
+    rightBottomY,
+    legendPos,
+    orderedKeys,
+    isIsolated,
+    worldWidth,
+    worldHeight
   };
-}
-
-function createRadialBranchPath(fromPos, toPos, isPrimary) {
-  const x1 = fromPos.x;
-  const y1 = fromPos.y;
-  const x2 = toPos.x;
-  const y2 = toPos.y;
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
-
-  const u1x = fromPos.radius > 1 ? Math.cos((fromPos.angleDeg * Math.PI) / 180) : dx / dist;
-  const u1y = fromPos.radius > 1 ? Math.sin((fromPos.angleDeg * Math.PI) / 180) : dy / dist;
-  const u2x = toPos.radius > 1 ? Math.cos((toPos.angleDeg * Math.PI) / 180) : dx / dist;
-  const u2y = toPos.radius > 1 ? Math.sin((toPos.angleDeg * Math.PI) / 180) : dy / dist;
-
-  let rawDiff = toPos.angleDeg - fromPos.angleDeg;
-  while (rawDiff > 180) rawDiff -= 360;
-  while (rawDiff < -180) rawDiff += 360;
-  const angDiff = Math.abs(rawDiff);
-
-  if (!isPrimary && angDiff > 24) {
-    // Route cross-clade hybrid connections gently around the shortest angular arc
-    const midAngleRad = ((fromPos.angleDeg + rawDiff * 0.5) * Math.PI) / 180;
-    const avgR = (fromPos.radius + toPos.radius) * 0.5;
-    const ctrlR = Math.max(220, avgR * 0.86);
-    const cx = ROOT_X + Math.cos(midAngleRad) * ctrlR;
-    const cy = ROOT_Y + Math.sin(midAngleRad) * ctrlR;
-    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  }
-
-  const tension = isPrimary ? 0.44 : 0.36;
-  const c1x = x1 + u1x * dist * tension;
-  const c1y = y1 + u1y * dist * tension;
-  const c2x = x2 - u2x * dist * tension;
-  const c2y = y2 - u2y * dist * tension;
-
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
 export class EvolutionTreeController {
@@ -379,6 +755,7 @@ export class EvolutionTreeController {
     this.cladeBar = document.getElementById('evo-clade-bar');
     this.searchInput = document.getElementById('evo-search-input');
     this.searchResults = document.getElementById('evo-search-results');
+    this.hybridToggleBtn = document.getElementById('evo-hybrid-toggle-btn');
 
     // Preview window elements
     this.previewPane = document.getElementById('evo-preview-pane');
@@ -398,8 +775,8 @@ export class EvolutionTreeController {
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
 
     this.zoom = 1;
-    this.minZoom = 0.10;
-    this.maxZoom = 2.6;
+    this.minZoom = 0.14;
+    this.maxZoom = 2.4;
     this.panX = 0;
     this.panY = 0;
     this.selectedKey = null;
@@ -407,13 +784,22 @@ export class EvolutionTreeController {
     this.hoverEnterTimer = null;
     this.hoverLeaveTimer = null;
     this.activeClade = 'all';
+    this.showAllHybrids = false;
+
     this.positions = Object.create(null);
     this.edges = [];
     this.childrenMap = Object.create(null);
     this.parentsMap = Object.create(null);
+    this.allParentsMap = Object.create(null);
+    this.allChildrenMap = Object.create(null);
+    this.allNodeClades = Object.create(null);
+    this.swimlanes = [];
+    this.wings = null;
+    this.isIsolated = false;
+    this.orderedKeys = [];
 
-    this.worldWidth = WORLD_WIDTH;
-    this.worldHeight = WORLD_HEIGHT;
+    this.worldWidth = 3280;
+    this.worldHeight = 3800;
 
     this.activePointers = new Map();
     this.isDragging = false;
@@ -434,6 +820,7 @@ export class EvolutionTreeController {
     this.transformRafId = null;
     this.cameraAnim = null;
     this.lastZoomText = '';
+    this.lastZoomBand = '';
 
     // Preview live animation & parallax state
     this.modalOpen = false;
@@ -478,9 +865,15 @@ export class EvolutionTreeController {
 
     document.getElementById('evo-reset-view-btn')?.addEventListener('click', () => {
       this.cameraAnim = null;
-      this.setCladeFilter('all', false);
       this.selectTank(null);
       this.fitToViewport(true);
+    });
+
+    this.hybridToggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.showAllHybrids = !this.showAllHybrids;
+      this.syncHybridToggleButton();
+      this.drawTreeCanvas();
     });
 
     this.previewCloseBtn?.addEventListener('click', (e) => {
@@ -503,7 +896,7 @@ export class EvolutionTreeController {
         const btn = e.target.closest?.('.evo-from-link-btn');
         const targetKey = btn?.dataset?.chassis;
         if (targetKey && CONFIG.CHASSIS[targetKey]) {
-          this.selectTank(targetKey, { forceSelect: true, centerNode: true });
+          this.jumpToChassisKeepingContext(targetKey);
         }
       });
     };
@@ -511,6 +904,7 @@ export class EvolutionTreeController {
     bindSpecJump(this.previewInto);
 
     this.bindSearchControls();
+    this.bindKeyboardNavigation();
 
     if (this.modal) {
       this.modal.addEventListener('pointermove', (e) => {
@@ -550,7 +944,7 @@ export class EvolutionTreeController {
       const rect = this.viewport.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
       this.zoomAtPoint(factor, cx, cy);
     }, { passive: false });
 
@@ -581,7 +975,7 @@ export class EvolutionTreeController {
         try {
           this.viewport.setPointerCapture(e.pointerId);
         } catch {
-          // Ignore capture failures on synthetic/non-active pointers
+          // Ignore synthetic pointer capture failures
         }
       }
     });
@@ -656,6 +1050,65 @@ export class EvolutionTreeController {
     this.viewport.addEventListener('pointercancel', handlePointerEnd);
   }
 
+  bindKeyboardNavigation() {
+    document.addEventListener('keydown', (e) => {
+      if (!this.isOpen()) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
+      if (e.key === 'Home') {
+        e.preventDefault();
+        this.jumpToTank('basic');
+        return;
+      }
+
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      if (this.orderedKeys.length === 0) return;
+
+      e.preventDefault();
+      const focusedChassis = document.activeElement?.closest?.('.evo-tree-node')?.dataset?.chassis || null;
+      const curKey = this.selectedKey || focusedChassis || 'basic';
+      const curPos = this.positions[curKey] || this.positions.basic;
+      if (!curPos) return;
+
+      let nextKey = null;
+
+      if (e.key === 'ArrowLeft') {
+        const primary = curPos.primaryParent;
+        const parents = this.parentsMap[curKey] || [];
+        nextKey = (primary && this.positions[primary]) ? primary : (parents[0] || null);
+      } else if (e.key === 'ArrowRight') {
+        const kids = (this.childrenMap[curKey] || []).slice().sort((a, b) => {
+          const aPri = this.positions[a]?.primaryParent === curKey ? 0 : 1;
+          const bPri = this.positions[b]?.primaryParent === curKey ? 0 : 1;
+          if (aPri !== bPri) return aPri - bPri;
+          return (this.positions[a]?.y ?? 0) - (this.positions[b]?.y ?? 0);
+        });
+        nextKey = kids[0] || null;
+      } else {
+        const dir = e.key === 'ArrowDown' ? 1 : -1;
+        // Prefer stepping vertically in the same wing & tier, falling back across the full ordered list
+        const sameColumn = this.orderedKeys.filter(k => {
+          const p = this.positions[k];
+          return p && p.wing === curPos.wing && p.tier === curPos.tier;
+        });
+        const idxInCol = sameColumn.indexOf(curKey);
+        if (idxInCol !== -1 && idxInCol + dir >= 0 && idxInCol + dir < sameColumn.length) {
+          nextKey = sameColumn[idxInCol + dir];
+        } else {
+          const idxGlobal = this.orderedKeys.indexOf(curKey);
+          const wrapped = (idxGlobal + dir + this.orderedKeys.length) % this.orderedKeys.length;
+          nextKey = this.orderedKeys[wrapped];
+        }
+      }
+
+      if (nextKey && this.positions[nextKey]) {
+        this.selectTank(nextKey, { forceSelect: true, centerNode: this.zoom < 0.55, zoomToReadable: this.zoom < 0.55 });
+        this.nodeElements.get(nextKey)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
   bindSearchControls() {
     if (!this.searchInput || !this.searchResults) return;
 
@@ -690,8 +1143,8 @@ export class EvolutionTreeController {
       }
 
       this.searchResults.innerHTML = matches.map(([key, cfg]) => {
-        const pos = this.positions[key];
-        const cladeColor = CLADES[pos?.clade || 'origin']?.color || '#00b2e1';
+        const cladeKey = this.allNodeClades[key] || this.positions[key]?.clade || 'origin';
+        const cladeColor = CLADES[cladeKey]?.color || '#00b2e1';
         const tierNum = getDisplayTier(cfg);
         return `
           <button type="button" class="evo-search-item" data-chassis="${key}" role="option">
@@ -751,14 +1204,31 @@ export class EvolutionTreeController {
     }
   }
 
+  jumpToChassisKeepingContext(key) {
+    if (!CONFIG.CHASSIS[key]) return;
+    if (this.activeClade !== 'all' && !this.positions[key]) {
+      const targetClade = this.allNodeClades[key] || 'all';
+      this.setCladeFilter(targetClade, false);
+      this.fitToViewport(false);
+    }
+    this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: this.activeClade === 'all' });
+    this.nodeElements.get(key)?.focus({ preventScroll: true });
+  }
+
   jumpToTank(key) {
     if (!CONFIG.CHASSIS[key]) return;
-    this.setCladeFilter('all', false);
     this.closeSearchResults();
     if (this.searchInput) {
       this.searchInput.value = CONFIG.CHASSIS[key].name || key;
     }
-    this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: true });
+    this.jumpToChassisKeepingContext(key);
+  }
+
+  syncHybridToggleButton() {
+    if (!this.hybridToggleBtn) return;
+    this.hybridToggleBtn.classList.toggle('is-active', this.showAllHybrids);
+    this.hybridToggleBtn.setAttribute('aria-pressed', this.showAllHybrids ? 'true' : 'false');
+    this.hybridToggleBtn.textContent = this.showAllHybrids ? 'HYBRIDS: ON' : 'HYBRIDS: OFF';
   }
 
   getActiveColors() {
@@ -782,7 +1252,7 @@ export class EvolutionTreeController {
 
   renderCladeBar() {
     if (!this.cladeBar) return;
-    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'pounder', 'machinegun', 'sniper', 'desmos', 'smasher', 'origin'];
+    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'desmos', 'sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
     this.cladeBar.innerHTML = '';
     this.cladeFilterButtons.clear();
 
@@ -823,54 +1293,22 @@ export class EvolutionTreeController {
   }
 
   setCladeFilter(cladeKey, animateCamera = false) {
-    this.activeClade = CLADES[cladeKey] ? cladeKey : 'all';
+    const nextClade = CLADES[cladeKey] ? cladeKey : 'all';
+    const changed = nextClade !== this.activeClade;
+    this.activeClade = nextClade;
     this.syncCladeButtons();
-    if (this.activeClade !== 'all') {
+    if (changed) {
       this.selectedKey = null;
       this.hoveredKey = null;
       this.updatePreviewWindow(false);
+      this.renderTree();
+    } else {
+      this.applySpotlight();
     }
-    this.applySpotlight();
 
     if (animateCamera) {
-      if (this.activeClade === 'all') {
-        this.fitToViewport(true);
-      } else {
-        this.focusClade(this.activeClade);
-      }
+      this.fitToViewport(true);
     }
-  }
-
-  focusClade(cladeKey) {
-    const cladeNodes = Object.entries(this.positions)
-      .filter(([, pos]) => pos.clade === cladeKey)
-      .map(([, pos]) => pos);
-    if (cladeNodes.length === 0 || !this.viewport) return;
-
-    const rootPos = this.positions.basic;
-    if (rootPos) cladeNodes.push(rootPos);
-
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    cladeNodes.forEach(p => {
-      minX = Math.min(minX, p.x - 95);
-      maxX = Math.max(maxX, p.x + 95);
-      minY = Math.min(minY, p.y - 95);
-      maxY = Math.max(maxY, p.y + 115);
-    });
-
-    const vw = this.viewport.clientWidth || window.innerWidth;
-    const vh = this.viewport.clientHeight || window.innerHeight;
-    const padX = 80;
-    const padTop = 96;
-    const padBottom = 60;
-    const boxW = Math.max(240, maxX - minX);
-    const boxH = Math.max(240, maxY - minY);
-    const targetZoom = Math.min(1.05, Math.max(this.minZoom, Math.min((vw - padX * 2) / boxW, (vh - padTop - padBottom) / boxH)));
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-    const targetPanX = vw / 2 - centerX * targetZoom;
-    const targetPanY = (vh + padTop - padBottom) / 2 - centerY * targetZoom;
-    this.animateCamera(targetPanX, targetPanY, targetZoom);
   }
 
   getLineageSets(chassisKey) {
@@ -939,9 +1377,7 @@ export class EvolutionTreeController {
       clearTimeout(this.hoverEnterTimer);
       this.hoverEnterTimer = null;
     }
-    // If spotlight hover is already active on another node, switch smoothly with minimal delay;
-    // when idle, require brief 55ms dwell so sweeping the cursor rapidly across nodes never flickers.
-    const delayMs = this.hoveredKey ? 28 : 55;
+    const delayMs = this.hoveredKey ? 24 : 55;
     this.hoverEnterTimer = setTimeout(() => {
       this.hoverEnterTimer = null;
       if (!this.isDragging && this.modalOpen) {
@@ -964,7 +1400,7 @@ export class EvolutionTreeController {
       if (this.hoveredKey === chassisKey) {
         this.setHoveredNode(null);
       }
-    }, 75);
+    }, 70);
   }
 
   setHoveredNode(chassisKey) {
@@ -994,6 +1430,7 @@ export class EvolutionTreeController {
         nodeEl.classList.toggle('selected', isSelected);
         nodeEl.classList.toggle('is-parent-highlight', isAncestor);
         nodeEl.classList.toggle('is-child-highlight', isDescendant);
+        nodeEl.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       });
 
       this.edgeElements.forEach((edge) => {
@@ -1005,34 +1442,11 @@ export class EvolutionTreeController {
       return;
     }
 
-    if (this.activeClade !== 'all') {
-      this.spotlightActive = true;
-      this.stage.classList.add('has-spotlight');
-      const cladeActiveNodes = new Set(['basic']);
-      Object.entries(this.positions).forEach(([key, pos]) => {
-        if (pos.clade === this.activeClade) {
-          cladeActiveNodes.add(key);
-          (this.parentsMap[key] || []).forEach(p => cladeActiveNodes.add(p));
-        }
-      });
-
-      this.nodeElements.forEach((nodeEl, key) => {
-        const isActive = cladeActiveNodes.has(key);
-        nodeEl.classList.toggle('is-spotlight-active', isActive);
-        nodeEl.classList.remove('is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
-      });
-
-      this.edgeElements.forEach((edge) => {
-        edge.highlighted = edge.clade === this.activeClade || (this.positions[edge.to]?.clade === this.activeClade && edge.from === 'basic');
-      });
-      this.drawTreeCanvas();
-      return;
-    }
-
     this.spotlightActive = false;
     this.stage.classList.remove('has-spotlight');
     this.nodeElements.forEach(nodeEl => {
       nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
+      nodeEl.setAttribute('aria-pressed', 'false');
     });
     this.edgeElements.forEach((edge) => {
       edge.highlighted = false;
@@ -1059,6 +1473,8 @@ export class EvolutionTreeController {
 
     const ctx = this.treeCtx;
     const isLight = document.body.classList.contains('theme-light');
+    const hasSpotlight = this.spotlightActive;
+    const focusKey = this.hoveredKey || this.selectedKey;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1067,77 +1483,113 @@ export class EvolutionTreeController {
     ctx.translate(this.panX, this.panY);
     ctx.scale(this.zoom, this.zoom);
 
-    // 1. Separated Concentric Tier Background Zones
-    const zoneFills = isLight
-      ? {
-          1: 'rgba(125, 211, 252, 0.36)',
-          2: 'rgba(110, 231, 183, 0.32)',
-          3: 'rgba(147, 197, 253, 0.36)',
-          4: 'rgba(216, 180, 254, 0.36)',
-          5: 'rgba(252, 211, 77, 0.36)',
-          6: 'rgba(251, 113, 133, 0.34)'
-        }
-      : {
-          1: 'rgba(14, 116, 144, 0.28)',
-          2: 'rgba(16, 185, 129, 0.13)',
-          3: 'rgba(59, 130, 246, 0.14)',
-          4: 'rgba(168, 85, 247, 0.13)',
-          5: 'rgba(245, 158, 11, 0.15)',
-          6: 'rgba(244, 63, 94, 0.14)'
-        };
-
-    const borderStrokes = isLight
-      ? {
-          1: 'rgba(2, 132, 199, 0.42)',
-          2: 'rgba(5, 150, 105, 0.38)',
-          3: 'rgba(37, 99, 235, 0.38)',
-          4: 'rgba(124, 58, 237, 0.38)',
-          5: 'rgba(217, 119, 6, 0.42)',
-          6: 'rgba(225, 29, 72, 0.44)'
-        }
-      : {
-          1: 'rgba(34, 211, 238, 0.48)',
-          2: 'rgba(52, 211, 153, 0.44)',
-          3: 'rgba(96, 165, 250, 0.44)',
-          4: 'rgba(192, 132, 252, 0.44)',
-          5: 'rgba(251, 191, 36, 0.48)',
-          6: 'rgba(251, 113, 133, 0.50)'
-        };
-
-    for (let i = 0; i < TIER_ZONES.length; i++) {
-      const zone = TIER_ZONES[i];
+    const drawRoundRect = (x, y, w, h, r) => {
+      const rad = Math.min(r, w / 2, h / 2);
       ctx.beginPath();
-      ctx.arc(ROOT_X, ROOT_Y, zone.outerR, 0, Math.PI * 2, false);
-      if (zone.innerR > 0) {
-        ctx.arc(ROOT_X, ROOT_Y, zone.innerR, 0, Math.PI * 2, true);
-      }
-      ctx.fillStyle = zoneFills[zone.tier] || zoneFills[2];
-      ctx.fill('evenodd');
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    };
+
+    // 1. Vertical Tier Column Guides
+    if (this.wings) {
+      const wingsList = this.wings.isolated
+        ? [{ geom: this.wings.isolated, topY: this.wings.guideTopY, bottomY: this.wings.guideBottomY, tiers: this.wings.isolated.tiers }]
+        : [
+            { geom: this.wings.left, topY: WING_TOP_Y - 26, bottomY: this.leftBottomY - SWIMLANE_GAP + 14, tiers: this.wings.left.tiers },
+            { geom: this.wings.right, topY: WING_TOP_Y - 26, bottomY: this.rightBottomY - SWIMLANE_GAP + 14, tiers: this.wings.right.tiers }
+          ];
+
+      ctx.save();
+      ctx.setLineDash([7, 8]);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.11)' : 'rgba(148, 163, 184, 0.12)';
+      wingsList.forEach(({ geom, topY, bottomY, tiers }) => {
+        tiers.forEach(t => {
+          const cx = geom.colCenters[t];
+          if (!Number.isFinite(cx)) return;
+          ctx.beginPath();
+          ctx.moveTo(cx, topY);
+          ctx.lineTo(cx, bottomY);
+          ctx.stroke();
+        });
+      });
+      ctx.restore();
     }
 
-    // 2. Dashed Tier Border Circles
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([9, 11]);
-    for (let i = 0; i < TIER_ZONES.length; i++) {
-      const zone = TIER_ZONES[i];
-      ctx.beginPath();
-      ctx.arc(ROOT_X, ROOT_Y, zone.outerR, 0, Math.PI * 2);
-      ctx.strokeStyle = borderStrokes[zone.tier] || borderStrokes[2];
+    // 2. Clade Swimlane Panels
+    for (let i = 0; i < this.swimlanes.length; i++) {
+      const lane = this.swimlanes[i];
+      const isFocusedLane = this.isIsolated || (!focusKey && this.activeClade === lane.clade);
+      const dimLane = false;
+
+      ctx.save();
+      ctx.globalAlpha = dimLane ? 0.35 : 1.0;
+      drawRoundRect(lane.x, lane.y, lane.w, lane.h, 12);
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.56)' : 'rgba(24, 28, 36, 0.62)';
+      ctx.fill();
+
+      ctx.lineWidth = isFocusedLane ? 2.4 : 1.5;
+      ctx.strokeStyle = isFocusedLane
+        ? lane.color
+        : (isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(148, 163, 184, 0.18)');
       ctx.stroke();
-    }
-    ctx.setLineDash([]);
 
-    // 3. Branch Edges (Casing + Clade Lines)
-    const casingWidths = { 2: 11, 3: 8.5, 4: 6.8, 5: 7.4, 6: 7.8 };
-    const casingHighlightWidths = { 2: 14, 3: 11.5, 4: 9.5, 5: 10.5, 6: 11.0 };
-    const primaryWidths = { 2: 6.4, 3: 4.8, 4: 3.4, 5: 3.8, 6: 4.1 };
-    const primaryHighlightWidths = { 2: 8.5, 3: 6.8, 4: 5.2, 5: 5.8, 6: 6.2 };
-    const normalCasingColor = isLight ? 'rgba(255, 255, 255, 0.72)' : '#13161b';
-    const highlightCasingColor = isLight ? 'rgba(255, 255, 255, 0.96)' : '#0b0d11';
-    const hasSpotlight = this.spotlightActive;
+      // Swimlane Header Band
+      ctx.save();
+      drawRoundRect(lane.x, lane.y, lane.w, lane.headerH, 12);
+      ctx.clip();
+      ctx.fillStyle = isLight ? 'rgba(226, 232, 240, 0.68)' : 'rgba(32, 37, 48, 0.78)';
+      ctx.fillRect(lane.x, lane.y, lane.w, lane.headerH);
+      ctx.fillStyle = lane.color;
+      ctx.globalAlpha = dimLane ? 0.35 : 0.14;
+      ctx.fillRect(lane.x, lane.y, lane.w, lane.headerH);
+      ctx.restore();
+
+      // Bottom hairline under swimlane header
+      ctx.beginPath();
+      ctx.moveTo(lane.x + 1, lane.y + lane.headerH);
+      ctx.lineTo(lane.x + lane.w - 1, lane.y + lane.headerH);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.1)' : 'rgba(148, 163, 184, 0.14)';
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // 3. Orthogonal Primary Lineage Bus + Hybrid Cross-Links
+    const casingWidths = { 2: 9.2, 3: 7.4, 4: 6.4, 5: 7.4, 6: 8.0 };
+    const casingHiWidths = { 2: 12, 3: 10, 4: 9, 5: 10, 6: 10.6 };
+    const primaryWidths = { 2: 4.8, 3: 3.6, 4: 3.0, 5: 3.6, 6: 4.0 };
+    const primaryHiWidths = { 2: 7.0, 3: 5.6, 4: 4.8, 5: 5.6, 6: 6.0 };
+
+    const normalCasingColor = isLight ? 'rgba(241, 245, 249, 0.88)' : '#141820';
+    const highlightCasingColor = isLight ? 'rgba(255, 255, 255, 0.98)' : '#090b10';
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    const drawArrowhead = (x, y, angle, color, size = 7.5) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-size * 1.35, -size * 0.65);
+      ctx.lineTo(-size * 1.05, 0);
+      ctx.lineTo(-size * 1.35, size * 0.65);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+    };
 
     const drawEdgePass = (onlyHighlighted) => {
       for (let i = 0; i < this.edgeElements.length; i++) {
@@ -1146,22 +1598,30 @@ export class EvolutionTreeController {
         if (onlyHighlighted !== isHi) continue;
 
         if (!edge.isPrimary) {
-          ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : (isLight ? 0.56 : 0.44));
-          ctx.setLineDash(isHi ? [] : [8, 6]);
-          ctx.lineWidth = isHi ? 4.2 : 2.4;
+          // Hide secondary hybrid lines at rest unless toggle is ON or edge is highlighted by spotlight
+          if (!this.showAllHybrids && !isHi) continue;
+
+          ctx.globalAlpha = isHi ? 0.96 : (hasSpotlight ? 0.1 : (isLight ? 0.5 : 0.42));
+          ctx.setLineDash(isHi ? [9, 5] : [6, 6]);
+          ctx.lineWidth = isHi ? 3.2 : 2.0;
           ctx.strokeStyle = isHi ? edge.bright : edge.color;
           ctx.stroke(edge.path2d);
+          ctx.setLineDash([]);
+
+          if (isHi && Number.isFinite(edge.endX) && Number.isFinite(edge.endY)) {
+            drawArrowhead(edge.endX, edge.endY, edge.endAngle, edge.bright, 7.5);
+          }
           continue;
         }
 
         ctx.setLineDash([]);
-        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : 1.0);
-        ctx.lineWidth = (isHi ? casingHighlightWidths[edge.tier] : casingWidths[edge.tier]) || 8.5;
+        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.14 : 1.0);
+        ctx.lineWidth = (isHi ? casingHiWidths[edge.tier] : casingWidths[edge.tier]) || 7;
         ctx.strokeStyle = isHi ? highlightCasingColor : normalCasingColor;
         ctx.stroke(edge.path2d);
 
-        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.12 : 0.92);
-        ctx.lineWidth = (isHi ? primaryHighlightWidths[edge.tier] : primaryWidths[edge.tier]) || 4.8;
+        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.14 : 0.92);
+        ctx.lineWidth = (isHi ? primaryHiWidths[edge.tier] : primaryWidths[edge.tier]) || 3.4;
         ctx.strokeStyle = isHi ? edge.bright : edge.color;
         ctx.stroke(edge.path2d);
       }
@@ -1180,27 +1640,37 @@ export class EvolutionTreeController {
 
     const { fillColor, strokeColor } = this.getActiveColors();
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
-    const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}`;
+    const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}|${this.activeClade}`;
 
     if (this.cladeBar && this.cladeFilterButtons.size === 0) {
       this.renderCladeBar();
     }
+    this.syncHybridToggleButton();
 
     if (this.renderedTreeSignature === signature && this.nodeElements.size > 0) {
       this.applySpotlight();
       return;
     }
 
-    const { positions, edges, childrenMap, parentsMap, worldWidth, worldHeight } = buildTreeLayout();
-    this.positions = positions;
-    this.edges = edges;
-    this.childrenMap = childrenMap;
-    this.parentsMap = parentsMap;
-    this.worldWidth = worldWidth;
-    this.worldHeight = worldHeight;
+    const layout = buildTreeLayout(this.activeClade);
+    this.positions = layout.positions;
+    this.edges = layout.edges;
+    this.childrenMap = layout.childrenMap;
+    this.parentsMap = layout.parentsMap;
+    this.allParentsMap = layout.allParentsMap;
+    this.allChildrenMap = layout.allChildrenMap;
+    this.allNodeClades = layout.allNodeClades;
+    this.swimlanes = layout.swimlanes;
+    this.wings = layout.wings;
+    this.isIsolated = layout.isIsolated;
+    this.leftBottomY = layout.leftBottomY;
+    this.rightBottomY = layout.rightBottomY;
+    this.orderedKeys = layout.orderedKeys;
+    this.worldWidth = layout.worldWidth;
+    this.worldHeight = layout.worldHeight;
 
-    this.stage.style.width = `${worldWidth}px`;
-    this.stage.style.height = `${worldHeight}px`;
+    this.stage.style.width = `${this.worldWidth}px`;
+    this.stage.style.height = `${this.worldHeight}px`;
 
     this.nodesLayer.innerHTML = '';
     this.nodeElements.clear();
@@ -1208,113 +1678,146 @@ export class EvolutionTreeController {
 
     const nodesFrag = document.createDocumentFragment();
 
-    // 1. Tier Boundary Text Labels
-    TIER_ZONES.forEach(zone => {
-      zone.tagAngles.forEach(deg => {
-        const rad = (deg * Math.PI) / 180;
-        const lx = ROOT_X + Math.cos(rad) * zone.outerR;
-        const ly = ROOT_Y + Math.sin(rad) * zone.outerR;
-        const tag = document.createElement('div');
-        tag.className = `evo-tier-arc-tag tier-${zone.tier}`;
-        tag.style.left = `${lx}px`;
-        tag.style.top = `${ly}px`;
-        tag.textContent = zone.label;
-        nodesFrag.appendChild(tag);
-      });
+    // 1. Tier Column Headers & Origin Banner
+    layout.topColHeaders.forEach(({ x, y, tier, label, isOrigin }) => {
+      const colTag = document.createElement('div');
+      colTag.className = isOrigin ? 'evo-origin-header' : `evo-tier-col-header tier-${tier}`;
+      colTag.style.left = `${x}px`;
+      colTag.style.top = `${y}px`;
+      colTag.textContent = label;
+      nodesFrag.appendChild(colTag);
     });
 
-    // 2. Clade Trunk Labels along the primary stems
-    CLADE_TRUNK_LABELS.forEach(item => {
-      const info = CLADES[item.clade];
-      if (!info) return;
-      const rad = (item.angleDeg * Math.PI) / 180;
-      const lx = ROOT_X + Math.cos(rad) * item.radius;
-      const ly = ROOT_Y + Math.sin(rad) * item.radius;
-      const badge = document.createElement('div');
-      badge.className = 'evo-clade-trunk-label';
-      badge.style.left = `${lx}px`;
-      badge.style.top = `${ly}px`;
-      badge.style.setProperty('--evo-clade-color', info.color);
-      badge.textContent = item.text;
-      nodesFrag.appendChild(badge);
+    // 2. Swimlane Header Titles & Counts
+    this.swimlanes.forEach(lane => {
+      const hdr = document.createElement('button');
+      hdr.type = 'button';
+      hdr.className = 'evo-swimlane-header';
+      hdr.style.left = `${lane.x + 16}px`;
+      hdr.style.top = `${lane.y + lane.headerH / 2}px`;
+      hdr.style.setProperty('--evo-clade-color', lane.color);
+      const backLabel = this.isIsolated ? ' · All Branches' : '';
+      hdr.innerHTML = `
+        <span class="evo-swimlane-swatch" style="background:${lane.color}"></span>
+        <span class="evo-swimlane-title">${lane.label}</span>
+        <span class="evo-swimlane-count">${lane.count} Tanks${backLabel}</span>
+      `;
+      hdr.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setCladeFilter(this.activeClade === lane.clade ? 'all' : lane.clade, true);
+      });
+      nodesFrag.appendChild(hdr);
     });
 
     // 3. Cache Path2D Branch Curves (Secondary underneath Primary)
     const orderedEdges = [
-      ...edges.filter(e => !e.isPrimary),
-      ...edges.filter(e => e.isPrimary)
+      ...this.edges.filter(e => !e.isPrimary),
+      ...this.edges.filter(e => e.isPrimary)
     ];
 
     orderedEdges.forEach(edge => {
-      const fromPos = positions[edge.from];
-      const toPos = positions[edge.to];
+      const fromPos = this.positions[edge.from];
+      const toPos = this.positions[edge.to];
       if (!fromPos || !toPos) return;
 
-      const d = createRadialBranchPath(fromPos, toPos, edge.isPrimary);
-      this.edgeElements.push({
-        from: edge.from,
-        to: edge.to,
-        clade: edge.clade,
-        tier: toPos.tier,
-        color: edge.color,
-        bright: edge.bright,
-        isPrimary: edge.isPrimary,
-        path2d: new Path2D(d),
-        highlighted: false
-      });
+      if (edge.isPrimary) {
+        const wingGeom = this.wings.isolated
+          ? this.wings.isolated
+          : (toPos.wing === 'left' ? this.wings.left : this.wings.right);
+        const d = createOrthogonalBusPath(fromPos, toPos, wingGeom);
+        this.edgeElements.push({
+          from: edge.from,
+          to: edge.to,
+          clade: edge.clade,
+          tier: toPos.tier,
+          color: edge.color,
+          bright: edge.bright,
+          isPrimary: true,
+          path2d: new Path2D(d),
+          highlighted: false
+        });
+      } else {
+        const arc = createHybridArcPath(fromPos, toPos);
+        this.edgeElements.push({
+          from: edge.from,
+          to: edge.to,
+          clade: edge.clade,
+          tier: toPos.tier,
+          color: edge.color,
+          bright: edge.bright,
+          isPrimary: false,
+          path2d: new Path2D(arc.d),
+          endX: arc.endX,
+          endY: arc.endY,
+          endAngle: arc.endAngle,
+          highlighted: false
+        });
+      }
     });
 
-    // 4. Poster Taxonomic Legend on Bottom-Left of Stage (like UsefulCharts poster key)
+    // 5. Compact Diagram Key placed cleanly in open space below shorter wing
     const keyEl = document.createElement('div');
-    keyEl.className = 'evo-poster-legend';
+    keyEl.className = 'evo-diagram-key';
+    keyEl.style.left = `${layout.legendPos.x}px`;
+    keyEl.style.top = `${layout.legendPos.y}px`;
+    keyEl.style.width = `${layout.legendPos.w}px`;
     keyEl.innerHTML = `
-      <div class="evo-poster-legend-title">Tank Tiers &amp; Branches</div>
-      <div class="evo-poster-legend-ranks">
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t1"></span><span>Tier 1 · Lvl 1</span></div>
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t2"></span><span>Tier 2 · Lvl 15</span></div>
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t3"></span><span>Tier 3 · Lvl 30</span></div>
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t4"></span><span>Tier 4 · Lvl 45</span></div>
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t5"></span><span>Tier 5 · Lvl 60</span></div>
-        <div class="evo-legend-rank"><span class="evo-legend-dot r-t6"></span><span>Tier 6 · Lvl 75</span></div>
+      <div class="evo-key-group">
+        <span class="evo-key-line solid"></span>
+        <span>Primary Upgrade Path</span>
       </div>
-      <div class="evo-poster-legend-lines">
-        <div class="evo-legend-line-item"><span class="evo-legend-line solid"></span><span>Primary Lineage</span></div>
-        <div class="evo-legend-line-item"><span class="evo-legend-line dashed"></span><span>Hybrid Cross-Upgrade</span></div>
+      <div class="evo-key-group">
+        <span class="evo-key-line dashed"></span>
+        <span>Hybrid Cross-Upgrade (Hover/Select any tank or toggle Hybrids)</span>
+      </div>
+      <div class="evo-key-group">
+        <span class="evo-key-meta">Arrow keys navigate tree · Enter opens details · Home jumps to Basic Tank</span>
       </div>
     `;
     nodesFrag.appendChild(keyEl);
 
-    // 5. Render Circular Tank Medallions with Always-Visible Labels
-    Object.keys(positions).forEach(key => {
+    // 6. Render Accessible Horizontal Tank Cards
+    Object.keys(this.positions).forEach(key => {
       const cfg = CONFIG.CHASSIS[key];
-      const pos = positions[key];
+      const pos = this.positions[key];
       if (!cfg) return;
 
       const cladeInfo = CLADES[pos.clade] || CLADES.origin;
-      const diameter = pos.nodeRadius * 2;
-      const iconSize = Math.round(diameter * 0.86);
+      const iconSize = pos.tier === 1 || pos.tier >= 5 ? 42 : 36;
+      const parentKeys = this.allParentsMap[key] || this.parentsMap[key] || [];
+      const isHybrid = parentKeys.length > 1;
+      const lvlText = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
 
-      const node = document.createElement('div');
-      node.className = `evo-tree-node tier-${pos.tier}`;
+      const parentNames = parentKeys.map(pk => CONFIG.CHASSIS[pk]?.name || pk).join(' or ');
+      const ariaDesc = parentKeys.length > 0
+        ? `${cfg.name}, Tier ${pos.tier}, ${lvlText}, evolves from ${parentNames}`
+        : `${cfg.name}, Tier ${pos.tier}, ${lvlText}, starter chassis`;
+
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.className = `evo-tree-node evo-node-card tier-${pos.tier}${isHybrid ? ' is-hybrid' : ''}`;
       node.dataset.chassis = key;
       node.dataset.clade = pos.clade;
+      node.setAttribute('aria-label', ariaDesc);
+      node.setAttribute('aria-pressed', 'false');
       node.style.left = `${pos.x}px`;
       node.style.top = `${pos.y}px`;
+      node.style.width = `${pos.cardW}px`;
+      node.style.height = `${pos.cardH}px`;
       node.style.setProperty('--evo-clade-color', cladeInfo.color);
       node.style.setProperty('--evo-clade-bright', cladeInfo.bright);
-      node.style.setProperty('--evo-node-size', `${diameter}px`);
 
       const iconSrc = generateTankPreviewDataUrl(key, fillColor, strokeColor, iconSize);
-      const lvlLabel = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
+      const subText = isHybrid ? `${lvlText} · Hybrid` : lvlText;
 
       node.innerHTML = `
-        <div class="evo-node-circle">
-          <img class="evo-node-tank-img" src="${iconSrc}" alt="${cfg.name}" width="${iconSize}" height="${iconSize}" decoding="async" draggable="false" />
-        </div>
-        <div class="evo-node-label">
+        <span class="evo-node-medallion">
+          <img class="evo-node-tank-img" src="${iconSrc}" alt="" width="${iconSize}" height="${iconSize}" decoding="async" draggable="false" />
+        </span>
+        <span class="evo-node-text">
           <span class="evo-node-name">${cfg.name}</span>
-          <span class="evo-node-lvl">${lvlLabel}</span>
-        </div>
+          <span class="evo-node-sub">${subText}</span>
+        </span>
       `;
 
       node.addEventListener('pointerenter', () => {
@@ -1324,6 +1827,23 @@ export class EvolutionTreeController {
       });
       node.addEventListener('pointerleave', () => {
         this.scheduleHoverLeave(key);
+      });
+      node.addEventListener('focus', () => {
+        if (this.modalOpen && !this.selectedKey) {
+          this.setHoveredNode(key);
+        }
+      });
+      node.addEventListener('blur', () => {
+        if (this.hoveredKey === key) {
+          this.setHoveredNode(null);
+        }
+      });
+      // Handle keyboard activation (Enter/Space on <button>); mouse taps are handled by viewport pointerup
+      node.addEventListener('click', (e) => {
+        if (e.detail === 0) {
+          e.stopPropagation();
+          this.selectTank(key, { forceSelect: true });
+        }
       });
 
       nodesFrag.appendChild(node);
@@ -1367,7 +1887,7 @@ export class EvolutionTreeController {
 
     const vw = this.viewport.clientWidth || window.innerWidth;
     const vh = this.viewport.clientHeight || window.innerHeight;
-    const targetZoom = zoomToReadable ? Math.max(this.zoom, 0.88) : this.zoom;
+    const targetZoom = zoomToReadable ? Math.max(this.zoom, 0.92) : this.zoom;
 
     let safeCenterX = vw / 2;
     let safeCenterY = vh / 2;
@@ -1384,7 +1904,7 @@ export class EvolutionTreeController {
     this.animateCamera(targetPanX, targetPanY, targetZoom);
   }
 
-  animateCamera(targetPanX, targetPanY, targetZoom, durationMs = 260) {
+  animateCamera(targetPanX, targetPanY, targetZoom, durationMs = 240) {
     if (this.reducedMotion) {
       this.panX = targetPanX;
       this.panY = targetPanY;
@@ -1416,8 +1936,8 @@ export class EvolutionTreeController {
     const cfg = CONFIG.CHASSIS[this.selectedKey];
     const displayTier = getDisplayTier(cfg);
     const reqLevel = cfg.reqLevel || 1;
-    const parentKeys = (this.parentsMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
-    const childKeys = (this.childrenMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
+    const parentKeys = (this.allParentsMap[this.selectedKey] || this.parentsMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
+    const childKeys = (this.allChildrenMap[this.selectedKey] || this.childrenMap[this.selectedKey] || []).filter(k => CONFIG.CHASSIS[k]);
 
     if (this.previewName) {
       this.previewName.textContent = cfg.name || this.selectedKey;
@@ -1489,7 +2009,8 @@ export class EvolutionTreeController {
     const vh = this.viewport.clientHeight || window.innerHeight;
     const screenX = pos.x * this.zoom + this.panX;
     const screenY = pos.y * this.zoom + this.panY;
-    const margin = Math.max(70, (pos.nodeRadius || 40) * this.zoom + 28);
+    const halfW = (pos.cardW / 2) * this.zoom + 24;
+    const halfH = (pos.cardH / 2) * this.zoom + 24;
 
     let nextPanX = this.panX;
     let nextPanY = this.panY;
@@ -1497,36 +2018,36 @@ export class EvolutionTreeController {
 
     if (window.innerWidth > 820) {
       const paneWidth = this.previewPane.offsetWidth || Math.min(430, Math.max(320, vw * 0.34));
-      const safeRight = vw - paneWidth - margin;
+      const safeRight = vw - paneWidth - halfW;
       if (screenX > safeRight) {
         nextPanX -= (screenX - safeRight);
         changed = true;
-      } else if (screenX < margin) {
-        nextPanX += (margin - screenX);
+      } else if (screenX < halfW) {
+        nextPanX += (halfW - screenX);
         changed = true;
       }
-      if (screenY < margin + 40) {
-        nextPanY += (margin + 40 - screenY);
+      if (screenY < halfH + 64) {
+        nextPanY += (halfH + 64 - screenY);
         changed = true;
-      } else if (screenY > vh - margin) {
-        nextPanY -= (screenY - (vh - margin));
+      } else if (screenY > vh - halfH) {
+        nextPanY -= (screenY - (vh - halfH));
         changed = true;
       }
     } else {
       const paneHeight = this.previewPane.offsetHeight || 160;
-      const safeTop = paneHeight + margin;
+      const safeTop = paneHeight + halfH;
       if (screenY < safeTop) {
         nextPanY += (safeTop - screenY);
         changed = true;
-      } else if (screenY > vh - margin) {
-        nextPanY -= (screenY - (vh - margin));
+      } else if (screenY > vh - halfH) {
+        nextPanY -= (screenY - (vh - halfH));
         changed = true;
       }
-      if (screenX < margin) {
-        nextPanX += (margin - screenX);
+      if (screenX < halfW) {
+        nextPanX += (halfW - screenX);
         changed = true;
-      } else if (screenX > vw - margin) {
-        nextPanX -= (screenX - (vw - margin));
+      } else if (screenX > vw - halfW) {
+        nextPanX -= (screenX - (vw - halfW));
         changed = true;
       }
     }
@@ -1703,7 +2224,7 @@ export class EvolutionTreeController {
           strokeWidth
         );
         if (chassis.bodyEmblem) {
-          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9);
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
         }
       } else {
         drawTurret(part.turret);
@@ -1747,7 +2268,7 @@ export class EvolutionTreeController {
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
 
-      const isCompact = window.innerWidth <= 820;
+      const isCompact = window.innerWidth <= 900;
       if (this.headerLeft) {
         this.headerLeft.style.transform = isCompact
           ? ''
@@ -1854,14 +2375,14 @@ export class EvolutionTreeController {
     const vw = this.viewport.clientWidth || window.innerWidth;
     const vh = this.viewport.clientHeight || window.innerHeight;
 
-    const padX = 48;
-    const padTop = 76;
-    const padBottom = 34;
+    const padX = 36;
+    const padTop = 70;
+    const padBottom = 26;
     const scaleX = (vw - padX * 2) / this.worldWidth;
     const scaleY = (vh - padTop - padBottom) / this.worldHeight;
     const targetZoom = Math.min(1.0, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
     const targetPanX = (vw - this.worldWidth * targetZoom) / 2;
-    const targetPanY = padTop + (vh - padTop - padBottom - this.worldHeight * targetZoom) / 2;
+    const targetPanY = padTop + Math.max(0, (vh - padTop - padBottom - this.worldHeight * targetZoom) / 2);
 
     if (animate) {
       this.animateCamera(targetPanX, targetPanY, targetZoom);
@@ -1884,6 +2405,12 @@ export class EvolutionTreeController {
   applyTransform() {
     if (this.stage) {
       this.stage.style.transform = `translate3d(${this.panX.toFixed(2)}px, ${this.panY.toFixed(2)}px, 0) scale(${this.zoom.toFixed(4)})`;
+      const nextBand = this.zoom < 0.34 ? 'far' : (this.zoom < 0.56 ? 'mid' : 'near');
+      if (nextBand !== this.lastZoomBand) {
+        this.lastZoomBand = nextBand;
+        this.stage.classList.toggle('is-zoom-far', nextBand === 'far');
+        this.stage.classList.toggle('is-zoom-mid', nextBand === 'mid');
+      }
     }
     this.drawTreeCanvas();
     if (this.zoomLabel) {

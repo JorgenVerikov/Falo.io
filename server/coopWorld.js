@@ -510,9 +510,22 @@ export class CoopWorld {
 
     this.waveMgr.startWave(1);
 
-    const anchor = this.playersOrder[0] || null;
-    if (this.allowAI && anchor && this.hostProfile.hiredAllies.length > 0) {
-      this.waveMgr.spawnAlliesForRun(anchor, this.hostProfile, anchor.level, anchor.activeChassis, false);
+    const hostPlayer = this.playersOrder.find(p => p.isHost) || this.playersOrder[0] || null;
+    if (this.allowAI && hostPlayer && this.hostProfile.hiredAllies.length > 0) {
+      this.waveMgr.spawnAlliesForRun(hostPlayer, this.hostProfile, hostPlayer.level, hostPlayer.activeChassis, false);
+      this.syncAlliesColorToHost();
+    }
+  }
+
+  syncAlliesColorToHost() {
+    const fill = this.hostProfile?.fillColor;
+    const stroke = this.hostProfile?.strokeColor;
+    if (!fill || !Array.isArray(this.waveMgr?.allies)) return;
+    for (let i = 0; i < this.waveMgr.allies.length; i++) {
+      const ally = this.waveMgr.allies[i];
+      if (ally) {
+        ally.setColorTheme(fill, stroke);
+      }
     }
   }
 
@@ -526,6 +539,7 @@ export class CoopWorld {
         this.waveMgr.storage.data = this.hostProfile;
       }
     }
+    this.syncAlliesColorToHost();
   }
 
   addPlayerMidGame(id, profile, isHost = false) {
@@ -1666,6 +1680,9 @@ export class CoopWorld {
               anchorChassis,
               this.waveMgr.allies
             );
+            if (this.hostProfile?.fillColor) {
+              ally.setColorTheme(this.hostProfile.fillColor, this.hostProfile.strokeColor);
+            }
           } else if (ally.isDowned) {
             ally.revive(this.waveMgr, this.waveMgr.allies);
             ally.hp = ally.godMode ? Infinity : ally.maxHp;
@@ -1906,7 +1923,7 @@ export class CoopWorld {
     }
 
     const armorLayers = getOuterArmorLayers(chassisConfig);
-    if (armorLayers.length > 0 || chassisConfig.orbitShield) {
+    if (armorLayers.length > 0 || chassisConfig.orbitShield || chassisConfig.bodyEmblem?.spinSpeed) {
       p.outerArmorTime += dt;
       if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
         p.outerArmorAngle += armorLayers[0].spinSpeed * dt;
@@ -1937,6 +1954,7 @@ export class CoopWorld {
     const hasRightClickDetonate = !isMobileMode && p.weaponSys.hasRightClickDetonate;
     const hasSecondaryFire = p.weaponSys.hasSecondaryFire;
     const hasManualDroneSpawn = p.weaponSys.hasManualDroneSpawn;
+    const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
 
     const isAimLocked = hasRightClickAimLock && inp.isRightDown;
     const detonatePressed = hasRightClickDetonate && inp.isRightDown && !inp.wasRightDown;
@@ -1977,7 +1995,7 @@ export class CoopWorld {
       }
     }
 
-    const pointerFiring = !isMobileMode && (inp.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && inp.isRightDown));
+    const pointerFiring = !isMobileMode && (inp.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && inp.isRightDown));
     const primarySharedFire = inp.spaceDown || inp.autoFire || (isMobileMode && inp.isDown);
     const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
     const secondarySharedFire = inp.spaceDown || (inp.autoFire && secondaryAutoAllowed) || (isMobileMode && inp.isDown);
@@ -2015,6 +2033,16 @@ export class CoopWorld {
     }
 
     const manualPrimaryHeld = (!isMobileMode && (inp.isDown || inp.spaceDown)) || (isMobileMode && inp.isDown);
+    const satelliteExpand = !isMobileMode && (inp.isDown || inp.spaceDown);
+    const satelliteContract = !isMobileMode && (inp.isRightDown || inp.shiftDown);
+    let satelliteTargetRadius;
+    if (isMobileMode && hasSatelliteControl && inp.isDown) {
+      const satCfg = chassisConfig.satelliteConfig;
+      const minSatR = satCfg.minOrbitRadius ?? 58;
+      const maxSatR = satCfg.maxOrbitRadius ?? 390;
+      const mag = Math.max(0, Math.min(1, inp.mobileAimMag || 0));
+      satelliteTargetRadius = minSatR + (maxSatR - minSatR) * mag;
+    }
     const dashPressed = Boolean(inp.dashPressedLatch || inp.dashDown);
     inp.dashPressedLatch = false;
     const recoilImpulse = p.weaponSys.update(
@@ -2027,6 +2055,9 @@ export class CoopWorld {
         targetY: droneTargetY,
         spinReverse: Boolean(!isMobileMode && inp.isRightDown),
         waveInvert: Boolean(!isMobileMode && (inp.isRightDown || inp.shiftDown)),
+        satelliteExpand,
+        satelliteContract,
+        satelliteTargetRadius,
         overrideAuto: Boolean(inp.overrideAuto),
         autoCycleCharge: Boolean(inp.autoFire && !manualPrimaryHeld),
         detonatePressed,
@@ -2348,6 +2379,7 @@ export class CoopWorld {
       chassisKey: ws.chassisKey,
       type: ws.type,
       isDroneClass: Boolean(ws.isDroneClass),
+      isSatelliteClass: Boolean(ws.isSatelliteClass),
       isFactoryClass: Boolean(ws.isFactoryClass),
       unlimitedDrones: Boolean(ws.unlimitedDrones),
       infectSquares: Boolean(ws.infectSquares),

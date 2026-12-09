@@ -546,7 +546,8 @@ export class CoopClient {
     const hasArmorSpin = Boolean(
       chassisConfig?.outerArmor ||
       chassisConfig?.outerArmorLayers ||
-      chassisConfig?.orbitShield
+      chassisConfig?.orbitShield ||
+      chassisConfig?.bodyEmblem?.spinSpeed
     );
     if (hasArmorSpin) {
       p.outerArmorTime += safeDt;

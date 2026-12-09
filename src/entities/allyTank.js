@@ -82,33 +82,33 @@ const SMASHER_ONLY_SET = new Set(['smasher', 'landmine', 'spike', 'pion']);
 const ALL_SMASHER_SET = new Set(['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner']);
 const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor']);
 const DRONE_CHASSIS_SET = new Set([
-  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock',
+  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'dualclock', 'clockdriver',
   'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee',
-  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser'
+  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser', 'whirlwind', 'tornado', 'hurricane'
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
-  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'xhunter', 'poacher', 'ordnance', 'predator'
+  'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator'
 ]);
 const SNIPER_CHASSIS_SET = new Set([
-  'sniper', 'marksman', 'rifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'assassin', 'autoassassin', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'streamliner', 'cropduster'
+  'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'autominigun', 'streamliner', 'cropduster'
 ]);
 const HEAVY_CHASSIS_SET = new Set([
-  'pounder', 'artillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
+  'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
   'glider', 'firework', 'gustav'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
-  'trapper', 'trapguard', 'tritrapper', 'twintrapper', 'machinetrapper', 'gunnertrapper',
+  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
   'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
-  'triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'
+  'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
+  'surfer', 'eagle', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];
@@ -656,6 +656,15 @@ export class AllyTank {
     if (fillColor) {
       this.fillColor = fillColor;
       this.strokeColor = strokeColor || computeStrokeColor(fillColor);
+      const drones = this.weaponSys?.drones;
+      if (Array.isArray(drones)) {
+        for (let i = 0; i < drones.length; i++) {
+          const d = drones[i];
+          if (!d) continue;
+          if (!d.customColor) d.color = this.fillColor;
+          if (!d.customStrokeColor) d.strokeColor = this.strokeColor;
+        }
+      }
     }
   }
 
@@ -1413,7 +1422,7 @@ export class AllyTank {
 
     const chassisConfig = CONFIG.CHASSIS[this.activeChassis] || CONFIG.CHASSIS.basic;
     const armorLayers = getOuterArmorLayers(chassisConfig);
-    if (armorLayers.length > 0 || chassisConfig.orbitShield) {
+    if (armorLayers.length > 0 || chassisConfig.orbitShield || chassisConfig.bodyEmblem?.spinSpeed) {
       this.outerArmorTime += dt;
       if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
         this.outerArmorAngle += armorLayers[0].spinSpeed * dt;
@@ -2836,6 +2845,27 @@ export class AllyTank {
     droneCtrl.moveDirY = this.inputMoveY || 0;
     droneCtrl.dashDirX = dashDirX;
     droneCtrl.dashDirY = dashDirY;
+    if (chassisConfig.satelliteConfig) {
+      const satCfg = chassisConfig.satelliteConfig;
+      const minSatR = satCfg.minOrbitRadius ?? 58;
+      const maxSatR = satCfg.maxOrbitRadius ?? 390;
+      const defSatR = satCfg.defaultOrbitRadius ?? 135;
+      const sizeScale = Math.max(0.5, (this.radius || CONFIG.PLAYER.radius) / CONFIG.PLAYER.radius);
+      if (this.isRetreatingToHeal) {
+        droneCtrl.satelliteTargetRadius = minSatR;
+      } else if (droneAttackTarget && !droneAttackTarget.dead && !droneAttackTarget.destroyed) {
+        const distToTarget = Math.hypot(droneAttackTarget.x - this.x, droneAttackTarget.y - this.y) / sizeScale;
+        droneCtrl.satelliteTargetRadius = Math.max(minSatR, Math.min(maxSatR, distToTarget));
+      } else {
+        droneCtrl.satelliteTargetRadius = defSatR;
+      }
+      droneCtrl.satelliteExpand = false;
+      droneCtrl.satelliteContract = false;
+    } else {
+      droneCtrl.satelliteTargetRadius = undefined;
+      droneCtrl.satelliteExpand = false;
+      droneCtrl.satelliteContract = false;
+    }
 
     if (smasherWantsEscapeDash) {
       if (typeof weaponFireInput === 'object' && weaponFireInput !== null) {
@@ -3059,7 +3089,7 @@ export class AllyTank {
                   stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
                 }
               : chassis.bodyEmblem;
-            canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
+            canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, this.outerArmorTime);
           }
         } else {
           drawSingleTurret(part.turret, part.index);
