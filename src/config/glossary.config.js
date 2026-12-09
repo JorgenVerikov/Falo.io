@@ -99,6 +99,14 @@ export const ENEMY_MASTERY_REWARDS = {
     perkLabel: '+4% Damage vs Sappers',
     perkDesc: 'Deals 4% extra damage against Sapper units.'
   },
+  taskmaster: {
+    masteryKills: 50,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Taskmasters',
+    perkDesc: 'Deals 4% extra damage against Taskmasters.'
+  },
   guardian: {
     masteryKills: 10,
     damageBonus: 0.05,

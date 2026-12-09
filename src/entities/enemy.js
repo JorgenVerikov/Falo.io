@@ -121,7 +121,7 @@ export class EnemyUnit {
     this.hasAutoWeaponTurrets = hasAutoWeaponTurret;
     this.hasAlternatingTurrets = (this.config?.firingMode === 'alternating') || hasAlternatingTurret;
     this.aggressiveAI = Boolean(opts?.aggressiveAI);
-    this.ownedDrones = this.isBoss ? [] : null;
+    this.ownedDrones = (this.isBoss || this.hasSpawner) ? [] : null;
     this.bossSpawnTimer = 0;
     this.bossInitialBurstDone = false;
 
@@ -496,7 +496,7 @@ export class EnemyUnit {
     this.dead = true;
     this.destroyed = true;
     this.despawned = true;
-    if (this.isBoss && this.ownedDrones) {
+    if ((this.isBoss || this.hasSpawner) && this.ownedDrones) {
       for (let i = 0; i < this.ownedDrones.length; i++) {
         this.ownedDrones[i]?.kill();
       }
@@ -509,7 +509,7 @@ export class EnemyUnit {
     this.isDying = true;
     this.deathTimer = 0;
     this.deathStartRadius = this.radius;
-    if (this.isBoss && this.ownedDrones) {
+    if ((this.isBoss || this.hasSpawner) && this.ownedDrones) {
       for (let i = 0; i < this.ownedDrones.length; i++) {
         this.ownedDrones[i]?.kill();
       }
@@ -1311,7 +1311,7 @@ export class EnemyUnit {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    if (this.isBoss) {
+    if (this.isBoss || this.hasSpawner) {
       if (this.hasSpawner) {
         updateBossSpawner(this, dt, allEnemies);
       }

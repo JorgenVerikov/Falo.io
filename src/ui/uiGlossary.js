@@ -34,7 +34,8 @@ const ENEMY_DESCRIPTIONS = {
   beta: 'Commissioned after Alpha\'s early trials revealed how vulnerable heavy dreadnoughts were to flanking raids, Beta was built to turn recoil into momentum and lead rapid pursuits. Its crews gained a reputation among Vastonian regiments for charging straight into half-ruined Gestald trenches without waiting for artillery prep. Whenever Alpha commits to a breach, Beta is rarely far behind, sealing off every route of retreat.',
   mirage: 'Few Gestald scouts ever confirmed Mirage\'s existence until an entire watchpost fell silent without a single alarm being raised. Developed in secrecy by Vastonia\'s special reconnaissance wing, it relies on refractive plating and sudden bursts of speed to stay unseen between engagements. Most reports from the last line describe the same pattern: a sentry disappears from an open trench, followed seconds later by a faint exhaust trail fading into the fog.',
   dreadnought: 'Designed in Vastonia\'s inner foundries as a mobile command bunker after Alpha\'s escorts struggled to hold captured intersections, the Dreadnought carries both a twin shield ring and its own reserve bays for infantry and light armor. Rather than waiting on distant supply trains, it rolls straight up to stalled barricades, surges forward behind heavy plating, and deploys fresh squads directly into the breach. For Gestaldian defenders holding the perimeter, seeing a Dreadnought enter the sector means facing an entire self-contained garrison in one hull.',
-  ares: 'Named after an old Vastonian god of war, Ares was never built to hold captured ground—Vastonian command only dispatches it when an entire sector is marked for total erasure. Behind four gun-mounted shield bastions and thick hex plating, its siege bore reduces concrete bunkers to rubble while Armored Hexes and Light Tanks pour nonstop from its rear bays to hunt down anyone left moving. Even forward Vastonian patrols clear the avenue once Ares rolls in, because nothing standing ahead of its advance survives intact.'
+  ares: 'Named after an old Vastonian god of war, Ares was never built to hold captured ground—Vastonian command only dispatches it when an entire sector is marked for total erasure. Behind four gun-mounted shield bastions and thick hex plating, its siege bore reduces concrete bunkers to rubble while Armored Hexes and Light Tanks pour nonstop from its rear bays to hunt down anyone left moving. Even forward Vastonian patrols clear the avenue once Ares rolls in, because nothing standing ahead of its advance survives intact.',
+  taskmaster: 'Deployed by Vastonia to coordinate automated strike wings across contested sectors, the Taskmaster floats above the front lines commanding swarms of attack drones. Rather than engaging in direct duels, it keeps its distance while deploying relentless aerial escorts to wear down Gestald defenders. Gestald field commanders prioritize eliminating Taskmasters immediately to break the coordination of incoming drone waves.'
 };
 
 const ROLE_LABELS = {
@@ -48,6 +49,7 @@ const ROLE_LABELS = {
   phantom: 'Stealth Charger',
   auto_hex: 'Auto-Turret Rammer',
   sapper: 'Barricade Engineer',
+  taskmaster: 'Drone Commander',
   boss_guardian: 'Boss · Drone Carrier',
   boss_summoner: 'Boss · Drone Carrier',
   boss_defender: 'Boss · Trap Fortress',

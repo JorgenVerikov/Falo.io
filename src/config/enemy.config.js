@@ -156,6 +156,11 @@ export const ENEMY_UPGRADE_CONFIG = {
       maxStatLevel: 7,
       stats: { regenRate: 0, maxHp: 3, bodyDamage: 0, bulletSpeed: 6, bulletPenetration: 5, bulletDamage: 6, reloadSpeed: 7, moveSpeed: 6 },
       priority: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp']
+    },
+    taskmaster: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 5, bodyDamage: 2, bulletSpeed: 4, bulletPenetration: 6, bulletDamage: 6, reloadSpeed: 6, moveSpeed: 4 },
+      priority: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate']
     }
   },
 
@@ -169,7 +174,8 @@ export const ENEMY_UPGRADE_CONFIG = {
     phantom: ['moveSpeed', 'bodyDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed'],
     auto_hex: ['maxHp', 'bodyDamage', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed'],
     sapper: ['bulletPenetration', 'bulletDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate'],
-    operative: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp']
+    operative: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp'],
+    taskmaster: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate']
   }
 };
 

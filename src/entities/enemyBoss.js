@@ -782,10 +782,10 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
-    if (!t || t.type === WEAPON_TYPE.DRONE_SPAWNER) continue;
+    if (!t || (t.type === WEAPON_TYPE.DRONE_SPAWNER && !t.isAutoTurret)) continue;
     const state = unit.turretStates[tIdx];
     const mountAngle = unit.angle + (t.angleOffset || 0);
-    if (t.shootsBullet === false) {
+    if (t.shootsBullet === false && t.type !== WEAPON_TYPE.DRONE_SPAWNER) {
       if (t.isAutoTurret && t.autoSpinSpeed) {
         state.spinOffset = (state.spinOffset || 0) + t.autoSpinSpeed * dt;
         state.worldAngle = mountAngle + state.spinOffset;
@@ -1197,7 +1197,11 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
       if (typeCount >= cfg.maxDronesForType) return false;
     }
 
-    const spawnerAngle = unit.angle + (turret.angleOffset ?? Math.PI);
+    const turretState = unit.turretStates && unit.turretStates[turretIdx];
+    const baseSpawnerAngle = unit.angle + (turret.angleOffset ?? Math.PI);
+    const spawnerAngle = (turretState && turretState.worldAngle !== null && turretState.worldAngle !== undefined)
+      ? turretState.worldAngle
+      : baseSpawnerAngle;
     const spread = (Math.random() - 0.5) * 0.34;
     const ejectAngle = spawnerAngle + spread;
     const xOff = (turret.xOffset || 0) * sizeScale;

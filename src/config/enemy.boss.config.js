@@ -980,7 +980,7 @@ export const BOSS_ENEMIES_CONFIG = {
     speedMultiplier: 0.34,
     drag: 2.6,
     damage: 50,
-    xp: 30000,
+    xp: 50000,
     weight: 380.0,
     spawnWeight: 0,
     color: '#843d3d',
@@ -990,7 +990,7 @@ export const BOSS_ENEMIES_CONFIG = {
       radiusMultiplier: 1.55,
       color: '#343444',
       stroke: '#20202c',
-      spinSpeed: 0.65
+      spinSpeed: 0.5
     },
     orbitShield: {
       count: 2,
@@ -1002,7 +1002,7 @@ export const BOSS_ENEMIES_CONFIG = {
       nodeRadiusMultiplier: 0.50,
       nodeColor: '#5c5c64',
       nodeStroke: '#343444',
-      spinSpeed: 0.32,
+      spinSpeed: 0.3,
       initialAngle: -Math.PI * 0.75
     },
     dashAbility: {
@@ -1121,7 +1121,7 @@ export const BOSS_ENEMIES_CONFIG = {
         playsRecoil: true,
         barrelRecoilAmount: 1.8,
         barrelRecoilDecay: 15,
-        fireRateSec: 0.65,
+        fireRateSec: 0.8,
         fireDelay: idx === 0 ? 0 : 0.5,
         initialFireDelay: idx === 0 ? 0.25 : 0.475,
         bulletSpeed: 310,
@@ -1162,14 +1162,14 @@ export const BOSS_ENEMIES_CONFIG = {
     fullName: 'Ares',
     enemyClass: 'Boss',
     sides: 0,
-    radiusMultiplier: 10.5,
-    hp: 450000,
+    radiusMultiplier: 12,
+    hp: 500000,
     regenPerSec: 6.0,
-    damageResistance: 0.25,
+    damageResistance: 0.5,
     speedMultiplier: 0.25,
     drag: 2.7,
-    damage: 65,
-    xp: 45000,
+    damage: 100,
+    xp: 100000,
     weight: 550.0,
     spawnWeight: 0,
     color: '#634144',
@@ -1179,7 +1179,7 @@ export const BOSS_ENEMIES_CONFIG = {
       radiusMultiplier: 1.55,
       color: '#343444',
       stroke: '#20202c',
-      spinSpeed: 0.38
+      spinSpeed: 0.35
     },
     orbitShield: {
       count: 4,
@@ -1191,7 +1191,7 @@ export const BOSS_ENEMIES_CONFIG = {
       nodeRadiusMultiplier: 0.50,
       nodeColor: '#5c5c64',
       nodeStroke: '#343444',
-      spinSpeed: 0.20,
+      spinSpeed: 0.15,
       initialAngle: -Math.PI * 0.75,
       turret: {
         width: 6.8,
@@ -1332,9 +1332,9 @@ export const BOSS_ENEMIES_CONFIG = {
 
       // Main front Annihilator Siege Cannon
       {
-        width: 48,
+        width: 36,
         length: 46,
-        frontWidth: 48,
+        frontWidth: 36,
         angleOffset: 0,
         xOffset: 0,
         yOffset: 0,
@@ -1342,18 +1342,18 @@ export const BOSS_ENEMIES_CONFIG = {
         shootsBullet: true,
         playsRecoil: true,
         barrelRecoilAmount: 14,
-        barrelRecoilDecay: 12,
-        fireRateSec: 6.0,
+        barrelRecoilDecay: 16,
+        fireRateSec: 8.0,
         initialFireDelay: 0.9,
         bulletSpeed: 245,
         bulletDamage: 325,
         bulletPenetration: 420,
-        bulletRadius: 20.5,
+        bulletRadius: 16,
         bulletSpread: 0.025,
         bulletLifetime: 3.6,
         bulletColor: '#f14e54',
         bulletStroke: '#b82a30',
-        recoilForce: 95
+        recoilForce: 120
       },
 
       // Top spinning 3-barrel slow-fire Tri-Trapper turret
@@ -1368,7 +1368,7 @@ export const BOSS_ENEMIES_CONFIG = {
           barrelXOffset: 0,
           layer: 1,
           isAutoTurret: true,
-          autoSpinSpeed: 1.25,
+          autoSpinSpeed: 1,
           mountRadius: 9.7,
           hideMount: true,
           shootsBullet: false,
@@ -1386,7 +1386,7 @@ export const BOSS_ENEMIES_CONFIG = {
           barrelXOffset: 12,
           layer: 1,
           isAutoTurret: true,
-          autoSpinSpeed: 1.25,
+          autoSpinSpeed: 1,
           mountRadius: 9.7,
           hideMount: idx !== 2,
           autoRange: 1120,
