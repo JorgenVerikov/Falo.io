@@ -1,17 +1,18 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
-const WORLD_WIDTH = 4880;
-const WORLD_HEIGHT = 4880;
-const ROOT_X = 2440;
-const ROOT_Y = 2440;
+const WORLD_WIDTH = 5720;
+const WORLD_HEIGHT = 5720;
+const ROOT_X = 2860;
+const ROOT_Y = 2860;
 
 const TIER_NODE_RADIUS = {
   1: 52,
   2: 41,
   3: 37,
   4: 33,
-  5: 42
+  5: 42,
+  6: 46
 };
 
 const TIER_ZONES = [
@@ -19,7 +20,8 @@ const TIER_ZONES = [
   { tier: 2, innerR: 220, outerR: 520, label: 'TIER 2 · LVL 15', tagAngles: [163.5, -18.5] },
   { tier: 3, innerR: 520, outerR: 1040, label: 'TIER 3 · LVL 30', tagAngles: [-18.5, 163.5] },
   { tier: 4, innerR: 1040, outerR: 1860, label: 'TIER 4 · LVL 45', tagAngles: [-147.5, 21.5] },
-  { tier: 5, innerR: 1860, outerR: 2260, label: 'TIER 5 · LVL 60', tagAngles: [-147.5, 21.5, 163.5] }
+  { tier: 5, innerR: 1860, outerR: 2260, label: 'TIER 5 · LVL 60', tagAngles: [-147.5, 21.5, 163.5] },
+  { tier: 6, innerR: 2260, outerR: 2660, label: 'TIER 6 · LVL 75', tagAngles: [-147.5, 21.5, 163.5] }
 ];
 
 const CLADES = {
@@ -53,7 +55,7 @@ const RADIAL_SLOTS = [
   ['ambulance', 'origin', 'healer', -173, 1600],
   ['paramedic', 'origin', 'healer', -170.5, 1340],
   ['autotank', 'origin', 'basic', -166, 1360],
-  ['tesla', 'origin', 'basic', -170, 2050],
+  ['tesla', 'origin', 'basic', -170, 2460],
 
   // 3. Desmos (-160 .. -150)
   ['desmos', 'desmos', 'basic', -155, 370],
@@ -77,6 +79,7 @@ const RADIAL_SLOTS = [
   ['octotank', 'twin', 'hexatank', -117, 1485],
   ['auto5', 'twin', 'hexatank', -114, 1230],
   ['cyclone', 'twin', 'hexatank', -111, 1700],
+  ['quadflank', 'twin', 'tripletwin', -121, 2050],
 
   // 5. Flank Guard (-107 .. -67)
   ['flank', 'flank', 'basic', -88, 370],
@@ -91,6 +94,7 @@ const RADIAL_SLOTS = [
   ['phoenix', 'flank', 'triangle', -87, 1230],
   ['fighter', 'flank', 'triangle', -83.5, 1700],
   ['eagle', 'flank', 'triangle', -80, 1485],
+  ['autobooster', 'flank', 'booster', -97, 2050],
   ['trapguard', 'flank', 'flank', -74, 845],
   ['bomber', 'flank', 'trapguard', -76.5, 1230],
   ['bushwhacker', 'flank', 'trapguard', -73, 1485],
@@ -122,8 +126,10 @@ const RADIAL_SLOTS = [
 
   // 7. Trapper (-16 .. +19)
   ['trapper', 'trapper', 'basic', 1.5, 370],
-  ['tritrapper', 'trapper', 'trapper', -7, 725],
-  ['builder', 'trapper', 'trapper', 10, 860],
+  ['tritrapper', 'trapper', 'trapper', -11, 725],
+  ['twintrapper', 'trapper', 'trapper', -3, 865],
+  ['builder', 'trapper', 'trapper', 6, 725],
+  ['machinetrapper', 'trapper', 'trapper', 15, 865],
   ['hexatrapper', 'trapper', 'tritrapper', -16, 1485],
   ['fortress', 'trapper', 'tritrapper', -12.5, 1700],
   ['autotrapper', 'trapper', 'trapper', -9.5, 1230],
@@ -151,7 +157,7 @@ const RADIAL_SLOTS = [
   ['hybrid', 'pounder', 'destroyer', 45, 1450],
   ['conqueror', 'pounder', 'destroyer', 48.5, 1230],
   ['annihilator', 'pounder', 'destroyer', 52, 1500],
-  ['gustav', 'pounder', 'annihilator', 52, 2050],
+  ['gustav', 'pounder', 'annihilator', 52, 2460],
   ['pelletshot', 'pounder', 'shotgun', 56, 1230],
   ['dualbarrel', 'pounder', 'shotgun', 59.5, 1700],
 
@@ -214,8 +220,9 @@ const CLADE_TRUNK_LABELS = [
 
 function getDisplayTier(chassis) {
   if (typeof chassis.tier === 'number') {
-    return Math.min(5, Math.max(1, chassis.tier + 1));
+    return Math.min(6, Math.max(1, chassis.tier + 1));
   }
+  if ((chassis.reqLevel || 1) >= 75) return 6;
   if ((chassis.reqLevel || 1) >= 60) return 5;
   if ((chassis.reqLevel || 1) >= 45) return 4;
   if ((chassis.reqLevel || 1) >= 30) return 3;
@@ -258,7 +265,7 @@ function buildTreeLayout() {
     const cfg = CONFIG.CHASSIS[key];
     const tier = getDisplayTier(cfg);
     const angleDeg = 35 + extraIdx * 7;
-    const radius = tier >= 5 ? 2050 : tier === 4 ? 1485 : tier === 3 ? 780 : 370;
+    const radius = tier >= 6 ? 2460 : tier === 5 ? 2050 : tier === 4 ? 1485 : tier === 3 ? 780 : 370;
     const rad = (angleDeg * Math.PI) / 180;
     positions[key] = {
       x: ROOT_X + Math.cos(rad) * radius,
@@ -756,13 +763,12 @@ export class EvolutionTreeController {
 
   getActiveColors() {
     const activeColorKey = this.ui?.storage?.data?.activeColor || 'default';
-    const fillColor = (activeColorKey === 'custom')
-      ? (this.ui?.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const strokeColor = (activeColorKey === 'custom')
-      ? computeStrokeColor(fillColor)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
-    return { fillColor, strokeColor };
+    return resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.ui?.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
   }
 
   syncSlantGeometry() {
@@ -1068,14 +1074,16 @@ export class EvolutionTreeController {
           2: 'rgba(110, 231, 183, 0.32)',
           3: 'rgba(147, 197, 253, 0.36)',
           4: 'rgba(216, 180, 254, 0.36)',
-          5: 'rgba(252, 211, 77, 0.36)'
+          5: 'rgba(252, 211, 77, 0.36)',
+          6: 'rgba(251, 113, 133, 0.34)'
         }
       : {
           1: 'rgba(14, 116, 144, 0.28)',
           2: 'rgba(16, 185, 129, 0.13)',
           3: 'rgba(59, 130, 246, 0.14)',
           4: 'rgba(168, 85, 247, 0.13)',
-          5: 'rgba(245, 158, 11, 0.15)'
+          5: 'rgba(245, 158, 11, 0.15)',
+          6: 'rgba(244, 63, 94, 0.14)'
         };
 
     const borderStrokes = isLight
@@ -1084,14 +1092,16 @@ export class EvolutionTreeController {
           2: 'rgba(5, 150, 105, 0.38)',
           3: 'rgba(37, 99, 235, 0.38)',
           4: 'rgba(124, 58, 237, 0.38)',
-          5: 'rgba(217, 119, 6, 0.42)'
+          5: 'rgba(217, 119, 6, 0.42)',
+          6: 'rgba(225, 29, 72, 0.44)'
         }
       : {
           1: 'rgba(34, 211, 238, 0.48)',
           2: 'rgba(52, 211, 153, 0.44)',
           3: 'rgba(96, 165, 250, 0.44)',
           4: 'rgba(192, 132, 252, 0.44)',
-          5: 'rgba(251, 191, 36, 0.48)'
+          5: 'rgba(251, 191, 36, 0.48)',
+          6: 'rgba(251, 113, 133, 0.50)'
         };
 
     for (let i = 0; i < TIER_ZONES.length; i++) {
@@ -1118,10 +1128,10 @@ export class EvolutionTreeController {
     ctx.setLineDash([]);
 
     // 3. Branch Edges (Casing + Clade Lines)
-    const casingWidths = { 2: 11, 3: 8.5, 4: 6.8, 5: 7.4 };
-    const casingHighlightWidths = { 2: 14, 3: 11.5, 4: 9.5, 5: 10.5 };
-    const primaryWidths = { 2: 6.4, 3: 4.8, 4: 3.4, 5: 3.8 };
-    const primaryHighlightWidths = { 2: 8.5, 3: 6.8, 4: 5.2, 5: 5.8 };
+    const casingWidths = { 2: 11, 3: 8.5, 4: 6.8, 5: 7.4, 6: 7.8 };
+    const casingHighlightWidths = { 2: 14, 3: 11.5, 4: 9.5, 5: 10.5, 6: 11.0 };
+    const primaryWidths = { 2: 6.4, 3: 4.8, 4: 3.4, 5: 3.8, 6: 4.1 };
+    const primaryHighlightWidths = { 2: 8.5, 3: 6.8, 4: 5.2, 5: 5.8, 6: 6.2 };
     const normalCasingColor = isLight ? 'rgba(255, 255, 255, 0.72)' : '#13161b';
     const highlightCasingColor = isLight ? 'rgba(255, 255, 255, 0.96)' : '#0b0d11';
     const hasSpotlight = this.spotlightActive;
@@ -1170,7 +1180,7 @@ export class EvolutionTreeController {
 
     const { fillColor, strokeColor } = this.getActiveColors();
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
-    const signature = `${fillColor}|${strokeColor}|${chassisCount}`;
+    const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}`;
 
     if (this.cladeBar && this.cladeFilterButtons.size === 0) {
       this.renderCladeBar();
@@ -1265,6 +1275,7 @@ export class EvolutionTreeController {
         <div class="evo-legend-rank"><span class="evo-legend-dot r-t3"></span><span>Tier 3 · Lvl 30</span></div>
         <div class="evo-legend-rank"><span class="evo-legend-dot r-t4"></span><span>Tier 4 · Lvl 45</span></div>
         <div class="evo-legend-rank"><span class="evo-legend-dot r-t5"></span><span>Tier 5 · Lvl 60</span></div>
+        <div class="evo-legend-rank"><span class="evo-legend-dot r-t6"></span><span>Tier 6 · Lvl 75</span></div>
       </div>
       <div class="evo-poster-legend-lines">
         <div class="evo-legend-line-item"><span class="evo-legend-line solid"></span><span>Primary Lineage</span></div>

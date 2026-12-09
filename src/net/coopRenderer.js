@@ -2,7 +2,10 @@ import {
   CONFIG,
   getTankRenderParts,
   getOuterArmorLayers,
-  fillOrbitShieldNodes
+  fillOrbitShieldNodes,
+  applyCanvasFill,
+  applyCanvasStroke,
+  resolveSolidColor
 } from '../core/config.js';
 import { traceShapePath } from '../entities/weapons.js';
 import { tintHexColor } from '../entities/shapes.js';
@@ -28,8 +31,9 @@ function drawSerializedProjectile(ctx, p) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate((p.ra || 0) + (mt.ao || 0));
-      ctx.fillStyle = mt.c || p.c;
-      ctx.strokeStyle = mt.sc || p.sc;
+      const mtFill = mt.c || p.c;
+      ctx.fillStyle = applyCanvasFill(ctx, mtFill, 0, 0, p.r);
+      ctx.strokeStyle = applyCanvasStroke(ctx, mtFill, mt.sc || p.sc, 0, 0, p.r);
       ctx.lineWidth = mt.sw || 3;
       ctx.lineJoin = mt.lj || 'round';
       ctx.beginPath();
@@ -53,10 +57,10 @@ function drawSerializedProjectile(ctx, p) {
   });
 
   ctx.lineJoin = p.lj || 'round';
-  ctx.fillStyle = p.c;
+  ctx.fillStyle = applyCanvasFill(ctx, p.c, p.x, p.y, p.r);
   ctx.fill();
   ctx.lineWidth = p.sw ?? 3;
-  ctx.strokeStyle = p.sc;
+  ctx.strokeStyle = applyCanvasStroke(ctx, p.c, p.sc, p.x, p.y, p.r);
   ctx.stroke();
 
   if (p.cp) {
@@ -173,10 +177,10 @@ function drawSerializedDrone(ctx, d) {
     innerRadiusRatio: d.ir ?? 0.45,
     vertices: d.v || null
   });
-  ctx.fillStyle = d.c;
+  ctx.fillStyle = applyCanvasFill(ctx, d.c, 0, 0, d.r);
   ctx.fill();
   ctx.lineWidth = d.sw ?? 3;
-  ctx.strokeStyle = d.sc;
+  ctx.strokeStyle = applyCanvasStroke(ctx, d.c, d.sc, 0, 0, d.r);
   ctx.lineJoin = d.lj || 'round';
   ctx.stroke();
 
@@ -298,8 +302,8 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   ctx.shadowOffsetY = 2;
 
   let bubbleBg = isAllyStyle ? 'rgba(16, 26, 38, 0.94)' : 'rgba(20, 22, 28, 0.94)';
-  let bubbleStroke = (isAllyStyle ? unit.fc : unit.sc) || '#f14e54';
-  let bubblePip = (isAllyStyle ? unit.fc : unit.c) || '#f14e54';
+  let bubbleStroke = resolveSolidColor(isAllyStyle ? unit.fc : unit.sc, '#f14e54');
+  let bubblePip = resolveSolidColor(isAllyStyle ? unit.fc : unit.c, '#f14e54');
 
   if (isAllyStyle && unit.dn) {
     bubbleBg = 'rgba(42, 16, 20, 0.96)';
@@ -595,6 +599,7 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
   const showEntities = Boolean(opts.showEntities);
   const showOverlays = Boolean(opts.showOverlays);
   const debugMode = Boolean(opts.debugMode);
+  const selfWeaponHud = opts.selfWeaponHud || null;
 
   if (isHuman && unit.spec) return;
   if (!isHuman && unit.dead && !unit.dy) return;
@@ -604,18 +609,20 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
   const y = unit.y;
   const angle = unit.a || 0;
 
-  const iFrameAlpha = (!unit.dy && !unit.dn && unit.ifm)
-    ? (0.72 + 0.14 * Math.sin((_frameNowMs || performance.now()) * 0.011))
-    : 1.0;
-
   const cloakAlpha = unit.dn ? 1.0 : (unit.ca !== undefined ? unit.ca : 1.0);
   const deathAlpha = unit.dy ? (isHuman ? (unit.dya ?? 1) : (unit.da ?? 1)) : 1.0;
   const stateAlpha = unit.dy
     ? deathAlpha
     : (unit.dn ? 0.62 : (unit.spw ? (unit.spa ?? 1) : 1.0));
 
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha * iFrameAlpha));
+  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
   if (unit.dy && deathAlpha <= 0.002) return;
+
+  const flashRatio = (!unit.dy && !unit.dn && (unit.ft || 0) > 0)
+    ? Math.min(1, unit.ft / 0.09)
+    : 0;
+  const bodyFlashTint = flashRatio * 0.22;
+  const detailFlashTint = flashRatio * 0.14;
 
   const activeScale = unit.dy
     ? (isHuman ? (unit.dys ?? 1) : 1.0)
@@ -651,7 +658,14 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
     }
 
     if (chassis.orbitShield) {
-      canvasMgr.drawOrbitShieldRing(x, y, radius, chassis.orbitShield);
+      const shieldCfg = detailFlashTint > 0.005
+        ? {
+            ...chassis.orbitShield,
+            ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
+            ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
+          }
+        : chassis.orbitShield;
+      canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
     }
 
     for (let i = 0; i < armorLayers.length; i++) {
@@ -661,10 +675,13 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
         ? (unit.r * layer.innerRadiusMultiplier) * activeScale
         : 0;
       const layerAngle = (layer.initialAngle || 0) + (unit.oat || 0) * (layer.spinSpeed || 0);
+      const layerColor = layer.color || '#343444';
+      const layerStroke = layer.stroke || '#20202c';
       canvasMgr.drawPolygon(
         x, y, outerRadius,
         layer.sides, layerAngle,
-        layer.color, layer.stroke,
+        detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
+        detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
         CONFIG.PLAYER.strokeWidth, innerRadius
       );
     }
@@ -673,8 +690,10 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
     const drawSingleTurret = (turret, index) => {
       const pair = tStates[index];
       const recoil = pair ? (pair[0] || 0) : 0;
-      const barrelFill = turret.fillColor || '#999999';
-      const barrelStroke = turret.strokeColor || '#727272';
+      const baseFill = turret.fillColor || '#999999';
+      const baseStroke = turret.strokeColor || '#727272';
+      const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
+      const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
       const barrelStrokeW = turret.strokeWidth ?? 3.5;
 
       if (turret.isAutoTurret) {
@@ -719,6 +738,10 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
       canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
     };
 
+    const baseFill = unit.fc || '#00b2e1';
+    const baseStroke = unit.sc || '#0083a8';
+    const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(baseFill, bodyFlashTint) : baseFill;
+    const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(baseStroke, bodyFlashTint * 0.85) : baseStroke;
     const renderParts = getTankRenderParts(chassis, turrets);
     for (let i = 0; i < renderParts.length; i++) {
       const part = renderParts[i];
@@ -727,12 +750,19 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
           x, y, radius,
           chassis.sides ?? 0,
           angle + (chassis.bodyAngleOffset || 0),
-          unit.fc || '#00b2e1',
-          unit.sc || '#0083a8',
+          bodyFill,
+          bodyStroke,
           CONFIG.PLAYER.strokeWidth
         );
         if (chassis.bodyEmblem) {
-          canvasMgr.drawBodyEmblem(x, y, radius, angle, chassis.bodyEmblem, CONFIG.PLAYER.strokeWidth * 0.9);
+          const emblemCfg = detailFlashTint > 0.005
+            ? {
+                ...chassis.bodyEmblem,
+                color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
+                stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+              }
+            : chassis.bodyEmblem;
+          canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
         }
       } else {
         drawSingleTurret(part.turret, part.index);
@@ -741,7 +771,14 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
 
     if (chassis.orbitShield) {
       const shieldNodes = fillOrbitShieldNodes(chassis, x, y, radius, unit.oat || 0, _shieldNodesScratch);
-      canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+      const drawNodes = detailFlashTint > 0.005
+        ? shieldNodes.map(n => ({
+            ...n,
+            color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+            stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+          }))
+        : shieldNodes;
+      canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
     }
 
     if (useOffscreen) {
@@ -754,7 +791,8 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
   if (showOverlays && !unit.dy) {
     const ctx = canvasMgr.ctx;
     if ((unit.dt || 0) > 0) {
-      const dashProgress = Math.max(0, unit.dt / (CONFIG.WEAPONS.smasherDashDuration || 0.45));
+      const dashDur = unit.dd || CONFIG.WEAPONS.smasherDashDuration || 0.45;
+      const dashProgress = Math.max(0, Math.min(1, unit.dt / dashDur));
       const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
       ctx.save();
       ctx.globalAlpha = dashProgress * 0.85;
@@ -767,6 +805,25 @@ function drawSerializedTank(canvasMgr, unit, opts = {}) {
     }
 
     if (isHuman) {
+      if (isSelf && !unit.dn && selfWeaponHud) {
+        const isSmasherDash = Boolean(selfWeaponHud.hasDashAbility) || unit.ch === 'smasher';
+        if (!isSmasherDash) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.35, cloakAlpha) * stateAlpha;
+          canvasMgr.drawDashChargeArc(
+            x,
+            y,
+            radius,
+            selfWeaponHud.universalDashCharges,
+            selfWeaponHud.universalDashMaxCharges,
+            selfWeaponHud.universalDashCooldownTimer,
+            selfWeaponHud.universalDashCooldownDurationSec,
+            (unit.dt || 0) > 0
+          );
+          ctx.restore();
+        }
+      }
+
       if (cloakAlpha > 0.12 && unitAlpha > 0.002) {
         ctx.save();
         ctx.globalAlpha = cloakAlpha;
@@ -855,7 +912,8 @@ export function renderCoopWorld(
   selfId,
   debugMode = false,
   showEntities = true,
-  showOverlays = true
+  showOverlays = true,
+  selfWeaponHud = null
 ) {
   if (!snap) return;
   _frameNowMs = performance.now();
@@ -915,12 +973,14 @@ export function renderCoopWorld(
 
     const players = snap.players || [];
     for (let i = 0; i < players.length; i++) {
+      const isSelfPlayer = players[i].id === selfId;
       drawSerializedTank(canvasMgr, players[i], {
         isHuman: true,
-        isSelf: players[i].id === selfId,
+        isSelf: isSelfPlayer,
         showEntities: true,
         showOverlays,
-        debugMode
+        debugMode,
+        selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
       });
     }
   } else if (showOverlays) {
@@ -962,12 +1022,14 @@ export function renderCoopWorld(
 
     const players = snap.players || [];
     for (let i = 0; i < players.length; i++) {
+      const isSelfPlayer = players[i].id === selfId;
       drawSerializedTank(canvasMgr, players[i], {
         isHuman: true,
-        isSelf: players[i].id === selfId,
+        isSelf: isSelfPlayer,
         showEntities: false,
         showOverlays: true,
-        debugMode
+        debugMode,
+        selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
       });
     }
   }
@@ -1164,7 +1226,7 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
     ctx.shadowBlur = 4;
     ctx.shadowOffsetX = -1.5;
     ctx.shadowOffsetY = 2.5;
-    ctx.fillStyle = fillColor;
+    ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, 12);
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
@@ -1172,7 +1234,7 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 2.6;
-    ctx.strokeStyle = strokeColor;
+    ctx.strokeStyle = applyCanvasStroke(ctx, fillColor, strokeColor, 0, 0, 12);
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();

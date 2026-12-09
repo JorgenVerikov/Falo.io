@@ -1,5 +1,6 @@
 export const ADMIN_WHITELIST_EMAILS = [
-  'endergaming453@gmail.com'
+  'endergaming453@gmail.com',
+  'theguywashere453@gmail.com'
 ];
 
 export const ADMIN_WHITELIST_IDS = [

@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, resolveCssFill } from '../core/config.js';
 import { generateTankSvg } from './uiPreviews.js';
 import { enhanceCustomSelect } from './uiShop.js';
 
@@ -251,14 +251,14 @@ export class CoopLobbyUI {
     const data = this.ui?.storage?.data || {};
     const activeColor = data.activeColor || 'default';
     const customColor = data.customColor || '#00b2e1';
-    const theme = CONFIG.COLOR_THEMES?.[activeColor];
-    const fillColor = activeColor === 'custom' ? customColor : (theme?.color || '#00b2e1');
-    const strokeColor = activeColor === 'custom' ? computeStrokeColor(fillColor) : (theme?.stroke || '#0083a8');
+    const customColorInput = getCustomColorInput(data);
+    const { fillColor, strokeColor } = resolveThemeFillAndStroke(activeColor, customColorInput, '#00b2e1', '#0083a8');
     return {
       playerName: data.playerName || 'Pilot',
       isGuest: !Boolean(this.ui?.storage?.currentUser),
       activeColor,
       customColor,
+      customColorConfig: (customColorInput && typeof customColorInput === 'object') ? customColorInput : null,
       fillColor,
       strokeColor,
       unlockedChassis: Array.isArray(data.unlockedChassis) ? [...data.unlockedChassis] : ['basic'],
@@ -275,7 +275,7 @@ export class CoopLobbyUI {
     const profile = this.getLocalProfile();
     if (this.pilotNameEl) this.pilotNameEl.textContent = profile.playerName;
     if (this.pilotSwatchEl) {
-      this.pilotSwatchEl.style.backgroundColor = profile.fillColor;
+      this.pilotSwatchEl.style.background = resolveCssFill(profile.fillColor);
       this.pilotSwatchEl.style.borderColor = profile.strokeColor;
     }
     if (this.roomNameInput && !this.roomNameInput.value.trim()) {

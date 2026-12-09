@@ -2990,6 +2990,234 @@ export const TIER3_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  twintrapper: {
+    name: 'Twin Trapper',
+    desc: 'Twin forward-mounted trap launchers slightly splayed outward like Bulwark\'s rear array, firing alternating streams of traps to build wide frontal walls quickly.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['trapper', 'twin'],
+    shopCost: 1000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 30,
+          frontWidth: 18,
+          angleOffset: -6,
+          xOffset: 0,
+          yOffset: -13,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.75,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 13,
+          frontWidth: 31,
+          angleOffset: -6,
+          xOffset: 30,
+          yOffset: -13,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1.05,
+          penetration: 3.8,
+          bulletSpeed: 2.1,
+          bulletSize: 1.3,
+          reload: 0.75,
+          spread: 1.4,
+          recoil: 0.28,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.6,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isTrap: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 30,
+          frontWidth: 18,
+          angleOffset: 6,
+          xOffset: 0,
+          yOffset: 13,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.75,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0.5
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 13,
+          frontWidth: 31,
+          angleOffset: 6,
+          xOffset: 30,
+          yOffset: 13,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1.05,
+          penetration: 3.8,
+          bulletSpeed: 2.1,
+          bulletSize: 1.3,
+          reload: 0.75,
+          spread: 1.4,
+          recoil: 0.28,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0.5,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.6,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  machinetrapper: {
+    name: 'Machine Trapper',
+    desc: 'Flared Machine Gun barrel tipped with a wide Trapper nozzle that sprays a rapid, wide-angle scatter of compact traps to blanket contested approaches.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['trapper', 'machinegun'],
+    shopCost: 1000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      // Flared Machine Gun main barrel base
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 34,
+          frontWidth: 30,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.42,
+          spread: 6.0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay: 0
+        }
+      ),
+      // Trapper nozzle attached to the flared front edge
+      createBarrelTurret(
+        {
+          width: 30,
+          length: 13,
+          frontWidth: 46,
+          angleOffset: 0,
+          xOffset: 34,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+        {
+          damage: 0.95,
+          penetration: 3.4,
+          bulletSpeed: 2.35,
+          bulletSize: 1.25,
+          reload: 0.42,
+          spread: 6.0,
+          recoil: 0.40,
+          knockback: 1.05,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.2,
+          isTrap: true
+        }
+      )
+    ]
   }
 };
 

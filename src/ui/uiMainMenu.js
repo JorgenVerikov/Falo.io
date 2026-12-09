@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 export class MainMenuController {
@@ -131,7 +131,7 @@ export class MainMenuController {
   getTankVisualConfig() {
     const chassis = CONFIG.CHASSIS[this.randomChassisKey] || CONFIG.CHASSIS.basic;
     const theme = CONFIG.COLOR_THEMES[this.randomColorKey] || CONFIG.COLOR_THEMES.default;
-    const fillColor = theme?.color || '#00b2e1';
+    const fillColor = getThemeFill(theme);
     const strokeColor = theme?.stroke || computeStrokeColor(fillColor);
 
     return { chassis, fillColor, strokeColor };

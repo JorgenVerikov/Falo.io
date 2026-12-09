@@ -3323,6 +3323,23 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 .falo-tier-filter-btn.tier-3.active { background-color: #a855f7; }
 .falo-tier-filter-btn.tier-4.active { background-color: #ca8a04; }
 .falo-tier-filter-btn.tier-5.active { background-color: #ef4444; }
+.falo-tier-filter-btn.tier-mythical.active {
+  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #c084fc 100%);
+  background-size: 220% 220%;
+  animation: faloMythicalShift 9s ease-in-out infinite alternate;
+}
+
+@keyframes faloMythicalShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 100% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .falo-tier-filter-btn.tier-mythical.active {
+    animation: none;
+    background-position: 50% 50%;
+  }
+}
 
 .falo-status-filter-bar {
   display: inline-flex;
@@ -5371,9 +5388,318 @@ body.theme-light .falo-admin-window #adm-custom-color-status.is-active {
   color: #0284c7 !important;
 }
 
-.falo-admin-window #adm-custom-color-picker {
+.falo-admin-window #adm-custom-color-picker,
+.falo-admin-window .adm-color-swatch-input {
+  width: calc(40px * var(--ui-scale));
+  height: calc(40px * var(--ui-scale));
   border: 2px solid #00b2e1 !important;
   border-radius: calc(6px * var(--ui-scale)) !important;
+  cursor: pointer;
+  background: transparent;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.falo-admin-window .adm-custom-editor-layout {
+  display: flex;
+  gap: calc(16px * var(--ui-scale));
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-custom-preview-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(184px * var(--ui-scale));
+  padding: calc(12px * var(--ui-scale));
+  border-radius: calc(8px * var(--ui-scale));
+  background: rgba(15, 23, 42, 0.55);
+  border: 1.5px solid #2b3344;
+}
+
+body.theme-light .falo-admin-window .adm-custom-preview-col {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.falo-admin-window .adm-custom-preview-stage {
+  width: calc(168px * var(--ui-scale));
+  height: calc(168px * var(--ui-scale));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(8px * var(--ui-scale));
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.falo-admin-window #adm-custom-preview-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.falo-admin-window .adm-custom-controls-col {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--ui-scale));
+  min-width: 0;
+}
+
+.falo-admin-window .adm-custom-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-custom-mode-toggle {
+  display: inline-flex;
+  background: #11141c;
+  border: 1.5px solid #2e3647;
+  border-radius: calc(6px * var(--ui-scale));
+  padding: 2px;
+  gap: 3px;
+}
+
+body.theme-light .falo-admin-window .adm-custom-mode-toggle {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+.falo-admin-window .adm-mode-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  padding: calc(6px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+body.theme-light .falo-admin-window .adm-mode-btn {
+  color: #475569;
+}
+
+.falo-admin-window .adm-mode-btn.active {
+  background: linear-gradient(125deg, #00c4f4 0%, #009ac4 100%);
+  color: #ffffff;
+}
+
+.falo-admin-window .adm-mode-btn[data-mode="gradient"].active {
+  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 55%, #c084fc 100%);
+  color: #ffffff;
+}
+
+.falo-admin-window .adm-grad-animated-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale));
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+
+body.theme-light .falo-admin-window .adm-grad-animated-toggle {
+  color: #334155;
+}
+
+.falo-admin-window .adm-custom-subpanel {
+  padding: calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(7px * var(--ui-scale));
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid #2b3344;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ui-scale));
+}
+
+body.theme-light .falo-admin-window .adm-custom-subpanel {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.falo-admin-window .adm-custom-sublabel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-custom-sublabel {
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.65px;
+  color: #94a3b8;
+}
+
+body.theme-light .falo-admin-window .adm-custom-sublabel {
+  color: #475569;
+}
+
+.falo-admin-window .adm-color-input-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-hex-input {
+  width: calc(104px * var(--ui-scale));
+  text-transform: uppercase;
+  font-family: 'Exo 2', sans-serif;
+  font-weight: 800;
+  text-align: center;
+  padding: calc(6px * var(--ui-scale)) calc(8px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-swatch-preview-circle {
+  width: calc(30px * var(--ui-scale));
+  height: calc(30px * var(--ui-scale));
+  border-radius: 50%;
+  border: 3px solid #0083a8;
+  background: #00b2e1;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+
+.falo-admin-window .adm-grad-stops-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(7px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-grad-stop-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-grad-stop-index {
+  width: calc(22px * var(--ui-scale));
+  height: calc(22px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+body.theme-light .falo-admin-window .adm-grad-stop-index {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
+}
+
+.falo-admin-window .adm-mini-btn {
+  border: 1.5px solid #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 900;
+  padding: calc(4px * var(--ui-scale)) calc(9px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  cursor: pointer;
+}
+
+.falo-admin-window .adm-mini-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.falo-admin-window .adm-mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+body.theme-light .falo-admin-window .adm-mini-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.falo-admin-window .adm-grad-stop-remove {
+  width: calc(26px * var(--ui-scale));
+  height: calc(26px * var(--ui-scale));
+  border: 1.5px solid #475569;
+  background: transparent;
+  color: #94a3b8;
+  border-radius: calc(4px * var(--ui-scale));
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.falo-admin-window .adm-grad-stop-remove:hover:not(:disabled) {
+  border-color: #f87171;
+  color: #f87171;
+}
+
+.falo-admin-window .adm-grad-stop-remove:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.falo-admin-window .adm-stroke-mode-tag {
+  font-size: calc(9.5px * var(--ui-scale));
+  font-weight: 900;
+  padding: calc(2px * var(--ui-scale)) calc(7px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #94a3b8;
+}
+
+.falo-admin-window .adm-stroke-mode-tag.is-custom {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+body.theme-light .falo-admin-window .adm-stroke-mode-tag {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+body.theme-light .falo-admin-window .adm-stroke-mode-tag.is-custom {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.falo-admin-window .adm-stroke-reset-btn {
+  padding: calc(6px * var(--ui-scale)) calc(12px * var(--ui-scale)) !important;
+  font-size: calc(10.5px * var(--ui-scale)) !important;
+}
+
+.falo-admin-window .adm-custom-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--ui-scale));
+  margin-top: calc(12px * var(--ui-scale));
 }
 
 /* Telemetry Log Console */
@@ -6190,6 +6516,85 @@ body.theme-light .mobile-top-btn.active {
   background: linear-gradient(145deg, #ff5d64 0%, #e1333b 100%);
   box-shadow: 0 0 18px rgba(241, 78, 84, 0.65);
   filter: brightness(1.08);
+}
+
+.mobile-dash-btn {
+  position: relative;
+  width: clamp(56px, 14vmin, 72px);
+  height: clamp(56px, 14vmin, 72px);
+  border-radius: 50%;
+  background: rgba(20, 26, 36, 0.9);
+  border: 3px solid #0b1924;
+  border-bottom-width: 5px;
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-shadow: 1px 1.5px 0 rgba(0, 30, 46, 0.7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.1s ease, box-shadow 0.12s ease, border-color 0.15s ease;
+}
+
+.mobile-dash-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  background: linear-gradient(160deg, rgba(0, 210, 255, 0.88) 0%, rgba(0, 145, 198, 0.92) 100%);
+  transition: height 0.08s linear;
+  pointer-events: none;
+}
+
+.mobile-dash-label {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.mobile-dash-btn.is-cooldown {
+  border-color: #1e293b;
+  color: #cbd5e1;
+}
+
+.mobile-dash-btn.is-cooldown .mobile-dash-fill {
+  background: linear-gradient(160deg, rgba(71, 85, 105, 0.72) 0%, rgba(51, 65, 85, 0.82) 100%);
+}
+
+.mobile-dash-btn.is-dashing {
+  border-color: #67e8f9;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.72);
+}
+
+.mobile-dash-btn.is-ready:active,
+.mobile-dash-btn.is-dashing {
+  transform: scale(0.94);
+  filter: brightness(1.08);
+}
+
+body.theme-light .mobile-dash-btn {
+  background: rgba(226, 232, 240, 0.94);
+  border-color: #161a22;
+  color: #ffffff;
+  text-shadow: 1px 1.5px 0 rgba(15, 23, 42, 0.55);
+}
+
+body.theme-light .mobile-dash-btn.is-cooldown {
+  color: #0f172a;
+  text-shadow: none;
+}
+
+body.theme-light .mobile-dash-btn.is-cooldown .mobile-dash-fill {
+  background: linear-gradient(160deg, rgba(148, 163, 184, 0.65) 0%, rgba(100, 116, 139, 0.75) 100%);
 }
 
 .mobile-joystick-right {
@@ -7381,6 +7786,7 @@ body.theme-light .evo-tree-viewport {
 .evo-tier-arc-tag.tier-3 { color: #93c5fd; border-color: rgba(96, 165, 250, 0.52); background: rgba(22, 40, 74, 0.90); }
 .evo-tier-arc-tag.tier-4 { color: #d8b4fe; border-color: rgba(192, 132, 252, 0.52); background: rgba(45, 27, 74, 0.90); }
 .evo-tier-arc-tag.tier-5 { color: #fde68a; border-color: rgba(251, 191, 36, 0.58); background: rgba(62, 42, 14, 0.90); }
+.evo-tier-arc-tag.tier-6 { color: #fecdd3; border-color: rgba(251, 113, 133, 0.60); background: rgba(76, 18, 34, 0.90); }
 
 body.theme-light .evo-tier-arc-tag {
   background: rgba(248, 250, 252, 0.92);
@@ -7393,6 +7799,7 @@ body.theme-light .evo-tier-arc-tag.tier-2 { color: #047857; border-color: rgba(5
 body.theme-light .evo-tier-arc-tag.tier-3 { color: #1d4ed8; border-color: rgba(37, 99, 235, 0.52); background: rgba(219, 234, 254, 0.94); }
 body.theme-light .evo-tier-arc-tag.tier-4 { color: #6d28d9; border-color: rgba(124, 58, 237, 0.52); background: rgba(243, 232, 255, 0.94); }
 body.theme-light .evo-tier-arc-tag.tier-5 { color: #b45309; border-color: rgba(217, 119, 6, 0.56); background: rgba(254, 243, 199, 0.94); }
+body.theme-light .evo-tier-arc-tag.tier-6 { color: #be123c; border-color: rgba(225, 29, 72, 0.56); background: rgba(255, 228, 230, 0.94); }
 
 .evo-clade-trunk-label {
   position: absolute;
@@ -7483,12 +7890,14 @@ body.theme-light .evo-poster-legend-title {
 .evo-legend-dot.r-t3 { width: 18px; height: 18px; background: #1c3563; border-color: #60a5fa; }
 .evo-legend-dot.r-t4 { width: 17px; height: 17px; background: #362259; border-color: #c084fc; }
 .evo-legend-dot.r-t5 { width: 20px; height: 20px; background: #4d3411; border-color: #fbbf24; }
+.evo-legend-dot.r-t6 { width: 21px; height: 21px; background: #591628; border-color: #fb7185; }
 
 body.theme-light .evo-legend-dot.r-t1 { background: #bae6fd; border-color: #0284c7; }
 body.theme-light .evo-legend-dot.r-t2 { background: #a7f3d0; border-color: #059669; }
 body.theme-light .evo-legend-dot.r-t3 { background: #bfdbfe; border-color: #2563eb; }
 body.theme-light .evo-legend-dot.r-t4 { background: #e9d5ff; border-color: #7c3aed; }
 body.theme-light .evo-legend-dot.r-t5 { background: #fde68a; border-color: #d97706; }
+body.theme-light .evo-legend-dot.r-t6 { background: #fecdd3; border-color: #e11d48; }
 
 .evo-poster-legend-lines {
   display: flex;
@@ -7578,6 +7987,10 @@ body.theme-light .evo-legend-dot.r-t5 { background: #fde68a; border-color: #d977
   border-width: 4px;
 }
 
+.evo-tree-node.tier-6 .evo-node-circle {
+  border-width: 4.5px;
+}
+
 body.theme-light .evo-node-circle {
   background: radial-gradient(circle at 34% 28%, #ffffff 0%, #e7ecf3 100%);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
@@ -7654,6 +8067,11 @@ body.theme-light .evo-node-circle {
 
 .evo-tree-node.tier-5 .evo-node-name {
   font-size: 13.5px;
+  font-weight: 900;
+}
+
+.evo-tree-node.tier-6 .evo-node-name {
+  font-size: 14.5px;
   font-weight: 900;
 }
 
@@ -8834,6 +9252,37 @@ body.theme-light .shop-slanted-scrollbar.is-dragging .shop-slanted-thumb {
 .shop-preview-emblem svg {
   width: min(calc(188px * var(--ui-scale)), 62%);
   height: auto;
+}
+
+.control-svg-caption {
+  fill: #cbd5e1;
+}
+
+.control-svg-stroke {
+  stroke: #ffffff;
+}
+
+.control-svg-danger-ink {
+  fill: #ffffff;
+  stroke: #ffffff;
+}
+
+#settings-preview-emblem,
+body.theme-light #settings-preview-emblem {
+  filter: none;
+}
+
+body.theme-light .control-svg-caption {
+  fill: #0f172a;
+}
+
+body.theme-light .control-svg-stroke {
+  stroke: #1e293b;
+}
+
+body.theme-light .control-svg-danger-ink {
+  fill: #7f1d1d;
+  stroke: #7f1d1d;
 }
 
 .shop-preview-info {

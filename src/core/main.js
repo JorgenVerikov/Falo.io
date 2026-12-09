@@ -1,5 +1,6 @@
 import { CanvasManager } from './canvas.js';
 import { WeaponSystem } from '../entities/weapons.js';
+import { tintHexColor } from '../entities/shapes.js';
 import { syncUnitChassisAndStats } from '../entities/unitModifiers.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { WaveManager } from '../systems/waveManager.js';
@@ -11,7 +12,7 @@ import {
 } from './storage.js';
 import { BossMusicManager, AresSpeechManager, getBossMusicTrackForConfig, getBossMusicTrackForEntity, isAresBossConfig, isAresBossEntity } from './audio.js';
 import { UIManager } from '../ui/ui.js';
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
@@ -55,6 +56,7 @@ const state = {
   autoFire: false,
   autoSpin: false,
   overrideAuto: false,
+  dashRequested: false,
   squadStance: 'AUTO',
   squadHudMinimized: false,
   isCoopMode: false,
@@ -131,7 +133,10 @@ const player = {
   hp: CONFIG.PLAYER.baseMaxHp,
   maxHp: CONFIG.PLAYER.baseMaxHp,
   iFrameTimer: 0,
+  flashTimer: 0,
+  flashCooldown: 0,
   dashTimer: 0,
+  dashDuration: 0.45,
   timeSinceLastDamage: 999,
   radius: CONFIG.PLAYER.radius,
   accel: CONFIG.PLAYER.acceleration,
@@ -172,6 +177,10 @@ const player = {
     this.hp = Math.max(0, this.hp - finalDamage);
     this.iFrameTimer = CONFIG.PLAYER.iFrameDuration;
     this.timeSinceLastDamage = 0;
+    if (finalDamage > 0 && this.flashCooldown <= 0) {
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
+    }
     if (attacker && !attacker.dead && !attacker.destroyed) {
       this.lastAttacker = attacker;
       this.lastAttackerTimer = 8.0;
@@ -233,6 +242,7 @@ let coopLastInputSig = '';
 let coopLastUiSyncSig = '';
 let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
+let coopDashQueued = false;
 let audioUnlockBound = false;
 
 function hasLivingAresInSession() {
@@ -431,7 +441,8 @@ async function initGame() {
     onToggleAutoSpin: toggleAutoSpin,
     onToggleOverride: toggleOverride,
     onCycleAimAssist: cycleMobileAimAssist,
-    onConfirmSelfDestruct: selfDestructPlayer
+    onConfirmSelfDestruct: selfDestructPlayer,
+    onDash: triggerPlayerDash
   });
   mobileControls.setSettings(storageMgr.data.settings);
   uiMgr.onSettingsApplied = (settings) => {
@@ -597,6 +608,9 @@ function unloadGame() {
   player.maxHp = CONFIG.PLAYER.baseMaxHp;
   player.isDying = false;
   player.deathTimer = 0;
+  player.iFrameTimer = 0;
+  player.flashTimer = 0;
+  player.flashCooldown = 0;
   player.dashTimer = 0;
   player.outerArmorTime = 0;
   state.outerArmorTime = 0;
@@ -721,6 +735,7 @@ function loadAndStartGame() {
   state.autoFire = false;
   state.autoSpin = false;
   state.overrideAuto = false;
+  state.dashRequested = false;
   state.level = 1;
   state.xp = 0;
   state.xpToNext = getXPRequiredForLevel(1);
@@ -736,7 +751,11 @@ function loadAndStartGame() {
   player.vy = 0;
   player.hp = CONFIG.PLAYER.baseMaxHp;
   player.maxHp = CONFIG.PLAYER.baseMaxHp;
+  player.iFrameTimer = 0;
+  player.flashTimer = 0;
+  player.flashCooldown = 0;
   player.dashTimer = 0;
+  player.dashDuration = 0.45;
   player.outerArmorTime = 0;
   state.outerArmorTime = 0;
   player.isDying = false;
@@ -926,6 +945,7 @@ function enterCoopMatch(msg) {
   coopLastUiSyncSig = '';
   coopLastAdminSyncSig = '';
   coopLastSpectatorSig = '';
+  coopDashQueued = false;
 
   coopSpectator.mode = 'follow';
   coopSpectator.targetId = null;
@@ -1261,6 +1281,8 @@ function updateCoopFrame(dt) {
     player.downedTimer = selfEntity.dnt || 0;
     player.isBeingRevived = Boolean(selfEntity.rvb);
     player.reviveProgress = selfEntity.rvp || 0;
+    player.dashTimer = selfEntity.dt || 0;
+    if (selfEntity.dd) player.dashDuration = selfEntity.dd;
   }
 
   if (isMobileMode && !player.isDowned) {
@@ -1281,14 +1303,16 @@ function updateCoopFrame(dt) {
   const isRightDown = Boolean(!isMobileMode && input.mouse.isRightDown);
   const spaceDown = Boolean(input.keys && input.keys[' ']);
   const shiftDown = Boolean(input.keys && input.keys['shift']);
+  const dashDown = Boolean(!isMobileMode && input.keys && input.keys['q']);
+  const dashPressed = Boolean(coopDashQueued);
 
   const mobileAimSig = isMobileMode
     ? `|m:${mobileControls?.aimState?.hasAimed ? 1 : 0}:${Math.round((mobileControls?.aimState?.angle || 0) * 100)}`
     : '';
-  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}${mobileAimSig}`;
-  const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown || (isMobileMode && Boolean(mobileControls?.aimState?.active));
+  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${dashDown ? 1 : 0}${dashPressed ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}${mobileAimSig}`;
+  const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown || dashDown || dashPressed || (isMobileMode && Boolean(mobileControls?.aimState?.active));
   const sendIntervalMs = hasActiveControls ? 16 : 45;
-  const shouldSendInput = (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
+  const shouldSendInput = dashPressed || (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
   const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
 
   coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
@@ -1375,6 +1399,8 @@ function updateCoopFrame(dt) {
       isRightDown,
       spaceDown,
       shiftDown,
+      dashDown,
+      dashPressed,
       autoFire: Boolean(state.autoFire),
       autoSpin: Boolean(state.autoSpin),
       overrideAuto: Boolean(state.overrideAuto),
@@ -1383,6 +1409,7 @@ function updateCoopFrame(dt) {
       mobileAimAngle: Math.round((mobileControls?.aimState?.angle || 0) * 1000) / 1000,
       mobileAimMag: Math.round((mobileControls?.aimState?.magnitude || 0) * 100) / 100
     });
+    coopDashQueued = false;
   }
 }
 
@@ -1524,16 +1551,14 @@ function applyCrewAndStatModifiers() {
   const crew = storageMgr.data.crewLevels;
   const activeColorKey = storageMgr.data.activeColor || 'default';
 
-  if (activeColorKey === 'custom') {
-    player.fillColor = storageMgr.data.customColor || '#00b2e1';
-    player.strokeColor = computeStrokeColor(player.fillColor);
-  } else if (CONFIG.COLOR_THEMES[activeColorKey]) {
-    player.fillColor = CONFIG.COLOR_THEMES[activeColorKey].color;
-    player.strokeColor = CONFIG.COLOR_THEMES[activeColorKey].stroke;
-  } else {
-    player.fillColor = '#00b2e1';
-    player.strokeColor = '#0083a8';
-  }
+  const { fillColor, strokeColor } = resolveThemeFillAndStroke(
+    activeColorKey,
+    getCustomColorInput(storageMgr.data),
+    '#00b2e1',
+    '#0083a8'
+  );
+  player.fillColor = fillColor;
+  player.strokeColor = strokeColor;
 
   const chassisConfig = syncUnitChassisAndStats({
     unit: player,
@@ -1602,6 +1627,18 @@ function toggleOverride() {
   if (uiMgr) {
     uiMgr.showToast(`OVERRIDE: ${state.overrideAuto ? 'ON' : 'OFF'}`);
   }
+}
+
+function triggerPlayerDash() {
+  if (state.isGameOver || state.inMenu || !state.isPlaying) return;
+  if (state.isCoopMode) {
+    const self = coopClient.selfState;
+    if (!self || self.isSpectating || player.isDowned) return;
+    coopDashQueued = true;
+    return;
+  }
+  if (player.isDying || player.isDowned) return;
+  state.dashRequested = true;
 }
 
 function cycleMobileAimAssist() {
@@ -1839,6 +1876,7 @@ function setupInputs() {
     if (lower === 'e') toggleAutoFire();
     if (lower === 'c') toggleAutoSpin();
     if (lower === 'r' && !e.repeat) toggleOverride();
+    if (lower === 'q' && !e.repeat) triggerPlayerDash();
     if (lower === 'g' && !e.repeat) cycleSquadStance();
     if (lower === 'o') selfDestructPlayer();
     if (lower === 'n') uiMgr.toggleEvolutionPanel();
@@ -2029,6 +2067,8 @@ function updatePlayer(dt) {
   camera.targetZoom = ((chassisConfig.cameraZoom || CONFIG.CAMERA.defaultZoom) / levelZoomMult) * getViewportZoomFactor();
 
   if (player.iFrameTimer > 0) player.iFrameTimer -= dt;
+  if (player.flashTimer > 0) player.flashTimer = Math.max(0, player.flashTimer - dt);
+  if (player.flashCooldown > 0) player.flashCooldown = Math.max(0, player.flashCooldown - dt);
   if (player.dashTimer > 0) player.dashTimer -= dt;
   if (player.lastAttackerTimer > 0) {
     player.lastAttackerTimer = Math.max(0, player.lastAttackerTimer - dt);
@@ -2147,6 +2187,8 @@ function updatePlayer(dt) {
   }
 
   const manualPrimaryHeld = (!isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']))) || mobileFiring;
+  const dashPressed = Boolean(state.dashRequested || (!isMobileMode && input.keys && input.keys['q']));
+  state.dashRequested = false;
   const recoilImpulse = weaponSys.update(
     dt,
     player,
@@ -2159,7 +2201,10 @@ function updatePlayer(dt) {
       waveInvert: Boolean(!isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))),
       overrideAuto: Boolean(state.overrideAuto),
       autoCycleCharge: Boolean(state.autoFire && !manualPrimaryHeld),
-      detonatePressed
+      detonatePressed,
+      dashPressed,
+      moveDirX: dirX,
+      moveDirY: dirY
     },
     waveMgr.enemies,
     waveMgr.shapes
@@ -2318,18 +2363,20 @@ function renderPlayerChassis(showOverlays = true) {
   const { x, y, angle } = player;
   const chassis = CONFIG.CHASSIS[state.activeChassis];
 
-  const iFrameAlpha = (!player.isDying && !player.isDowned && player.iFrameTimer > 0)
-    ? (0.72 + 0.14 * Math.sin(performance.now() * 0.011))
-    : 1.0;
-
   const cloakAlpha = player.isDowned ? 1.0 : ((player.cloakAlpha !== undefined) ? player.cloakAlpha : 1.0);
   const stateAlpha = player.isDying
     ? player.deathAlpha
     : (player.isDowned ? 0.62 : (player.isSpawning ? player.spawnAlpha : 1.0));
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha * iFrameAlpha));
+  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
   if (unitAlpha <= 0.002) {
     return;
   }
+
+  const flashRatio = (!player.isDying && !player.isDowned && player.flashTimer > 0)
+    ? Math.min(1, player.flashTimer / 0.09)
+    : 0;
+  const bodyFlashTint = flashRatio * 0.22;
+  const detailFlashTint = flashRatio * 0.14;
 
   const baseRadius = player.radius;
   const activeScale = player.isDying
@@ -2368,7 +2415,14 @@ function renderPlayerChassis(showOverlays = true) {
   }
 
   if (chassis.orbitShield) {
-    canvasMgr.drawOrbitShieldRing(x, y, radius, chassis.orbitShield);
+    const shieldCfg = detailFlashTint > 0.005
+      ? {
+          ...chassis.orbitShield,
+          ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
+          ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
+        }
+      : chassis.orbitShield;
+    canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
   }
 
   for (let i = 0; i < armorLayers.length; i++) {
@@ -2378,12 +2432,14 @@ function renderPlayerChassis(showOverlays = true) {
       ? (player.radius * layer.innerRadiusMultiplier) * activeScale
       : 0;
     const layerAngle = (layer.initialAngle || 0) + state.outerArmorTime * (layer.spinSpeed || 0);
+    const layerColor = layer.color || '#343444';
+    const layerStroke = layer.stroke || '#20202c';
     canvasMgr.drawPolygon(
       x, y, outerRadius,
       layer.sides,
       layerAngle,
-      layer.color,
-      layer.stroke,
+      detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
+      detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
       CONFIG.PLAYER.strokeWidth,
       innerRadius
     );
@@ -2393,8 +2449,10 @@ function renderPlayerChassis(showOverlays = true) {
     const tState = weaponSys.turretStates[index];
     const recoil = tState ? tState.recoilOffset : 0;
 
-    const barrelFill = turret.fillColor || '#999999';
-    const barrelStroke = turret.strokeColor || '#727272';
+    const baseFill = turret.fillColor || '#999999';
+    const baseStroke = turret.strokeColor || '#727272';
+    const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
+    const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
     const barrelStrokeW = turret.strokeWidth ?? 3.5;
 
     if (turret.isAutoTurret) {
@@ -2440,6 +2498,8 @@ function renderPlayerChassis(showOverlays = true) {
     canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
   };
 
+  const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(player.fillColor, bodyFlashTint) : player.fillColor;
+  const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(player.strokeColor, bodyFlashTint * 0.85) : player.strokeColor;
   const renderParts = getTankRenderParts(chassis, turrets);
   for (let i = 0; i < renderParts.length; i++) {
     const part = renderParts[i];
@@ -2448,12 +2508,19 @@ function renderPlayerChassis(showOverlays = true) {
         x, y, radius,
         chassis.sides,
         angle + (chassis.bodyAngleOffset || 0),
-        player.fillColor,
-        player.strokeColor,
+        bodyFill,
+        bodyStroke,
         CONFIG.PLAYER.strokeWidth
       );
       if (chassis.bodyEmblem) {
-        canvasMgr.drawBodyEmblem(x, y, radius, angle, chassis.bodyEmblem, CONFIG.PLAYER.strokeWidth * 0.9);
+        const emblemCfg = detailFlashTint > 0.005
+          ? {
+              ...chassis.bodyEmblem,
+              color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
+              stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+            }
+          : chassis.bodyEmblem;
+        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
       }
     } else {
       drawSingleTurret(part.turret, part.index);
@@ -2462,7 +2529,14 @@ function renderPlayerChassis(showOverlays = true) {
 
   if (chassis.orbitShield) {
     const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, state.outerArmorTime);
-    canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+    const drawNodes = detailFlashTint > 0.005
+      ? shieldNodes.map(n => ({
+          ...n,
+          color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+          stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+        }))
+      : shieldNodes;
+    canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
   }
 
   if (useOffscreen) {
@@ -2496,6 +2570,23 @@ function renderPlayerOverlays() {
   const ctx = canvasMgr.ctx;
 
   if (!player.isDying) {
+    const isSmasherDash = Boolean(weaponSys?.hasDashAbility) || state.activeChassis === 'smasher';
+    if (!player.isDowned && !isSmasherDash && weaponSys) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.35, cloakAlpha) * (player.isSpawning ? player.spawnAlpha : 1.0);
+      canvasMgr.drawDashChargeArc(
+        x,
+        y,
+        radius,
+        weaponSys.universalDashCharges,
+        weaponSys.universalDashMaxCharges,
+        weaponSys.universalDashCooldownTimer,
+        weaponSys.universalDashCooldownDurationSec,
+        (player.dashTimer || 0) > 0
+      );
+      ctx.restore();
+    }
+
     if (cloakAlpha > 0.12) {
       ctx.save();
       ctx.globalAlpha = cloakAlpha;
@@ -2506,7 +2597,8 @@ function renderPlayerOverlays() {
     }
 
     if (player.dashTimer > 0) {
-      const dashProgress = Math.max(0, player.dashTimer / (CONFIG.WEAPONS.smasherDashDuration || 0.45));
+      const dashDur = player.dashDuration || CONFIG.WEAPONS.smasherDashDuration || 0.45;
+      const dashProgress = Math.max(0, Math.min(1, player.dashTimer / dashDur));
       const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
       ctx.save();
       ctx.globalAlpha = dashProgress * 0.85;
@@ -2912,20 +3004,21 @@ function gameLoop(timestamp) {
 
     if (state.isCoopMode) {
       const coopSnap = coopClient.getInterpolatedWorld(performance.now());
+      const coopSelfWeaponHud = coopClient.selfState?.weaponHud || null;
       if (canvasMgr.shadowsEnabled) {
         canvasMgr.beginShadowEntityPass(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, false);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, false, coopSelfWeaponHud);
         canvasMgr.endShadowEntityPass(camera);
 
         canvasMgr.beginCamera(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, false, true);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, false, true, coopSelfWeaponHud);
         if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
           renderMobileAimReticle(canvasMgr.ctx);
         }
         canvasMgr.endCamera();
       } else {
         canvasMgr.beginCamera(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, true);
+        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, true, coopSelfWeaponHud);
         if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
           renderMobileAimReticle(canvasMgr.ctx);
         }
@@ -2957,6 +3050,14 @@ function gameLoop(timestamp) {
           isMobile: Boolean(mobileControls && mobileControls.isMobile),
           pingMs: coopClient.pingMs
         });
+        if (mobileControls?.isMobile && coopWeaponAdapter) {
+          const isSmasherDash = Boolean(coopWeaponAdapter.hasDashAbility) || state.activeChassis === 'smasher';
+          const cd = isSmasherDash ? (coopWeaponAdapter.cooldownTimer || 0) : (coopWeaponAdapter.universalDashCooldownTimer || 0);
+          const cdMax = isSmasherDash ? (coopWeaponAdapter.cooldownDurationSec || 4) : (coopWeaponAdapter.universalDashCooldownDurationSec || CONFIG.WEAPONS.universalDashCooldownSec || 5.5);
+          const charges = isSmasherDash ? null : (coopWeaponAdapter.universalDashCharges ?? (CONFIG.WEAPONS.universalDashMaxCharges || 2));
+          const maxCharges = isSmasherDash ? null : (coopWeaponAdapter.universalDashMaxCharges || CONFIG.WEAPONS.universalDashMaxCharges || 2);
+          mobileControls.syncDashState(cd, cdMax, (player.dashTimer || 0) > 0, charges, maxCharges);
+        }
       }
     } else {
       if (canvasMgr.shadowsEnabled) {
@@ -2999,6 +3100,14 @@ function gameLoop(timestamp) {
           input,
           isMobile: Boolean(mobileControls && mobileControls.isMobile)
         });
+        if (mobileControls?.isMobile && weaponSys) {
+          const isSmasherDash = Boolean(weaponSys.hasDashAbility) || state.activeChassis === 'smasher';
+          const cd = isSmasherDash ? (weaponSys.cooldownTimer || 0) : (weaponSys.universalDashCooldownTimer || 0);
+          const cdMax = isSmasherDash ? (weaponSys.cooldownDurationSec || 4) : (weaponSys.universalDashCooldownDurationSec || CONFIG.WEAPONS.universalDashCooldownSec || 5.5);
+          const charges = isSmasherDash ? null : (weaponSys.universalDashCharges ?? (CONFIG.WEAPONS.universalDashMaxCharges || 2));
+          const maxCharges = isSmasherDash ? null : (weaponSys.universalDashMaxCharges || CONFIG.WEAPONS.universalDashMaxCharges || 2);
+          mobileControls.syncDashState(cd, cdMax, (player.dashTimer || 0) > 0, charges, maxCharges);
+        }
       }
     }
   }

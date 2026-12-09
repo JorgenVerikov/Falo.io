@@ -959,6 +959,7 @@ export class PhysicsSystem {
         enemy.vx += nx * enemyRepulsion * enemyPushFactor * dt;
         enemy.vy += ny * enemyRepulsion * enemyPushFactor * dt;
 
+        const skipDamageComms = (hUnit.dashTimer || 0) > 0 || (hUnit.iFrameTimer || 0) > 0 || Boolean(hUnit.godMode);
         hUnit.takeDamage(enemy.damage, hChassisKey, enemy);
         if (enemy.config && enemy.config.dieOnPlayerHit) {
           enemy.kill();
@@ -967,8 +968,10 @@ export class PhysicsSystem {
           const dashRamMult = isDashingSmasher ? (enemy.isBoss ? 2.0 : 1.75) : 1.0;
           enemy.takeDamage(hp.ramDamage * dashRamMult * pCol.enemyRamDamageMultiplier * masteryDmgMult * dt);
         }
-        EnemyCommunicationSystem.onPlayerDamaged(enemies, enemy, true);
-        AllyCommunicationSystem.onPlayerDamaged(hUnit, allies, true);
+        if (!skipDamageComms) {
+          EnemyCommunicationSystem.onPlayerDamaged(enemies, enemy, true);
+          AllyCommunicationSystem.onPlayerDamaged(hUnit, allies, true);
+        }
 
         if (Math.random() < 0.35) {
           const partX = isPolygonBoss(enemy) ? contactX : (enemy.x - nx * enemy.radius);
@@ -1472,22 +1475,27 @@ export class PhysicsSystem {
       return false;
     }
 
-    if ((unit.dashTimer || 0) > 0 && isSmasherDashUnit(chassisKey, chassisCfg)) {
-      const dist = Math.hypot(dx, dy) || 0.001;
-      const nx = -dx / dist;
-      const ny = -dy / dist;
-      if (bullet.isTrap || bullet.isSetTrap) {
-        if (this.pushTrapWithUnitOrShield(waveMgr, unit, bullet, unitProjs, nx, ny, minDist, unit.x, unit.y, {
-          pushSpeed: 240,
-          convertToOwner: true
-        })) {
+    if ((unit.dashTimer || 0) > 0) {
+      if (isSmasherDashUnit(chassisKey, chassisCfg)) {
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const nx = -dx / dist;
+        const ny = -dy / dist;
+        if (bullet.isTrap || bullet.isSetTrap) {
+          if (this.pushTrapWithUnitOrShield(waveMgr, unit, bullet, unitProjs, nx, ny, minDist, unit.x, unit.y, {
+            pushSpeed: 240,
+            convertToOwner: true
+          })) {
+            return true;
+          }
+        } else {
+          const spawnX = unit.x + nx * (minDist + 1.5);
+          const spawnY = unit.y + ny * (minDist + 1.5);
+          this.parryEnemyBullet(waveMgr, unit, bullet, unitProjs, spawnX, spawnY, nx, ny);
           return true;
         }
       } else {
-        const spawnX = unit.x + nx * (minDist + 1.5);
-        const spawnY = unit.y + ny * (minDist + 1.5);
-        this.parryEnemyBullet(waveMgr, unit, bullet, unitProjs, spawnX, spawnY, nx, ny);
-        return true;
+        // Non-Smasher universal dash grants clean damage immunity through incoming projectiles
+        return false;
       }
     }
 

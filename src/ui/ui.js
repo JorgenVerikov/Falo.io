@@ -1,7 +1,7 @@
 /**
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
-import { CONFIG, getTotalXPForLevel, computeStrokeColor } from '../core/config.js';
+import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { normalizeRefreshRate, normalizeMusicVolume } from '../core/storage.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
@@ -1461,12 +1461,12 @@ export class UIManager {
 
     if (!cube) return;
     const activeColorKey = this.storage?.data?.activeColor || 'default';
-    const defaultColor = (activeColorKey === 'custom')
-      ? (this.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const defaultStroke = (activeColorKey === 'custom')
-      ? computeStrokeColor(defaultColor)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    const { fillColor: defaultColor, strokeColor: defaultStroke } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
     const color = fillOverride || defaultColor;
     const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
     cube.innerHTML = generateTankSvg(key, color, stroke, 72);
@@ -1479,12 +1479,12 @@ export class UIManager {
 
     if (!cube) return;
     const activeColorKey = this.storage?.data?.activeColor || 'default';
-    const defaultColor = (activeColorKey === 'custom')
-      ? (this.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const defaultStroke = (activeColorKey === 'custom')
-      ? computeStrokeColor(defaultColor)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    const { fillColor: defaultColor, strokeColor: defaultStroke } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
     const color = fillOverride || defaultColor;
     const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
     cube.innerHTML = generateTankSvg(key, color, stroke, 72);

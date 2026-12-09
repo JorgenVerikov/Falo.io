@@ -301,6 +301,10 @@ export const WEAPONS_CONFIG = {
   recoilForceMultiplier: 1.35,
   smasherDashDuration: 0.45,
   smasherDashForce: 450,
+  universalDashDuration: 0.30,
+  universalDashForce: 270,
+  universalDashCooldownSec: 5.5,
+  universalDashMaxCharges: 2,
   defaultBulletOptions: {
     shape: 'circle',
     sides: 0,

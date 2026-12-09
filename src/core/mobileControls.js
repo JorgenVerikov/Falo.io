@@ -246,6 +246,7 @@ export class MobileControls {
     this.onToggleOverride = callbacks.onToggleOverride || (() => {});
     this.onCycleAimAssist = callbacks.onCycleAimAssist || (() => {});
     this.onConfirmSelfDestruct = callbacks.onConfirmSelfDestruct || (() => {});
+    this.onDash = callbacks.onDash || (() => {});
 
     this.isMobile = detectIsMobileDevice();
     this.inGameActive = false;
@@ -284,6 +285,9 @@ export class MobileControls {
     this.aimKnobEl = document.getElementById('mobile-aim-knob');
     this.aimLabelEl = document.getElementById('mobile-aim-label');
     this.fireBtn = document.getElementById('mobile-fire-btn');
+    this.dashBtn = document.getElementById('mobile-dash-btn');
+    this.dashFillEl = this.dashBtn?.querySelector('.mobile-dash-fill') || null;
+    this.dashLabelEl = this.dashBtn?.querySelector('.mobile-dash-label') || null;
     this.aimAssistBtn = document.getElementById('mobile-aimassist-btn');
     this.autoFireBtn = document.getElementById('mobile-autofire-btn');
     this.autoSpinBtn = document.getElementById('mobile-autospin-btn');
@@ -757,6 +761,44 @@ export class MobileControls {
     }
   }
 
+  syncDashState(cooldownTimer = 0, cooldownMax = 5.5, isDashing = false, charges = null, maxCharges = null) {
+    if (!this.dashBtn) return;
+    const cd = Math.max(0, Number(cooldownTimer) || 0);
+    const maxCd = Math.max(0.1, Number(cooldownMax) || 5.5);
+    const active = Boolean(isDashing);
+    const hasCharges = Number.isFinite(maxCharges) && maxCharges > 1;
+    const curCharges = hasCharges ? Math.max(0, Math.min(maxCharges, Number(charges) || 0)) : 0;
+    const onCooldown = hasCharges ? (!active && curCharges <= 0) : (!active && cd > 0.04);
+
+    this.dashBtn.classList.toggle('is-dashing', active);
+    this.dashBtn.classList.toggle('is-cooldown', onCooldown);
+    this.dashBtn.classList.toggle('is-ready', !active && !onCooldown);
+
+    if (this.dashFillEl) {
+      let pct = 100;
+      if (active) {
+        pct = 100;
+      } else if (hasCharges) {
+        const rechargeFrac = curCharges >= maxCharges ? 0 : Math.max(0, Math.min(1, 1 - cd / maxCd));
+        pct = Math.max(0, Math.min(100, ((curCharges + rechargeFrac) / maxCharges) * 100));
+      } else if (onCooldown) {
+        pct = Math.max(0, Math.min(100, (1 - cd / maxCd) * 100));
+      }
+      this.dashFillEl.style.height = `${pct.toFixed(1)}%`;
+    }
+    if (this.dashLabelEl) {
+      if (active) {
+        this.dashLabelEl.textContent = 'IMMUNE';
+      } else if (onCooldown) {
+        this.dashLabelEl.textContent = `${cd.toFixed(1)}s`;
+      } else if (hasCharges && curCharges < maxCharges) {
+        this.dashLabelEl.textContent = `DASH ${curCharges}`;
+      } else {
+        this.dashLabelEl.textContent = 'DASH';
+      }
+    }
+  }
+
   showSelfDestructPrompt() {
     if (!this.confirmModal || !this.inGameActive) return;
     this.resetInputs();
@@ -802,6 +844,7 @@ export class MobileControls {
     bindTap(this.autoFireBtn, () => this.onToggleAutoFire());
     bindTap(this.autoSpinBtn, () => this.onToggleAutoSpin());
     bindTap(this.overrideBtn, () => this.onToggleOverride());
+    bindTap(this.dashBtn, () => this.onDash());
 
     if (this.fireBtn) {
       this.fireBtn.addEventListener('pointerdown', (e) => {

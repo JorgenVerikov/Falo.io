@@ -1,4 +1,4 @@
-import { CONFIG } from '../core/config.js';
+import { CONFIG, applyCanvasFill, applyCanvasStroke } from '../core/config.js';
 import { WEAPON_TYPE } from '../config/weapons.config.js';
 
 export { WEAPON_TYPE };
@@ -1297,8 +1297,9 @@ export class Projectile {
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.rotate(this.renderAngle + mt.angleOffset);
-        ctx.fillStyle = mt.fillColor || this.color;
-        ctx.strokeStyle = mt.strokeColor || this.strokeColor;
+        const mtFill = mt.fillColor || this.color;
+        ctx.fillStyle = applyCanvasFill(ctx, mtFill, 0, 0, this.radius);
+        ctx.strokeStyle = applyCanvasStroke(ctx, mtFill, mt.strokeColor || this.strokeColor, 0, 0, this.radius);
         ctx.lineWidth = mt.strokeWidth;
         ctx.lineJoin = mt.lineJoin;
         ctx.beginPath();
@@ -1322,10 +1323,10 @@ export class Projectile {
     });
 
     ctx.lineJoin = this.lineJoin;
-    ctx.fillStyle = this.color;
+    ctx.fillStyle = applyCanvasFill(ctx, this.color, this.x, this.y, this.radius);
     ctx.fill();
     ctx.lineWidth = this.strokeWidth;
-    ctx.strokeStyle = this.strokeColor;
+    ctx.strokeStyle = applyCanvasStroke(ctx, this.color, this.strokeColor, this.x, this.y, this.radius);
     ctx.stroke();
 
     if (this.centerProp) {
@@ -2144,10 +2145,10 @@ export class Drone {
       vertices: this.vertices
     });
 
-    ctx.fillStyle = this.color;
+    ctx.fillStyle = applyCanvasFill(ctx, this.color, 0, 0, this.radius);
     ctx.fill();
     ctx.lineWidth = this.strokeWidth;
-    ctx.strokeStyle = this.strokeColor;
+    ctx.strokeStyle = applyCanvasStroke(ctx, this.color, this.strokeColor, 0, 0, this.radius);
     ctx.lineJoin = this.lineJoin;
     ctx.stroke();
 
@@ -2182,6 +2183,10 @@ export class WeaponSystem {
     this._droneAutoCtxScratch = { enemies: null, shapes: null, isAutoOverride: false };
     this._projAutoCtxScratch = { enemies: null, shapes: null };
     this._bundledFlagsScratch = new Uint8Array(64);
+    this.universalDashMaxCharges = CONFIG.WEAPONS.universalDashMaxCharges || 2;
+    this.universalDashCharges = this.universalDashMaxCharges;
+    this.universalDashCooldownTimer = 0;
+    this.universalDashCooldownDurationSec = CONFIG.WEAPONS.universalDashCooldownSec || 5.5;
     this.loadChassisConfig(chassisKey);
   }
 
@@ -2580,6 +2585,19 @@ export class WeaponSystem {
         this.fireIntervalSec = this.cooldownDurationSec;
       }
       this.cooldownTimer = 0;
+    }
+
+    this.universalDashMaxCharges = CONFIG.WEAPONS.universalDashMaxCharges || 2;
+    this.universalDashCooldownDurationSec = CONFIG.WEAPONS.universalDashCooldownSec || 5.5;
+    if (!prevKey || key === 'basic') {
+      this.universalDashCharges = this.universalDashMaxCharges;
+      this.universalDashCooldownTimer = 0;
+    } else {
+      const currentCharges = Number.isFinite(this.universalDashCharges) ? this.universalDashCharges : this.universalDashMaxCharges;
+      this.universalDashCharges = Math.max(0, Math.min(this.universalDashMaxCharges, currentCharges));
+      this.universalDashCooldownTimer = this.universalDashCharges >= this.universalDashMaxCharges
+        ? 0
+        : Math.min(this.universalDashCooldownTimer || 0, this.universalDashCooldownDurationSec);
     }
   }
 
@@ -3137,8 +3155,19 @@ export class WeaponSystem {
       }
     }
 
-    // Process Smasher kinetic dash cooldown ability
-    if (this.hasDashAbility || this.chassisKey === 'smasher' || (this.turrets.length === 0 && (this.type === WEAPON_TYPE.COOLDOWN || this.type === WEAPON_TYPE.ENERGY))) {
+    // Process Smasher kinetic dash OR Universal tank evasive dash
+    const dashPressed = Boolean(controlState && controlState.dashPressed);
+    const moveDirX = Number(controlState?.moveDirX) || 0;
+    const moveDirY = Number(controlState?.moveDirY) || 0;
+    const dashDirX = Number(controlState?.dashDirX) || moveDirX;
+    const dashDirY = Number(controlState?.dashDirY) || moveDirY;
+    const isSmasherDashChassis = Boolean(
+      this.hasDashAbility ||
+      this.chassisKey === 'smasher' ||
+      (this.turrets.length === 0 && (this.type === WEAPON_TYPE.COOLDOWN || this.type === WEAPON_TYPE.ENERGY))
+    );
+
+    if (isSmasherDashChassis) {
       if (this.cooldownTimer > 0) {
         this.cooldownTimer -= dt;
         if (this.cooldownTimer < 0) this.cooldownTimer = 0;
@@ -3146,13 +3175,17 @@ export class WeaponSystem {
 
       const cooldownDuration = this.cooldownDurationSec || 1.67;
 
-      if (anyManualFiring && this.cooldownTimer <= 0 && player.dashTimer <= 0) {
-        // Trigger dash surge and enforce cooldown lockout
+      if ((anyManualFiring || dashPressed) && this.cooldownTimer <= 0 && (player.dashTimer || 0) <= 0) {
+        // Trigger Smasher dash surge and enforce cooldown lockout
         this.cooldownTimer = cooldownDuration;
-        player.dashTimer = CONFIG.WEAPONS.smasherDashDuration || 0.45;
+        const dashDur = CONFIG.WEAPONS.smasherDashDuration || 0.45;
+        player.dashTimer = dashDur;
+        player.dashDuration = dashDur;
         const surgeForce = CONFIG.WEAPONS.smasherDashForce || 450;
         let dashAngle = player.angle;
-        if (this.alwaysAutoSpin && controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
+        if (dashPressed && !anyManualFiring && Math.hypot(dashDirX, dashDirY) > 0.05) {
+          dashAngle = Math.atan2(dashDirY, dashDirX);
+        } else if (this.alwaysAutoSpin && controlState && controlState.targetX !== undefined && controlState.targetY !== undefined) {
           const dx = controlState.targetX - player.x;
           const dy = controlState.targetY - player.y;
           if (dx * dx + dy * dy > 1) {
@@ -3161,6 +3194,46 @@ export class WeaponSystem {
         }
         totalRecoilImpulse.x += Math.cos(dashAngle) * surgeForce;
         totalRecoilImpulse.y += Math.sin(dashAngle) * surgeForce;
+      }
+    } else {
+      const maxCharges = Math.max(1, this.universalDashMaxCharges || CONFIG.WEAPONS.universalDashMaxCharges || 2);
+      const universalCooldownDuration = Math.max(0.25, this.universalDashCooldownDurationSec || CONFIG.WEAPONS.universalDashCooldownSec || 5.5);
+      if (!Number.isFinite(this.universalDashCharges)) {
+        this.universalDashCharges = maxCharges;
+      }
+
+      if (this.universalDashCharges < maxCharges) {
+        if ((this.universalDashCooldownTimer || 0) <= 0) {
+          this.universalDashCooldownTimer = universalCooldownDuration;
+        }
+        this.universalDashCooldownTimer -= dt;
+        while (this.universalDashCooldownTimer <= 0 && this.universalDashCharges < maxCharges) {
+          this.universalDashCharges += 1;
+          if (this.universalDashCharges < maxCharges) {
+            this.universalDashCooldownTimer += universalCooldownDuration;
+          } else {
+            this.universalDashCooldownTimer = 0;
+          }
+        }
+      } else {
+        this.universalDashCooldownTimer = 0;
+      }
+
+      if (dashPressed && this.universalDashCharges > 0 && (player.dashTimer || 0) <= 0) {
+        const wasFull = this.universalDashCharges >= maxCharges;
+        this.universalDashCharges = Math.max(0, this.universalDashCharges - 1);
+        if (wasFull || (this.universalDashCooldownTimer || 0) <= 0) {
+          this.universalDashCooldownTimer = universalCooldownDuration;
+        }
+        const dashDur = CONFIG.WEAPONS.universalDashDuration || 0.30;
+        player.dashTimer = dashDur;
+        player.dashDuration = dashDur;
+        const dashForce = CONFIG.WEAPONS.universalDashForce || 270;
+        const dashAngle = Math.hypot(dashDirX, dashDirY) > 0.05
+          ? Math.atan2(dashDirY, dashDirX)
+          : (player.angle || 0);
+        totalRecoilImpulse.x += Math.cos(dashAngle) * dashForce;
+        totalRecoilImpulse.y += Math.sin(dashAngle) * dashForce;
       }
     }
 

@@ -94,7 +94,7 @@ export const PLAYER_CONFIG = {
 };
 
 export const EVOLUTION_CONFIG = {
-  milestones: [15, 30, 45, 60]
+  milestones: [15, 30, 45, 60, 75]
 };
 
 import { TIER1_CHASSIS_CONFIG } from './player.tier1.config.js';
@@ -102,6 +102,7 @@ import { TIER2_CHASSIS_CONFIG } from './player.tier2.config.js';
 import { TIER3_CHASSIS_CONFIG } from './player.tier3.config.js';
 import { TIER4_CHASSIS_CONFIG } from './player.tier4.config.js';
 import { TIER5_CHASSIS_CONFIG } from './player.tier5.config.js';
+import { TIER6_CHASSIS_CONFIG } from './player.tier6.config.js';
 import { PLAYER_TANK_LORE } from './player.lore.config.js';
 
 export {
@@ -110,6 +111,7 @@ export {
   TIER3_CHASSIS_CONFIG,
   TIER4_CHASSIS_CONFIG,
   TIER5_CHASSIS_CONFIG,
+  TIER6_CHASSIS_CONFIG,
   PLAYER_TANK_LORE
 };
 
@@ -118,7 +120,8 @@ const RAW_CHASSIS_CONFIG = {
   ...TIER2_CHASSIS_CONFIG,
   ...TIER3_CHASSIS_CONFIG,
   ...TIER4_CHASSIS_CONFIG,
-  ...TIER5_CHASSIS_CONFIG
+  ...TIER5_CHASSIS_CONFIG,
+  ...TIER6_CHASSIS_CONFIG
 };
 
 export const CHASSIS_CONFIG = Object.fromEntries(

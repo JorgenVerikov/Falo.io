@@ -7,6 +7,7 @@ import {
   getMaxStatCapForChassis
 } from '../config/achievements.config.js';
 import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
+import { normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -88,6 +89,13 @@ const DEFAULT_DATA = {
   unlockedColors: ['default'],
   unlockedColorWheel: false,
   customColor: '#00b2e1',
+  customColorConfig: {
+    mode: 'flat',
+    color: '#00b2e1',
+    gradientColors: ['#38bdf8', '#818cf8', '#c084fc'],
+    animated: true,
+    customStroke: null
+  },
   activeColor: 'default',
   settings: {
     theme: 'light',
@@ -274,6 +282,8 @@ export class StorageManager {
       unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => k === 'quadtank' ? 'hexatank' : k)])),
       activeChassis: (data.activeChassis === 'quadtank' ? 'hexatank' : data.activeChassis) || 'basic',
       unlockedColors: normalizedUnlocked,
+      customColor: normalizeHexColor(data.customColor, '#00b2e1'),
+      customColorConfig: normalizeCustomColorConfig(data.customColorConfig, normalizeHexColor(data.customColor, '#00b2e1')),
       activeColor,
       enemyKills: normalizedEnemyKills,
       achievementStats,
@@ -837,8 +847,12 @@ export class StorageManager {
     return false;
   }
 
-  setCustomColor(hexColor) {
-    this.data.customColor = hexColor;
+  setCustomColor(hexOrConfig) {
+    const normalizedCfg = normalizeCustomColorConfig(hexOrConfig, this.data.customColor || '#00b2e1');
+    this.data.customColorConfig = normalizedCfg;
+    this.data.customColor = normalizedCfg.mode === 'gradient'
+      ? (normalizedCfg.gradientColors[0] || normalizedCfg.color)
+      : normalizedCfg.color;
     this.data.unlockedColorWheel = true;
     this.data.activeColor = 'custom';
     this.save();
@@ -1019,6 +1033,20 @@ export class StorageManager {
     }
     if (updates.activeColor) {
       this.data.activeColor = updates.activeColor;
+    }
+    if (updates.customColorConfig && typeof updates.customColorConfig === 'object') {
+      const normalizedCfg = normalizeCustomColorConfig(updates.customColorConfig, updates.customColor || this.data.customColor || '#00b2e1');
+      this.data.customColorConfig = normalizedCfg;
+      this.data.customColor = normalizedCfg.mode === 'gradient'
+        ? (normalizedCfg.gradientColors[0] || normalizedCfg.color)
+        : normalizedCfg.color;
+    } else if (typeof updates.customColor === 'string') {
+      const hex = normalizeHexColor(updates.customColor, this.data.customColor || '#00b2e1');
+      this.data.customColor = hex;
+      this.data.customColorConfig = normalizeCustomColorConfig(
+        { ...(this.data.customColorConfig || {}), mode: 'flat', color: hex },
+        hex
+      );
     }
     if (Array.isArray(updates.hiredAllies)) {
       this.data.hiredAllies = updates.hiredAllies.slice(0, 3);

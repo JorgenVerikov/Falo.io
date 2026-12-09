@@ -1,9 +1,11 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, applyCanvasFill, applyCanvasStroke, serializeFillKey, isReducedMotionActive, getAnimatedSvgGradientStops, getStaticSvgGradientStops } from '../core/config.js';
+
+let nextTankSvgGradId = 1;
 
 export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(angle);
+  const rot = angle || 0;
   ctx.beginPath();
 
   if (sides === 0) {
@@ -12,7 +14,7 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
     const totalPoints = sides * 2;
     const step = (2 * Math.PI) / totalPoints;
     for (let i = 0; i < totalPoints; i++) {
-      const a = i * step;
+      const a = rot + i * step;
       const r = i % 2 === 0 ? radius : innerRadius;
       const px = r * Math.cos(a);
       const py = r * Math.sin(a);
@@ -22,7 +24,7 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
     ctx.closePath();
   } else {
     for (let i = 0; i < sides; i++) {
-      const a = (i * 2 * Math.PI) / sides;
+      const a = rot + (i * 2 * Math.PI) / sides;
       const px = radius * Math.cos(a);
       const py = radius * Math.sin(a);
       if (i === 0) ctx.moveTo(px, py);
@@ -31,10 +33,10 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
     ctx.closePath();
   }
 
-  ctx.fillStyle = fillColor;
+  ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, radius);
   ctx.fill();
   ctx.lineWidth = strokeWidth;
-  ctx.strokeStyle = strokeColor;
+  ctx.strokeStyle = applyCanvasStroke(ctx, fillColor, strokeColor, 0, 0, radius);
   ctx.lineJoin = 'round';
   ctx.stroke();
 
@@ -168,7 +170,6 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   ctx.save();
   ctx.translate(width / 2, height / 2);
   ctx.scale(fitScale, fitScale);
-  ctx.rotate(spinAngle);
 
   if (chassis.orbitShield) {
     drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
@@ -178,7 +179,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     const layer = armorLayers[i];
     const outerRadius = radius * (layer.radiusMultiplier || 1.55);
     const innerRadius = layer.innerRadiusMultiplier ? radius * layer.innerRadiusMultiplier : 0;
-    const layerAngle = (layer.initialAngle || 0) + spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
+    const layerAngle = (layer.initialAngle || 0) + spinAngle + spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
     drawPreviewPolygon(
       ctx, 0, 0, outerRadius,
       layer.sides || 6,
@@ -193,7 +194,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   const sides = chassis.sides || 0;
   const drawTurret = (turret) => {
     ctx.save();
-    ctx.rotate(turret.angleOffset || 0);
+    ctx.rotate(spinAngle + (turret.angleOffset || 0));
 
     const bx = (turret.xOffset || 0) * turretScale;
     const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * turretScale;
@@ -248,9 +249,9 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
 
   getTankRenderParts(chassis).forEach(part => {
     if (part.type === 'body') {
-      drawPreviewPolygon(ctx, 0, 0, radius, sides, chassis.bodyAngleOffset || 0, playerFillColor, playerStrokeColor, 3.5);
+      drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), playerFillColor, playerStrokeColor, 3.5);
       if (chassis.bodyEmblem) {
-        drawPreviewBodyEmblem(ctx, 0, 0, radius, 0, chassis.bodyEmblem, 3.0);
+        drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0);
       }
     } else {
       drawTurret(part.turret);
@@ -258,7 +259,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   });
 
   if (chassis.orbitShield) {
-    const nodeOffset = spinAngle * (((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2) - 1);
+    const nodeOffset = spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
     drawPreviewOrbitShieldNodes(ctx, radius, nodeOffset, chassis.orbitShield, 2.8);
   }
 
@@ -272,11 +273,16 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
 
   let strokeColor = stroke;
   if (!strokeColor) {
-    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === color.toLowerCase());
-    strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
+    if (color && typeof color === 'object' && color.isGradient) {
+      strokeColor = color.stroke || computeStrokeColor(color);
+    } else {
+      const lower = typeof color === 'string' ? color.toLowerCase() : '';
+      const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === lower);
+      strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
+    }
   }
 
-  const cacheKey = `${chassisKey}|${color}|${strokeColor}|${size}`;
+  const cacheKey = `${chassisKey}|${serializeFillKey(color)}|${strokeColor}|${size}`;
   const cached = tankPreviewUrlCache.get(cacheKey);
   if (cached) return cached;
 
@@ -401,6 +407,10 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     ctx.restore();
   };
 
+  const staticBodyFill = (color && typeof color === 'object' && color.isGradient)
+    ? { ...color, animated: false }
+    : color;
+
   getTankRenderParts(cfg).forEach(part => {
     if (part.type === 'body') {
       drawPreviewPolygon(
@@ -410,7 +420,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
         bodyRadius,
         cfg.sides || 0,
         cfg.bodyAngleOffset || 0,
-        color,
+        staticBodyFill,
         strokeColor,
         3 * dpr
       );
@@ -469,10 +479,68 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   const turretStroke = Math.max(1.2, Math.round(2.5 * fitScale * 10) / 10);
   const baseAngle = -90;
 
+  const isGrad = Boolean(color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors.length > 0);
+  let fillColorAttr = color || '#00b2e1';
   let strokeColor = stroke;
+  let strokeColorAttr = stroke;
+  let gradDef = '';
+  if (isGrad) {
+    const uid = nextTankSvgGradId++;
+    const gradId = `tankGrad_${uid}`;
+    const strokeGradId = `tankGradStroke_${uid}`;
+    const cols = color.colors;
+    const stops = Array.isArray(color.stops) && color.stops.length === cols.length
+      ? color.stops
+      : cols.map((_, i) => i / Math.max(1, cols.length - 1));
+    fillColorAttr = `url(#${gradId})`;
+    if (!strokeColor && color.stroke) strokeColor = color.stroke;
+    const useCustomSolidStroke = Boolean(color.hasCustomStroke && strokeColor);
+    const shouldAnimateGrad = cols.length > 1 && color.animated !== false && !isReducedMotionActive();
+    const animatedStops = shouldAnimateGrad ? getAnimatedSvgGradientStops(cols) : null;
+    if (animatedStops) {
+      const axisAnim = [
+        '<animate attributeName="x1" values="11%;22%;24%;22%;11%;4%;2%;4%;11%" dur="14.96s" repeatCount="indefinite"/>',
+        '<animate attributeName="y1" values="11%;4%;2%;4%;11%;22%;24%;22%;11%" dur="14.96s" repeatCount="indefinite"/>',
+        '<animate attributeName="x2" values="89%;78%;76%;78%;89%;96%;98%;96%;89%" dur="14.96s" repeatCount="indefinite"/>',
+        '<animate attributeName="y2" values="89%;96%;98%;96%;89%;78%;76%;78%;89%" dur="14.96s" repeatCount="indefinite"/>'
+      ].join('');
+      const fillStopsMarkup = animatedStops.map(s =>
+        `<stop offset="${s.offsetPct}%" stop-color="${s.initialFill}"><animate attributeName="stop-color" values="${s.fillValues}" dur="9s" repeatCount="indefinite"/></stop>`
+      ).join('');
+      if (useCustomSolidStroke) {
+        strokeColorAttr = strokeColor;
+        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${fillStopsMarkup}</linearGradient></defs>`;
+      } else {
+        const strokeStopsMarkup = animatedStops.map(s =>
+          `<stop offset="${s.offsetPct}%" stop-color="${s.initialStroke}"><animate attributeName="stop-color" values="${s.strokeValues}" dur="9s" repeatCount="indefinite"/></stop>`
+        ).join('');
+        strokeColorAttr = `url(#${strokeGradId})`;
+        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${strokeStopsMarkup}</linearGradient></defs>`;
+      }
+    } else {
+      const staticStops = getStaticSvgGradientStops(cols, stops);
+      const fillStopsMarkup = staticStops
+        ? staticStops.map(s => `<stop offset="${s.offsetPct}%" stop-color="${s.fillHex}"/>`).join('')
+        : cols.map((c, i) => `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${c}"/>`).join('');
+      if (cols.length > 1 && !useCustomSolidStroke) {
+        const strokeStopsMarkup = staticStops
+          ? staticStops.map(s => `<stop offset="${s.offsetPct}%" stop-color="${s.strokeHex}"/>`).join('')
+          : cols.map((c, i) => `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${computeStrokeColor(c)}"/>`).join('');
+        strokeColorAttr = `url(#${strokeGradId})`;
+        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" x1="11%" y1="11%" x2="89%" y2="89%">${strokeStopsMarkup}</linearGradient></defs>`;
+      } else {
+        if (useCustomSolidStroke) strokeColorAttr = strokeColor;
+        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${fillStopsMarkup}</linearGradient></defs>`;
+      }
+    }
+  }
   if (!strokeColor) {
-    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === color.toLowerCase());
+    const lower = typeof color === 'string' ? color.toLowerCase() : '';
+    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === lower);
     strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
+  }
+  if (!strokeColorAttr) {
+    strokeColorAttr = strokeColor;
   }
   const armorSvg = armorLayers.map(layer => {
     const sides = layer.sides || 6;
@@ -508,9 +576,9 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
       const a = (baseAngle * (Math.PI / 180)) + (cfg.bodyAngleOffset || 0) + ((i * 2 * Math.PI) / cfg.sides);
       pts.push(`${center + bodyRadius * Math.cos(a)},${center + bodyRadius * Math.sin(a)}`);
     }
-    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
   } else {
-    bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${strokeColor}" stroke-width="${svgStroke}"/>`;
+    bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}"/>`;
   }
 
   if (cfg.bodyEmblem) {
@@ -616,6 +684,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   }
 
   return `<svg class="falo-preview-tank-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 3px 5px rgba(0,0,0,0.3)); display: block; margin: auto; overflow: visible;">
+    ${gradDef}
     ${orbitRingSvg}
     <g class="falo-tank-spin-slow">
       <animateTransform

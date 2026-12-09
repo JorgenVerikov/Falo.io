@@ -310,6 +310,10 @@
           <button id="mobile-override-btn" class="mobile-toggle-btn" type="button">OVERRIDE</button>
         </div>
         <div class="mobile-aim-controls-row">
+          <button id="mobile-dash-btn" class="mobile-dash-btn is-ready" type="button" aria-label="Dash">
+            <span class="mobile-dash-fill"></span>
+            <span class="mobile-dash-label">DASH</span>
+          </button>
           <button id="mobile-fire-btn" class="mobile-fire-btn hidden" type="button" aria-label="Fire Cannons">FIRE</button>
           <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right mode-outer" aria-label="Aiming Joystick">
             <div class="mobile-joystick-fire-ring"></div>
@@ -763,12 +767,12 @@
                 </div>
               </div>
 
-              <!-- Audio & Boss Music Section -->
+              <!-- Audio & Music Section -->
               <div class="falo-shop-section" style="--section-idx: 4;">
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      AUDIO &amp; BOSS MUSIC
+                      AUDIO &amp; MUSIC
                     </div>
                   </div>
                 </div>
@@ -776,8 +780,8 @@
                 <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
                   <div class="scale-bar-header">
                     <div>
-                      <div class="falo-card-title" style="margin: 0;">BOSS MUSIC VOLUME</div>
-                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for boss themes (Dreadnought and Ares) when they enter the arena.</div>
+                      <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
+                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
                     </div>
                     <div id="current-music-badge" class="settings-scale-chip">75%</div>
                   </div>
@@ -864,6 +868,14 @@
                     <div class="key-info">
                       <div class="key-title">Fire &amp; Aim Cannons</div>
                       <div class="key-desc">PC: Mouse &amp; Click / Mobile: Aim Stick + Fire Trigger</div>
+                    </div>
+                  </div>
+
+                  <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="dash" tabindex="0">
+                    <div class="key-badge">Q / DASH BTN</div>
+                    <div class="key-info">
+                      <div class="key-title">Evasive Dash</div>
+                      <div class="key-desc">PC: Q Key / Mobile: Dash Button (Immune while dashing)</div>
                     </div>
                   </div>
 
@@ -1095,21 +1107,65 @@
           </div>
 
           <!-- Custom Tank Color Module -->
-          <div class="admin-module-card">
-            <div class="field-card-label" style="font-size: 13px; font-weight: 900; letter-spacing: 0.8px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div class="admin-module-card" id="adm-custom-color-card">
+            <div class="field-card-label" style="font-size: 13px; font-weight: 900; letter-spacing: 0.8px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
               <span>CUSTOM COLOR</span>
               <span id="adm-custom-color-status" class="settings-card-badge">INACTIVE</span>
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
-              <div style="display: flex; align-items: center; gap: 12px;">
-                <input type="color" id="adm-custom-color-picker" value="#00b2e1" style="width: 44px; height: 44px; border: 2px solid #cbd5e1; border-radius: 6px; cursor: pointer; background: transparent; padding: 2px;">
-                <input type="text" id="adm-custom-color-hex" maxlength="7" value="#00B2E1" class="setting-input" style="width: 110px; text-transform: uppercase; font-family: 'Exo 2', sans-serif; font-weight: 700; text-align: center;">
-                <div id="adm-custom-color-preview-box" style="width: 32px; height: 32px; border-radius: 50%; border: 3px solid #0083a8; background: #00b2e1; box-shadow: 0 2px 5px rgba(0,0,0,0.15);" title="Current Preview"></div>
+
+            <div class="adm-custom-editor-layout">
+              <div class="adm-custom-preview-col">
+                <div class="adm-custom-preview-stage">
+                  <canvas id="adm-custom-preview-canvas" width="320" height="320"></canvas>
+                </div>
               </div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <button id="adm-equip-custom-color-btn" class="admin-btn" style="padding: 8px 18px; font-size: 11.5px;">EQUIP CUSTOM COLOR</button>
-                <button id="adm-revert-custom-color-btn" class="admin-btn btn-grey" style="padding: 8px 14px; font-size: 11px;">REVERT TO PRESET</button>
+
+              <div class="adm-custom-controls-col">
+                <div class="adm-custom-mode-row">
+                  <div class="adm-custom-mode-toggle" role="group" aria-label="Custom Color Type">
+                    <button type="button" id="adm-custom-mode-flat" class="adm-mode-btn active" data-mode="flat">FLAT COLOR</button>
+                    <button type="button" id="adm-custom-mode-gradient" class="adm-mode-btn" data-mode="gradient">GRADIENT</button>
+                  </div>
+                  <label id="adm-custom-grad-animated-wrap" class="adm-grad-animated-toggle hidden">
+                    <input type="checkbox" id="adm-custom-grad-animated" checked>
+                    <span>ANIMATED WAVE</span>
+                  </label>
+                </div>
+
+                <div id="adm-custom-flat-pane" class="adm-custom-subpanel">
+                  <div class="adm-custom-sublabel">MAIN COLOR</div>
+                  <div class="adm-color-input-row">
+                    <input type="color" id="adm-custom-color-picker" class="adm-color-swatch-input" value="#00b2e1">
+                    <input type="text" id="adm-custom-color-hex" maxlength="7" value="#00B2E1" class="setting-input adm-hex-input">
+                    <div id="adm-custom-color-preview-box" class="adm-swatch-preview-circle" title="Current Preview"></div>
+                  </div>
+                </div>
+
+                <div id="adm-custom-gradient-pane" class="adm-custom-subpanel hidden">
+                  <div class="adm-custom-sublabel-row">
+                    <span class="adm-custom-sublabel">GRADIENT STOPS (2–4)</span>
+                    <button type="button" id="adm-custom-grad-add-stop" class="adm-mini-btn">+ ADD STOP</button>
+                  </div>
+                  <div id="adm-custom-grad-stops" class="adm-grad-stops-list"></div>
+                </div>
+
+                <div id="adm-custom-stroke-section" class="adm-custom-subpanel">
+                  <div class="adm-custom-sublabel-row">
+                    <span class="adm-custom-sublabel">STROKE COLOR</span>
+                    <span id="adm-custom-stroke-mode-tag" class="adm-stroke-mode-tag">AUTO (74%)</span>
+                  </div>
+                  <div class="adm-color-input-row">
+                    <input type="color" id="adm-custom-stroke-picker" class="adm-color-swatch-input" value="#0083a8">
+                    <input type="text" id="adm-custom-stroke-hex" maxlength="7" value="#0083A8" class="setting-input adm-hex-input">
+                    <button type="button" id="adm-custom-stroke-reset-btn" class="admin-btn btn-grey adm-stroke-reset-btn">RESET</button>
+                  </div>
+                </div>
               </div>
+            </div>
+
+            <div class="adm-custom-actions-row">
+              <button id="adm-equip-custom-color-btn" class="admin-btn" style="padding: 8px 18px; font-size: 11.5px;">EQUIP CUSTOM COLOR</button>
+              <button id="adm-revert-custom-color-btn" class="admin-btn btn-grey" style="padding: 8px 14px; font-size: 11px;">REVERT TO PRESET</button>
             </div>
           </div>
 

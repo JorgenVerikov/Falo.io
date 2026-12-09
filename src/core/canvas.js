@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js';
+import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
 
 export class CanvasManager {
   constructor(canvasId) {
@@ -10,6 +10,9 @@ export class CanvasManager {
     this.height = 0;
     this.theme = 'light';
     this.shadowsEnabled = true;
+    this._dashArcVisAlpha = 0;
+    this._dashArcHoldTimer = 0;
+    this._dashArcLastTimeMs = 0;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -161,7 +164,7 @@ export class CanvasManager {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(angle);
+    const rot = angle || 0;
 
     ctx.beginPath();
     if (sides === 0) {
@@ -169,7 +172,7 @@ export class CanvasManager {
     } else if (innerRadius > 0) {
       const totalPts = sides * 2;
       for (let i = 0; i < totalPts; i++) {
-        const a = (i * Math.PI) / sides;
+        const a = rot + (i * Math.PI) / sides;
         const r = (i % 2 === 0) ? radius : innerRadius;
         const px = r * Math.cos(a);
         const py = r * Math.sin(a);
@@ -179,7 +182,7 @@ export class CanvasManager {
       ctx.closePath();
     } else {
       for (let i = 0; i < sides; i++) {
-        const a = (i * 2 * Math.PI) / sides;
+        const a = rot + (i * 2 * Math.PI) / sides;
         const px = radius * Math.cos(a);
         const py = radius * Math.sin(a);
         if (i === 0) ctx.moveTo(px, py);
@@ -188,11 +191,11 @@ export class CanvasManager {
       ctx.closePath();
     }
 
-    ctx.fillStyle = fillColor;
+    ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, radius);
     ctx.fill();
 
     ctx.lineWidth = strokeWidth;
-    ctx.strokeStyle = strokeColor;
+    ctx.strokeStyle = applyCanvasStroke(ctx, fillColor, strokeColor, 0, 0, radius);
     ctx.lineJoin = 'round';
     ctx.stroke();
 
@@ -359,6 +362,100 @@ export class CanvasManager {
     const ratio = Math.max(0, hp / maxHp);
     ctx.fillStyle = '#85e364'; // Green health fill
     ctx.fillRect(barX, barY, width * ratio, height);
+    ctx.restore();
+  }
+
+  // Draw Genshin-style curved blue dash charge bar on the left side of the tank (fades out when full)
+  drawDashChargeArc(x, y, radius, charges, maxCharges, cooldownTimer, cooldownMax, isDashing = false) {
+    const segCount = Math.max(1, Math.round(maxCharges || 2));
+    const safeCharges = Math.max(0, Math.min(segCount, Number.isFinite(charges) ? charges : segCount));
+    const shouldShow = Boolean(isDashing) || safeCharges < segCount;
+
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const gapMs = this._dashArcLastTimeMs > 0 ? (nowMs - this._dashArcLastTimeMs) : 0;
+    if (gapMs > 250) {
+      this._dashArcVisAlpha = 0;
+      this._dashArcHoldTimer = 0;
+    }
+    const dt = this._dashArcLastTimeMs > 0 ? Math.min(0.08, Math.max(0.001, gapMs / 1000)) : 0.016;
+    this._dashArcLastTimeMs = nowMs;
+
+    if (shouldShow) {
+      this._dashArcHoldTimer = 0.20;
+      this._dashArcVisAlpha = Math.min(1, this._dashArcVisAlpha + dt / 0.12);
+    } else {
+      if (this._dashArcVisAlpha <= 0.002) {
+        this._dashArcVisAlpha = 0;
+        this._dashArcHoldTimer = 0;
+        return;
+      }
+      if (this._dashArcHoldTimer > 0) {
+        this._dashArcHoldTimer = Math.max(0, this._dashArcHoldTimer - dt);
+      } else {
+        this._dashArcVisAlpha = Math.max(0, this._dashArcVisAlpha - dt / 0.38);
+      }
+    }
+
+    const tAlpha = this._dashArcVisAlpha;
+    const easedAlpha = tAlpha * tAlpha * (3 - 2 * tAlpha);
+    if (easedAlpha <= 0.004) return;
+
+    const cdMax = Math.max(0.1, Number(cooldownMax) || 5.5);
+    const cdRem = safeCharges >= segCount ? 0 : Math.max(0, Math.min(cdMax, Number(cooldownTimer) || 0));
+    const rechargeFrac = safeCharges >= segCount ? 0 : (1 - cdRem / cdMax);
+    const totalFill = Math.max(0, Math.min(segCount, safeCharges + rechargeFrac));
+
+    const ctx = this.ctx;
+    const isLight = this.theme === 'light';
+    const arcRadius = radius + Math.max(12, radius * 0.42);
+    const barWidth = Math.max(4.6, Math.min(6.0, radius * 0.20));
+    const totalStart = Math.PI * 0.56;
+    const totalEnd = Math.PI * 1.44;
+    const totalSpan = totalEnd - totalStart;
+
+    const visualGapPx = Math.max(11.5, barWidth * 2.2);
+    const gapAngle = segCount > 1 ? (visualGapPx / arcRadius) : 0;
+    const segSpan = (totalSpan - gapAngle * (segCount - 1)) / segCount;
+
+    ctx.save();
+    ctx.globalAlpha = (ctx.globalAlpha ?? 1) * easedAlpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const trackColor = isLight ? 'rgba(15, 23, 42, 0.28)' : 'rgba(15, 23, 42, 0.62)';
+
+    for (let i = 0; i < segCount; i++) {
+      const segStart = totalStart + i * (segSpan + gapAngle);
+      const segEnd = segStart + segSpan;
+      const segFill = Math.max(0, Math.min(1, totalFill - i));
+
+      // Flat empty track
+      ctx.beginPath();
+      ctx.arc(x, y, arcRadius, segStart, segEnd, false);
+      ctx.strokeStyle = trackColor;
+      ctx.lineWidth = barWidth;
+      ctx.stroke();
+
+      // Flat blue charge fill sweeping bottom-to-top
+      if (segFill > 0.008) {
+        const fillEnd = segStart + (segEnd - segStart) * segFill;
+        const isReadySeg = segFill >= 0.999;
+
+        // Thin contrast outline (black in light mode, white in dark mode)
+        ctx.beginPath();
+        ctx.arc(x, y, arcRadius, segStart, fillEnd, false);
+        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = barWidth + 2.0;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(x, y, arcRadius, segStart, fillEnd, false);
+        ctx.strokeStyle = isReadySeg ? '#38bdf8' : 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = barWidth;
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
   }
 

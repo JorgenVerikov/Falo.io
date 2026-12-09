@@ -782,13 +782,16 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
-    if (!t || (t.type === WEAPON_TYPE.DRONE_SPAWNER && !t.isAutoTurret)) continue;
+    if (!t) continue;
     const state = unit.turretStates[tIdx];
     const mountAngle = unit.angle + (t.angleOffset || 0);
-    if (t.shootsBullet === false && t.type !== WEAPON_TYPE.DRONE_SPAWNER) {
+    const isSpawner = t.type === WEAPON_TYPE.DRONE_SPAWNER;
+    if (t.shootsBullet === false && !isSpawner) {
       if (t.isAutoTurret && t.autoSpinSpeed) {
         state.spinOffset = (state.spinOffset || 0) + t.autoSpinSpeed * dt;
         state.worldAngle = mountAngle + state.spinOffset;
+      } else {
+        state.worldAngle = mountAngle;
       }
       continue;
     }
@@ -820,10 +823,10 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
         }
       }
       state.shouldFire = anyInRange;
-    } else if (t.isAutoTurret) {
-      const autoRange = t.autoRange ?? 980;
-      const fovHalf = (((t.autoFov ?? 200) * Math.PI) / 180) * 0.5;
-      const turnSpeed = t.autoTurnSpeed ?? 6.5;
+    } else if (t.isAutoTurret || isSpawner) {
+      const autoRange = t.autoRange ?? t.droneAggroRange ?? 980;
+      const fovHalf = (((t.autoFov ?? (isSpawner ? 360 : 200)) * Math.PI) / 180) * 0.5;
+      const turnSpeed = t.autoTurnSpeed ?? t.turnSpeed ?? 6.5;
 
       let bestTarget = null;
       let bestDist = Infinity;
@@ -841,20 +844,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       }
 
       if (bestTarget) {
-        const intercept = solveBallisticIntercept(
-          mx,
-          my,
-          bestTarget.x,
-          bestTarget.y,
-          bestTarget.vx || 0,
-          bestTarget.vy || 0,
-          bSpeed,
-          _interceptScratch
-        );
-        const rawAim = Math.atan2(intercept.y - my, intercept.x - mx);
-        const relAim = Math.atan2(Math.sin(rawAim - mountAngle), Math.cos(rawAim - mountAngle));
-        const clampedRel = Math.max(-fovHalf, Math.min(fovHalf, relAim));
-        const desiredAngle = mountAngle + clampedRel;
+        const desiredAngle = Math.atan2(bestTarget.y - my, bestTarget.x - mx);
         const diff = Math.atan2(Math.sin(desiredAngle - state.worldAngle), Math.cos(desiredAngle - state.worldAngle));
         state.worldAngle += Math.sign(diff) * Math.min(Math.abs(diff), turnSpeed * dt);
         const aimErr = Math.abs(Math.atan2(Math.sin(desiredAngle - state.worldAngle), Math.cos(desiredAngle - state.worldAngle)));

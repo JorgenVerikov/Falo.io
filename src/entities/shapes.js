@@ -1,6 +1,6 @@
 import { CONFIG } from '../core/config.js';
 
-export function tintHexColor(hex, amount = 0.22) {
+function tintHexStringToHex(hex, amount = 0.22) {
   if (typeof hex !== 'string' || !hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) {
     return hex;
   }
@@ -16,7 +16,19 @@ export function tintHexColor(hex, amount = 0.22) {
   const nr = Math.round(r + (255 - r) * t);
   const ng = Math.round(g + (255 - g) * t);
   const nb = Math.round(b + (255 - b) * t);
-  return `rgb(${nr}, ${ng}, ${nb})`;
+  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+}
+
+export function tintHexColor(hex, amount = 0.22) {
+  if (hex && typeof hex === 'object' && hex.isGradient && Array.isArray(hex.colors)) {
+    const t = Math.max(0, Math.min(1, amount));
+    return {
+      ...hex,
+      colors: hex.colors.map(c => tintHexStringToHex(c, t)),
+      stroke: typeof hex.stroke === 'string' ? tintHexStringToHex(hex.stroke, t * 0.85) : hex.stroke
+    };
+  }
+  return tintHexStringToHex(hex, amount);
 }
 
 export class Particle {
@@ -28,7 +40,11 @@ export class Particle {
     this.vx = Math.cos(angle) * speed;
     this.vy = Math.sin(angle) * speed;
     this.radius = CONFIG.VFX.particleMinRadius + Math.random() * (CONFIG.VFX.particleMaxRadius - CONFIG.VFX.particleMinRadius);
-    this.color = color;
+    if (color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors.length > 0) {
+      this.color = color.colors[Math.floor(Math.random() * color.colors.length)];
+    } else {
+      this.color = typeof color === 'string' ? color : '#00b2e1';
+    }
     this.lifetime = CONFIG.VFX.particleMinLifetime + Math.random() * (CONFIG.VFX.particleMaxLifetime - CONFIG.VFX.particleMinLifetime);
     this.maxLifetime = this.lifetime;
   }

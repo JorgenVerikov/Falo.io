@@ -1,5 +1,6 @@
-import { CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor } from '../core/config.js';
+import { CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor, resolveSolidColor } from '../core/config.js';
 import { WeaponSystem, WEAPON_TYPE } from './weapons.js';
+import { tintHexColor } from './shapes.js';
 import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
@@ -101,13 +102,13 @@ const HEAVY_CHASSIS_SET = new Set([
   'glider', 'firework', 'gustav'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
-  'trapper', 'trapguard', 'tritrapper', 'gunnertrapper', 'autotrapper', 'hexatrapper',
-  'fortress', 'septatrapper', 'barricade', 'builder', 'autobuilder', 'architect',
-  'constructor', 'engineer', 'boomer', 'assembler'
+  'trapper', 'trapguard', 'tritrapper', 'twintrapper', 'machinetrapper', 'gunnertrapper',
+  'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
+  'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
-  'triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'surfer',
-  'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'
+  'triangle', 'fighter', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
+  'surfer', 'eagle', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];
@@ -460,12 +461,15 @@ function computeAllyBulletEvasion(ally, enemyBullets, shapes, enemies, isRammer,
 
   const urgency = Math.max(0.35, Math.min(1.5, 1.35 - (primary.tClosest / maxTimeHorizon) * 0.85 + Math.min(0.35, (threats.length - 1) * 0.12)));
 
+  const directHitDist = ally.radius + (primary.proj.radius || 9) + 18;
   _evadeResultScratch.x = evadeX;
   _evadeResultScratch.y = evadeY;
   _evadeResultScratch.bulletDirX = bux;
   _evadeResultScratch.bulletDirY = buy;
   _evadeResultScratch.chosenSide = chosenSide;
   _evadeResultScratch.timeToImpact = primary.tClosest;
+  _evadeResultScratch.willHitSoon = primary.perpDist <= directHitDist;
+  _evadeResultScratch.threatCount = threats.length;
   _evadeResultScratch.urgency = urgency;
   return _evadeResultScratch;
 }
@@ -535,6 +539,8 @@ export class AllyTank {
     this.maxHp = CONFIG.PLAYER.baseMaxHp;
     this.hp = this.maxHp;
     this.iFrameTimer = 0;
+    this.flashTimer = 0;
+    this.flashCooldown = 0;
     this.dashTimer = 0;
     this.timeSinceLastDamage = 999;
     this.cloakAlpha = 1.0;
@@ -1066,6 +1072,10 @@ export class AllyTank {
     this.hp = Math.max(0, this.hp - finalDamage);
     this.iFrameTimer = CONFIG.PLAYER.iFrameDuration * 0.9;
     this.timeSinceLastDamage = 0;
+    if (finalDamage > 0 && this.flashCooldown <= 0) {
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
+    }
     this.telemetry.hitsTaken++;
 
     if (attacker && !attacker.dead && !attacker.destroyed) {
@@ -1434,6 +1444,8 @@ export class AllyTank {
 
     // Active Unit Timers & Regeneration
     if (this.iFrameTimer > 0) this.iFrameTimer -= dt;
+    if (this.flashTimer > 0) this.flashTimer = Math.max(0, this.flashTimer - dt);
+    if (this.flashCooldown > 0) this.flashCooldown = Math.max(0, this.flashCooldown - dt);
     if (this.dashTimer > 0) this.dashTimer -= dt;
     if (this.goalHoldTimer > 0) this.goalHoldTimer -= dt;
     if (this.aimReactionTimer > 0) this.aimReactionTimer -= dt;
@@ -2220,11 +2232,14 @@ export class AllyTank {
       }
     }
 
-    // Direct Enemy Hull Avoidance (prevents non-rammers & low-HP rammers from running into visible enemy tanks/crashers)
-    if (shouldAvoidContact && enemies && enemies.length > 0) {
+    // Direct Enemy Hull Avoidance & Close-Threat Dash Tracking
+    let enemyDodgeUrgency = 0;
+    let enemyDodgeX = 0;
+    let enemyDodgeY = 0;
+    if (enemies && enemies.length > 0) {
       const enemySafePad = this.isRetreatingToHeal ? 145 : (hpRatio < 0.55 ? 125 : 100);
       const hullEnemySource = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
-        ? enemies._spatialGrid.query(this.x, this.y, this.radius + enemySafePad + 50, _allyEnemyQueryScratch, 40)
+        ? enemies._spatialGrid.query(this.x, this.y, this.radius + enemySafePad + 60, _allyEnemyQueryScratch, 40)
         : enemies;
       for (let i = 0; i < hullEnemySource.length; i++) {
         const e = hullEnemySource[i];
@@ -2234,15 +2249,38 @@ export class AllyTank {
         const ey = e.y + (e.vy || 0) * 0.2;
         const edx = this.x - ex;
         const edy = this.y - ey;
-        const safeEnemyDist = this.radius + (e.radius || 22) + enemySafePad;
+        const sumRadius = this.radius + (e.radius || 22);
+        const safeEnemyDist = sumRadius + enemySafePad;
         if (Math.abs(edx) > safeEnemyDist || Math.abs(edy) > safeEnemyDist) continue;
         const eDist = Math.hypot(edx, edy);
         if (eDist < safeEnemyDist && eDist > 0.001) {
+          const awayX = edx / eDist;
+          const awayY = edy / eDist;
           const prox = (safeEnemyDist - eDist) / safeEnemyDist;
-          const pushWeight = 2.2 * (0.4 + prox * 1.25);
-          rawMoveX += (edx / eDist) * pushWeight;
-          rawMoveY += (edy / eDist) * pushWeight;
-          hazardUrgency = Math.max(hazardUrgency, prox);
+          if (shouldAvoidContact) {
+            const pushWeight = 2.2 * (0.4 + prox * 1.25);
+            rawMoveX += awayX * pushWeight;
+            rawMoveY += awayY * pushWeight;
+            hazardUrgency = Math.max(hazardUrgency, prox);
+          }
+
+          const isThreatEnemy = !isSmasher && (
+            shouldAvoidContact ||
+            (e.dashTimer || 0) > 0 ||
+            Boolean(e.config?.rammer || e.config?.dashAbility)
+          );
+          if (isThreatEnemy) {
+            const dashRange = sumRadius + (this.isRetreatingToHeal ? 115 : (hpRatio < 0.55 ? 95 : 78));
+            if (eDist < dashRange) {
+              const closingSpeed = ((e.vx || 0) * awayX + (e.vy || 0) * awayY);
+              const rushBoost = (e.dashTimer || 0) > 0 ? 0.35 : (closingSpeed > 45 ? 0.22 : 0);
+              const baseProx = (dashRange - eDist) / dashRange;
+              const threatLevel = Math.min(1.0, baseProx + rushBoost);
+              enemyDodgeUrgency = Math.max(enemyDodgeUrgency, threatLevel);
+              enemyDodgeX += awayX * (0.6 + threatLevel);
+              enemyDodgeY += awayY * (0.6 + threatLevel);
+            }
+          }
         }
       }
     }
@@ -2263,13 +2301,13 @@ export class AllyTank {
           const outX = bdx / bDist;
           const outY = bdy / bDist;
           const inwardDot = -(rawMoveX * outX + rawMoveY * outY);
+          const tangX = -outY * this.orbitDir;
+          const tangY = outX * this.orbitDir;
           if (inwardDot > 0) {
             const suppressFactor = bDist < safeBossDist ? 1.0 : Math.min(1.0, (orbitBand - bDist) / 90);
             rawMoveX += outX * inwardDot * suppressFactor;
             rawMoveY += outY * inwardDot * suppressFactor;
             // Convert suppressed inward intent into smooth tangential skirting around the boss
-            const tangX = -outY * this.orbitDir;
-            const tangY = outX * this.orbitDir;
             rawMoveX += tangX * inwardDot * 0.55 * suppressFactor;
             rawMoveY += tangY * inwardDot * 0.55 * suppressFactor;
           }
@@ -2279,6 +2317,11 @@ export class AllyTank {
             rawMoveX += outX * pushWeight;
             rawMoveY += outY * pushWeight;
             hazardUrgency = Math.max(hazardUrgency, Math.min(1.0, 0.55 + prox * 0.75));
+            const bossDashBoost = (boss.dashTimer || 0) > 0 ? 0.35 : 0;
+            const bossThreat = Math.min(1.0, 0.38 + prox * 0.75 + bossDashBoost);
+            enemyDodgeUrgency = Math.max(enemyDodgeUrgency, bossThreat);
+            enemyDodgeX += (outX * 0.85 + tangX * 0.35) * (0.8 + bossThreat);
+            enemyDodgeY += (outY * 0.85 + tangY * 0.35) * (0.8 + bossThreat);
           }
         }
       }
@@ -2608,7 +2651,7 @@ export class AllyTank {
         const dashAlign = chassisConfig.alwaysAutoSpin
           ? 0
           : Math.abs(Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle)));
-        if (canSafelyRam(activeSearchTarget.enemy) && activeSearchTarget.lostAge < 2.2 &&
+        if (!this.isRetreatingToHeal && canSafelyRam(activeSearchTarget.enemy) && activeSearchTarget.lostAge < 2.2 &&
             surfaceDist >= minDashGap && surfaceDist < maxDashGap && this.weaponSys.cooldownTimer <= 0 && dashAlign < 0.48) {
           shouldFire = true;
         }
@@ -2722,6 +2765,64 @@ export class AllyTank {
       weaponFireInput = this._weaponFireInputScratch;
     }
 
+    const dashCharges = this.weaponSys.universalDashCharges ?? 0;
+    const isUrgentBulletThreat = Boolean(
+      bestEvade && (
+        dashCharges >= 2
+          ? (bestEvade.timeToImpact <= 0.48 && (bestEvade.willHitSoon || bestEvade.threatCount >= 2 || bestEvade.urgency >= 0.70))
+          : ((bestEvade.timeToImpact <= 0.30 && bestEvade.willHitSoon) || bestEvade.urgency >= 0.86 || (hpRatio < 0.50 && bestEvade.timeToImpact <= 0.40 && bestEvade.willHitSoon))
+      )
+    );
+    const isUrgentEnemyThreat = Boolean(
+      (dashCharges >= 2 ? enemyDodgeUrgency >= 0.42 : enemyDodgeUrgency >= 0.65) ||
+      (this.isRetreatingToHeal && bestEnemy && bestEnemyDist < 235)
+    );
+    const allyWantsUniversalDash = Boolean(
+      !isSmasher &&
+      dashCharges > 0 &&
+      (this.dashTimer || 0) <= 0 &&
+      (isUrgentBulletThreat || isUrgentEnemyThreat)
+    );
+    const smasherWantsEscapeDash = Boolean(
+      isSmasher &&
+      this.isRetreatingToHeal &&
+      (this.weaponSys.cooldownTimer || 0) <= 0 &&
+      (this.dashTimer || 0) <= 0 &&
+      (
+        (bestEvade && bestEvade.timeToImpact <= 0.42 && bestEvade.willHitSoon) ||
+        (bestEnemy && bestEnemyDist < 240)
+      )
+    );
+
+    let dashDirX = rawMoveX;
+    let dashDirY = rawMoveY;
+    if (allyWantsUniversalDash || smasherWantsEscapeDash) {
+      let ddx = 0;
+      let ddy = 0;
+      if (isUrgentBulletThreat && bestEvade) {
+        ddx += bestEvade.x * 1.45;
+        ddy += bestEvade.y * 1.45;
+      }
+      if (enemyDodgeUrgency > 0.05 && (enemyDodgeX !== 0 || enemyDodgeY !== 0)) {
+        const eLen = Math.hypot(enemyDodgeX, enemyDodgeY) || 1;
+        const eW = isUrgentEnemyThreat ? 1.55 : 0.85;
+        ddx += (enemyDodgeX / eLen) * eW;
+        ddy += (enemyDodgeY / eLen) * eW;
+      }
+      if (Math.hypot(ddx, ddy) < 0.15) {
+        ddx = rawMoveX || this.inputMoveX || 0;
+        ddy = rawMoveY || this.inputMoveY || 0;
+      } else {
+        ddx += rawMoveX * 0.45;
+        ddy += rawMoveY * 0.45;
+      }
+      const dLen = Math.hypot(ddx, ddy);
+      if (dLen > 0.05) {
+        dashDirX = ddx / dLen;
+        dashDirY = ddy / dLen;
+      }
+    }
+
     const droneCtrl = this._droneCtrlScratch;
     droneCtrl.mode = droneMode;
     droneCtrl.targetX = droneTargetX;
@@ -2730,6 +2831,20 @@ export class AllyTank {
     droneCtrl.spinReverse = false;
     droneCtrl.autoCycleCharge = true;
     droneCtrl.detonatePressed = detonatePressed;
+    droneCtrl.dashPressed = allyWantsUniversalDash || smasherWantsEscapeDash;
+    droneCtrl.moveDirX = this.inputMoveX || 0;
+    droneCtrl.moveDirY = this.inputMoveY || 0;
+    droneCtrl.dashDirX = dashDirX;
+    droneCtrl.dashDirY = dashDirY;
+
+    if (smasherWantsEscapeDash) {
+      if (typeof weaponFireInput === 'object' && weaponFireInput !== null) {
+        weaponFireInput.primary = false;
+        weaponFireInput.secondary = false;
+      } else {
+        weaponFireInput = false;
+      }
+    }
 
     const recoilImpulse = this.weaponSys.update(
       dt,
@@ -2802,15 +2917,17 @@ export class AllyTank {
     const { x, y, angle, radius } = this;
     const sizeScale = radius / (CONFIG.PLAYER.baseRadius || 25);
 
-    const iFrameAlpha = (!this.isDying && !this.isDowned && this.iFrameTimer > 0)
-      ? (0.72 + 0.14 * Math.sin(performance.now() * 0.011))
-      : 1.0;
-
     const deathAlpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1.0;
     const downedDim = this.isDowned ? 0.62 : 1.0;
     const cloakAlpha = this.isDowned ? 1.0 : (this.cloakAlpha !== undefined ? this.cloakAlpha : 1.0);
-    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * downedDim * iFrameAlpha));
+    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * downedDim));
     if (this.isDying && deathAlpha <= 0.002) return;
+
+    const flashRatio = (!this.isDying && !this.isDowned && this.flashTimer > 0)
+      ? Math.min(1, this.flashTimer / 0.09)
+      : 0;
+    const bodyFlashTint = flashRatio * 0.22;
+    const detailFlashTint = flashRatio * 0.14;
 
     if (unitAlpha > 0.002) {
       const turrets = chassis.turrets || [];
@@ -2839,7 +2956,14 @@ export class AllyTank {
       }
 
       if (chassis.orbitShield) {
-        canvasMgr.drawOrbitShieldRing(x, y, radius, chassis.orbitShield);
+        const shieldCfg = detailFlashTint > 0.005
+          ? {
+              ...chassis.orbitShield,
+              ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
+              ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
+            }
+          : chassis.orbitShield;
+        canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
       }
 
       for (let i = 0; i < armorLayers.length; i++) {
@@ -2847,12 +2971,14 @@ export class AllyTank {
         const outerRadius = radius * (layer.radiusMultiplier || 1.55);
         const innerRadius = layer.innerRadiusMultiplier ? radius * layer.innerRadiusMultiplier : 0;
         const layerAngle = (layer.initialAngle || 0) + this.outerArmorTime * (layer.spinSpeed || 0);
+        const layerColor = layer.color || '#343444';
+        const layerStroke = layer.stroke || '#20202c';
         canvasMgr.drawPolygon(
           x, y, outerRadius,
           layer.sides,
           layerAngle,
-          layer.color,
-          layer.stroke,
+          detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
+          detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
           CONFIG.PLAYER.strokeWidth,
           innerRadius
         );
@@ -2862,8 +2988,10 @@ export class AllyTank {
         const tState = this.weaponSys.turretStates[index];
         const recoil = tState ? tState.recoilOffset : 0;
 
-        const barrelFill = turret.fillColor || '#999999';
-        const barrelStroke = turret.strokeColor || '#727272';
+        const baseFill = turret.fillColor || '#999999';
+        const baseStroke = turret.strokeColor || '#727272';
+        const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
+        const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
         const barrelStrokeW = turret.strokeWidth ?? 3.5;
 
         if (turret.isAutoTurret) {
@@ -2909,6 +3037,8 @@ export class AllyTank {
         canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
       };
 
+      const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(this.fillColor, bodyFlashTint) : this.fillColor;
+      const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(this.strokeColor, bodyFlashTint * 0.85) : this.strokeColor;
       const renderParts = getTankRenderParts(chassis, turrets);
       for (let i = 0; i < renderParts.length; i++) {
         const part = renderParts[i];
@@ -2917,12 +3047,19 @@ export class AllyTank {
             x, y, radius,
             chassis.sides,
             angle + (chassis.bodyAngleOffset || 0),
-            this.fillColor,
-            this.strokeColor,
+            bodyFill,
+            bodyStroke,
             CONFIG.PLAYER.strokeWidth
           );
           if (chassis.bodyEmblem) {
-            canvasMgr.drawBodyEmblem(x, y, radius, angle, chassis.bodyEmblem, CONFIG.PLAYER.strokeWidth * 0.9);
+            const emblemCfg = detailFlashTint > 0.005
+              ? {
+                  ...chassis.bodyEmblem,
+                  color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
+                  stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+                }
+              : chassis.bodyEmblem;
+            canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9);
           }
         } else {
           drawSingleTurret(part.turret, part.index);
@@ -2931,7 +3068,14 @@ export class AllyTank {
 
       if (chassis.orbitShield) {
         const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, this.outerArmorTime);
-        canvasMgr.drawOrbitShieldNodes(shieldNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+        const drawNodes = detailFlashTint > 0.005
+          ? shieldNodes.map(n => ({
+              ...n,
+              color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+              stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+            }))
+          : shieldNodes;
+        canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
       }
 
       if (useOffscreen) {
@@ -2955,7 +3099,8 @@ export class AllyTank {
     const cloakAlpha = this.isDowned ? 1.0 : (this.cloakAlpha !== undefined ? this.cloakAlpha : 1.0);
 
     if (this.dashTimer > 0) {
-      const dashProgress = Math.max(0, this.dashTimer / (CONFIG.WEAPONS.smasherDashDuration || 0.45));
+      const dashDur = this.dashDuration || CONFIG.WEAPONS.smasherDashDuration || 0.45;
+      const dashProgress = Math.max(0, Math.min(1, this.dashTimer / dashDur));
       const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
       ctx.save();
       ctx.globalAlpha = dashProgress * 0.85;
@@ -3044,8 +3189,9 @@ export class AllyTank {
     ctx.shadowOffsetY = 2;
 
     let bubbleBg = 'rgba(16, 26, 38, 0.94)';
-    let bubbleStroke = this.fillColor || '#38bdf8';
-    let bubblePip = this.fillColor || '#38bdf8';
+    const baseHex = resolveSolidColor(this.fillColor, '#38bdf8');
+    let bubbleStroke = baseHex;
+    let bubblePip = baseHex;
 
     if (this.isDowned) {
       bubbleBg = 'rgba(42, 16, 20, 0.96)';

@@ -1,4 +1,4 @@
-import { CONFIG, getTotalXPForLevel, BREECH_LOADER_CHASSIS_SET, BREECH_LOADER_TURRET_CHASSIS_SET } from './config.js';
+import { CONFIG, getTotalXPForLevel, BREECH_LOADER_CHASSIS_SET, BREECH_LOADER_TURRET_CHASSIS_SET, resolveCssFill, resolveSolidColor, serializeFillKey } from './config.js';
 import { WEAPON_TYPE } from '../entities/weapons.js';
 
 /**
@@ -915,19 +915,11 @@ export class HUDUpdater {
       }
     }
 
-    if (!hasShootingTurrets && !isDroneSystem) {
-      return [{
-        kind: 'none',
-        mode: 'none',
-        title: 'NO TURRETS AVAILABLE'
-      }];
-    }
-
     // 1. Barrel Thermal Gauge (one shared heat gauge across all thermal cannons)
     const hasThermal = shootingTurrets.some(t => t.type === WEAPON_TYPE.THERMAL) || (!hasShootingTurrets && weaponSys.type === WEAPON_TYPE.THERMAL);
     if (hasThermal) {
       const heat = Math.round(weaponSys.heat || 0);
-      let bg = fillColor;
+      let bg = resolveCssFill(fillColor, '#00e5ff');
       let hideOverheat = true;
       if (weaponSys.isOverheated || heat > 80) {
         bg = '#d93838';
@@ -1105,7 +1097,7 @@ export class HUDUpdater {
         title: 'CAPACITOR BATTERY',
         pctStr: `${pct.toFixed(1)}%`,
         cls: 'gauge-bar-fill energy',
-        bg: fillColor,
+        bg: resolveCssFill(fillColor, '#00e5ff'),
         txt: `${roundedEnergy} / ${maxEnergy} PWR`,
         hideOverheat: true
       });
@@ -1164,7 +1156,7 @@ export class HUDUpdater {
           title: isEggSwarm ? 'EGG SWARM' : 'SQUARE SWARM',
           pctStr: `${pct.toFixed(1)}%`,
           cls: 'gauge-bar-fill ready',
-          bg: fillColor,
+          bg: resolveCssFill(fillColor, '#00e5ff'),
           txt: isEggSwarm ? `ACTIVE EGGS: ${activeCount} / ${maxCount}` : `ACTIVE SQUARES: ${activeCount} / ${maxCount}`,
           hideOverheat: true
         });
@@ -1176,7 +1168,7 @@ export class HUDUpdater {
           title: 'SWARM STREAM',
           pctStr: `${pct.toFixed(1)}%`,
           cls: 'gauge-bar-fill ready',
-          bg: fillColor,
+          bg: resolveCssFill(fillColor, '#00e5ff'),
           txt: `ACTIVE DRONES: ${activeCount}`,
           hideOverheat: true
         });
@@ -1202,7 +1194,7 @@ export class HUDUpdater {
             title: swarmTitle,
             pctStr: `${pct.toFixed(1)}%`,
             cls: 'gauge-bar-fill ready',
-            bg: fillColor,
+            bg: resolveCssFill(fillColor, '#00e5ff'),
             txt: `ACTIVE ${swarmUnitLabel}: ${activeCount} / ${maxCount}`,
             hideOverheat: true
           });
@@ -1296,19 +1288,22 @@ export class HUDUpdater {
         view.prevFillColor = '';
       }
 
+      const fillSig = serializeFillKey(fillColor);
+      const cssBg = resolveCssFill(fillColor, '#00e5ff');
+      const borderHex = resolveSolidColor(fillColor, '#00e5ff');
       const rackSig = Array.isArray(pipStates)
-        ? `${pipStates.join('|')}|${fillColor}`
-        : `${curRack}|${isReloading ? 1 : 0}|${fillColor}`;
+        ? `${pipStates.join('|')}|${fillSig}`
+        : `${curRack}|${isReloading ? 1 : 0}|${fillSig}`;
 
       if (rackSig !== view.prevRackSignature) {
         view.prevRackCurrent = curRack;
         view.prevRackReloading = isReloading;
         view.prevRackSignature = rackSig;
-        view.prevFillColor = fillColor;
+        view.prevFillColor = fillSig;
 
         for (let i = 0; i < view.rackPips.length; i++) {
           const pip = view.rackPips[i];
-          pip.style.borderColor = fillColor;
+          pip.style.borderColor = borderHex;
           let pipState;
           if (Array.isArray(pipStates)) {
             pipState = pipStates[i] || 'empty';
@@ -1322,7 +1317,7 @@ export class HUDUpdater {
 
           if (pipState === 'loaded') {
             pip.className = 'shell-pip loaded';
-            pip.style.background = fillColor;
+            pip.style.background = cssBg;
           } else if (pipState === 'reloading') {
             pip.className = 'shell-pip reloading';
             pip.style.background = '';

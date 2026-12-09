@@ -237,6 +237,7 @@ export function syncUnitChassisAndStats({
       weaponSys.fireIntervalSec = weaponSys.cooldownDurationSec;
     }
   }
+  weaponSys.universalDashCooldownDurationSec = Math.max(1.2, (CONFIG.WEAPONS.universalDashCooldownSec || 5.5) * loaderCrewMult);
 
   if (Array.isArray(chassisConfig.maxDronesByReloadPoint) && chassisConfig.maxDronesByReloadPoint.length > 0) {
     const tbl = chassisConfig.maxDronesByReloadPoint;

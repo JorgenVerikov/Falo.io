@@ -701,7 +701,7 @@ export class EnemyUnit {
     const pVy = perceivedPlayer.vy || 0;
 
     // 1. Turret Aiming & Ballistic Lead Prediction (or Area Sweep when player is invisible)
-    if (this.isRanged && this.config.weapon) {
+    if ((this.isRanged || this.hasSpawner || this.archetypeKey === 'taskmaster') && (this.config.weapon || (this.config.turrets && this.config.turrets.length > 0))) {
       let targetAimAngle;
       if (playerCloaked) {
         this.searchSweepPhase = (this.searchSweepPhase || Math.random() * Math.PI * 2) + dt * 1.8;
@@ -738,9 +738,9 @@ export class EnemyUnit {
         targetAimAngle = baseAngle + sweepOffset;
       } else {
         const inc = ENEMY_UPGRADE_CONFIG.increments;
-        const bSpeedMult = 1.0 + (this.upgrades.stats.bulletSpeed * inc.bulletSpeed);
-        const wCfgAim = this.config.weapon;
-        const aimBaseSpeed = wCfgAim.missileAimSpeed ?? (wCfgAim.missileProfile ? (wCfgAim.missileBaseSpeed || 195) * 0.95 : (wCfgAim.bulletSpeed || 180));
+        const bSpeedMult = 1.0 + (this.upgrades?.stats?.bulletSpeed ? this.upgrades.stats.bulletSpeed * inc.bulletSpeed : 0);
+        const wCfgAim = this.config.weapon || this.config.turrets?.[0] || {};
+        const aimBaseSpeed = wCfgAim.shellSpeed ?? wCfgAim.missileAimSpeed ?? (wCfgAim.missileProfile ? (wCfgAim.missileBaseSpeed || 195) * 0.95 : (wCfgAim.bulletSpeed || 180));
         const bSpeed = aimBaseSpeed * bSpeedMult;
 
         const smoothWindow = (this.config.ai && this.config.ai.aimSmoothingTime) ? this.config.ai.aimSmoothingTime : 0.12;
@@ -1315,7 +1315,7 @@ export class EnemyUnit {
       if (this.hasSpawner) {
         updateBossSpawner(this, dt, allEnemies);
       }
-      if (this.hasBossWeaponTurrets) {
+      if (this.hasBossWeaponTurrets || this.hasSpawner) {
         updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
       }
     } else if (this.hasAutoWeaponTurrets) {

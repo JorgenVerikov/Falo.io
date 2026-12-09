@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
 import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 function escapeHtml(value) {
@@ -958,7 +958,7 @@ export function sortShopItems(items, shopSort) {
       }
       if (a.featured && !b.featured) return -1;
       if (!a.featured && b.featured) return 1;
-      const rarityRank = { Legendary: 4, Epic: 3, Rare: 2, Common: 1 };
+      const rarityRank = { Mythical: 5, Legendary: 4, Epic: 3, Rare: 2, Common: 1 };
       return (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0);
     });
   }
@@ -1116,6 +1116,7 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
 }
 
 export function getTankTierByPrice(cost = 0) {
+  if (cost >= 2500) return 6;
   if (cost >= 2000) return 5;
   if (cost >= 1500) return 4;
   if (cost >= 1000) return 3;
@@ -1127,12 +1128,13 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   const coins = ui.storage.data.coins;
   const unlocked = ui.storage.data.unlockedChassis || ['basic'];
   const activeColorKey = ui.storage.data.activeColor || 'default';
-  const playerPaintColor = (activeColorKey === 'custom')
-    ? (ui.storage.data.customColor || '#ffffff')
-    : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#ffffff');
-  const playerPaintStroke = (activeColorKey === 'custom')
-    ? computeStrokeColor(playerPaintColor)
-    : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#737373');
+  const customColorInput = getCustomColorInput(ui.storage.data);
+  const { fillColor: playerPaintColor, strokeColor: playerPaintStroke } = resolveThemeFillAndStroke(
+    activeColorKey,
+    activeColorKey === 'custom' ? customColorInput : '#ffffff',
+    '#ffffff',
+    '#737373'
+  );
 
   const rawTanks = [
     { key: 'triplet', name: 'Triplet', cost: CONFIG.CHASSIS.triplet?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.triplet?.reqLevel ?? 45, desc: CONFIG.CHASSIS.triplet?.desc || 'Three parallel front cannons firing a concentrated high-speed bullet stream.' },
@@ -1237,8 +1239,10 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'autotank', name: 'Auto Tank', cost: CONFIG.CHASSIS.autotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotank?.desc || 'Basic Tank fitted with an auxiliary uncontrolled Auto Turret mounted on top for secondary defense (requires staying Basic Tank until Level 45).' },
     { key: 'factory', name: 'Factory', cost: CONFIG.CHASSIS.factory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.factory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.factory?.desc || 'Circular chassis with a grooved front spawner deploying up to 6 armed Minions.' },
     { key: 'autofactory', name: 'Auto Factory', cost: CONFIG.CHASSIS.autofactory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autofactory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autofactory?.desc || 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.' },
-    { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 60, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
-    { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
+    { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
+    { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
+    { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
+    { key: 'autobooster', name: 'Auto Booster', cost: CONFIG.CHASSIS.autobooster?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.autobooster?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autobooster?.desc || 'Booster crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and pressures nearby targets while retaining full quad-thruster propulsion.' },
     { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
@@ -1252,6 +1256,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overseer', name: 'Overseer', cost: CONFIG.CHASSIS.overseer?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.overseer?.desc || 'Dual side spawners deploy up to 8 controllable drones that attack or repel on command.' },
     { key: 'trapguard', name: 'Trap Guard', cost: CONFIG.CHASSIS.trapguard?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.trapguard?.reqLevel ?? 30, desc: CONFIG.CHASSIS.trapguard?.desc || 'Replaces Flank Guard rear cannons with a rear Trap launcher while keeping a front Basic cannon; both weapons fire at standard Basic and Trapper paces.' },
     { key: 'tritrapper', name: 'Tri-Trapper', cost: CONFIG.CHASSIS.tritrapper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.tritrapper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.tritrapper?.desc || 'Three 120-degree trap launchers with faster reload and nullified recoil, trading trap lifespan and damage for dense defensive walls.' },
+    { key: 'twintrapper', name: 'Twin Trapper', cost: CONFIG.CHASSIS.twintrapper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.twintrapper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.twintrapper?.desc || 'Twin forward-mounted trap launchers slightly splayed outward like Bulwark\'s rear array, firing alternating streams of traps to build wide frontal walls quickly.' },
+    { key: 'machinetrapper', name: 'Machine Trapper', cost: CONFIG.CHASSIS.machinetrapper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.machinetrapper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.machinetrapper?.desc || 'Flared Machine Gun barrel tipped with a wide Trapper nozzle that sprays a rapid, wide-angle scatter of compact traps to blanket contested approaches.' },
     { key: 'hunter', name: 'Hunter', cost: CONFIG.CHASSIS.hunter?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hunter?.desc || 'Stacked dual-barrel sniper firing a small then large bullet in rapid burst.' },
     { key: 'destroyer', name: 'Destroyer', cost: CONFIG.CHASSIS.destroyer?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.destroyer?.desc || 'Massive heavy cannon firing giant high-damage, high-recoil shells; 2-ammo Ready-Rack.' },
     { key: 'launcher', name: 'Launcher', cost: CONFIG.CHASSIS.launcher?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.launcher?.reqLevel ?? 30, desc: CONFIG.CHASSIS.launcher?.desc || 'Pounder evolution firing propelled Missiles armed with a single rear cannon whose recoil accelerates the missile forward along its path.' },
@@ -1447,7 +1453,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { tier: 2, title: 'TIER 2 TANKS', priceTag: '500 COINS' },
     { tier: 3, title: 'TIER 3 TANKS', priceTag: '1,000 COINS' },
     { tier: 4, title: 'TIER 4 TANKS', priceTag: '1,500 COINS' },
-    { tier: 5, title: 'TIER 5 TANKS', priceTag: '2,000 COINS' }
+    { tier: 5, title: 'TIER 5 TANKS', priceTag: '2,000 COINS' },
+    { tier: 6, title: 'TIER 6 TANKS', priceTag: '2,500 COINS' }
   ];
 
   const getLineageForTank = (tankKey) => ({
@@ -1896,7 +1903,8 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
     2: '#3b82f6',
     3: '#a855f7',
     4: '#ca8a04',
-    5: '#ef4444'
+    5: '#ef4444',
+    6: '#db2777'
   };
   const tierLabel = `Tier ${tierNum}`;
   const tierColor = tierColorMap[tierNum] || '#6b7280';
@@ -1996,12 +2004,12 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
   const slotCosts = CONFIG.ALLIES?.slotCosts || [600, 1200, 2000];
 
   const activeColorKey = ui.storage.data.activeColor || 'default';
-  const playerPaintColor = (activeColorKey === 'custom')
-    ? (ui.storage.data.customColor || '#00b2e1')
-    : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-  const playerPaintStroke = (activeColorKey === 'custom')
-    ? computeStrokeColor(playerPaintColor)
-    : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+  const { fillColor: playerPaintColor, strokeColor: playerPaintStroke } = resolveThemeFillAndStroke(
+    activeColorKey,
+    getCustomColorInput(ui.storage.data),
+    '#00b2e1',
+    '#0083a8'
+  );
 
   // --- SECTION 0: ALLIED SQUAD (MAX 3) ---
   const squadSection = document.createElement('div');
@@ -2440,11 +2448,15 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
     .filter(key => key !== 'cyan' && key !== 'classic')
     .map(key => {
       const t = CONFIG.COLOR_THEMES[key];
+      const fill = getThemeFill(t);
       return {
         key,
         name: t.name,
-        color: t.color,
+        color: fill,
         stroke: t.stroke,
+        isGradient: Boolean(t.isGradient),
+        gradientColors: t.gradientColors || null,
+        gradientStops: t.gradientStops || null,
         cost: t.cost,
         rarity: t.rarity || 'Common',
         desc: t.desc || 'Tank paint coating.'
@@ -2539,6 +2551,7 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
           <button class="falo-tier-filter-btn tier-2 ${activeRarityFilter === 'Rare' ? 'active' : ''}" data-rarity="Rare">RARE</button>
           <button class="falo-tier-filter-btn tier-3 ${activeRarityFilter === 'Epic' ? 'active' : ''}" data-rarity="Epic">EPIC</button>
           <button class="falo-tier-filter-btn tier-4 ${activeRarityFilter === 'Legendary' ? 'active' : ''}" data-rarity="Legendary">LEGENDARY</button>
+          <button class="falo-tier-filter-btn tier-5 tier-mythical ${activeRarityFilter === 'Mythical' ? 'active' : ''}" data-rarity="Mythical">MYTHICAL</button>
         </div>
       </div>
     </div>
@@ -2691,7 +2704,8 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
     Uncommon: '#3b82f6',
     Rare: '#3b82f6',
     Epic: '#a855f7',
-    Legendary: '#ca8a04'
+    Legendary: '#ca8a04',
+    Mythical: '#ec4899'
   };
   const rarityColor = rarityColorMap[theme.rarity] || '#6b7280';
 
@@ -2752,6 +2766,9 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
     desc: theme.desc,
     color: theme.color,
     stroke: theme.stroke,
+    isGradient: Boolean(theme.isGradient),
+    gradientColors: theme.gradientColors || null,
+    gradientStops: theme.gradientStops || null,
     btnClass: isUnlocked ? (isActive ? 'equipped' : 'equip-ready') : (canAfford ? '' : 'disabled'),
     btnHtml: isUnlocked
       ? (isActive ? 'EQUIPPED' : 'EQUIP PAINT')

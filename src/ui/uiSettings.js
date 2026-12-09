@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import {
   normalizeRefreshRate,
   normalizeMusicVolume,
@@ -23,6 +23,13 @@ const CONTROL_ITEMS = {
     badge: 'LEFT CLICK / SPACE',
     meta: 'Combat · PC & Mobile',
     desc: 'Aim with your cursor and hold Left Click or Spacebar to fire on desktop. On mobile, aim cleanly with the right stick without wasting shots using Outer Edge, Fire Button, or Release triggers.'
+  },
+  dash: {
+    key: 'dash',
+    name: 'Evasive Dash',
+    badge: 'Q / DASH BTN',
+    meta: 'Mobility & Immunity · 2 Charges',
+    desc: 'Dash in your movement or aim direction with full damage immunity during the burst. Standard tanks store 2 dash charges shown as a curved blue bar on the left side of the tank.'
   },
   autofire: {
     key: 'autofire',
@@ -97,10 +104,20 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="54" fill="none" stroke="#00b2e1" stroke-width="5" stroke-dasharray="18 10"/>
         <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.18" stroke="#00b2e1" stroke-width="4"/>
         <circle cx="0" cy="0" r="6" fill="#f14e54"/>
-        <line x1="0" y1="-70" x2="0" y2="-36" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="0" y1="36" x2="0" y2="70" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="-70" y1="0" x2="-36" y2="0" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="36" y1="0" x2="70" y2="0" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="0" y1="-70" x2="0" y2="-36" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="0" y1="36" x2="0" y2="70" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="-70" y1="0" x2="-36" y2="0" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="36" y1="0" x2="70" y2="0" stroke-width="5" stroke-linecap="round"/>
+      </g>`,
+    dash: `
+      <g transform="translate(88,88)">
+        <path d="M -16 52 A 54 54 0 0 1 -52 10" fill="none" stroke="#0f172a" stroke-opacity="0.45" stroke-width="11" stroke-linecap="round"/>
+        <path d="M -52 -10 A 54 54 0 0 1 -16 -52" fill="none" stroke="#0f172a" stroke-opacity="0.45" stroke-width="11" stroke-linecap="round"/>
+        <path d="M -16 52 A 54 54 0 0 1 -52 10" fill="none" stroke="#00b2e1" stroke-width="7.5" stroke-linecap="round"/>
+        <path d="M -52 -10 A 54 54 0 0 1 -16 -52" fill="none" stroke="#00b2e1" stroke-width="7.5" stroke-linecap="round"/>
+        <rect x="-12" y="-28" width="56" height="56" rx="13" fill="#1e2430" stroke="#00b2e1" stroke-width="4.5"/>
+        <text x="16" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34">Q</text>
+        <text class="control-svg-caption" x="0" y="72" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">2 DASH CHARGES</text>
       </g>`,
     autofire: `
       <g transform="translate(88,88)">
@@ -131,7 +148,7 @@ function generateControlSvg(key) {
         <rect x="-58" y="-14" width="76" height="12" rx="3" fill="#10b981"/>
         <rect x="-62" y="14" width="124" height="20" rx="6" fill="#1e2430" stroke="#475569" stroke-width="3"/>
         <rect x="-58" y="18" width="108" height="12" rx="3" fill="#f59e0b"/>
-        <text x="0" y="58" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
+        <text class="control-svg-caption" x="0" y="58" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
       </g>`,
     evotree: `
       <g transform="translate(88,88)">
@@ -145,8 +162,8 @@ function generateControlSvg(key) {
     destruct: `
       <g transform="translate(88,88)">
         <polygon points="0,-62 58,42 -58,42" fill="#f14e54" fill-opacity="0.22" stroke="#f14e54" stroke-width="6" stroke-linejoin="round"/>
-        <line x1="0" y1="-26" x2="0" y2="8" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
-        <circle cx="0" cy="24" r="5" fill="#ffffff"/>
+        <line class="control-svg-danger-ink" x1="0" y1="-26" x2="0" y2="8" stroke-width="7" stroke-linecap="round"/>
+        <circle class="control-svg-danger-ink" cx="0" cy="24" r="5" stroke="none"/>
       </g>`,
     esc: `
       <g transform="translate(88,88)">
@@ -159,7 +176,7 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="49" fill="none" stroke="#f14e54" stroke-width="4" stroke-dasharray="10 6"/>
         <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.16" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 5"/>
         <circle cx="38" cy="-24" r="18" fill="#f14e54" stroke="#ffffff" stroke-width="3"/>
-        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
+        <text class="control-svg-caption" x="0" y="76" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
       </g>`,
     'mobilefire-button': `
       <g transform="translate(88,88)">
@@ -167,7 +184,7 @@ function generateControlSvg(key) {
         <circle cx="28" cy="10" r="17" fill="#00b2e1" fill-opacity="0.55" stroke="#ffffff" stroke-width="3"/>
         <circle cx="-42" cy="8" r="26" fill="#f14e54" stroke="#161a22" stroke-width="4"/>
         <text x="-42" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="13">FIRE</text>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
       </g>`,
     'mobilefire-release': `
       <g transform="translate(88,88)">
@@ -175,7 +192,7 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="20" fill="none" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
         <line x1="0" y1="0" x2="36" y2="-32" stroke="#facc15" stroke-width="4" stroke-dasharray="6 4"/>
         <circle cx="36" cy="-32" r="16" fill="#f59e0b" stroke="#fef08a" stroke-width="3"/>
-        <text x="0" y="76" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
+        <text class="control-svg-caption" x="0" y="76" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
       </g>`,
     'mobileassist-off': `
       <g transform="translate(88,88)">
@@ -183,7 +200,7 @@ function generateControlSvg(key) {
         <line x1="-64" y1="0" x2="64" y2="0" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
         <line x1="0" y1="-64" x2="0" y2="64" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
         <circle cx="0" cy="0" r="7" fill="#94a3b8"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
       </g>`,
     'mobileassist-soft': `
       <g transform="translate(88,88)">
@@ -191,7 +208,7 @@ function generateControlSvg(key) {
         <circle cx="-42" cy="36" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
         <polygon points="34,-44 50,-16 18,-16" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <line x1="-28" y1="22" x2="26" y2="-26" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
       </g>`,
     'mobileassist-lock': `
       <g transform="translate(88,88)">
@@ -199,21 +216,21 @@ function generateControlSvg(key) {
         <polygon points="34,-34 52,-4 16,-4" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <circle cx="34" cy="-16" r="30" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="10 6"/>
         <line x1="-22" y1="20" x2="20" y2="-8" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="6 4"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
       </g>`,
     'music-active': `
       <g transform="translate(88,88)">
         <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#00b2e1" fill-opacity="0.22" stroke="#00b2e1" stroke-width="4.5" stroke-linejoin="round"/>
         <path d="M 24 -22 A 28 28 0 0 1 24 22" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
         <path d="M 42 -36 A 46 46 0 0 1 42 36" fill="none" stroke="#00b2e1" stroke-width="5" stroke-linecap="round"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">BOSS MUSIC ACTIVE</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MUSIC ACTIVE</text>
       </g>`,
     'music-muted': `
       <g transform="translate(88,88)">
         <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#64748b" fill-opacity="0.2" stroke="#64748b" stroke-width="4.5" stroke-linejoin="round"/>
         <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
         <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
-        <text x="0" y="74" text-anchor="middle" fill="#cbd5e1" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">BOSS MUSIC MUTED</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MUSIC MUTED</text>
       </g>`
   };
 
@@ -557,12 +574,12 @@ export class SettingsPreviewController {
       : (typeof this.ui.storage?.data?.settings?.shadows === 'boolean' ? this.ui.storage.data.settings.shadows : true);
 
     const activeColorKey = this.ui.storage?.data?.activeColor || 'default';
-    let fillColor = (activeColorKey === 'custom')
-      ? (this.ui.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    let strokeColor = (activeColorKey === 'custom')
-      ? computeStrokeColor(fillColor)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    let { fillColor, strokeColor } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.ui.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
 
     if (this.currentItem.kind === 'theme') {
       fillColor = isLight ? '#00b2e1' : '#bf7ff5';
@@ -973,11 +990,11 @@ function buildMusicPreviewData(ui, volVal) {
     key: `music-${pct}`,
     svgKey: isMuted ? 'music-muted' : 'music-active',
     musicVolume: safeVol,
-    name: `Boss Music · ${isMuted ? 'Muted' : `${pct}%`}`,
-    metaText: isMuted ? 'Audio Output · Muted' : 'Audio Output · Boss Theme Playback',
+    name: `Music Volume · ${isMuted ? 'Muted' : `${pct}%`}`,
+    metaText: isMuted ? 'Audio Output · Muted' : 'Audio Output · Music Playback',
     desc: isMuted
-      ? 'Mutes boss music tracks during encounters. Raise the volume at any time to re-enable boss music for Dreadnought and Ares.'
-      : `Sets boss theme playback volume to ${pct}%. Plays automatically when Dreadnought or Ares enters the arena and fades out when defeated.`,
+      ? 'Mutes in-game music playback. Raise the volume at any time to re-enable music.'
+      : `Sets in-game music playback volume to ${pct}%.`,
     btnClass: isActive ? 'equipped' : 'equip-ready',
     btnHtml: isActive ? (isMuted ? 'MUTED' : `ACTIVE (${pct}%)`) : (isMuted ? 'MUTE MUSIC' : `SET ${pct}% VOLUME`),
     btnDisabled: isActive,
@@ -985,7 +1002,7 @@ function buildMusicPreviewData(ui, volVal) {
       if (isActive) return;
       ui.storage.saveMusicSettings(safeVol);
       ui.applySettings();
-      ui.showToast(isMuted ? 'BOSS MUSIC MUTED' : `BOSS MUSIC VOLUME SET TO ${pct}%`);
+      ui.showToast(isMuted ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
     }
   };
 }
@@ -1516,7 +1533,7 @@ export function initSettingsUI(ui) {
       ui.storage.saveMusicSettings(volVal);
       ui.applySettings();
       const pct = Math.round(volVal * 100);
-      ui.showToast(volVal <= 0 ? 'BOSS MUSIC MUTED' : `BOSS MUSIC VOLUME SET TO ${pct}%`);
+      ui.showToast(volVal <= 0 ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
     });
   });
 

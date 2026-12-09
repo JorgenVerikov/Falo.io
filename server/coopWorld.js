@@ -3,6 +3,9 @@ import {
   getXPRequiredForLevel,
   getTotalXPForLevel,
   computeStrokeColor,
+  resolveThemeFillAndStroke,
+  resolveSolidColor,
+  normalizeCustomColorConfig,
   getOuterArmorLayers
 } from '../src/core/config.js';
 import {
@@ -26,29 +29,38 @@ export function sanitizeHexColor(hex, fallback = '#00b2e1') {
   return fallback;
 }
 
-export function resolveColorPair(activeColor = 'default', customColor = '#00b2e1') {
+export function resolveColorPair(activeColor = 'default', customColor = '#00b2e1', customColorConfig = null) {
+  const safeHex = sanitizeHexColor(customColor, '#00b2e1');
+  const safeConfig = (customColorConfig && typeof customColorConfig === 'object')
+    ? normalizeCustomColorConfig(customColorConfig, safeHex)
+    : null;
   if (activeColor === 'custom') {
-    const fill = sanitizeHexColor(customColor, '#00b2e1');
+    const input = safeConfig || safeHex;
+    const { fillColor, strokeColor } = resolveThemeFillAndStroke('custom', input, '#00b2e1', '#0083a8');
     return {
       activeColor: 'custom',
-      customColor: fill,
-      fillColor: fill,
-      strokeColor: computeStrokeColor(fill)
+      customColor: safeConfig ? safeConfig.color : safeHex,
+      customColorConfig: safeConfig,
+      fillColor,
+      strokeColor
     };
   }
   const normalizedKey = (activeColor === 'cyan' || activeColor === 'classic') ? 'default' : activeColor;
   const theme = CONFIG.COLOR_THEMES?.[normalizedKey] || CONFIG.COLOR_THEMES?.default;
   if (theme) {
+    const { fillColor, strokeColor } = resolveThemeFillAndStroke(normalizedKey, safeConfig || safeHex, '#00b2e1', '#0083a8');
     return {
       activeColor: normalizedKey in (CONFIG.COLOR_THEMES || {}) ? normalizedKey : 'default',
-      customColor: sanitizeHexColor(customColor, '#00b2e1'),
-      fillColor: theme.color,
-      strokeColor: theme.stroke
+      customColor: safeHex,
+      customColorConfig: safeConfig,
+      fillColor,
+      strokeColor
     };
   }
   return {
     activeColor: 'default',
     customColor: '#00b2e1',
+    customColorConfig: null,
     fillColor: '#00b2e1',
     strokeColor: '#0083a8'
   };
@@ -60,7 +72,7 @@ export function sanitizeProfile(raw = {}) {
     : '';
   const playerName = safeName || 'Pilot';
 
-  const colors = resolveColorPair(raw.activeColor || 'default', raw.customColor || '#00b2e1');
+  const colors = resolveColorPair(raw.activeColor || 'default', raw.customColor || '#00b2e1', raw.customColorConfig || null);
 
   const validChassis = new Set(['basic']);
   if (Array.isArray(raw.unlockedChassis)) {
@@ -100,6 +112,7 @@ export function sanitizeProfile(raw = {}) {
     isGuest: raw.isGuest === undefined ? true : Boolean(raw.isGuest),
     activeColor: colors.activeColor,
     customColor: colors.customColor,
+    customColorConfig: colors.customColorConfig,
     fillColor: colors.fillColor,
     strokeColor: colors.strokeColor,
     unlockedChassis: Array.from(validChassis),
@@ -157,7 +170,10 @@ export class CoopPlayer {
     };
 
     this.iFrameTimer = 0;
+    this.flashTimer = 0;
+    this.flashCooldown = 0;
     this.dashTimer = 0;
+    this.dashDuration = 0.45;
     this.timeSinceLastDamage = 999;
     this.outerArmorTime = 0;
     this.outerArmorAngle = 0;
@@ -207,6 +223,8 @@ export class CoopPlayer {
       wasRightDown: false,
       spaceDown: false,
       shiftDown: false,
+      dashDown: false,
+      dashPressedLatch: false,
       autoFire: false,
       autoSpin: false,
       overrideAuto: false,
@@ -267,6 +285,10 @@ export class CoopPlayer {
     this.hp = Math.max(0, this.hp - finalDamage);
     this.iFrameTimer = CONFIG.PLAYER.iFrameDuration;
     this.timeSinceLastDamage = 0;
+    if (finalDamage > 0 && this.flashCooldown <= 0) {
+      this.flashTimer = 0.09;
+      this.flashCooldown = 0.28;
+    }
     if (attacker && !attacker.dead && !attacker.destroyed) {
       this.lastAttacker = attacker;
       this.lastAttackerTimer = 8.0;
@@ -333,7 +355,7 @@ export class CoopWorld {
           kind: 'particles',
           x: roundNum(x, 1),
           y: roundNum(y, 1),
-          color: color || '#ffffff',
+          color: resolveSolidColor(color, '#ffffff'),
           count: Math.min(24, Math.max(2, Math.round(count || 8)))
         });
       }
@@ -961,6 +983,10 @@ export class CoopWorld {
     p.input.isRightDown = Boolean(rawInput.isRightDown);
     p.input.spaceDown = Boolean(rawInput.spaceDown);
     p.input.shiftDown = Boolean(rawInput.shiftDown);
+    p.input.dashDown = Boolean(rawInput.dashDown);
+    if (rawInput.dashPressed) {
+      p.input.dashPressedLatch = true;
+    }
     p.input.autoFire = Boolean(rawInput.autoFire);
     p.input.autoSpin = Boolean(rawInput.autoSpin);
     p.input.overrideAuto = Boolean(rawInput.overrideAuto);
@@ -1854,6 +1880,8 @@ export class CoopWorld {
     if (p._modsDirty) p.syncModifiers();
 
     if (p.iFrameTimer > 0) p.iFrameTimer = Math.max(0, p.iFrameTimer - dt);
+    if (p.flashTimer > 0) p.flashTimer = Math.max(0, p.flashTimer - dt);
+    if (p.flashCooldown > 0) p.flashCooldown = Math.max(0, p.flashCooldown - dt);
     if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
     if (p.lastAttackerTimer > 0) {
       p.lastAttackerTimer = Math.max(0, p.lastAttackerTimer - dt);
@@ -1987,6 +2015,8 @@ export class CoopWorld {
     }
 
     const manualPrimaryHeld = (!isMobileMode && (inp.isDown || inp.spaceDown)) || (isMobileMode && inp.isDown);
+    const dashPressed = Boolean(inp.dashPressedLatch || inp.dashDown);
+    inp.dashPressedLatch = false;
     const recoilImpulse = p.weaponSys.update(
       dt,
       p,
@@ -1999,7 +2029,10 @@ export class CoopWorld {
         waveInvert: Boolean(!isMobileMode && (inp.isRightDown || inp.shiftDown)),
         overrideAuto: Boolean(inp.overrideAuto),
         autoCycleCharge: Boolean(inp.autoFire && !manualPrimaryHeld),
-        detonatePressed
+        detonatePressed,
+        dashPressed,
+        moveDirX: inp.moveX || 0,
+        moveDirY: inp.moveY || 0
       },
       this.waveMgr.enemies,
       this.waveMgr.shapes
@@ -2322,6 +2355,10 @@ export class CoopWorld {
       hasDashAbility: Boolean(ws.hasDashAbility),
       cooldownTimer: roundNum(ws.cooldownTimer || 0, 2),
       cooldownDurationSec: roundNum(ws.cooldownDurationSec || 1.67, 2),
+      universalDashCharges: ws.universalDashCharges ?? (CONFIG.WEAPONS.universalDashMaxCharges || 2),
+      universalDashMaxCharges: ws.universalDashMaxCharges || CONFIG.WEAPONS.universalDashMaxCharges || 2,
+      universalDashCooldownTimer: roundNum(ws.universalDashCooldownTimer || 0, 2),
+      universalDashCooldownDurationSec: roundNum(ws.universalDashCooldownDurationSec || CONFIG.WEAPONS.universalDashCooldownSec || 5.5, 2),
       heat: roundNum(ws.heat || 0, 1),
       isOverheated: Boolean(ws.isOverheated),
       activeDroneCount: ws.activeDroneCount || 0,
@@ -2549,7 +2586,9 @@ export class CoopWorld {
         oat: roundNum(p.outerArmorTime, 2),
         ca: roundNum(p.cloakAlpha ?? 1, 2),
         ifm: p.iFrameTimer > 0 ? 1 : 0,
+        ft: p.flashTimer > 0 ? roundNum(p.flashTimer, 2) : 0,
         dt: roundNum(p.dashTimer, 2),
+        dd: p.dashTimer > 0 ? roundNum(p.dashDuration || 0.45, 2) : 0,
         dn: p.isDowned ? 1 : 0,
         dnt: roundNum(p.downedTimer, 1),
         rvp: roundNum(p.reviveProgress, 2),
@@ -2615,7 +2654,9 @@ export class CoopWorld {
         oat: roundNum(a.outerArmorTime || 0, 2),
         ca: roundNum(a.cloakAlpha ?? 1, 2),
         ifm: a.iFrameTimer > 0 ? 1 : 0,
+        ft: a.flashTimer > 0 ? roundNum(a.flashTimer, 2) : 0,
         dt: roundNum(a.dashTimer || 0, 2),
+        dd: (a.dashTimer || 0) > 0 ? roundNum(a.dashDuration || 0.45, 2) : 0,
         dn: a.isDowned ? 1 : 0,
         dnt: roundNum(a.downedTimer || 0, 1),
         rvp: roundNum(a.reviveProgress || 0, 2),
