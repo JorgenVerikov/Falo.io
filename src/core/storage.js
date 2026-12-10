@@ -384,6 +384,52 @@ export class StorageManager {
     return this.data;
   }
 
+  async refreshCloudSaveIfClean({ minIntervalMs = 4000 } = {}) {
+    if (!this.currentUser) return false;
+    if (this.isSyncing || this.pendingCloudSync || this.syncDebounceTimer || this.enemyKillsSaveTimer || this._queuedCloudSync) {
+      return false;
+    }
+    if (this.localRevision !== this.lastSyncedRevision) {
+      return false;
+    }
+    if (Date.now() - this.lastCloudSyncAt < minIntervalMs) {
+      return false;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
+    const client = getSupabase();
+    if (!client) return false;
+
+    const targetUserId = this.currentUser.id;
+    const startRev = this.localRevision;
+    try {
+      const { data: cloudRow, error } = await client
+        .from('player_saves')
+        .select('save_data')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+
+      if (error || !cloudRow?.save_data) return false;
+      if (!this.currentUser || this.currentUser.id !== targetUserId) return false;
+      if (this.isSyncing || this.pendingCloudSync || this.syncDebounceTimer || this.enemyKillsSaveTimer || this._queuedCloudSync) {
+        return false;
+      }
+      if (this.localRevision !== startRev) return false;
+
+      this.data = this.mergeWithDefaults(cloudRow.save_data);
+      this.lastSyncedRevision = this.localRevision;
+      this.lastCloudSyncAt = Date.now();
+      this._writeLocalCache();
+      if (this.onDataChanged) {
+        this.onDataChanged(this.data, true);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   flushPendingLocalSave() {
     if (!this.enemyKillsSaveTimer) return false;
     clearTimeout(this.enemyKillsSaveTimer);

@@ -491,11 +491,21 @@ export class CoopClient {
     this._localProfile = { ...profile };
     if (this.room) this._upgradeRoom(this.room);
     if (this.selfState) this._upgradeSelfState(this.selfState);
+    if (Array.isArray(this._snapshotBuffer)) {
+      for (let i = 0; i < this._snapshotBuffer.length; i++) {
+        const entry = this._snapshotBuffer[i];
+        if (entry && entry.world) {
+          this._upgradeWorld(entry.world);
+        }
+      }
+    }
     if (this.latestWorld) {
       this._upgradeWorld(this.latestWorld);
-      this._worldVersion++;
-      this._cachedRenderedWorld = null;
     }
+    this._worldVersion++;
+    this._cachedRenderedWorld = null;
+    this._cachedRenderedAt = -1;
+    this._cachedRenderedRev = -1;
   }
 
   _isGradientFill(fill) {
@@ -647,7 +657,13 @@ export class CoopClient {
 
   _upgradeSelfState(self) {
     if (!self || typeof self !== 'object') return;
-    const res = this._upgradeEntityColors(self.fillColor, self.strokeColor, self.activeColor, null, true);
+    const res = this._upgradeEntityColors(
+      self.fillColor,
+      self.strokeColor,
+      self.activeColor,
+      this._localProfile?.customColorConfig || null,
+      true
+    );
     if (res.upgraded) {
       self.fillColor = res.fillColor;
       self.strokeColor = res.strokeColor;
@@ -669,21 +685,26 @@ export class CoopClient {
     let selfIsHost = false;
     let selfEntity = null;
     let upgradedSelfColors = null;
-    const upgradedByPlayerId = new Map();
+    let hostUpgradedColors = null;
+    let legacyHostFlatHex = null;
+    const upgradedByOwnerId = new Map();
 
     if (Array.isArray(world.players)) {
       for (let i = 0; i < world.players.length; i++) {
         const p = world.players[i];
         if (!p) continue;
         const isSelf = Boolean(selfId && p.id === selfId);
-        if (isSelf) selfEntity = p;
+        if (isSelf) {
+          selfEntity = p;
+          selfIsHost = Boolean(p.isHost);
+        }
         const rawFc = p.fc;
         const member = members ? members.find(m => m.id === p.id) : null;
         const res = this._upgradeEntityColors(
           p.fc,
           p.sc,
           p.ac || member?.activeColor,
-          member?.customColorConfig || null,
+          p.ccc || member?.customColorConfig || null,
           isSelf
         );
         if (res.upgraded) {
@@ -691,11 +712,19 @@ export class CoopClient {
           p.sc = res.strokeColor;
         }
         if (this._isGradientFill(p.fc)) {
-          upgradedByPlayerId.set(p.id, { fillColor: p.fc, strokeColor: p.sc });
-          if (isSelf && typeof rawFc === 'string') {
-            legacySelfFlatHex = rawFc.toLowerCase();
-            selfIsHost = Boolean(p.isHost);
-            upgradedSelfColors = { fillColor: p.fc, strokeColor: p.sc };
+          const pair = { fillColor: p.fc, strokeColor: p.sc };
+          upgradedByOwnerId.set(p.id, pair);
+          if (p.isHost) {
+            hostUpgradedColors = pair;
+            if (typeof rawFc === 'string') {
+              legacyHostFlatHex = rawFc.toLowerCase();
+            }
+          }
+          if (isSelf) {
+            upgradedSelfColors = pair;
+            if (typeof rawFc === 'string') {
+              legacySelfFlatHex = rawFc.toLowerCase();
+            }
           }
         }
       }
@@ -708,9 +737,15 @@ export class CoopClient {
         if (this._isGradientFill(a.fc)) {
           a.fc = this._normalizeGradientFill(a.fc);
           a.sc = a.sc || a.fc.stroke || computeStrokeColor(a.fc);
-        } else if (selfIsHost && upgradedSelfColors) {
-          a.fc = upgradedSelfColors.fillColor;
-          a.sc = upgradedSelfColors.strokeColor;
+          if (a.id != null) {
+            upgradedByOwnerId.set(a.id, { fillColor: a.fc, strokeColor: a.sc });
+          }
+        } else if (hostUpgradedColors) {
+          a.fc = hostUpgradedColors.fillColor;
+          a.sc = hostUpgradedColors.strokeColor;
+          if (a.id != null) {
+            upgradedByOwnerId.set(a.id, hostUpgradedColors);
+          }
         }
       }
     }
@@ -725,7 +760,7 @@ export class CoopClient {
           }
         }
       }
-      if (!selfIsHost && Array.isArray(world.allies)) {
+      if (Array.isArray(world.allies)) {
         for (let i = 0; i < world.allies.length; i++) {
           const a = world.allies[i];
           if (a && typeof a.fc === 'string' && a.fc.toLowerCase() === legacySelfFlatHex) {
@@ -734,6 +769,24 @@ export class CoopClient {
         }
       }
     }
+
+    let hasOtherHostFlatCollision = false;
+    if (legacyHostFlatHex && !selfIsHost && legacyHostFlatHex !== legacySelfFlatHex && Array.isArray(world.players)) {
+      for (let i = 0; i < world.players.length; i++) {
+        const p = world.players[i];
+        if (p && !p.isHost && typeof p.fc === 'string' && p.fc.toLowerCase() === legacyHostFlatHex) {
+          hasOtherHostFlatCollision = true;
+          break;
+        }
+      }
+    }
+    const canUpgradeRemoteHostFlat = Boolean(
+      hostUpgradedColors &&
+      legacyHostFlatHex &&
+      !selfIsHost &&
+      legacyHostFlatHex !== legacySelfFlatHex &&
+      !hasOtherHostFlatCollision
+    );
 
     const hasOtherFlatCollision = otherFlatPositions.length > 0;
     if (legacySelfFlatHex && upgradedSelfColors) {
@@ -769,8 +822,8 @@ export class CoopClient {
           proj.sc = proj.sc || proj.c.stroke || computeStrokeColor(proj.c);
           continue;
         }
-        if (proj.oid && upgradedByPlayerId.has(proj.oid)) {
-          const ownerColors = upgradedByPlayerId.get(proj.oid);
+        if (proj.oid && upgradedByOwnerId.has(proj.oid)) {
+          const ownerColors = upgradedByOwnerId.get(proj.oid);
           proj.c = ownerColors.fillColor;
           proj.sc = ownerColors.strokeColor;
           continue;
@@ -779,17 +832,24 @@ export class CoopClient {
           if (!hasOtherFlatCollision) {
             proj.c = upgradedSelfColors.fillColor;
             proj.sc = upgradedSelfColors.strokeColor;
+            continue;
           } else if (proj.id != null) {
             const isKnownOwned = this._legacyOwnedProjIds.has(proj.id);
             if (isKnownOwned) {
               proj.c = upgradedSelfColors.fillColor;
               proj.sc = upgradedSelfColors.strokeColor;
+              continue;
             } else if (!this._legacySeenProjIds.has(proj.id) && isCloserToSelfOnSpawn(proj.x, proj.y, maxProjSpawnDist)) {
               this._legacyOwnedProjIds.add(proj.id);
               proj.c = upgradedSelfColors.fillColor;
               proj.sc = upgradedSelfColors.strokeColor;
+              continue;
             }
           }
+        }
+        if (canUpgradeRemoteHostFlat && typeof proj.c === 'string' && proj.c.toLowerCase() === legacyHostFlatHex) {
+          proj.c = hostUpgradedColors.fillColor;
+          proj.sc = hostUpgradedColors.strokeColor;
         }
       }
     }
@@ -811,8 +871,8 @@ export class CoopClient {
           d.sc = d.sc || d.c.stroke || computeStrokeColor(d.c);
           continue;
         }
-        if (d.oid && upgradedByPlayerId.has(d.oid)) {
-          const ownerColors = upgradedByPlayerId.get(d.oid);
+        if (d.oid && upgradedByOwnerId.has(d.oid)) {
+          const ownerColors = upgradedByOwnerId.get(d.oid);
           d.c = ownerColors.fillColor;
           d.sc = ownerColors.strokeColor;
           continue;
@@ -821,17 +881,24 @@ export class CoopClient {
           if (!hasOtherFlatCollision) {
             d.c = upgradedSelfColors.fillColor;
             d.sc = upgradedSelfColors.strokeColor;
+            continue;
           } else if (d.id != null) {
             const isKnownOwned = this._legacyOwnedDroneIds.has(d.id);
             if (isKnownOwned) {
               d.c = upgradedSelfColors.fillColor;
               d.sc = upgradedSelfColors.strokeColor;
+              continue;
             } else if (!this._legacySeenDroneIds.has(d.id) && isCloserToSelfOnSpawn(d.x, d.y, maxDroneSpawnDist)) {
               this._legacyOwnedDroneIds.add(d.id);
               d.c = upgradedSelfColors.fillColor;
               d.sc = upgradedSelfColors.strokeColor;
+              continue;
             }
           }
+        }
+        if (canUpgradeRemoteHostFlat && typeof d.c === 'string' && d.c.toLowerCase() === legacyHostFlatHex) {
+          d.c = hostUpgradedColors.fillColor;
+          d.sc = hostUpgradedColors.strokeColor;
         }
       }
     }

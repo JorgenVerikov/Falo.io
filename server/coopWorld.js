@@ -2622,7 +2622,7 @@ export class CoopWorld {
         ];
       }
 
-      players[pi] = {
+      const playerOut = {
         id: p.id,
         name: p.name,
         isHost: p.isHost,
@@ -2666,6 +2666,10 @@ export class CoopWorld {
         respW: p.respawnAtWave || 0,
         ts
       };
+      if (p.profile?.activeColor === 'custom' && p.profile?.customColorConfig?.mode === 'gradient') {
+        playerOut.ccc = p.profile.customColorConfig;
+      }
+      players[pi] = playerOut;
     }
 
     const rawAllies = this.waveMgr.allies || [];
@@ -2676,13 +2680,13 @@ export class CoopWorld {
       const aProj = a.weaponSys?.projectiles;
       if (aProj) {
         for (let i = 0; i < aProj.length; i++) {
-          if (!aProj[i].destroyed) projectiles.push(this._serializeProjectile(aProj[i]));
+          if (!aProj[i].destroyed) projectiles.push(this._serializeProjectile(aProj[i], a.unitId));
         }
       }
       const aDrones = a.weaponSys?.drones;
       if (aDrones) {
         for (let i = 0; i < aDrones.length; i++) {
-          if (!aDrones[i].destroyed) drones.push(this._serializeDrone(aDrones[i]));
+          if (!aDrones[i].destroyed) drones.push(this._serializeDrone(aDrones[i], a.unitId));
         }
       }
 

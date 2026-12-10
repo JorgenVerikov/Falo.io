@@ -319,6 +319,7 @@ function parseHexRgb(hex) {
 }
 
 function linearToSrgbByte(lin) {
+  if (!Number.isFinite(lin)) return 0;
   const clamped = lin <= 0 ? 0 : (lin >= 1 ? 1 : lin);
   return Math.round(Math.pow(clamped, 1 / 2.2) * 255);
 }

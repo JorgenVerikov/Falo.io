@@ -458,6 +458,7 @@ export class CoopLobbyUI {
 
     this.connectToServer();
     this.renderView();
+    this.ui?.storage?.refreshCloudSaveIfClean?.();
   }
 
   close(leaveIfInStaging = false) {
