@@ -2434,7 +2434,7 @@ export class CoopWorld {
     };
   }
 
-  _serializeProjectile(proj) {
+  _serializeProjectile(proj, ownerId = null) {
     const out = {
       id: this._netId(proj),
       x: roundNum(proj.x, 1),
@@ -2445,6 +2445,7 @@ export class CoopWorld {
       sc: proj.strokeColor,
       sw: roundNum(proj.strokeWidth ?? 3, 1)
     };
+    if (ownerId) out.oid = ownerId;
     if (Math.abs(proj.vx || 0) >= 1) out.vx = Math.round(proj.vx);
     if (Math.abs(proj.vy || 0) >= 1) out.vy = Math.round(proj.vy);
     if (proj.spinSpeed && Math.abs(proj.spinSpeed) >= 0.02) out.va = roundNum(proj.spinSpeed, 2);
@@ -2521,7 +2522,7 @@ export class CoopWorld {
     return out;
   }
 
-  _serializeDrone(d) {
+  _serializeDrone(d, ownerId = null) {
     const out = {
       id: this._netId(d),
       x: roundNum(d.x, 1),
@@ -2539,6 +2540,7 @@ export class CoopWorld {
       sa: roundNum(d.spinAngle || 0, 3),
       ca: roundNum(d.cloakAlpha !== undefined ? d.cloakAlpha : 1, 2)
     };
+    if (ownerId) out.oid = ownerId;
     if (Math.abs(d.vx || 0) >= 1) out.vx = Math.round(d.vx);
     if (Math.abs(d.vy || 0) >= 1) out.vy = Math.round(d.vy);
     if (d.spinSpeed && Math.abs(d.spinSpeed) >= 0.02) out.va = roundNum(d.spinSpeed, 2);
@@ -2598,13 +2600,13 @@ export class CoopWorld {
         const wsProj = p.weaponSys.projectiles;
         if (wsProj) {
           for (let i = 0; i < wsProj.length; i++) {
-            if (!wsProj[i].destroyed) projectiles.push(this._serializeProjectile(wsProj[i]));
+            if (!wsProj[i].destroyed) projectiles.push(this._serializeProjectile(wsProj[i], p.id));
           }
         }
         const wsDrones = p.weaponSys.drones;
         if (wsDrones) {
           for (let i = 0; i < wsDrones.length; i++) {
-            if (!wsDrones[i].destroyed) drones.push(this._serializeDrone(wsDrones[i]));
+            if (!wsDrones[i].destroyed) drones.push(this._serializeDrone(wsDrones[i], p.id));
           }
         }
       }

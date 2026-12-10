@@ -198,6 +198,7 @@ export class RoomManager {
         name: room.name,
         hostName: host ? host.name : 'Host',
         hostActiveColor: host ? host.activeColor : 'default',
+        hostCustomColorConfig: host?.profile?.customColorConfig || null,
         hostFillColor: host ? host.fillColor : '#00b2e1',
         hostStrokeColor: host ? host.strokeColor : '#0083a8',
         allowAI: room.allowAI,

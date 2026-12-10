@@ -11553,7 +11553,6 @@ body.theme-light .falo-coop-window .coop-conn-pill.is-offline .chip-coins-amount
   justify-content: center;
   flex-shrink: 0;
   transform: skewX(-3.5deg);
-  filter: drop-shadow(-3px 4px 0 rgba(0, 0, 0, 0.34));
 }
 
 .falo-coop-window .coop-room-visual svg,

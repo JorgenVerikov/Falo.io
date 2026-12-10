@@ -502,25 +502,45 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const useCustomSolidStroke = Boolean(color.hasCustomStroke && strokeColor);
     const shouldAnimateGrad = cols.length > 1 && color.animated !== false && !isReducedMotionActive();
     const animatedStops = shouldAnimateGrad ? getAnimatedSvgGradientStops(cols) : null;
+    const gradSpan = Math.max(4, bodyRadius * 1.12);
+    const diag = gradSpan * Math.SQRT1_2;
+    const gx1 = (center - diag).toFixed(2);
+    const gy1 = (center - diag).toFixed(2);
+    const gx2 = (center + diag).toFixed(2);
+    const gy2 = (center + diag).toFixed(2);
     if (animatedStops) {
+      const swayAngles = [0, 0.18, 0.26, 0.18, 0, -0.18, -0.26, -0.18, 0];
+      const x1Vals = [];
+      const y1Vals = [];
+      const x2Vals = [];
+      const y2Vals = [];
+      for (let k = 0; k < swayAngles.length; k++) {
+        const theta = Math.PI * 0.25 + swayAngles[k];
+        const dx = gradSpan * Math.cos(theta);
+        const dy = gradSpan * Math.sin(theta);
+        x1Vals.push((center - dx).toFixed(2));
+        y1Vals.push((center - dy).toFixed(2));
+        x2Vals.push((center + dx).toFixed(2));
+        y2Vals.push((center + dy).toFixed(2));
+      }
       const axisAnim = [
-        '<animate attributeName="x1" values="11%;22%;24%;22%;11%;4%;2%;4%;11%" dur="14.96s" repeatCount="indefinite"/>',
-        '<animate attributeName="y1" values="11%;4%;2%;4%;11%;22%;24%;22%;11%" dur="14.96s" repeatCount="indefinite"/>',
-        '<animate attributeName="x2" values="89%;78%;76%;78%;89%;96%;98%;96%;89%" dur="14.96s" repeatCount="indefinite"/>',
-        '<animate attributeName="y2" values="89%;96%;98%;96%;89%;78%;76%;78%;89%" dur="14.96s" repeatCount="indefinite"/>'
+        `<animate attributeName="x1" values="${x1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="y1" values="${y1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="x2" values="${x2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="y2" values="${y2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`
       ].join('');
       const fillStopsMarkup = animatedStops.map(s =>
         `<stop offset="${s.offsetPct}%" stop-color="${s.initialFill}"><animate attributeName="stop-color" values="${s.fillValues}" dur="9s" repeatCount="indefinite"/></stop>`
       ).join('');
       if (useCustomSolidStroke) {
         strokeColorAttr = strokeColor;
-        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${fillStopsMarkup}</linearGradient></defs>`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${fillStopsMarkup}</linearGradient></defs>`;
       } else {
         const strokeStopsMarkup = animatedStops.map(s =>
           `<stop offset="${s.offsetPct}%" stop-color="${s.initialStroke}"><animate attributeName="stop-color" values="${s.strokeValues}" dur="9s" repeatCount="indefinite"/></stop>`
         ).join('');
         strokeColorAttr = `url(#${strokeGradId})`;
-        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" x1="11%" y1="11%" x2="89%" y2="89%">${axisAnim}${strokeStopsMarkup}</linearGradient></defs>`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${strokeStopsMarkup}</linearGradient></defs>`;
       }
     } else {
       const staticStops = getStaticSvgGradientStops(cols, stops);
@@ -532,10 +552,10 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
           ? staticStops.map(s => `<stop offset="${s.offsetPct}%" stop-color="${s.strokeHex}"/>`).join('')
           : cols.map((c, i) => `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${computeStrokeColor(c)}"/>`).join('');
         strokeColorAttr = `url(#${strokeGradId})`;
-        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" x1="11%" y1="11%" x2="89%" y2="89%">${strokeStopsMarkup}</linearGradient></defs>`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${strokeStopsMarkup}</linearGradient></defs>`;
       } else {
         if (useCustomSolidStroke) strokeColorAttr = strokeColor;
-        gradDef = `<defs><linearGradient id="${gradId}" x1="11%" y1="11%" x2="89%" y2="89%">${fillStopsMarkup}</linearGradient></defs>`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${fillStopsMarkup}</linearGradient></defs>`;
       }
     }
   }

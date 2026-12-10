@@ -1314,7 +1314,9 @@ export class Projectile {
       }
     }
 
-    traceShapePath(ctx, this.x, this.y, this.radius, this.renderAngle, {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    traceShapePath(ctx, 0, 0, this.radius, this.renderAngle, {
       shape: this.shape,
       sides: this.sides,
       innerRadiusRatio: this.innerRadiusRatio,
@@ -1323,10 +1325,10 @@ export class Projectile {
     });
 
     ctx.lineJoin = this.lineJoin;
-    ctx.fillStyle = applyCanvasFill(ctx, this.color, this.x, this.y, this.radius);
+    ctx.fillStyle = applyCanvasFill(ctx, this.color, 0, 0, this.radius);
     ctx.fill();
     ctx.lineWidth = this.strokeWidth;
-    ctx.strokeStyle = applyCanvasStroke(ctx, this.color, this.strokeColor, this.x, this.y, this.radius);
+    ctx.strokeStyle = applyCanvasStroke(ctx, this.color, this.strokeColor, 0, 0, this.radius);
     ctx.stroke();
 
     if (this.centerProp) {
@@ -1334,7 +1336,7 @@ export class Projectile {
       const basePropR = cp.baseRadius ?? (this.baseMergeRadius * 0.38);
       const propR = basePropR * (1 + (this.mergeLevel - 1) * (cp.levelGrowth ?? 0.085))
         * (this.isDying ? (this.radius / Math.max(1, this.baseRadius)) : 1);
-      traceShapePath(ctx, this.x, this.y, propR, this.renderAngle + (cp.angleOffset || 0), {
+      traceShapePath(ctx, 0, 0, propR, this.renderAngle + (cp.angleOffset || 0), {
         shape: cp.shape || 'polygon',
         sides: cp.sides ?? 4,
         innerRadiusRatio: cp.innerRadiusRatio
@@ -1346,6 +1348,7 @@ export class Projectile {
       ctx.strokeStyle = cp.strokeColor || '#505050';
       ctx.stroke();
     }
+    ctx.restore();
 
     if (this.autoTurret) {
       const t = this.autoTurret;

@@ -48,7 +48,9 @@ function drawSerializedProjectile(ctx, p) {
     }
   }
 
-  traceShapePath(ctx, p.x, p.y, p.r, p.ra || 0, {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  traceShapePath(ctx, 0, 0, p.r, p.ra || 0, {
     shape: p.sh || (p.it ? 'trap' : (p.sd > 0 ? 'polygon' : 'circle')),
     sides: p.sd ?? (p.it ? 3 : 0),
     innerRadiusRatio: p.ir ?? (p.it ? 0.40 : 0.45),
@@ -57,15 +59,15 @@ function drawSerializedProjectile(ctx, p) {
   });
 
   ctx.lineJoin = p.lj || 'round';
-  ctx.fillStyle = applyCanvasFill(ctx, p.c, p.x, p.y, p.r);
+  ctx.fillStyle = applyCanvasFill(ctx, p.c, 0, 0, p.r);
   ctx.fill();
   ctx.lineWidth = p.sw ?? 3;
-  ctx.strokeStyle = applyCanvasStroke(ctx, p.c, p.sc, p.x, p.y, p.r);
+  ctx.strokeStyle = applyCanvasStroke(ctx, p.c, p.sc, 0, 0, p.r);
   ctx.stroke();
 
   if (p.cp) {
     const cp = p.cp;
-    traceShapePath(ctx, p.x, p.y, cp.r, (p.ra || 0) + (cp.ao || 0), {
+    traceShapePath(ctx, 0, 0, cp.r, (p.ra || 0) + (cp.ao || 0), {
       shape: cp.sh || 'polygon',
       sides: cp.sd ?? 4,
       innerRadiusRatio: cp.ir
@@ -77,6 +79,7 @@ function drawSerializedProjectile(ctx, p) {
     ctx.strokeStyle = cp.sc || '#505050';
     ctx.stroke();
   }
+  ctx.restore();
 
   if (p.at) {
     const t = p.at;

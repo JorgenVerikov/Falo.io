@@ -60,11 +60,17 @@ app.use('/assets/aistudio', express.static(path.join(__dirname, 'public', 'asset
 // Serve static assets from project root
 app.use(express.static(__dirname, {
   index: 'index.html',
-  maxAge: '0'
+  maxAge: '0',
+  setHeaders: (res, filePath) => {
+    if (/\.(html|js|mjs|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+  }
 }));
 
 // Fallback to index.html for client routing
 app.use((req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 

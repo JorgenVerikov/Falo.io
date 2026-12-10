@@ -236,6 +236,13 @@ export class CoopClient {
     this._localProfile = null;
     this._legacySelfFlatHex = null;
     this._legacySelfCanUpgradeEntities = false;
+    this._legacyHasOtherFlatCollision = false;
+    this._legacySelfPos = null;
+    this._legacyOtherFlatPositions = [];
+    this._legacyOwnedProjIds = new Set();
+    this._legacyOwnedDroneIds = new Set();
+    this._legacySeenProjIds = new Set();
+    this._legacySeenDroneIds = new Set();
 
     this.onOpen = null;
     this.onClose = null;
@@ -460,6 +467,12 @@ export class CoopClient {
     this._inputSeq = 0;
     this._pendingInputs = [];
     this._predSelf = null;
+    this._legacyOwnedProjIds.clear();
+    this._legacyOwnedDroneIds.clear();
+    this._legacySeenProjIds.clear();
+    this._legacySeenDroneIds.clear();
+    this._legacySelfPos = null;
+    this._legacyOtherFlatPositions = [];
   }
 
   resetWorldState() {
@@ -469,12 +482,20 @@ export class CoopClient {
     this.latestWorld = null;
     this._legacySelfFlatHex = null;
     this._legacySelfCanUpgradeEntities = false;
+    this._legacyHasOtherFlatCollision = false;
     this._resetClockAndPrediction();
   }
 
   setLocalProfile(profile) {
     if (!profile || typeof profile !== 'object') return;
     this._localProfile = { ...profile };
+    if (this.room) this._upgradeRoom(this.room);
+    if (this.selfState) this._upgradeSelfState(this.selfState);
+    if (this.latestWorld) {
+      this._upgradeWorld(this.latestWorld);
+      this._worldVersion++;
+      this._cachedRenderedWorld = null;
+    }
   }
 
   _isGradientFill(fill) {
@@ -485,6 +506,24 @@ export class CoopClient {
       Array.isArray(fill.colors) &&
       fill.colors.length >= 2
     );
+  }
+
+  _normalizeGradientFill(fill) {
+    if (!this._isGradientFill(fill)) return fill;
+    const colors = fill.colors.filter(c => typeof c === 'string' && c.trim().length > 0);
+    if (colors.length < 2) return colors[0] || '#00b2e1';
+    const stops = (Array.isArray(fill.stops) && fill.stops.length === colors.length)
+      ? fill.stops.map(s => Math.max(0, Math.min(1, Number(s) || 0)))
+      : colors.map((_, i) => i / (colors.length - 1));
+    return {
+      ...fill,
+      isGradient: true,
+      colors,
+      stops,
+      animated: fill.animated !== false,
+      hasCustomStroke: Boolean(fill.hasCustomStroke),
+      stroke: fill.stroke || computeStrokeColor(colors[0])
+    };
   }
 
   _resolveLocalGradient() {
@@ -513,14 +552,17 @@ export class CoopClient {
 
   _upgradeEntityColors(fillColor, strokeColor, activeColor, customColorConfig, isSelf = false) {
     if (this._isGradientFill(fillColor)) {
-      return { fillColor, strokeColor, activeColor, upgraded: false };
+      const normalized = this._normalizeGradientFill(fillColor);
+      const normStroke = strokeColor || normalized.stroke || computeStrokeColor(normalized);
+      return { fillColor: normalized, strokeColor: normStroke, activeColor, upgraded: normalized !== fillColor || normStroke !== strokeColor };
     }
     if (isSelf && this._localProfile) {
       const localGrad = this._resolveLocalGradient();
       if (localGrad) {
+        const normalized = this._normalizeGradientFill(localGrad.fillColor);
         return {
-          fillColor: localGrad.fillColor,
-          strokeColor: localGrad.strokeColor,
+          fillColor: normalized,
+          strokeColor: localGrad.strokeColor || normalized.stroke,
           activeColor: localGrad.activeColor,
           upgraded: true
         };
@@ -531,7 +573,7 @@ export class CoopClient {
       const resolved = resolveThemeFillAndStroke('custom', customColorConfig, '#00b2e1', '#0083a8');
       if (this._isGradientFill(resolved.fillColor)) {
         return {
-          fillColor: resolved.fillColor,
+          fillColor: this._normalizeGradientFill(resolved.fillColor),
           strokeColor: resolved.strokeColor,
           activeColor: 'custom',
           upgraded: true
@@ -542,7 +584,7 @@ export class CoopClient {
       const resolved = resolveThemeFillAndStroke(activeColor, '#00b2e1', '#00b2e1', '#0083a8');
       if (this._isGradientFill(resolved.fillColor)) {
         return {
-          fillColor: resolved.fillColor,
+          fillColor: this._normalizeGradientFill(resolved.fillColor),
           strokeColor: resolved.strokeColor,
           activeColor,
           upgraded: true
@@ -555,19 +597,33 @@ export class CoopClient {
   _upgradePublicRooms(rooms) {
     if (!Array.isArray(rooms)) return;
     const localGrad = this._resolveLocalGradient();
+    const selfId = this.selfId || this.clientId;
     for (let i = 0; i < rooms.length; i++) {
       const r = rooms[i];
-      if (!r || this._isGradientFill(r.hostFillColor)) continue;
-      if (r.hostActiveColor && CONFIG.COLOR_THEMES?.[r.hostActiveColor]?.isGradient) {
-        const resolved = resolveThemeFillAndStroke(r.hostActiveColor, '#00b2e1', '#00b2e1', '#0083a8');
+      if (!r) continue;
+      if (this._isGradientFill(r.hostFillColor)) {
+        r.hostFillColor = this._normalizeGradientFill(r.hostFillColor);
+        r.hostStrokeColor = r.hostStrokeColor || r.hostFillColor.stroke || computeStrokeColor(r.hostFillColor);
+        continue;
+      }
+      if (r.hostActiveColor === 'custom' && r.hostCustomColorConfig && typeof r.hostCustomColorConfig === 'object' && r.hostCustomColorConfig.mode === 'gradient') {
+        const resolved = resolveThemeFillAndStroke('custom', r.hostCustomColorConfig, '#00b2e1', '#0083a8');
         if (this._isGradientFill(resolved.fillColor)) {
-          r.hostFillColor = resolved.fillColor;
+          r.hostFillColor = this._normalizeGradientFill(resolved.fillColor);
           r.hostStrokeColor = resolved.strokeColor;
           continue;
         }
       }
-      if (localGrad && this.room && r.code === this.room.code && this.selfId && this.room.hostId === this.selfId) {
-        r.hostFillColor = localGrad.fillColor;
+      if (r.hostActiveColor && CONFIG.COLOR_THEMES?.[r.hostActiveColor]?.isGradient) {
+        const resolved = resolveThemeFillAndStroke(r.hostActiveColor, '#00b2e1', '#00b2e1', '#0083a8');
+        if (this._isGradientFill(resolved.fillColor)) {
+          r.hostFillColor = this._normalizeGradientFill(resolved.fillColor);
+          r.hostStrokeColor = resolved.strokeColor;
+          continue;
+        }
+      }
+      if (localGrad && this.room && r.code === this.room.code && selfId && this.room.hostId === selfId) {
+        r.hostFillColor = this._normalizeGradientFill(localGrad.fillColor);
         r.hostStrokeColor = localGrad.strokeColor;
       }
     }
@@ -575,10 +631,11 @@ export class CoopClient {
 
   _upgradeRoom(room) {
     if (!room || !Array.isArray(room.members)) return;
+    const selfId = this.selfId || this.clientId;
     for (let i = 0; i < room.members.length; i++) {
       const m = room.members[i];
       if (!m) continue;
-      const isSelf = Boolean(this.selfId && m.id === this.selfId);
+      const isSelf = Boolean(selfId && m.id === selfId);
       const res = this._upgradeEntityColors(m.fillColor, m.strokeColor, m.activeColor, m.customColorConfig, isSelf);
       if (res.upgraded) {
         m.fillColor = res.fillColor;
@@ -601,18 +658,25 @@ export class CoopClient {
   _upgradeWorld(world) {
     this._legacySelfFlatHex = null;
     this._legacySelfCanUpgradeEntities = false;
+    this._legacyHasOtherFlatCollision = false;
+    this._legacySelfPos = null;
+    this._legacyOtherFlatPositions = [];
     if (!world || typeof world !== 'object') return;
 
+    const selfId = this.selfId || this.clientId;
     const members = Array.isArray(this.room?.members) ? this.room.members : null;
     let legacySelfFlatHex = null;
     let selfIsHost = false;
+    let selfEntity = null;
     let upgradedSelfColors = null;
+    const upgradedByPlayerId = new Map();
 
     if (Array.isArray(world.players)) {
       for (let i = 0; i < world.players.length; i++) {
         const p = world.players[i];
         if (!p) continue;
-        const isSelf = Boolean(this.selfId && p.id === this.selfId);
+        const isSelf = Boolean(selfId && p.id === selfId);
+        if (isSelf) selfEntity = p;
         const rawFc = p.fc;
         const member = members ? members.find(m => m.id === p.id) : null;
         const res = this._upgradeEntityColors(
@@ -625,55 +689,145 @@ export class CoopClient {
         if (res.upgraded) {
           p.fc = res.fillColor;
           p.sc = res.strokeColor;
+        }
+        if (this._isGradientFill(p.fc)) {
+          upgradedByPlayerId.set(p.id, { fillColor: p.fc, strokeColor: p.sc });
           if (isSelf && typeof rawFc === 'string') {
             legacySelfFlatHex = rawFc.toLowerCase();
             selfIsHost = Boolean(p.isHost);
-            upgradedSelfColors = res;
+            upgradedSelfColors = { fillColor: p.fc, strokeColor: p.sc };
           }
         }
       }
     }
 
-    if (legacySelfFlatHex && upgradedSelfColors) {
-      if (selfIsHost && Array.isArray(world.allies)) {
-        for (let i = 0; i < world.allies.length; i++) {
-          const a = world.allies[i];
-          if (a && !this._isGradientFill(a.fc)) {
-            a.fc = upgradedSelfColors.fillColor;
-            a.sc = upgradedSelfColors.strokeColor;
-          }
+    if (Array.isArray(world.allies)) {
+      for (let i = 0; i < world.allies.length; i++) {
+        const a = world.allies[i];
+        if (!a) continue;
+        if (this._isGradientFill(a.fc)) {
+          a.fc = this._normalizeGradientFill(a.fc);
+          a.sc = a.sc || a.fc.stroke || computeStrokeColor(a.fc);
+        } else if (selfIsHost && upgradedSelfColors) {
+          a.fc = upgradedSelfColors.fillColor;
+          a.sc = upgradedSelfColors.strokeColor;
         }
       }
+    }
 
-      let hasOtherFlatCollision = false;
+    const otherFlatPositions = [];
+    if (legacySelfFlatHex) {
       if (Array.isArray(world.players)) {
         for (let i = 0; i < world.players.length; i++) {
           const p = world.players[i];
-          if (p && p.id !== this.selfId && typeof p.fc === 'string' && p.fc.toLowerCase() === legacySelfFlatHex) {
-            hasOtherFlatCollision = true;
-            break;
+          if (p && p.id !== selfId && typeof p.fc === 'string' && p.fc.toLowerCase() === legacySelfFlatHex) {
+            otherFlatPositions.push({ x: p.x, y: p.y, r: p.r || 25 });
           }
         }
       }
+      if (!selfIsHost && Array.isArray(world.allies)) {
+        for (let i = 0; i < world.allies.length; i++) {
+          const a = world.allies[i];
+          if (a && typeof a.fc === 'string' && a.fc.toLowerCase() === legacySelfFlatHex) {
+            otherFlatPositions.push({ x: a.x, y: a.y, r: a.r || 25 });
+          }
+        }
+      }
+    }
 
-      if (!hasOtherFlatCollision) {
-        this._legacySelfFlatHex = legacySelfFlatHex;
-        this._legacySelfCanUpgradeEntities = true;
+    const hasOtherFlatCollision = otherFlatPositions.length > 0;
+    if (legacySelfFlatHex && upgradedSelfColors) {
+      this._legacySelfFlatHex = legacySelfFlatHex;
+      this._legacySelfCanUpgradeEntities = true;
+      this._legacyHasOtherFlatCollision = hasOtherFlatCollision;
+      this._legacySelfPos = selfEntity ? { x: selfEntity.x, y: selfEntity.y, r: selfEntity.r || 25 } : null;
+      this._legacyOtherFlatPositions = otherFlatPositions;
+    }
 
-        if (Array.isArray(world.projectiles)) {
-          for (let i = 0; i < world.projectiles.length; i++) {
-            const proj = world.projectiles[i];
-            if (proj && typeof proj.c === 'string' && proj.c.toLowerCase() === legacySelfFlatHex) {
+    const isCloserToSelfOnSpawn = (ex, ey, maxSelfDist) => {
+      if (!selfEntity) return false;
+      const distSelf = Math.hypot(ex - selfEntity.x, ey - selfEntity.y);
+      if (distSelf > maxSelfDist) return false;
+      for (let j = 0; j < otherFlatPositions.length; j++) {
+        const o = otherFlatPositions[j];
+        const distOther = Math.hypot(ex - o.x, ey - o.y);
+        if (distOther <= distSelf * 1.15) return false;
+      }
+      return true;
+    };
+
+    const nextSeenProjIds = new Set();
+    if (Array.isArray(world.projectiles)) {
+      const maxProjSpawnDist = selfEntity ? Math.max(240, (selfEntity.r || 25) * 9.5) : 240;
+      for (let i = 0; i < world.projectiles.length; i++) {
+        const proj = world.projectiles[i];
+        if (!proj) continue;
+        if (proj.id != null) nextSeenProjIds.add(proj.id);
+
+        if (this._isGradientFill(proj.c)) {
+          proj.c = this._normalizeGradientFill(proj.c);
+          proj.sc = proj.sc || proj.c.stroke || computeStrokeColor(proj.c);
+          continue;
+        }
+        if (proj.oid && upgradedByPlayerId.has(proj.oid)) {
+          const ownerColors = upgradedByPlayerId.get(proj.oid);
+          proj.c = ownerColors.fillColor;
+          proj.sc = ownerColors.strokeColor;
+          continue;
+        }
+        if (legacySelfFlatHex && upgradedSelfColors && typeof proj.c === 'string' && proj.c.toLowerCase() === legacySelfFlatHex) {
+          if (!hasOtherFlatCollision) {
+            proj.c = upgradedSelfColors.fillColor;
+            proj.sc = upgradedSelfColors.strokeColor;
+          } else if (proj.id != null) {
+            const isKnownOwned = this._legacyOwnedProjIds.has(proj.id);
+            if (isKnownOwned) {
+              proj.c = upgradedSelfColors.fillColor;
+              proj.sc = upgradedSelfColors.strokeColor;
+            } else if (!this._legacySeenProjIds.has(proj.id) && isCloserToSelfOnSpawn(proj.x, proj.y, maxProjSpawnDist)) {
+              this._legacyOwnedProjIds.add(proj.id);
               proj.c = upgradedSelfColors.fillColor;
               proj.sc = upgradedSelfColors.strokeColor;
             }
           }
         }
+      }
+    }
+    this._legacySeenProjIds = nextSeenProjIds;
+    for (const id of this._legacyOwnedProjIds) {
+      if (!nextSeenProjIds.has(id)) this._legacyOwnedProjIds.delete(id);
+    }
 
-        if (Array.isArray(world.drones)) {
-          for (let i = 0; i < world.drones.length; i++) {
-            const d = world.drones[i];
-            if (d && typeof d.c === 'string' && d.c.toLowerCase() === legacySelfFlatHex) {
+    const nextSeenDroneIds = new Set();
+    if (Array.isArray(world.drones)) {
+      const maxDroneSpawnDist = selfEntity ? Math.max(320, (selfEntity.r || 25) * 12) : 320;
+      for (let i = 0; i < world.drones.length; i++) {
+        const d = world.drones[i];
+        if (!d) continue;
+        if (d.id != null) nextSeenDroneIds.add(d.id);
+
+        if (this._isGradientFill(d.c)) {
+          d.c = this._normalizeGradientFill(d.c);
+          d.sc = d.sc || d.c.stroke || computeStrokeColor(d.c);
+          continue;
+        }
+        if (d.oid && upgradedByPlayerId.has(d.oid)) {
+          const ownerColors = upgradedByPlayerId.get(d.oid);
+          d.c = ownerColors.fillColor;
+          d.sc = ownerColors.strokeColor;
+          continue;
+        }
+        if (legacySelfFlatHex && upgradedSelfColors && typeof d.c === 'string' && d.c.toLowerCase() === legacySelfFlatHex) {
+          if (!hasOtherFlatCollision) {
+            d.c = upgradedSelfColors.fillColor;
+            d.sc = upgradedSelfColors.strokeColor;
+          } else if (d.id != null) {
+            const isKnownOwned = this._legacyOwnedDroneIds.has(d.id);
+            if (isKnownOwned) {
+              d.c = upgradedSelfColors.fillColor;
+              d.sc = upgradedSelfColors.strokeColor;
+            } else if (!this._legacySeenDroneIds.has(d.id) && isCloserToSelfOnSpawn(d.x, d.y, maxDroneSpawnDist)) {
+              this._legacyOwnedDroneIds.add(d.id);
               d.c = upgradedSelfColors.fillColor;
               d.sc = upgradedSelfColors.strokeColor;
             }
@@ -681,17 +835,35 @@ export class CoopClient {
         }
       }
     }
+    this._legacySeenDroneIds = nextSeenDroneIds;
+    for (const id of this._legacyOwnedDroneIds) {
+      if (!nextSeenDroneIds.has(id)) this._legacyOwnedDroneIds.delete(id);
+    }
   }
 
   _upgradeEvents(events) {
     if (!this._legacySelfCanUpgradeEntities || !this._legacySelfFlatHex || !Array.isArray(events)) return;
     const localGrad = this._resolveLocalGradient();
     if (!localGrad || !Array.isArray(localGrad.fillColor?.colors)) return;
+    const selfPos = this._legacySelfPos;
+    const others = this._legacyOtherFlatPositions || [];
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
-      if (ev && ev.kind === 'particles' && typeof ev.color === 'string' && ev.color.toLowerCase() === this._legacySelfFlatHex) {
-        ev.color = { isGradient: true, colors: localGrad.fillColor.colors };
+      if (!ev || ev.kind !== 'particles') continue;
+      if (typeof ev.color !== 'string' || ev.color.toLowerCase() !== this._legacySelfFlatHex) continue;
+      if (this._legacyHasOtherFlatCollision && selfPos) {
+        const distSelf = Math.hypot((ev.x || 0) - selfPos.x, (ev.y || 0) - selfPos.y);
+        let closerToOther = false;
+        for (let j = 0; j < others.length; j++) {
+          const distOther = Math.hypot((ev.x || 0) - others[j].x, (ev.y || 0) - others[j].y);
+          if (distOther < distSelf) {
+            closerToOther = true;
+            break;
+          }
+        }
+        if (closerToOther) continue;
       }
+      ev.color = { isGradient: true, colors: localGrad.fillColor.colors };
     }
   }
 

@@ -471,6 +471,7 @@ async function initGame() {
   });
 
   coopLobbyUI = new CoopLobbyUI(uiMgr, coopClient);
+  coopLobbyUI.refreshPilotHeader();
   uiMgr.onOpenCoopLobby = () => {
     if (coopLobbyUI) coopLobbyUI.open();
   };
