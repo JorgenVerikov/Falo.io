@@ -2771,7 +2771,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   conveyor: {
     name: 'Conveyor',
-    desc: 'Carrier Tier 5 evolution expanding the forward swarm array to five fanned Swarm Spawners that launch dense simultaneous volleys with wide spotting optics.',
+    desc: 'Carrier Tier 5 evolution keeping the three-spawner Carrier front layout and adding two outer side-mounted Swarm Spawners angled slightly forward for five-lane simultaneous volleys.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['carrier'],
@@ -2792,7 +2792,13 @@ export const TIER5_CHASSIS_CONFIG = {
     droneOptions: {
       passiveForwardDrift: true
     },
-    turrets: [-60, -30, 0, 30, 60].map(angleOffset =>
+    turrets: [
+      { angleOffset: -58, yOffset: -9 },
+      { angleOffset: -28, yOffset: -4.5 },
+      { angleOffset: 0, yOffset: 0 },
+      { angleOffset: 28, yOffset: 4.5 },
+      { angleOffset: 58, yOffset: 9 }
+    ].map(({ angleOffset, yOffset }) =>
       createBarrelTurret(
         {
           width: 21,
@@ -2800,7 +2806,7 @@ export const TIER5_CHASSIS_CONFIG = {
           frontWidth: 13,
           angleOffset,
           xOffset: 0,
-          yOffset: 0,
+          yOffset,
           isAutoDrone: false
         },
         {
