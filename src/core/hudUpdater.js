@@ -1006,7 +1006,7 @@ export class HUDUpdater {
             gauges.push({
               kind: 'rack',
               mode: 'rack-secondary',
-              title: pSummary ? 'RIGHT BARREL (RMB)' : ((isSniperFamily || weaponSys.chassisKey === 'eagle') ? 'FRONT CANNON (RMB)' : 'SECONDARY (RMB)'),
+              title: pSummary ? 'RIGHT BARREL (RMB)' : ((isSniperFamily || weaponSys.chassisKey === 'eagle' || weaponSys.chassisKey === 'condor') ? 'FRONT CANNON (RMB)' : 'SECONDARY (RMB)'),
               maxRack: sSummary.maxRack,
               curRack: sSummary.curRack,
               isReloading: sSummary.isReloading,
@@ -1144,12 +1144,15 @@ export class HUDUpdater {
       }
     }
 
-    // 4. Drone Count Gauge (Square Swarm / Swarm Stream / Drone Swarm)
+    // 4. Drone Count Gauge (Square Swarm / Swarm Stream / Drone Swarm / Orbital Satellites)
     if (isDroneSystem) {
       const activeCount = weaponSys.activeDroneCount || 0;
       if (weaponSys.infectSquares) {
+        const swarmActive = weaponSys.isSatelliteClass
+          ? (weaponSys.activeNonSatelliteDroneCount ?? activeCount)
+          : activeCount;
         const maxCount = weaponSys.maxDrones || 22;
-        const pct = Math.min(100, (activeCount / Math.max(1, maxCount)) * 100);
+        const pct = Math.min(100, (swarmActive / Math.max(1, maxCount)) * 100);
         const isEggSwarm = weaponSys.infectShapeType === 'egg';
         gauges.push({
           kind: 'bar',
@@ -1158,9 +1161,22 @@ export class HUDUpdater {
           pctStr: `${pct.toFixed(1)}%`,
           cls: 'gauge-bar-fill ready',
           bg: resolveCssFill(fillColor, '#00e5ff'),
-          txt: isEggSwarm ? `ACTIVE EGGS: ${activeCount} / ${maxCount}` : `ACTIVE SQUARES: ${activeCount} / ${maxCount}`,
+          txt: isEggSwarm ? `ACTIVE EGGS: ${swarmActive} / ${maxCount}` : `ACTIVE SQUARES: ${swarmActive} / ${maxCount}`,
           hideOverheat: true
         });
+        if (weaponSys.isSatelliteClass) {
+          const satMax = weaponSys.maxSatellites || 4;
+          const satCur = weaponSys.activeSatelliteCount || 0;
+          gauges.push({
+            kind: 'rack',
+            mode: 'drone-rack',
+            title: 'ORBITAL SATELLITES',
+            maxRack: satMax,
+            curRack: satCur,
+            isReloading: satCur < satMax,
+            fillColor
+          });
+        }
       } else if (weaponSys.unlimitedDrones) {
         const pct = Math.min(100, (activeCount / 28) * 100);
         gauges.push({

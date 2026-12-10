@@ -43,12 +43,42 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
   ctx.restore();
 }
 
-export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8, spinTime = 0) {
+export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8, spinTime = 0, parentColors = null) {
   if (!emblem) return;
+  const baseFill = parentColors?.color ?? emblem.color ?? '#999999';
+  const baseStroke = parentColors?.stroke ?? emblem.stroke ?? '#727272';
+  if (Array.isArray(emblem.layers)) {
+    const inherited = { color: baseFill, stroke: baseStroke };
+    for (let i = 0; i < emblem.layers.length; i++) {
+      drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem.layers[i], strokeWidth, spinTime, inherited);
+    }
+    return;
+  }
   const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
   const resolvedAngle = emblem.spinSpeed
     ? (emblemAngleRad + spinTime * emblem.spinSpeed)
     : (angle + emblemAngleRad);
+  if (emblem.type === 'diamond') {
+    const major = radius * (emblem.sizeRatio ?? 0.82);
+    const minor = radius * (emblem.widthRatio ?? 0.40);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(resolvedAngle);
+    ctx.beginPath();
+    ctx.moveTo(major, 0);
+    ctx.lineTo(0, minor);
+    ctx.lineTo(-major, 0);
+    ctx.lineTo(0, -minor);
+    ctx.closePath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = baseStroke;
+    ctx.lineJoin = emblem.lineJoin || 'round';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (emblem.type === 'polygon' || emblem.type === 'square') {
     const outer = radius * (emblem.sizeRatio ?? 0.60);
     const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
@@ -60,8 +90,8 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
       outer,
       sides,
       resolvedAngle,
-      emblem.color || '#999999',
-      emblem.stroke || '#727272',
+      baseFill,
+      baseStroke,
       strokeWidth,
       inner
     );
@@ -90,14 +120,79 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
   ctx.lineTo(halfArm, -halfArm);
   ctx.closePath();
 
-  ctx.fillStyle = emblem.color || '#f14e54';
+  ctx.fillStyle = parentColors?.color ?? emblem.color ?? '#f14e54';
   ctx.fill();
   ctx.lineWidth = strokeWidth;
-  ctx.strokeStyle = emblem.stroke || '#8f3134';
+  ctx.strokeStyle = parentColors?.stroke ?? emblem.stroke ?? '#8f3134';
   ctx.lineJoin = 'round';
   ctx.stroke();
 
   ctx.restore();
+}
+
+function buildBodyEmblemSvg(emb, center, bodyRadius, baseAngle, embStrokeW, parentColors = null) {
+  if (!emb) return '';
+  if (Array.isArray(emb.layers)) {
+    const inherited = {
+      color: parentColors?.color ?? emb.color,
+      stroke: parentColors?.stroke ?? emb.stroke
+    };
+    return emb.layers.map(layer => buildBodyEmblemSvg(layer, center, bodyRadius, baseAngle, embStrokeW, inherited)).join('');
+  }
+  const embAngle = baseAngle + (emb.angleOffset || 0);
+  if (emb.type === 'cross') {
+    const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
+    const halfArm = outer * (emb.armWidthRatio ?? 0.36);
+    const crossPts = [
+      `${outer},${-halfArm}`,
+      `${outer},${halfArm}`,
+      `${halfArm},${halfArm}`,
+      `${halfArm},${outer}`,
+      `${-halfArm},${outer}`,
+      `${-halfArm},${halfArm}`,
+      `${-outer},${halfArm}`,
+      `${-outer},${-halfArm}`,
+      `${-halfArm},${-halfArm}`,
+      `${-halfArm},${-outer}`,
+      `${halfArm},${-outer}`,
+      `${halfArm},${-halfArm}`
+    ].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#f14e54';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#8f3134';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
+  }
+  if (emb.type === 'diamond') {
+    const major = bodyRadius * (emb.sizeRatio ?? 0.82);
+    const minor = bodyRadius * (emb.widthRatio ?? 0.40);
+    const pts = [`${major},0`, `0,${minor}`, `${-major},0`, `0,${-minor}`].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
+  if (emb.type === 'polygon' || emb.type === 'square') {
+    const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
+    const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
+    const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
+    const pts = [];
+    if (inner > 0) {
+      const totalPoints = embSides * 2;
+      const step = (2 * Math.PI) / totalPoints;
+      for (let i = 0; i < totalPoints; i++) {
+        const a = i * step;
+        const r = i % 2 === 0 ? outer : inner;
+        pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
+      }
+    } else {
+      for (let i = 0; i < embSides; i++) {
+        const a = (i * 2 * Math.PI) / embSides;
+        pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
+      }
+    }
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
+  return '';
 }
 
 export function drawPreviewOrbitShieldRing(ctx, bodyRadius, shield) {
@@ -607,48 +702,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   }
 
   if (cfg.bodyEmblem) {
-    const emb = cfg.bodyEmblem;
-    const embAngle = baseAngle + (emb.angleOffset || 0);
-    const embStrokeW = Math.max(1.2, svgStroke * 0.85);
-    if (emb.type === 'cross') {
-      const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
-      const halfArm = outer * (emb.armWidthRatio ?? 0.36);
-      const crossPts = [
-        `${outer},${-halfArm}`,
-        `${outer},${halfArm}`,
-        `${halfArm},${halfArm}`,
-        `${halfArm},${outer}`,
-        `${-halfArm},${outer}`,
-        `${-halfArm},${halfArm}`,
-        `${-outer},${halfArm}`,
-        `${-outer},${-halfArm}`,
-        `${-halfArm},${-halfArm}`,
-        `${-halfArm},${-outer}`,
-        `${halfArm},${-outer}`,
-        `${halfArm},${-halfArm}`
-      ].join(' ');
-      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
-    } else if (emb.type === 'polygon' || emb.type === 'square') {
-      const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
-      const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
-      const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
-      const pts = [];
-      if (inner > 0) {
-        const totalPoints = embSides * 2;
-        const step = (2 * Math.PI) / totalPoints;
-        for (let i = 0; i < totalPoints; i++) {
-          const a = i * step;
-          const r = i % 2 === 0 ? outer : inner;
-          pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
-        }
-      } else {
-        for (let i = 0; i < embSides; i++) {
-          const a = (i * 2 * Math.PI) / embSides;
-          pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
-        }
-      }
-      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${emb.color || '#999999'}" stroke="${emb.stroke || '#727272'}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
-    }
+    bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, Math.max(1.2, svgStroke * 0.85));
   }
 
   const orderedSvg = getTankRenderParts(cfg).map(part => {
@@ -841,48 +895,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   const baseAngle = -90;
 
   if (cfg.bodyEmblem && !silhouette) {
-    const emb = cfg.bodyEmblem;
-    const embAngle = baseAngle + (emb.angleOffset || 0);
-    const embStrokeW = Math.max(1.2, 2.5);
-    if (emb.type === 'cross') {
-      const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
-      const halfArm = outer * (emb.armWidthRatio ?? 0.36);
-      const crossPts = [
-        `${outer},${-halfArm}`,
-        `${outer},${halfArm}`,
-        `${halfArm},${halfArm}`,
-        `${halfArm},${outer}`,
-        `${-halfArm},${outer}`,
-        `${-halfArm},${halfArm}`,
-        `${-outer},${halfArm}`,
-        `${-outer},${-halfArm}`,
-        `${-halfArm},${-halfArm}`,
-        `${-halfArm},${-outer}`,
-        `${halfArm},${-outer}`,
-        `${halfArm},${-halfArm}`
-      ].join(' ');
-      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${emb.color || '#f14e54'}" stroke="${emb.stroke || '#8f3134'}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
-    } else if (emb.type === 'polygon' || emb.type === 'square') {
-      const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
-      const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
-      const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
-      const pts = [];
-      if (inner > 0) {
-        const totalPoints = embSides * 2;
-        const step = (2 * Math.PI) / totalPoints;
-        for (let i = 0; i < totalPoints; i++) {
-          const a = i * step;
-          const r = i % 2 === 0 ? outer : inner;
-          pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
-        }
-      } else {
-        for (let i = 0; i < embSides; i++) {
-          const a = (i * 2 * Math.PI) / embSides;
-          pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
-        }
-      }
-      bodySvg += `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${emb.color || '#999999'}" stroke="${emb.stroke || '#727272'}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
-    }
+    bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, 2.5);
   }
 
   const orderedSvg = getTankRenderParts(cfg, cfg.turrets).map(part => {

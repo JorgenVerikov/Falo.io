@@ -41,6 +41,16 @@ const CLADES = {
   whirlwind: { key: 'whirlwind', label: 'Whirlwind', short: 'Whirlwind', color: '#06b6d4', bright: '#22d3ee' }
 };
 
+const TIER_FILTER_META = [
+  { tier: 'all', label: 'All Tiers', accent: '#00b2e1' },
+  { tier: 1, label: 'Tier 1', accent: '#22d3ee' },
+  { tier: 2, label: 'Tier 2', accent: '#34d399' },
+  { tier: 3, label: 'Tier 3', accent: '#60a5fa' },
+  { tier: 4, label: 'Tier 4', accent: '#c084fc' },
+  { tier: 5, label: 'Tier 5', accent: '#fbbf24' },
+  { tier: 6, label: 'Tier 6', accent: '#fb7185' }
+];
+
 const LEFT_WING_CLADES = ['twin', 'flank', 'director', 'trapper', 'desmos'];
 const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
 
@@ -62,11 +72,13 @@ const TREE_ASSIGNMENTS = [
   ['twinflank', 'twin', 'twin'],
   ['tripletwin', 'twin', 'twinflank'],
   ['quadflank', 'twin', 'tripletwin'],
+  ['autotripleflank', 'twin', 'tripletwin'],
   ['hewndouble', 'twin', 'twinflank'],
   ['autotwinflank', 'twin', 'twinflank'],
   ['hexatank', 'twin', 'twin'],
   ['octotank', 'twin', 'hexatank'],
   ['auto5', 'twin', 'hexatank'],
+  ['auto7', 'twin', 'auto5'],
   ['autohexatank', 'twin', 'hexatank'],
   ['cyclone', 'twin', 'hexatank'],
 
@@ -89,6 +101,7 @@ const TREE_ASSIGNMENTS = [
   ['surfer', 'flank', 'triangle'],
   ['phoenix', 'flank', 'triangle'],
   ['eagle', 'flank', 'triangle'],
+  ['condor', 'flank', 'eagle'],
   ['trapguard', 'flank', 'flank'],
   ['bomber', 'flank', 'trapguard'],
   ['autotrapguard', 'flank', 'trapguard'],
@@ -100,7 +113,9 @@ const TREE_ASSIGNMENTS = [
   ['director', 'director', 'basic'],
   ['cruiser', 'director', 'director'],
   ['battleship', 'director', 'cruiser'],
+  ['warship', 'director', 'battleship'],
   ['carrier', 'director', 'cruiser'],
+  ['conveyor', 'director', 'carrier'],
   ['autocruiser', 'director', 'cruiser'],
   ['commander', 'director', 'cruiser'],
   ['underseer', 'director', 'director'],
@@ -108,14 +123,19 @@ const TREE_ASSIGNMENTS = [
   ['maleficitor', 'director', 'underseer'],
   ['infestor', 'director', 'underseer'],
   ['manager', 'director', 'director'],
-  ['overclock', 'director', 'director'],
-  ['dualclock', 'director', 'overclock'],
-  ['clockdriver', 'director', 'overclock'],
+  ['foreman', 'director', 'director'],
+  ['foredriver', 'director', 'foreman'],
   ['spawner', 'director', 'director'],
   ['factory', 'director', 'spawner'],
   ['autofactory', 'director', 'spawner'],
   ['overseer', 'director', 'director'],
   ['overlord', 'director', 'overseer'],
+  ['tyrant', 'director', 'overlord'],
+  ['autooverlord', 'director', 'overlord'],
+  ['overczar', 'director', 'overlord'],
+  ['general', 'director', 'overlord'],
+  ['spectre', 'director', 'overlord'],
+  ['headsman', 'director', 'overlord'],
   ['autooverseer', 'director', 'overseer'],
   ['overdrive', 'director', 'overseer'],
   ['banshee', 'director', 'overseer'],
@@ -149,7 +169,18 @@ const TREE_ASSIGNMENTS = [
   // Whirlwind clade (Right Wing)
   ['whirlwind', 'whirlwind', 'basic'],
   ['tornado', 'whirlwind', 'whirlwind'],
+  ['megatornado', 'whirlwind', 'tornado'],
+  ['tempest', 'whirlwind', 'tornado'],
+  ['thunderbolt', 'whirlwind', 'tornado'],
   ['hurricane', 'whirlwind', 'whirlwind'],
+  ['typhoon', 'whirlwind', 'hurricane'],
+  ['blizzard', 'whirlwind', 'hurricane'],
+  ['hexawhirl', 'whirlwind', 'whirlwind'],
+  ['munition', 'whirlwind', 'whirlwind'],
+  ['whirl3', 'whirlwind', 'whirlwind'],
+  ['whirlguard', 'whirlwind', 'whirlwind'],
+  ['prophet', 'whirlwind', 'whirlwind'],
+  ['vortex', 'whirlwind', 'whirlwind'],
 
   // Sniper clade (Right Wing)
   ['sniper', 'sniper', 'basic'],
@@ -753,6 +784,7 @@ export class EvolutionTreeController {
     this.nodesLayer = document.getElementById('evo-tree-nodes');
     this.zoomLabel = document.getElementById('evo-zoom-label');
     this.cladeBar = document.getElementById('evo-clade-bar');
+    this.tierBar = document.getElementById('evo-tier-bar');
     this.searchInput = document.getElementById('evo-search-input');
     this.searchResults = document.getElementById('evo-search-results');
     this.hybridToggleBtn = document.getElementById('evo-hybrid-toggle-btn');
@@ -784,6 +816,7 @@ export class EvolutionTreeController {
     this.hoverEnterTimer = null;
     this.hoverLeaveTimer = null;
     this.activeClade = 'all';
+    this.activeTier = 'all';
     this.showAllHybrids = false;
 
     this.positions = Object.create(null);
@@ -815,6 +848,8 @@ export class EvolutionTreeController {
     this.treeCssHeight = 0;
     this.treeDpr = 1;
     this.cladeFilterButtons = new Map();
+    this.tierFilterButtons = new Map();
+    this.tierHeaderElements = [];
     this.renderedTreeSignature = null;
     this.viewportRect = null;
     this.transformRafId = null;
@@ -866,7 +901,11 @@ export class EvolutionTreeController {
     document.getElementById('evo-reset-view-btn')?.addEventListener('click', () => {
       this.cameraAnim = null;
       this.selectTank(null);
-      this.fitToViewport(true);
+      if (this.activeTier !== 'all') {
+        this.fitToTier(this.activeTier, true);
+      } else {
+        this.fitToViewport(true);
+      }
     });
 
     this.hybridToggleBtn?.addEventListener('click', (e) => {
@@ -1126,12 +1165,18 @@ export class EvolutionTreeController {
       const matches = Object.entries(CONFIG.CHASSIS)
         .filter(([key, cfg]) => {
           const name = (cfg.name || key).toLowerCase();
-          return name.includes(q) || key.toLowerCase().includes(q);
+          if (name.includes(q) || key.toLowerCase().includes(q)) return true;
+          return Array.isArray(cfg.searchAliases) && cfg.searchAliases.some(alias => String(alias).toLowerCase().includes(q));
         })
         .sort((a, b) => {
           const aStarts = (a[1].name || a[0]).toLowerCase().startsWith(q) ? 0 : 1;
           const bStarts = (b[1].name || b[0]).toLowerCase().startsWith(q) ? 0 : 1;
           if (aStarts !== bStarts) return aStarts - bStarts;
+          if (this.activeTier !== 'all') {
+            const aTierMatch = getDisplayTier(a[1]) === this.activeTier ? 0 : 1;
+            const bTierMatch = getDisplayTier(b[1]) === this.activeTier ? 0 : 1;
+            if (aTierMatch !== bTierMatch) return aTierMatch - bTierMatch;
+          }
           return (a[1].reqLevel || 1) - (b[1].reqLevel || 1);
         })
         .slice(0, 8);
@@ -1206,6 +1251,11 @@ export class EvolutionTreeController {
 
   jumpToChassisKeepingContext(key) {
     if (!CONFIG.CHASSIS[key]) return;
+    const targetTier = getDisplayTier(CONFIG.CHASSIS[key]);
+    if (this.activeTier !== 'all' && targetTier !== this.activeTier) {
+      this.activeTier = 'all';
+      this.syncTierButtons();
+    }
     if (this.activeClade !== 'all' && !this.positions[key]) {
       const targetClade = this.allNodeClades[key] || 'all';
       this.setCladeFilter(targetClade, false);
@@ -1292,6 +1342,93 @@ export class EvolutionTreeController {
     });
   }
 
+  renderTierBar() {
+    if (!this.tierBar) return;
+    this.tierBar.innerHTML = '';
+    this.tierFilterButtons.clear();
+
+    TIER_FILTER_META.forEach(({ tier, label, accent }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `evo-tier-btn${tier === 'all' ? ' is-all' : ` tier-${tier}`}`;
+      btn.dataset.tier = String(tier);
+      btn.setAttribute('role', 'tab');
+      btn.style.setProperty('--tier-accent', accent);
+      btn.innerHTML = `
+        <span class="evo-tier-btn-label">${label}</span>
+        <span class="evo-tier-btn-count" data-tier-count="${tier}">0</span>
+      `;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextTier = (tier !== 'all' && this.activeTier === tier) ? 'all' : tier;
+        this.setTierFilter(nextTier, true);
+      });
+      this.tierBar.appendChild(btn);
+      this.tierFilterButtons.set(tier, btn);
+    });
+
+    this.syncTierButtons();
+  }
+
+  getTierCounts() {
+    const counts = { all: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+    Object.values(this.positions || {}).forEach(pos => {
+      if (!pos) return;
+      counts.all += 1;
+      if (pos.tier >= 1 && pos.tier <= 6) {
+        counts[pos.tier] += 1;
+      }
+    });
+    return counts;
+  }
+
+  syncTierButtons() {
+    const counts = this.getTierCounts();
+    if (this.activeTier !== 'all' && counts[this.activeTier] === 0 && counts.all > 0) {
+      this.activeTier = 'all';
+    }
+    this.tierFilterButtons.forEach((btn, tierKey) => {
+      const active = tierKey === this.activeTier;
+      const count = counts[tierKey] ?? 0;
+      const isEmpty = tierKey !== 'all' && count === 0 && counts.all > 0;
+      btn.classList.toggle('is-active', active);
+      btn.classList.toggle('is-empty', isEmpty);
+      btn.disabled = isEmpty;
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      const countEl = btn.querySelector('.evo-tier-btn-count');
+      if (countEl) {
+        countEl.textContent = String(count);
+      }
+    });
+  }
+
+  setTierFilter(tierValue, animateCamera = false) {
+    const parsed = tierValue === 'all' ? 'all' : Number(tierValue);
+    const nextTier = (parsed === 'all' || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 6)) ? parsed : 'all';
+    const counts = this.getTierCounts();
+    if (nextTier !== 'all' && counts.all > 0 && counts[nextTier] === 0) return;
+
+    this.activeTier = nextTier;
+    if (this.selectedKey && this.activeTier !== 'all') {
+      const selTier = this.positions[this.selectedKey]?.tier;
+      if (selTier !== this.activeTier) {
+        this.selectedKey = null;
+        this.updatePreviewWindow(false);
+      }
+    }
+    this.hoveredKey = null;
+    this.syncTierButtons();
+    this.applySpotlight();
+
+    if (animateCamera) {
+      if (this.activeTier === 'all') {
+        this.fitToViewport(true);
+      } else {
+        this.fitToTier(this.activeTier, true);
+      }
+    }
+  }
+
   setCladeFilter(cladeKey, animateCamera = false) {
     const nextClade = CLADES[cladeKey] ? cladeKey : 'all';
     const changed = nextClade !== this.activeClade;
@@ -1303,11 +1440,16 @@ export class EvolutionTreeController {
       this.updatePreviewWindow(false);
       this.renderTree();
     } else {
+      this.syncTierButtons();
       this.applySpotlight();
     }
 
     if (animateCamera) {
-      this.fitToViewport(true);
+      if (this.activeTier !== 'all') {
+        this.fitToTier(this.activeTier, true);
+      } else {
+        this.fitToViewport(true);
+      }
     }
   }
 
@@ -1413,6 +1555,16 @@ export class EvolutionTreeController {
   applySpotlight() {
     if (!this.stage) return;
     const focusKey = this.hoveredKey || this.selectedKey;
+    const activeTierNum = this.activeTier === 'all' ? null : Number(this.activeTier);
+
+    this.stage.classList.toggle('has-tier-filter', activeTierNum !== null);
+    this.tierHeaderElements.forEach((hdrEl) => {
+      const hdrTier = Number(hdrEl.dataset.tier);
+      const isMatch = activeTierNum !== null && hdrTier === activeTierNum;
+      hdrEl.classList.toggle('is-tier-active', isMatch);
+      hdrEl.classList.toggle('is-tier-dimmed', activeTierNum !== null && !isMatch);
+      hdrEl.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+    });
 
     if (focusKey && this.positions[focusKey]) {
       const { ancestors, descendants, activeNodes } = this.getLineageSets(focusKey);
@@ -1425,6 +1577,8 @@ export class EvolutionTreeController {
         const isAncestor = ancestors.has(key);
         const isDescendant = descendants.has(key);
         const isActive = activeNodes.has(key);
+        const isTierMatch = activeTierNum !== null && this.positions[key]?.tier === activeTierNum;
+        nodeEl.classList.toggle('is-tier-match', isTierMatch);
         nodeEl.classList.toggle('is-spotlight-active', isActive);
         nodeEl.classList.toggle('is-spotlight-focus', isFocus);
         nodeEl.classList.toggle('selected', isSelected);
@@ -1444,7 +1598,9 @@ export class EvolutionTreeController {
 
     this.spotlightActive = false;
     this.stage.classList.remove('has-spotlight');
-    this.nodeElements.forEach(nodeEl => {
+    this.nodeElements.forEach((nodeEl, key) => {
+      const isTierMatch = activeTierNum !== null && this.positions[key]?.tier === activeTierNum;
+      nodeEl.classList.toggle('is-tier-match', isTierMatch);
       nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
       nodeEl.setAttribute('aria-pressed', 'false');
     });
@@ -1499,6 +1655,11 @@ export class EvolutionTreeController {
     };
 
     // 1. Vertical Tier Column Guides
+    const activeTierNum = this.activeTier === 'all' ? null : Number(this.activeTier);
+    const activeTierAccent = activeTierNum !== null
+      ? (TIER_FILTER_META.find(m => m.tier === activeTierNum)?.accent || '#00b2e1')
+      : null;
+
     if (this.wings) {
       const wingsList = this.wings.isolated
         ? [{ geom: this.wings.isolated, topY: this.wings.guideTopY, bottomY: this.wings.guideBottomY, tiers: this.wings.isolated.tiers }]
@@ -1508,13 +1669,17 @@ export class EvolutionTreeController {
           ];
 
       ctx.save();
-      ctx.setLineDash([7, 8]);
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.11)' : 'rgba(148, 163, 184, 0.12)';
       wingsList.forEach(({ geom, topY, bottomY, tiers }) => {
         tiers.forEach(t => {
           const cx = geom.colCenters[t];
           if (!Number.isFinite(cx)) return;
+          const isActiveCol = activeTierNum !== null && t === activeTierNum;
+          ctx.setLineDash(isActiveCol ? [10, 6] : [7, 8]);
+          ctx.lineWidth = isActiveCol ? 2.8 : 1.6;
+          ctx.strokeStyle = isActiveCol
+            ? activeTierAccent
+            : (isLight ? 'rgba(15, 23, 42, 0.11)' : 'rgba(148, 163, 184, 0.12)');
+          ctx.globalAlpha = isActiveCol ? 0.65 : (activeTierNum !== null ? 0.45 : 1.0);
           ctx.beginPath();
           ctx.moveTo(cx, topY);
           ctx.lineTo(cx, bottomY);
@@ -1591,17 +1756,28 @@ export class EvolutionTreeController {
       ctx.restore();
     };
 
+    const hasTierDimming = !hasSpotlight && activeTierNum !== null;
+
     const drawEdgePass = (onlyHighlighted) => {
       for (let i = 0; i < this.edgeElements.length; i++) {
         const edge = this.edgeElements[i];
         const isHi = Boolean(hasSpotlight && edge.highlighted);
         if (onlyHighlighted !== isHi) continue;
 
+        const touchesActiveTier = hasTierDimming && (
+          this.positions[edge.from]?.tier === activeTierNum ||
+          this.positions[edge.to]?.tier === activeTierNum
+        );
+
         if (!edge.isPrimary) {
           // Hide secondary hybrid lines at rest unless toggle is ON or edge is highlighted by spotlight
           if (!this.showAllHybrids && !isHi) continue;
 
-          ctx.globalAlpha = isHi ? 0.96 : (hasSpotlight ? 0.1 : (isLight ? 0.5 : 0.42));
+          ctx.globalAlpha = isHi
+            ? 0.96
+            : (hasSpotlight
+              ? 0.1
+              : (hasTierDimming ? (touchesActiveTier ? 0.38 : 0.08) : (isLight ? 0.5 : 0.42)));
           ctx.setLineDash(isHi ? [9, 5] : [6, 6]);
           ctx.lineWidth = isHi ? 3.2 : 2.0;
           ctx.strokeStyle = isHi ? edge.bright : edge.color;
@@ -1615,12 +1791,18 @@ export class EvolutionTreeController {
         }
 
         ctx.setLineDash([]);
-        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.14 : 1.0);
+        const baseCasingAlpha = hasSpotlight
+          ? 0.14
+          : (hasTierDimming ? (touchesActiveTier ? 0.48 : 0.14) : 1.0);
+        const baseStrokeAlpha = hasSpotlight
+          ? 0.14
+          : (hasTierDimming ? (touchesActiveTier ? 0.45 : 0.12) : 0.92);
+        ctx.globalAlpha = isHi ? 1.0 : baseCasingAlpha;
         ctx.lineWidth = (isHi ? casingHiWidths[edge.tier] : casingWidths[edge.tier]) || 7;
         ctx.strokeStyle = isHi ? highlightCasingColor : normalCasingColor;
         ctx.stroke(edge.path2d);
 
-        ctx.globalAlpha = isHi ? 1.0 : (hasSpotlight ? 0.14 : 0.92);
+        ctx.globalAlpha = isHi ? 1.0 : baseStrokeAlpha;
         ctx.lineWidth = (isHi ? primaryHiWidths[edge.tier] : primaryWidths[edge.tier]) || 3.4;
         ctx.strokeStyle = isHi ? edge.bright : edge.color;
         ctx.stroke(edge.path2d);
@@ -1645,9 +1827,13 @@ export class EvolutionTreeController {
     if (this.cladeBar && this.cladeFilterButtons.size === 0) {
       this.renderCladeBar();
     }
+    if (this.tierBar && this.tierFilterButtons.size === 0) {
+      this.renderTierBar();
+    }
     this.syncHybridToggleButton();
 
     if (this.renderedTreeSignature === signature && this.nodeElements.size > 0) {
+      this.syncTierButtons();
       this.applySpotlight();
       return;
     }
@@ -1675,16 +1861,27 @@ export class EvolutionTreeController {
     this.nodesLayer.innerHTML = '';
     this.nodeElements.clear();
     this.edgeElements = [];
+    this.tierHeaderElements = [];
 
     const nodesFrag = document.createDocumentFragment();
 
-    // 1. Tier Column Headers & Origin Banner
+    // 1. Tier Column Headers & Origin Banner (clickable to toggle Tier filter)
     layout.topColHeaders.forEach(({ x, y, tier, label, isOrigin }) => {
-      const colTag = document.createElement('div');
+      const colTag = document.createElement('button');
+      colTag.type = 'button';
       colTag.className = isOrigin ? 'evo-origin-header' : `evo-tier-col-header tier-${tier}`;
+      colTag.dataset.tier = String(tier);
+      colTag.setAttribute('aria-pressed', 'false');
+      colTag.title = `Filter Tier ${tier} tanks`;
       colTag.style.left = `${x}px`;
       colTag.style.top = `${y}px`;
       colTag.textContent = label;
+      colTag.addEventListener('pointerdown', (e) => e.stopPropagation());
+      colTag.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setTierFilter(this.activeTier === tier ? 'all' : tier, true);
+      });
+      this.tierHeaderElements.push(colTag);
       nodesFrag.appendChild(colTag);
     });
 
@@ -1853,6 +2050,7 @@ export class EvolutionTreeController {
     this.nodesLayer.appendChild(nodesFrag);
     this.renderedTreeSignature = signature;
 
+    this.syncTierButtons();
     this.applySpotlight();
     this.updatePreviewWindow(false);
   }
@@ -2376,13 +2574,59 @@ export class EvolutionTreeController {
     const vh = this.viewport.clientHeight || window.innerHeight;
 
     const padX = 36;
-    const padTop = 70;
+    const padTop = 108;
     const padBottom = 26;
     const scaleX = (vw - padX * 2) / this.worldWidth;
     const scaleY = (vh - padTop - padBottom) / this.worldHeight;
     const targetZoom = Math.min(1.0, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
     const targetPanX = (vw - this.worldWidth * targetZoom) / 2;
     const targetPanY = padTop + Math.max(0, (vh - padTop - padBottom - this.worldHeight * targetZoom) / 2);
+
+    if (animate) {
+      this.animateCamera(targetPanX, targetPanY, targetZoom);
+    } else {
+      this.zoom = targetZoom;
+      this.panX = targetPanX;
+      this.panY = targetPanY;
+      this.applyTransform();
+    }
+  }
+
+  fitToTier(tierNum, animate = true) {
+    if (!this.viewport) return;
+    const matching = Object.values(this.positions || {}).filter(pos => pos && pos.tier === tierNum);
+    if (matching.length === 0) {
+      this.fitToViewport(animate);
+      return;
+    }
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    matching.forEach(pos => {
+      const hw = (pos.cardW || 168) / 2;
+      const hh = (pos.cardH || 54) / 2;
+      minX = Math.min(minX, pos.x - hw);
+      maxX = Math.max(maxX, pos.x + hw);
+      minY = Math.min(minY, pos.y - hh);
+      maxY = Math.max(maxY, pos.y + hh);
+    });
+
+    const vw = this.viewport.clientWidth || window.innerWidth;
+    const vh = this.viewport.clientHeight || window.innerHeight;
+    const padX = 64;
+    const padTop = 114;
+    const padBottom = 38;
+    const boxW = Math.max(260, maxX - minX);
+    const boxH = Math.max(160, maxY - minY);
+    const scaleX = (vw - padX * 2) / boxW;
+    const scaleY = (vh - padTop - padBottom) / boxH;
+    const targetZoom = Math.min(1.05, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const targetPanX = vw / 2 - centerX * targetZoom;
+    const targetPanY = padTop + (vh - padTop - padBottom) / 2 - centerY * targetZoom;
 
     if (animate) {
       this.animateCamera(targetPanX, targetPanY, targetZoom);
@@ -2445,6 +2689,7 @@ export class EvolutionTreeController {
     this.selectedKey = null;
     this.hoveredKey = null;
     this.activeClade = 'all';
+    this.activeTier = 'all';
     if (this.searchInput) this.searchInput.value = '';
     this.closeSearchResults();
     this.hasPointer = false;
@@ -2453,6 +2698,7 @@ export class EvolutionTreeController {
     this.modalOpen = true;
     this.renderTree();
     this.syncCladeButtons();
+    this.syncTierButtons();
     this.ui.openModal(this.modal);
     this.syncSlantGeometry();
     this.fitToViewport(false);

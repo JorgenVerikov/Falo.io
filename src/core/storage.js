@@ -279,8 +279,19 @@ export class StorageManager {
         mobileFireMode: effectiveMobileFireMode,
         mobileAimAssist: effectiveMobileAimAssist
       },
-      unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => k === 'quadtank' ? 'hexatank' : k)])),
-      activeChassis: (data.activeChassis === 'quadtank' ? 'hexatank' : data.activeChassis) || 'basic',
+      unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => {
+        if (k === 'quadtank') return 'hexatank';
+        if (k === 'overclock' || k === 'dualclock') return 'foreman';
+        if (k === 'clockdriver') return 'foredriver';
+        return k;
+      })])),
+      activeChassis: (() => {
+        const k = data.activeChassis;
+        if (k === 'quadtank') return 'hexatank';
+        if (k === 'overclock' || k === 'dualclock') return 'foreman';
+        if (k === 'clockdriver') return 'foredriver';
+        return k || 'basic';
+      })(),
       unlockedColors: normalizedUnlocked,
       customColor: normalizeHexColor(data.customColor, '#00b2e1'),
       customColorConfig: normalizeCustomColorConfig(data.customColorConfig, normalizeHexColor(data.customColor, '#00b2e1')),

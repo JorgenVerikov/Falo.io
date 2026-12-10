@@ -80,11 +80,13 @@ const ROLE_STAT_PROFILES = {
 const HEALER_CHASSIS_SET = new Set(['healer', 'medic', 'ambulance', 'paramedic']);
 const SMASHER_ONLY_SET = new Set(['smasher', 'landmine', 'spike', 'pion']);
 const ALL_SMASHER_SET = new Set(['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner']);
-const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor']);
+const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor', 'prophet']);
 const DRONE_CHASSIS_SET = new Set([
-  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'overclock', 'dualclock', 'clockdriver',
+  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'foreman', 'foredriver',
+  'tyrant', 'autooverlord', 'overczar', 'general', 'spectre', 'headsman', 'conveyor', 'warship',
   'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee',
-  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser', 'whirlwind', 'tornado', 'hurricane'
+  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser', 'whirlwind', 'tornado', 'hurricane',
+  'megatornado', 'tempest', 'thunderbolt', 'typhoon', 'blizzard'
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
@@ -99,16 +101,16 @@ const SNIPER_CHASSIS_SET = new Set([
 const HEAVY_CHASSIS_SET = new Set([
   'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
-  'glider', 'firework', 'gustav'
+  'glider', 'firework', 'gustav', 'munition', 'vortex'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
   'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
-  'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler'
+  'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler', 'whirlguard'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
   'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
+  'surfer', 'eagle', 'condor', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];

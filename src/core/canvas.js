@@ -202,12 +202,43 @@ export class CanvasManager {
     ctx.restore();
   }
 
-  drawBodyEmblem(x, y, radius, angle = 0, emblem = null, strokeWidth = 3.2, spinTime = 0) {
+  drawBodyEmblem(x, y, radius, angle = 0, emblem = null, strokeWidth = 3.2, spinTime = 0, parentColors = null) {
     if (!emblem) return;
+    const baseFill = parentColors?.color ?? emblem.color ?? '#999999';
+    const baseStroke = parentColors?.stroke ?? emblem.stroke ?? '#727272';
+    if (Array.isArray(emblem.layers)) {
+      const inherited = { color: baseFill, stroke: baseStroke };
+      for (let i = 0; i < emblem.layers.length; i++) {
+        this.drawBodyEmblem(x, y, radius, angle, emblem.layers[i], strokeWidth, spinTime, inherited);
+      }
+      return;
+    }
     const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
     const resolvedAngle = emblem.spinSpeed
       ? (emblemAngleRad + spinTime * emblem.spinSpeed)
       : (angle + emblemAngleRad);
+    if (emblem.type === 'diamond') {
+      const ctx = this.ctx;
+      const major = radius * (emblem.sizeRatio ?? 0.82);
+      const minor = radius * (emblem.widthRatio ?? 0.40);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(resolvedAngle);
+      ctx.beginPath();
+      ctx.moveTo(major, 0);
+      ctx.lineTo(0, minor);
+      ctx.lineTo(-major, 0);
+      ctx.lineTo(0, -minor);
+      ctx.closePath();
+      ctx.fillStyle = baseFill;
+      ctx.fill();
+      ctx.lineWidth = strokeWidth;
+      ctx.strokeStyle = baseStroke;
+      ctx.lineJoin = emblem.lineJoin || 'round';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     if (emblem.type === 'polygon' || emblem.type === 'square') {
       const outer = radius * (emblem.sizeRatio ?? 0.60);
       const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
@@ -218,8 +249,8 @@ export class CanvasManager {
         outer,
         sides,
         resolvedAngle,
-        emblem.color || '#999999',
-        emblem.stroke || '#727272',
+        baseFill,
+        baseStroke,
         strokeWidth,
         inner
       );

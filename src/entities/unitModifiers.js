@@ -298,39 +298,38 @@ export function syncUnitChassisAndStats({
   }
 
   if (weaponSys.drones && weaponSys.drones.length > 0) {
-    if (weaponSys.infectSquares && weaponSys.necromancerStats) {
+    const useNecroStats = Boolean(weaponSys.infectSquares && weaponSys.necromancerStats);
+    const useTurretStats = Boolean(weaponSys.isFactoryClass || weaponSys.isSatelliteClass || weaponSys.turrets.length > 0);
+    if (useNecroStats || useTurretStats) {
       const nStats = weaponSys.necromancerStats;
-      for (let i = 0; i < weaponSys.drones.length; i++) {
-        const d = weaponSys.drones[i];
-        d.speed = Math.min(440, nStats.speed * (d.speedMultiplier ?? 1.0));
-        d.damage = nStats.damage;
-        if (nStats.penetration > d.maxPenetration) {
-          d.penetration += (nStats.penetration - d.maxPenetration);
-          d.maxPenetration = nStats.penetration;
-        }
-        if (weaponSys.minionBulletStats) {
-          d.minionBulletStats = weaponSys.minionBulletStats;
-        }
-        d.color = d.customColor || unit.fillColor;
-        d.strokeColor = d.customStrokeColor || unit.strokeColor;
-      }
-    } else if (weaponSys.isFactoryClass || weaponSys.isSatelliteClass || weaponSys.turrets.length > 0) {
       const fallbackTurret = weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || weaponSys.turrets[0];
       for (let i = 0; i < weaponSys.drones.length; i++) {
         const d = weaponSys.drones[i];
-        const droneTurret = (d.turretIndex !== null && d.turretIndex !== undefined && weaponSys.turrets[d.turretIndex])
-          ? weaponSys.turrets[d.turretIndex]
-          : fallbackTurret;
-        if (droneTurret) {
-          d.speed = Math.min(440, droneTurret.shellSpeed * (d.speedMultiplier ?? 1.0));
-          d.damage = droneTurret.damage;
-          if (droneTurret.penetration > d.maxPenetration) {
-            d.penetration += (droneTurret.penetration - d.maxPenetration);
-            d.maxPenetration = droneTurret.penetration;
+        if (useNecroStats && !d.isSatellite) {
+          d.speed = Math.min(440, nStats.speed * (d.speedMultiplier ?? 1.0));
+          d.damage = nStats.damage;
+          if (nStats.penetration > d.maxPenetration) {
+            d.penetration += (nStats.penetration - d.maxPenetration);
+            d.maxPenetration = nStats.penetration;
           }
-        }
-        if ((d.isMinion || !weaponSys.isFactoryClass || (d.turrets && d.turrets.length > 0)) && weaponSys.minionBulletStats) {
-          d.minionBulletStats = weaponSys.minionBulletStats;
+          if (weaponSys.minionBulletStats) {
+            d.minionBulletStats = weaponSys.minionBulletStats;
+          }
+        } else if (useTurretStats) {
+          const droneTurret = (d.turretIndex !== null && d.turretIndex !== undefined && weaponSys.turrets[d.turretIndex])
+            ? weaponSys.turrets[d.turretIndex]
+            : fallbackTurret;
+          if (droneTurret) {
+            d.speed = Math.min(440, droneTurret.shellSpeed * (d.speedMultiplier ?? 1.0));
+            d.damage = droneTurret.damage;
+            if (droneTurret.penetration > d.maxPenetration) {
+              d.penetration += (droneTurret.penetration - d.maxPenetration);
+              d.maxPenetration = droneTurret.penetration;
+            }
+          }
+          if ((d.isMinion || !weaponSys.isFactoryClass || (d.turrets && d.turrets.length > 0)) && weaponSys.minionBulletStats) {
+            d.minionBulletStats = weaponSys.minionBulletStats;
+          }
         }
         d.color = d.customColor || unit.fillColor;
         d.strokeColor = d.customStrokeColor || unit.strokeColor;

@@ -6697,9 +6697,9 @@ export const TIER4_CHASSIS_CONFIG = {
     ]
   },
 
-  overclock: {
-    name: 'Overclock',
-    desc: 'Director evolution with a massively enlarged front spawner controlling a single giant, high-durability Drone with reduced speed and slower spawn rate (requires staying Director until Level 45).',
+  foreman: {
+    name: 'Foreman',
+    desc: 'Director evolution with two massively enlarged opposing spawners commanding two giant, high-durability super-drones with reduced speed and slower spawn rate (requires staying Director until Level 45).',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['director'],
@@ -6709,19 +6709,19 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     speedMultiplier: 0.92,
     isDroneClass: true,
-    maxDrones: 1,
+    maxDrones: 2,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
       shellPenetration: 'Drone Health',
       shellDamage: 'Drone Damage'
     },
-    turrets: [
+    turrets: [90, -90].map(angleOffset =>
       createBarrelTurret(
         {
           width: 42,
           length: 39,
           frontWidth: 56,
-          angleOffset: 0,
+          angleOffset,
           xOffset: 0,
           yOffset: 0,
           bulletRadius: 30
@@ -6732,7 +6732,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 14.0,
           bulletSpeed: 0.54,
           bulletSize: 1.0,
-          reload: 4.2,
+          reload: 4.0,
           spread: 0,
           recoil: 0,
           knockback: 2.2,
@@ -6744,10 +6744,10 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           type: 'DRONE_SPAWNER',
-          maxDrones: 1
+          maxDrones: 2
         }
       )
-    ]
+    )
   },
 
   overtrapper: {
@@ -16014,5 +16014,470 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  megatornado: {
+    name: 'Mega Tornado',
+    desc: 'Tornado Tier 4 evolution bearing a spinning diamond core that maintains two slightly larger, high-impact orbiting satellites. Hold Left Click to expand their orbit farther out and Right Click to pull them closer.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['tornado'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 2,
+    bodyEmblem: {
+      type: 'diamond',
+      sizeRatio: 0.84,
+      widthRatio: 0.40,
+      angleOffset: 45,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.65
+    },
+    satelliteConfig: {
+      maxSatellites: 2,
+      minOrbitRadius: 64,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 245,
+      contractSpeed: 245,
+      orbitAngularSpeed: 2.05,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 0,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 2.35,
+          penetration: 4.5,
+          bulletSpeed: 1.0,
+          bulletSize: 1.38,
+          reload: 1.25,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.45,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 2,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
+  },
+
+  tempest: {
+    name: 'Tempest',
+    desc: 'Dual-ring Tornado Tier 4 evolution uniting 3 clockwise satellites with 3 opposing counter-clockwise satellites under dual clockwise-spinning triangles; Left Click expands the clockwise ring while pulling the counter-clockwise ring inward, and Right Click reverses both.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['tornado'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 6,
+    bodyEmblem: {
+      type: 'layers',
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.65,
+      layers: [
+        {
+          type: 'polygon',
+          sides: 3,
+          sizeRatio: 0.72,
+          angleOffset: 0,
+          spinSpeed: 1.65
+        },
+        {
+          type: 'polygon',
+          sides: 3,
+          sizeRatio: 0.36,
+          angleOffset: 60,
+          spinSpeed: 0.25
+        }
+      ]
+    },
+    satelliteConfig: {
+      maxSatellites: 6,
+      minOrbitRadius: 64,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 245,
+      contractSpeed: 245,
+      orbitAngularSpeed: 2.05,
+      spawnEjectTimer: 0.08,
+      groups: [
+        {
+          id: 0,
+          maxSatellites: 3,
+          orbitDirection: 1,
+          invertRadialControl: false,
+          angleOffset: 0
+        },
+        {
+          id: 1,
+          maxSatellites: 3,
+          orbitDirection: -1,
+          invertRadialControl: true,
+          angleOffset: Math.PI / 3
+        }
+      ]
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 24,
+          length: 0,
+          frontWidth: 24,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 1.15,
+          penetration: 2.0,
+          bulletSpeed: 1.0,
+          bulletSize: 1.15,
+          reload: 0.75,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.05,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
+  },
+
+  thunderbolt: {
+    name: 'Thunderbolt',
+    desc: 'High-RPM Tornado Tier 4 evolution whose 4 Tornado satellites orbit significantly faster within a tighter maximum range. Hold Left Click to expand their orbit farther out and Right Click to pull them closer.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['tornado'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 4,
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 4,
+      sizeRatio: 0.72,
+      angleOffset: 0,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 2.80
+    },
+    satelliteConfig: {
+      maxSatellites: 4,
+      minOrbitRadius: 56,
+      defaultOrbitRadius: 118,
+      maxOrbitRadius: 265,
+      expandSpeed: 260,
+      contractSpeed: 260,
+      orbitAngularSpeed: 3.15,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 26,
+          length: 0,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 1.45,
+          penetration: 2.55,
+          bulletSpeed: 1.2,
+          bulletSize: 1.24,
+          reload: 0.92,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.15,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 4,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
+  },
+
+  typhoon: {
+    name: 'Typhoon',
+    desc: 'Hurricane Tier 4 evolution featuring a spinning decagon core that deploys 10 fast-orbiting satellites for maximum perimeter saturation. Hold Left Click to expand their orbit farther out and Right Click to pull them closer.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['hurricane'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 10,
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 10,
+      sizeRatio: 0.45,
+      angleOffset: 18,
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.85
+    },
+    satelliteConfig: {
+      maxSatellites: 10,
+      minOrbitRadius: 58,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 255,
+      contractSpeed: 255,
+      orbitAngularSpeed: 2.35,
+      spawnEjectTimer: 0.08
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 19,
+          length: 0,
+          frontWidth: 19,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 0.68,
+          penetration: 1.15,
+          bulletSpeed: 1.06,
+          bulletSize: 0.96,
+          reload: 0.65,
+          spread: 0,
+          recoil: 0,
+          knockback: 0.88,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 10,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
+  },
+
+  blizzard: {
+    name: 'Blizzard',
+    desc: 'Dual-ring Hurricane Tier 4 evolution uniting 5 clockwise satellites with 5 opposing counter-clockwise satellites beneath dual clockwise-spinning pentagons; Left Click expands the clockwise ring while pulling the counter-clockwise ring inward, and Right Click reverses both.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['hurricane'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    isSatelliteClass: true,
+    maxDrones: 10,
+    bodyEmblem: {
+      type: 'layers',
+      color: '#999999',
+      stroke: '#666666',
+      spinSpeed: 1.75,
+      layers: [
+        {
+          type: 'polygon',
+          sides: 5,
+          sizeRatio: 0.64,
+          angleOffset: 0,
+          spinSpeed: 1.75
+        },
+        {
+          type: 'polygon',
+          sides: 5,
+          sizeRatio: 0.50,
+          angleOffset: 36,
+          spinSpeed: 0.25
+        }
+      ]
+    },
+    satelliteConfig: {
+      maxSatellites: 10,
+      minOrbitRadius: 58,
+      defaultOrbitRadius: 140,
+      maxOrbitRadius: 400,
+      expandSpeed: 250,
+      contractSpeed: 250,
+      orbitAngularSpeed: 2.25,
+      spawnEjectTimer: 0.08,
+      groups: [
+        {
+          id: 0,
+          maxSatellites: 5,
+          orbitDirection: 1,
+          invertRadialControl: false,
+          angleOffset: 0
+        },
+        {
+          id: 1,
+          maxSatellites: 5,
+          orbitDirection: -1,
+          invertRadialControl: true,
+          angleOffset: Math.PI / 5
+        }
+      ]
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Satellite Speed',
+      shellPenetration: 'Satellite Health',
+      shellDamage: 'Satellite Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 0,
+          frontWidth: 18,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          hidden: true,
+          playsRecoil: false,
+          isSatellite: true
+        },
+
+        {
+          damage: 0.65,
+          penetration: 1.10,
+          bulletSpeed: 1.04,
+          bulletSize: 0.94,
+          reload: 0.65,
+          spread: 0,
+          recoil: 0,
+          knockback: 0.85,
+          launchSpeed: 1.0,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 10,
+          isSatellite: true,
+          droneOptions: {
+            shape: 'circle',
+            sides: 0,
+            isSatellite: true,
+            spawnEjectTimer: 0.08
+          }
+        }
+      )
+    ]
   }
 };
+
+

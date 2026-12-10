@@ -607,7 +607,7 @@ export const TIER2_CHASSIS_CONFIG = {
 
   whirlwind: {
     name: 'Whirlwind',
-    desc: 'Circular hull with a spinning center hexagon that deploys 6 orbiting satellites. Hold Left Click to expand their orbit farther out and Right Click to pull them closer; satellites pass through walls and friendly entities.',
+    desc: 'Circular hull with a spinning center hexagon that deploys 6 orbiting satellites. Hold Left Click to expand their orbit farther out and Right Click to pull them closer (Right Click takes priority if both are held); satellites pass through walls and friendly entities.',
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],

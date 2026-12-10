@@ -1421,6 +1421,7 @@ export class Drone {
     this.lifetime = (typeof options.lifetime === 'number' && options.lifetime < 9000) ? options.lifetime : null;
     this.isAutoDrone = Boolean(options.isAutoDrone);
     this.isSatellite = Boolean(options.isSatellite);
+    this.satelliteGroupIndex = Number.isInteger(options.satelliteGroupIndex) ? options.satelliteGroupIndex : 0;
     this.isMinion = Boolean(options.isMinion);
     this.turretIndex = (options.turretIndex !== undefined) ? options.turretIndex : null;
     this.aimAngle = (options.aimAngle !== undefined) ? options.aimAngle : this.angle;
@@ -2211,7 +2212,10 @@ export class WeaponSystem {
     this.idleOrbitTime = 0;
     this.nextDroneSpawnerIdx = 0;
     this.activeDroneCount = 0;
+    this.activeSatelliteCount = 0;
+    this.activeNonSatelliteDroneCount = 0;
     this.maxDrones = 0;
+    this.maxSatellites = 0;
     this.isDroneClass = false;
     this.isSatelliteClass = false;
     this.isFactoryClass = false;
@@ -2245,9 +2249,26 @@ export class WeaponSystem {
     this.isSatelliteClass = Boolean(chassis.isSatelliteClass || chassis.satelliteConfig);
     this.isFactoryClass = Boolean(chassis.isFactoryClass);
     this.satelliteConfig = chassis.satelliteConfig ? { ...chassis.satelliteConfig } : null;
+    this.maxSatellites = this.satelliteConfig ? (this.satelliteConfig.maxSatellites || chassis.maxSatellites || 6) : 0;
     if (prevKey !== key || !this.satelliteConfig) {
       this.satelliteOrbitRadius = this.satelliteConfig ? (this.satelliteConfig.defaultOrbitRadius ?? 135) : 135;
       this.satelliteAngularSpeed = this.satelliteConfig ? (this.satelliteConfig.orbitAngularSpeed ?? 2.15) : 2.15;
+      if (this.satelliteConfig && Array.isArray(this.satelliteConfig.groups) && this.satelliteConfig.groups.length > 0) {
+        const defaultR = this.satelliteConfig.defaultOrbitRadius ?? 135;
+        const baseAngSpd = this.satelliteConfig.orbitAngularSpeed ?? 2.15;
+        this.satelliteGroupStates = this.satelliteConfig.groups.map((grp, idx) => ({
+          id: grp.id ?? idx,
+          maxSatellites: grp.maxSatellites || Math.max(1, Math.floor(this.maxSatellites / this.satelliteConfig.groups.length)),
+          orbitDirection: grp.orbitDirection ?? 1,
+          invertRadialControl: Boolean(grp.invertRadialControl),
+          angleOffset: grp.angleOffset ?? 0,
+          orbitRadius: grp.defaultOrbitRadius ?? defaultR,
+          orbitAngle: grp.initialAngle ?? 0,
+          angularSpeed: baseAngSpd * (grp.orbitDirection ?? 1)
+        }));
+      } else {
+        this.satelliteGroupStates = null;
+      }
     }
     this.unlimitedDrones = Boolean(chassis.unlimitedDrones);
     this.manualDroneSpawn = Boolean(chassis.manualDroneSpawn);
@@ -2290,14 +2311,24 @@ export class WeaponSystem {
         if (d && !d.dead) d.kill();
       }
       this.activeDroneCount = 0;
+      this.activeSatelliteCount = 0;
+      this.activeNonSatelliteDroneCount = 0;
       this.nextDroneSpawnerIdx = 0;
     } else if (!this.isDroneClass) {
       this.drones = [];
       this.activeDroneCount = 0;
+      this.activeSatelliteCount = 0;
+      this.activeNonSatelliteDroneCount = 0;
       this.nextDroneSpawnerIdx = 0;
     } else if (this.drones.length > 0) {
       this.drones = this.drones.filter(d => !d.dead);
+      let satCount = 0;
+      for (let i = 0; i < this.drones.length; i++) {
+        if (this.drones[i].isSatellite) satCount++;
+      }
       this.activeDroneCount = this.drones.length;
+      this.activeSatelliteCount = satCount;
+      this.activeNonSatelliteDroneCount = this.drones.length - satCount;
     }
 
     // Build independent turret definitions
@@ -2525,6 +2556,7 @@ export class WeaponSystem {
     this._readyRackTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.READY_RACK);
     this._energyTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.ENERGY);
     this._droneTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.DRONE_SPAWNER);
+    this._nonSatSpawnerBarrels = this.turrets.filter(t => !t.isSatellite && !t.hidden);
     this._primaryManualTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger !== 'secondary');
     this._secondaryManualTurrets = shootingTurrets.filter(t => !t.isAutoTurret && t.type !== WEAPON_TYPE.DRONE_SPAWNER && t.fireTrigger === 'secondary');
     this._hasDelayTurrets = shootingTurrets.some(t => (t.fireDelay || 0) > 0);
@@ -3325,11 +3357,19 @@ export class WeaponSystem {
       this.wasDroneFiring = anyManualDroneFiring;
 
       let livingCount = 0;
+      let livingSatCount = 0;
+      let livingNonSatCount = 0;
       for (let i = 0; i < this.drones.length; i++) {
-        if (!this.drones[i].dead) livingCount++;
+        const d = this.drones[i];
+        if (d.dead) continue;
+        livingCount++;
+        if (d.isSatellite) livingSatCount++;
+        else livingNonSatCount++;
       }
       const cap = this.maxDrones || 8;
-      if (livingCount < cap) {
+      const satCap = this.maxSatellites || this.maxDrones || 6;
+      const hasIndependentSatPool = Boolean(this.infectSquares && this.satelliteConfig);
+      if (livingSatCount < satCap || (hasIndependentSatPool ? livingNonSatCount < cap : livingCount < cap)) {
         const groupCounts = this._droneGroupCounts;
         for (const k in groupCounts) delete groupCounts[k];
         for (let i = 0; i < this.drones.length; i++) {
@@ -3340,8 +3380,13 @@ export class WeaponSystem {
         }
         const startIdx = this.nextDroneSpawnerIdx % droneTurrets.length;
         for (let k = 0; k < droneTurrets.length; k++) {
-          if (livingCount >= cap) break;
           const turret = droneTurrets[(startIdx + k) % droneTurrets.length];
+          const isSat = Boolean(turret.isSatellite || turret.droneOptions?.isSatellite);
+          if (isSat) {
+            if (livingSatCount >= satCap) continue;
+          } else if (hasIndependentSatPool ? livingNonSatCount >= cap : livingCount >= cap) {
+            continue;
+          }
           if (turret.manualDroneSpawn && !isTurretManualFiring(turret)) continue;
           const grp = turret.droneGroup || (turret.isAutoDrone ? 'auto' : 'manual');
           if (turret.maxDronesForType !== null && turret.maxDronesForType !== undefined) {
@@ -3352,6 +3397,8 @@ export class WeaponSystem {
             state.cooldownTimer = turret.fireIntervalSec;
             this.spawnDroneFromTurret(player, turret, state);
             livingCount++;
+            if (isSat) livingSatCount++;
+            else livingNonSatCount++;
             groupCounts[grp] = (groupCounts[grp] || 0) + 1;
             this.nextDroneSpawnerIdx = (startIdx + k + 1) % droneTurrets.length;
           }
@@ -3361,17 +3408,18 @@ export class WeaponSystem {
       this.wasDroneFiring = false;
     }
 
-    // Underseer / Necromancer / Maleficitor spawner (starter drones + optional sequential passive respawn)
-    if (this.infectSquares && (this.starterDroneCap > 0 || this.passiveDroneRespawn) && this.turrets.length > 0) {
-      let livingCount = this.getLivingDroneCount();
+    // Underseer / Necromancer / Maleficitor / Prophet spawner (starter drones + optional sequential passive respawn)
+    const necroSpawners = this._nonSatSpawnerBarrels;
+    if (this.infectSquares && (this.starterDroneCap > 0 || this.passiveDroneRespawn) && necroSpawners.length > 0) {
+      let livingCount = this.getLivingNonSatelliteDroneCount();
       const maxCap = this.maxDrones || 22;
       const spawnCap = this.passiveDroneRespawn ? maxCap : Math.min(this.starterDroneCap || maxCap, maxCap);
       if (livingCount < spawnCap) {
         const sizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
-        const startIdx = this.nextDroneSpawnerIdx % this.turrets.length;
-        for (let k = 0; k < this.turrets.length; k++) {
+        const startIdx = this.nextDroneSpawnerIdx % necroSpawners.length;
+        for (let k = 0; k < necroSpawners.length; k++) {
           if (livingCount >= spawnCap) break;
-          const turret = this.turrets[(startIdx + k) % this.turrets.length];
+          const turret = necroSpawners[(startIdx + k) % necroSpawners.length];
           const state = this.turretStates[turret.index];
           if (state.cooldownTimer <= 0) {
             const baseInterval = turret.fireIntervalSec || 1.25;
@@ -3379,8 +3427,8 @@ export class WeaponSystem {
               ? Math.min(baseInterval, 1.25)
               : baseInterval;
             if (this.sequentialDroneSpawn) {
-              for (let sIdx = 0; sIdx < this.turretStates.length; sIdx++) {
-                this.turretStates[sIdx].cooldownTimer = cooldownDuration;
+              for (let sIdx = 0; sIdx < necroSpawners.length; sIdx++) {
+                this.turretStates[necroSpawners[sIdx].index].cooldownTimer = cooldownDuration;
               }
             } else {
               state.cooldownTimer = cooldownDuration;
@@ -3397,14 +3445,14 @@ export class WeaponSystem {
               this.summonedDroneThisFrame = true;
               livingCount++;
             }
-            this.nextDroneSpawnerIdx = (startIdx + k + 1) % this.turrets.length;
+            this.nextDroneSpawnerIdx = (startIdx + k + 1) % necroSpawners.length;
             if (this.sequentialDroneSpawn) break;
           }
         }
       }
     }
 
-    // Update orbiting satellite ring radius (LMB expands, RMB contracts) and phase
+    // Update orbiting satellite ring radius (LMB expands, RMB contracts with RMB dominance; supports opposing groups)
     if (this.satelliteConfig) {
       const satCfg = this.satelliteConfig;
       const satSizeScale = (player && player.radius) ? (player.radius / CONFIG.PLAYER.radius) : 1.0;
@@ -3418,37 +3466,74 @@ export class WeaponSystem {
       const radialSpeedScale = 0.78 + 0.22 * speedRatio;
       const expandRate = (satCfg.expandSpeed ?? 245) * satSizeScale * radialSpeedScale;
       const contractRate = (satCfg.contractSpeed ?? 245) * satSizeScale * radialSpeedScale;
-
-      if (!Number.isFinite(this.satelliteOrbitRadius)) {
-        this.satelliteOrbitRadius = defaultR;
-      }
-
-      if (controlState && typeof controlState.satelliteTargetRadius === 'number' && Number.isFinite(controlState.satelliteTargetRadius)) {
-        const clampedTarget = Math.max(minR, Math.min(maxR, controlState.satelliteTargetRadius * satSizeScale));
-        const delta = clampedTarget - this.satelliteOrbitRadius;
-        const maxStep = (delta >= 0 ? expandRate : contractRate) * dt;
-        if (Math.abs(delta) <= maxStep) {
-          this.satelliteOrbitRadius = clampedTarget;
-        } else {
-          this.satelliteOrbitRadius += Math.sign(delta) * maxStep;
-        }
-      } else {
-        const expandHeld = Boolean(controlState && controlState.satelliteExpand);
-        const contractHeld = Boolean(controlState && controlState.satelliteContract);
-        if (expandHeld && !contractHeld) {
-          this.satelliteOrbitRadius = Math.min(maxR, this.satelliteOrbitRadius + expandRate * dt);
-        } else if (contractHeld && !expandHeld) {
-          this.satelliteOrbitRadius = Math.max(minR, this.satelliteOrbitRadius - contractRate * dt);
-        }
-      }
-      this.satelliteOrbitRadius = Math.max(minR, Math.min(maxR, this.satelliteOrbitRadius));
-
       const baseAngularSpeed = (satCfg.orbitAngularSpeed ?? 2.15) * (0.70 + 0.30 * speedRatio);
-      const radiusDamp = Math.pow(defaultR / Math.max(minR, this.satelliteOrbitRadius), 0.35);
-      this.satelliteAngularSpeed = baseAngularSpeed * Math.max(0.55, Math.min(1.45, radiusDamp));
-      this.satelliteOrbitAngle += this.satelliteAngularSpeed * dt;
-      if (this.satelliteOrbitAngle > Math.PI * 2) {
-        this.satelliteOrbitAngle -= Math.PI * 2;
+      const hasTargetRadius = Boolean(
+        controlState && typeof controlState.satelliteTargetRadius === 'number' && Number.isFinite(controlState.satelliteTargetRadius)
+      );
+      const clampedTarget = hasTargetRadius
+        ? Math.max(minR, Math.min(maxR, controlState.satelliteTargetRadius * satSizeScale))
+        : 0;
+      const expandHeld = Boolean(controlState && controlState.satelliteExpand);
+      const contractHeld = Boolean(controlState && controlState.satelliteContract);
+
+      if (this.satelliteGroupStates && this.satelliteGroupStates.length > 0) {
+        for (let g = 0; g < this.satelliteGroupStates.length; g++) {
+          const gs = this.satelliteGroupStates[g];
+          if (!Number.isFinite(gs.orbitRadius)) {
+            gs.orbitRadius = defaultR;
+          }
+          if (hasTargetRadius) {
+            const grpTarget = gs.invertRadialControl ? (minR + maxR - clampedTarget) : clampedTarget;
+            const delta = grpTarget - gs.orbitRadius;
+            const maxStep = (delta >= 0 ? expandRate : contractRate) * dt;
+            gs.orbitRadius = Math.abs(delta) <= maxStep ? grpTarget : (gs.orbitRadius + Math.sign(delta) * maxStep);
+          } else if (contractHeld) {
+            gs.orbitRadius = gs.invertRadialControl
+              ? Math.min(maxR, gs.orbitRadius + expandRate * dt)
+              : Math.max(minR, gs.orbitRadius - contractRate * dt);
+          } else if (expandHeld) {
+            gs.orbitRadius = gs.invertRadialControl
+              ? Math.max(minR, gs.orbitRadius - contractRate * dt)
+              : Math.min(maxR, gs.orbitRadius + expandRate * dt);
+          }
+          gs.orbitRadius = Math.max(minR, Math.min(maxR, gs.orbitRadius));
+
+          const radiusDamp = Math.pow(defaultR / Math.max(minR, gs.orbitRadius), 0.35);
+          const dir = gs.orbitDirection ?? 1;
+          gs.angularSpeed = baseAngularSpeed * Math.max(0.55, Math.min(1.45, radiusDamp)) * dir;
+          gs.orbitAngle += gs.angularSpeed * dt;
+          if (gs.orbitAngle > Math.PI * 2) gs.orbitAngle -= Math.PI * 2;
+          else if (gs.orbitAngle < -Math.PI * 2) gs.orbitAngle += Math.PI * 2;
+        }
+        this.satelliteOrbitRadius = this.satelliteGroupStates[0].orbitRadius;
+        this.satelliteOrbitAngle = this.satelliteGroupStates[0].orbitAngle;
+        this.satelliteAngularSpeed = this.satelliteGroupStates[0].angularSpeed;
+      } else {
+        if (!Number.isFinite(this.satelliteOrbitRadius)) {
+          this.satelliteOrbitRadius = defaultR;
+        }
+
+        if (hasTargetRadius) {
+          const delta = clampedTarget - this.satelliteOrbitRadius;
+          const maxStep = (delta >= 0 ? expandRate : contractRate) * dt;
+          if (Math.abs(delta) <= maxStep) {
+            this.satelliteOrbitRadius = clampedTarget;
+          } else {
+            this.satelliteOrbitRadius += Math.sign(delta) * maxStep;
+          }
+        } else if (contractHeld) {
+          this.satelliteOrbitRadius = Math.max(minR, this.satelliteOrbitRadius - contractRate * dt);
+        } else if (expandHeld) {
+          this.satelliteOrbitRadius = Math.min(maxR, this.satelliteOrbitRadius + expandRate * dt);
+        }
+        this.satelliteOrbitRadius = Math.max(minR, Math.min(maxR, this.satelliteOrbitRadius));
+
+        const radiusDamp = Math.pow(defaultR / Math.max(minR, this.satelliteOrbitRadius), 0.35);
+        this.satelliteAngularSpeed = baseAngularSpeed * Math.max(0.55, Math.min(1.45, radiusDamp));
+        this.satelliteOrbitAngle += this.satelliteAngularSpeed * dt;
+        if (this.satelliteOrbitAngle > Math.PI * 2) {
+          this.satelliteOrbitAngle -= Math.PI * 2;
+        }
       }
     }
 
@@ -3477,6 +3562,8 @@ export class WeaponSystem {
       }
     }
     this.activeDroneCount = livingDrones.length;
+    this.activeSatelliteCount = livingSatelliteCount;
+    this.activeNonSatelliteDroneCount = livingDrones.length - livingSatelliteCount;
 
     const isIdleMode = !controlState || controlState.mode === 'IDLE';
     const manualGuardRange = this.isFactoryClass ? 740 : 500;
@@ -3537,10 +3624,28 @@ export class WeaponSystem {
     let livingSatIdx = 0;
     let dWrite = 0;
     const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
-    const prioritizeSquares = (this.infectSquares && livingDrones.length < (this.maxDrones || 22))
+    const prioritizeSquares = (this.infectSquares && this.activeNonSatelliteDroneCount < (this.maxDrones || 22))
       ? (this.infectShapeType || 'square')
       : false;
-    const satControlState = livingSatelliteCount > 0
+    const satGroups = this.satelliteGroupStates;
+    const satGroupTotals = satGroups ? new Array(satGroups.length).fill(0) : null;
+    const satGroupSeen = satGroups ? new Array(satGroups.length).fill(0) : null;
+    if (satGroups && livingSatelliteCount > 0) {
+      for (let i = 0; i < livingDrones.length; i++) {
+        const d = livingDrones[i];
+        if (!d.isSatellite) continue;
+        const gIdx = (d.satelliteGroupIndex >= 0 && d.satelliteGroupIndex < satGroups.length) ? d.satelliteGroupIndex : 0;
+        satGroupTotals[gIdx]++;
+      }
+    }
+    const satGroupControlStates = (satGroups && livingSatelliteCount > 0)
+      ? satGroups.map(gs => ({
+          satelliteOrbitRadius: gs.orbitRadius,
+          satelliteOrbitAngle: gs.orbitAngle + (gs.angleOffset || 0),
+          satelliteAngularSpeed: gs.angularSpeed
+        }))
+      : null;
+    const satControlState = (!satGroups && livingSatelliteCount > 0)
       ? {
           satelliteOrbitRadius: this.satelliteOrbitRadius,
           satelliteOrbitAngle: this.satelliteOrbitAngle,
@@ -3551,8 +3656,15 @@ export class WeaponSystem {
       const d = this.drones[i];
       if (!d.dead) {
         if (d.isSatellite) {
-          d.updateBehavior(dt, player, satControlState, null, livingSatIdx, livingSatelliteCount, livingDrones, this.idleOrbitTime, this.projectiles, null);
-          livingSatIdx++;
+          if (satGroupControlStates) {
+            const gIdx = (d.satelliteGroupIndex >= 0 && d.satelliteGroupIndex < satGroups.length) ? d.satelliteGroupIndex : 0;
+            const slotIdx = satGroupSeen[gIdx]++;
+            const slotTotal = Math.max(1, satGroupTotals[gIdx]);
+            d.updateBehavior(dt, player, satGroupControlStates[gIdx], null, slotIdx, slotTotal, livingDrones, this.idleOrbitTime, this.projectiles, null);
+          } else {
+            d.updateBehavior(dt, player, satControlState, null, livingSatIdx, livingSatelliteCount, livingDrones, this.idleOrbitTime, this.projectiles, null);
+            livingSatIdx++;
+          }
           if (!d.destroyed) {
             this.drones[dWrite++] = d;
           }
@@ -3816,13 +3928,34 @@ export class WeaponSystem {
     let barrelAngle = angle + turret.angleOffset;
     let spawnX;
     let spawnY;
+    let satelliteGroupIndex = 0;
     if (isSatTurret) {
-      let livingSatCount = 0;
-      for (let i = 0; i < this.drones.length; i++) {
-        if (!this.drones[i].dead && this.drones[i].isSatellite) livingSatCount++;
+      if (this.satelliteGroupStates && this.satelliteGroupStates.length > 0) {
+        const grpCounts = new Array(this.satelliteGroupStates.length).fill(0);
+        for (let i = 0; i < this.drones.length; i++) {
+          const d = this.drones[i];
+          if (!d.dead && d.isSatellite) {
+            const gIdx = (d.satelliteGroupIndex >= 0 && d.satelliteGroupIndex < grpCounts.length) ? d.satelliteGroupIndex : 0;
+            grpCounts[gIdx]++;
+          }
+        }
+        let bestFill = Infinity;
+        for (let g = 0; g < this.satelliteGroupStates.length; g++) {
+          const capG = Math.max(1, this.satelliteGroupStates[g].maxSatellites || 1);
+          const ratio = grpCounts[g] / capG;
+          if (grpCounts[g] < capG && ratio < bestFill) {
+            bestFill = ratio;
+            satelliteGroupIndex = g;
+          }
+        }
+        const gs = this.satelliteGroupStates[satelliteGroupIndex] || this.satelliteGroupStates[0];
+        const capG = Math.max(1, gs.maxSatellites || 1);
+        barrelAngle = gs.orbitAngle + (gs.angleOffset || 0) + (grpCounts[satelliteGroupIndex] / capG) * Math.PI * 2;
+      } else {
+        const livingSatCount = this.getLivingSatelliteCount();
+        const satCap = Math.max(1, chassis.satelliteConfig?.maxSatellites || this.maxSatellites || this.maxDrones || 6);
+        barrelAngle = this.satelliteOrbitAngle + (livingSatCount / satCap) * Math.PI * 2;
       }
-      const satCap = Math.max(1, chassis.satelliteConfig?.maxSatellites || this.maxDrones || 6);
-      barrelAngle = this.satelliteOrbitAngle + (livingSatCount / satCap) * Math.PI * 2;
       spawnX = player.x;
       spawnY = player.y;
     } else {
@@ -3865,6 +3998,8 @@ export class WeaponSystem {
           lifetime: droneOpts.lifetime ?? turret.lifetime,
           isAutoDrone: turret.isAutoDrone,
           isSatellite: isSatTurret,
+          satelliteGroupIndex,
+          isNecromancerDrone: Boolean(droneOpts.isNecromancerDrone || turret.droneOptions?.isNecromancerDrone),
           droneGroup: turret.droneGroup,
           isMinion: droneOpts.isMinion !== undefined ? Boolean(droneOpts.isMinion) : this.isFactoryClass,
           turretIndex: turret.index,
@@ -3884,10 +4019,26 @@ export class WeaponSystem {
     return count;
   }
 
+  getLivingSatelliteCount() {
+    let count = 0;
+    for (let i = 0; i < this.drones.length; i++) {
+      if (!this.drones[i].dead && this.drones[i].isSatellite) count++;
+    }
+    return count;
+  }
+
+  getLivingNonSatelliteDroneCount() {
+    let count = 0;
+    for (let i = 0; i < this.drones.length; i++) {
+      if (!this.drones[i].dead && !this.drones[i].isSatellite) count++;
+    }
+    return count;
+  }
+
   spawnNecromancerDrone(player, x, y, initialAngle = null, speedOverride = null, ejectTimer = 0) {
     if (!this.infectSquares) return false;
     const cap = this.maxDrones || 22;
-    if (this.getLivingDroneCount() >= cap) return false;
+    if (this.getLivingNonSatelliteDroneCount() >= cap) return false;
 
     const chassis = CONFIG.CHASSIS[this.chassisKey] || CONFIG.CHASSIS.necromancer || {};
     const droneOpts = extractDroneOptions(chassis, null, {

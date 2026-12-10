@@ -1191,7 +1191,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'maleficitor', name: 'Maleficitor', cost: CONFIG.CHASSIS.maleficitor?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.maleficitor?.reqLevel ?? 45, desc: CONFIG.CHASSIS.maleficitor?.desc || 'Underseer evolution focusing into a single front spawner with a higher Square Drone limit; both the tank (even while moving, revealing briefly when spawning a drone or taking damage) and its stationary idle drones turn invisible.' },
     { key: 'infestor', name: 'Infestor', cost: CONFIG.CHASSIS.infestor?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.infestor?.reqLevel ?? 45, desc: CONFIG.CHASSIS.infestor?.desc || 'Underseer evolution with a circular body and four Battleship-style flared side spawners; converts neutral Eggs into Egg Drones and slowly produces them passively (max Egg Drone capacity scales from 30 to 60 with Reload).' },
     { key: 'manager', name: 'Manager', cost: CONFIG.CHASSIS.manager?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.manager?.reqLevel ?? 45, desc: CONFIG.CHASSIS.manager?.desc || 'Director evolution with a slightly longer front spawner, faster reload, Overlord-range vision, and up to 8 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning (requires staying Director until Level 45).' },
-    { key: 'overclock', name: 'Overclock', cost: CONFIG.CHASSIS.overclock?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overclock?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overclock?.desc || 'Director evolution with a massively enlarged front spawner controlling a single giant, high-durability Drone with reduced speed and slower spawn rate (requires staying Director until Level 45).' },
+    { key: 'foreman', name: 'Foreman', cost: CONFIG.CHASSIS.foreman?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.foreman?.reqLevel ?? 45, desc: CONFIG.CHASSIS.foreman?.desc || 'Director evolution with two massively enlarged opposing spawners commanding two giant, high-durability super-drones with reduced speed and slower spawn rate (requires staying Director until Level 45).' },
     { key: 'overtrapper', name: 'Overtrapper', cost: CONFIG.CHASSIS.overtrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overtrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overtrapper?.desc || 'Front trap launcher paired with two rear spawners maintaining 2 controllable and 2 auto-guided drones.' },
     { key: 'gunnertrapper', name: 'Gunner Trapper', cost: CONFIG.CHASSIS.gunnertrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.gunnertrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.gunnertrapper?.desc || 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.' },
     { key: 'bulwark', name: 'Bulwark', cost: CONFIG.CHASSIS.bulwark?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.bulwark?.reqLevel ?? 45, desc: CONFIG.CHASSIS.bulwark?.desc || 'Pairs Twin front cannons firing bullets forward at Basic pace with two spaced rear Launchers firing Set Traps backward at Trapper pace; weapons in each pair alternate firing, and the cannons produce stronger recoil than the launchers.' },
@@ -1250,6 +1250,11 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'autotank', name: 'Auto Tank', cost: CONFIG.CHASSIS.autotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotank?.desc || 'Basic Tank fitted with an auxiliary uncontrolled Auto Turret mounted on top for secondary defense (requires staying Basic Tank until Level 45).' },
     { key: 'factory', name: 'Factory', cost: CONFIG.CHASSIS.factory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.factory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.factory?.desc || 'Circular chassis with a grooved front spawner deploying up to 6 armed Minions.' },
     { key: 'autofactory', name: 'Auto Factory', cost: CONFIG.CHASSIS.autofactory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autofactory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autofactory?.desc || 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.' },
+    { key: 'megatornado', name: 'Mega Tornado', cost: CONFIG.CHASSIS.megatornado?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megatornado?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megatornado?.desc || 'Tornado Tier 4 evolution bearing a spinning diamond core that maintains two slightly larger, high-impact orbiting satellites.' },
+    { key: 'tempest', name: 'Tempest', cost: CONFIG.CHASSIS.tempest?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tempest?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tempest?.desc || 'Dual-ring Tornado Tier 4 evolution uniting 3 clockwise satellites with 3 opposing counter-clockwise satellites that expand and contract inversely.' },
+    { key: 'thunderbolt', name: 'Thunderbolt', cost: CONFIG.CHASSIS.thunderbolt?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.thunderbolt?.reqLevel ?? 45, desc: CONFIG.CHASSIS.thunderbolt?.desc || 'High-RPM Tornado Tier 4 evolution whose 4 satellites orbit faster within a tighter maximum range.' },
+    { key: 'typhoon', name: 'Typhoon', cost: CONFIG.CHASSIS.typhoon?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.typhoon?.reqLevel ?? 45, desc: CONFIG.CHASSIS.typhoon?.desc || 'Hurricane Tier 4 evolution featuring a spinning decagon core that deploys 10 fast-orbiting satellites for maximum perimeter saturation.' },
+    { key: 'blizzard', name: 'Blizzard', cost: CONFIG.CHASSIS.blizzard?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.blizzard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.blizzard?.desc || 'Dual-ring Hurricane Tier 4 evolution uniting 5 clockwise satellites with 5 opposing counter-clockwise satellites beneath dual spinning pentagons.' },
     { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
     { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
@@ -1258,11 +1263,21 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'drifter', name: 'Drifter', cost: CONFIG.CHASSIS.drifter?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.drifter?.reqLevel ?? 60, desc: CONFIG.CHASSIS.drifter?.desc || 'Fighter Tier 5 evolution that replaces the front nose cannon with twin side-mounted broadside cannons paired with dual rear propulsion thrusters.' },
     { key: 'sidewinder', name: 'Sidewinder', cost: CONFIG.CHASSIS.sidewinder?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.sidewinder?.reqLevel ?? 60, desc: CONFIG.CHASSIS.sidewinder?.desc || 'Fighter Tier 5 evolution whose flanking side cannons are replaced by twin heavy Pounder cannons.' },
     { key: 'skyfinder', name: 'Skyfinder', cost: CONFIG.CHASSIS.skyfinder?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.skyfinder?.reqLevel ?? 60, desc: CONFIG.CHASSIS.skyfinder?.desc || 'Fighter Tier 5 evolution replacing both side cannons with autonomous flanking Auto Turrets for tracking targets on strafing passes.' },
-    { key: 'dualclock', name: 'Dualclock', cost: CONFIG.CHASSIS.dualclock?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.dualclock?.reqLevel ?? 60, desc: CONFIG.CHASSIS.dualclock?.desc || 'Overclock Tier 5 evolution adopting Overseer\'s dual side spawner layout to command two giant high-durability super-drones simultaneously.' },
-    { key: 'clockdriver', name: 'Clockdriver', cost: CONFIG.CHASSIS.clockdriver?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.clockdriver?.reqLevel ?? 60, desc: CONFIG.CHASSIS.clockdriver?.desc || 'Overclock Tier 5 evolution bearing Overdrive\'s centered Drive square emblem and mounting an autonomous Sentry Auto Turret directly atop its colossal super-drone.' },
+    { key: 'foredriver', name: 'Foredriver', cost: CONFIG.CHASSIS.foredriver?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.foredriver?.reqLevel ?? 60, desc: CONFIG.CHASSIS.foredriver?.desc || 'Foreman Tier 5 evolution with two opposing enlarged spawners, Overdrive\'s centered Drive square emblem, and autonomous Sentry Auto Turrets mounted directly atop its two colossal super-drones.' },
+    { key: 'tyrant', name: 'Tyrant', cost: CONFIG.CHASSIS.tyrant?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tyrant?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tyrant?.desc || 'Overlord and Overdrive Tier 5 evolution pairing four symmetrical Drone Spawners with a centered Drive square emblem so all 12 controllable drones mount autonomous Sentry Auto Turrets.' },
+    { key: 'autooverlord', name: 'Auto Overlord', cost: CONFIG.CHASSIS.autooverlord?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.autooverlord?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autooverlord?.desc || 'Overlord crowned with an uncontrolled, free-rotating top Auto Turret that sweeps nearby enemies and shapes while all four spawners maintain 12 controllable drones.' },
+    { key: 'overczar', name: 'Overczar', cost: CONFIG.CHASSIS.overczar?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.overczar?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overczar?.desc || 'Overlord Tier 5 evolution expanding the hull ring to six equidistant Drone Spawners that rapidly replenish up to 16 controllable drones.' },
+    { key: 'general', name: 'General', cost: CONFIG.CHASSIS.general?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.general?.reqLevel ?? 60, desc: CONFIG.CHASSIS.general?.desc || 'Overlord and Commander Tier 5 evolution combining Overlord\'s four cardinal Drone Spawners (up to 12 heavy drones) with four diagonal Swarm Spawners interleaved between them.' },
+    { key: 'spectre', name: 'Spectre', cost: CONFIG.CHASSIS.spectre?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.spectre?.reqLevel ?? 60, desc: CONFIG.CHASSIS.spectre?.desc || 'Overlord and Banshee Tier 5 evolution interleaving five equidistant Drone Spawners (up to 12 controllable drones) with five perimeter Auto Turrets around a slowly spinning hull.' },
+    { key: 'headsman', name: 'Headsman', cost: CONFIG.CHASSIS.headsman?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.headsman?.reqLevel ?? 60, desc: CONFIG.CHASSIS.headsman?.desc || 'Overlord and Foreman Tier 5 evolution mounting four massively enlarged cardinal Drone Spawners that deploy up to four colossal, high-durability super-drones simultaneously.' },
+    { key: 'conveyor', name: 'Conveyor', cost: CONFIG.CHASSIS.conveyor?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.conveyor?.reqLevel ?? 60, desc: CONFIG.CHASSIS.conveyor?.desc || 'Carrier Tier 5 evolution expanding the forward swarm array to five fanned Swarm Spawners that launch dense simultaneous volleys with wide spotting optics.' },
+    { key: 'warship', name: 'Warship', cost: CONFIG.CHASSIS.warship?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.warship?.reqLevel ?? 60, desc: CONFIG.CHASSIS.warship?.desc || 'Battleship Tier 5 evolution doubling the hull to four paired mini-spawner arrays on every side, streaming eight rapid lanes of half-manual and half-auto-guided Swarm Drones.' },
     { key: 'duo', name: 'Duo', cost: CONFIG.CHASSIS.duo?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.duo?.reqLevel ?? 60, desc: CONFIG.CHASSIS.duo?.desc || 'Single Tier 5 evolution pairing two parallel cannons sharing one wide trapezoid base that fire simultaneously.' },
     { key: 'benttriple', name: 'Bent Triple', cost: CONFIG.CHASSIS.benttriple?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.benttriple?.reqLevel ?? 60, desc: CONFIG.CHASSIS.benttriple?.desc || 'Three Triple Shot barrel fans spaced 120 degrees apart firing nine bullets simultaneously with nullified recoil.' },
     { key: 'doubletriplet', name: 'Double Triplet', cost: CONFIG.CHASSIS.doubletriplet?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.doubletriplet?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doubletriplet?.desc || 'Dual opposing Triplet assemblies mounted front and back, firing concentrated alternating streams in both directions with nullified recoil.' },
+    { key: 'condor', name: 'Condor', cost: CONFIG.CHASSIS.condor?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.condor?.reqLevel ?? 60, desc: CONFIG.CHASSIS.condor?.desc || 'Eagle Tier 5 evolution pairing a right-click Destroyer front cannon with a rear center Pounder cannon and twin angled thrusters on left-click.' },
+    { key: 'autotripleflank', name: 'Auto Triple Flank', cost: CONFIG.CHASSIS.autotripleflank?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.autotripleflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autotripleflank?.desc || 'Triple Flank crowned with a free-rotating top Auto Turret that tracks nearby threats automatically or obeys Override (R).' },
+    { key: 'auto7', name: 'Auto 7', cost: CONFIG.CHASSIS.auto7?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.auto7?.reqLevel ?? 60, desc: CONFIG.CHASSIS.auto7?.desc || 'Seven evenly spaced side-mounted automatic turrets around a continuously spinning hull.' },
     { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
@@ -1293,6 +1308,12 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'healer', name: 'Healer', cost: CONFIG.CHASSIS.healer?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.healer?.reqLevel ?? 30, desc: CONFIG.CHASSIS.healer?.desc || 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil.' },
     { key: 'tornado', name: 'Tornado', cost: CONFIG.CHASSIS.tornado?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.tornado?.reqLevel ?? 30, desc: CONFIG.CHASSIS.tornado?.desc || 'Whirlwind Tier 3 evolution with a larger spinning square core deploying 4 larger, heavier orbiting satellites.' },
     { key: 'hurricane', name: 'Hurricane', cost: CONFIG.CHASSIS.hurricane?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.hurricane?.reqLevel ?? 30, desc: CONFIG.CHASSIS.hurricane?.desc || 'Whirlwind Tier 3 evolution with a spinning octagon core deploying 8 slightly smaller orbiting satellites.' },
+    { key: 'hexawhirl', name: 'Hexa Whirl', cost: CONFIG.CHASSIS.hexawhirl?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.hexawhirl?.reqLevel ?? 30, desc: CONFIG.CHASSIS.hexawhirl?.desc || 'Whirlwind and Hexa Tank hybrid pairing six equidistant alternating cannons with a spinning center square that maintains 3 orbiting satellites.' },
+    { key: 'munition', name: 'Munition', cost: CONFIG.CHASSIS.munition?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.munition?.reqLevel ?? 30, desc: CONFIG.CHASSIS.munition?.desc || 'Whirlwind and Artillery hybrid combining a heavy Pounder cannon flanked by two angled rapid-fire side barrels with 4 orbiting satellites.' },
+    { key: 'whirl3', name: 'Whirl-3', cost: CONFIG.CHASSIS.whirl3?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.whirl3?.reqLevel ?? 30, desc: CONFIG.CHASSIS.whirl3?.desc || 'Auto 3 Whirl evolution mounting three side automatic turrets around an auto-spinning hull alongside 4 orbiting satellites.' },
+    { key: 'whirlguard', name: 'Whirl Guard', cost: CONFIG.CHASSIS.whirlguard?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.whirlguard?.reqLevel ?? 30, desc: CONFIG.CHASSIS.whirlguard?.desc || 'Whirlwind and Trap Guard hybrid pairing a forward Basic cannon and a rear Trap launcher with 4 orbiting satellites.' },
+    { key: 'prophet', name: 'Prophet', cost: CONFIG.CHASSIS.prophet?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.prophet?.reqLevel ?? 30, desc: CONFIG.CHASSIS.prophet?.desc || 'Square Necromancer-Whirlwind hybrid maintaining 4 orbiting Square Satellites alongside controllable Square Drones.' },
+    { key: 'vortex', name: 'Vortex', cost: CONFIG.CHASSIS.vortex?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.vortex?.reqLevel ?? 30, desc: CONFIG.CHASSIS.vortex?.desc || 'Whirlwind and Launcher hybrid pairing a stepped missile cannon firing thruster-propelled Missiles with 4 orbiting satellites.' },
     { key: 'smasher', name: 'Smasher', cost: CONFIG.CHASSIS.smasher?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.smasher?.desc || 'Heavy ramming chassis with spinning hexagonal armor.' },
     { key: 'director', name: 'Director', cost: CONFIG.CHASSIS.director?.shopCost ?? 500, reqLvl: 15, desc: CONFIG.CHASSIS.director?.desc || 'Single shorter front spawner deploying up to 6 controllable drones with higher durability, slower reload, reduced movement speed, and slightly wider vision.' },
     { key: 'trapper', name: 'Trapper', cost: CONFIG.CHASSIS.trapper?.shopCost ?? 500, reqLvl: CONFIG.CHASSIS.trapper?.reqLevel ?? 15, desc: CONFIG.CHASSIS.trapper?.desc || 'Launches high-penetration traps that stop in place to form a protective wall; 5-ammo Ready-Rack.' },
@@ -1393,6 +1414,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   ui.shopTankSearch = ui.shopTankSearch || '';
   const validStatuses = new Set(['all', 'buyable', 'locked', 'owned']);
   ui.shopTankStatus = validStatuses.has(ui.shopTankStatus) ? ui.shopTankStatus : 'all';
+  const validTiers = new Set(['all', '1', '2', '3', '4', '5', '6']);
+  ui.shopTankTier = validTiers.has(String(ui.shopTankTier || 'all')) ? String(ui.shopTankTier || 'all') : 'all';
   ui.shopTankTrail = sanitizeTrail(ui.shopTankTrail);
 
   const controlsSection = document.createElement('div');
@@ -1439,6 +1462,15 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
             <span class="falo-status-count" data-count-for="owned">0</span>
           </button>
         </div>
+        <div class="falo-tier-filter-bar falo-tank-tier-filter-bar" role="tablist" aria-label="Tank Tier Filter">
+          <button type="button" role="tab" class="falo-tier-filter-btn ${ui.shopTankTier === 'all' ? 'active' : ''}" data-tier="all" aria-selected="${ui.shopTankTier === 'all'}" title="All Tiers">ALL TIERS</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-1 ${ui.shopTankTier === '1' ? 'active' : ''}" data-tier="1" aria-selected="${ui.shopTankTier === '1'}" title="Tier 1 Tanks">T1</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-2 ${ui.shopTankTier === '2' ? 'active' : ''}" data-tier="2" aria-selected="${ui.shopTankTier === '2'}" title="Tier 2 Tanks">T2</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-3 ${ui.shopTankTier === '3' ? 'active' : ''}" data-tier="3" aria-selected="${ui.shopTankTier === '3'}" title="Tier 3 Tanks">T3</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-4 ${ui.shopTankTier === '4' ? 'active' : ''}" data-tier="4" aria-selected="${ui.shopTankTier === '4'}" title="Tier 4 Tanks">T4</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-5 ${ui.shopTankTier === '5' ? 'active' : ''}" data-tier="5" aria-selected="${ui.shopTankTier === '5'}" title="Tier 5 Tanks">T5</button>
+          <button type="button" role="tab" class="falo-tier-filter-btn tier-6 ${ui.shopTankTier === '6' ? 'active' : ''}" data-tier="6" aria-selected="${ui.shopTankTier === '6'}" title="Tier 6 Tanks">T6</button>
+        </div>
       </div>
     </div>
   `;
@@ -1470,6 +1502,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   const searchInput = controlsSection.querySelector('#falo-tank-search');
   const clearBtn = controlsSection.querySelector('.falo-shop-search-clear');
   const statusButtons = controlsSection.querySelectorAll('.falo-status-filter-btn');
+  const tierButtons = controlsSection.querySelectorAll('.falo-tank-tier-filter-bar .falo-tier-filter-btn');
 
   const tierMeta = [
     { tier: 1, title: 'TIER 1 TANKS', priceTag: 'FREE' },
@@ -1495,6 +1528,11 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       btn.classList.toggle('active', isMatch);
       btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
     });
+    tierButtons.forEach(btn => {
+      const isMatch = btn.dataset.tier === ui.shopTankTier;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+    });
   };
 
   let renderTankResults = () => {};
@@ -1511,6 +1549,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   const drillToTank = (targetKey, { selectKey = targetKey, animate = true } = {}) => {
     if (!byKey.has(targetKey)) return;
     ui.shopTankStatus = 'all';
+    ui.shopTankTier = 'all';
     ui.shopTankSearch = '';
     ui.shopTankTrail = sanitizeTrail(findShortestTrail(targetKey, ui.shopTankTrail));
     if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
@@ -1535,6 +1574,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     }
 
     ui.shopTankStatus = 'all';
+    ui.shopTankTier = 'all';
     ui.shopTankSearch = '';
     ui.shopTankTrail = sanitizeTrail(findShortestTrail(nextParentKey, ui.shopTankTrail));
     if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
@@ -1599,10 +1639,13 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     const rawQuery = (ui.shopTankSearch || '').trim();
     const query = rawQuery.toLowerCase();
     const currentStatus = ui.shopTankStatus || 'all';
+    const currentTier = ui.shopTankTier || 'all';
+    const currentTierNum = currentTier === 'all' ? null : Number(currentTier);
     const savedKey = ui.selectedShopItemByTab?.tanks;
 
-    // Update live counts across status tabs based on current search query
+    // Update live counts across status tabs based on current search query and tier filter
     const queryMatchedTanks = tanks.filter(t => {
+      if (currentTierNum !== null && t.tier !== currentTierNum) return false;
       if (!query) return true;
       const lineage = getLineageForTank(t.key);
       return (
@@ -1657,7 +1700,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
     };
 
-    const isFlatMode = Boolean(query) || currentStatus !== 'all';
+    const isFlatMode = Boolean(query) || currentStatus !== 'all' || currentTierNum !== null;
 
     if (!isFlatMode) {
       // Interactive Evolution Drill-Down Mode
@@ -1805,16 +1848,27 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         emptySection.style.setProperty('--section-idx', '1');
         const emptyEl = document.createElement('div');
         emptyEl.className = 'falo-shop-empty-state';
+        const tierPhrase = currentTierNum !== null ? `Tier ${currentTierNum} ` : '';
         if (rawQuery) {
           emptyEl.textContent = currentStatus === 'all'
-            ? `No tanks matching "${rawQuery}".`
-            : `No ${currentStatus} tanks matching "${rawQuery}".`;
+            ? `No ${tierPhrase}tanks matching "${rawQuery}".`
+            : `No ${currentStatus} ${tierPhrase}tanks matching "${rawQuery}".`;
         } else if (currentStatus === 'buyable') {
-          emptyEl.textContent = 'No locked tanks are currently affordable with your coins.';
+          emptyEl.textContent = currentTierNum !== null
+            ? `No locked Tier ${currentTierNum} tanks are currently affordable with your coins.`
+            : 'No locked tanks are currently affordable with your coins.';
         } else if (currentStatus === 'locked') {
-          emptyEl.textContent = 'Every tank chassis is already unlocked.';
+          emptyEl.textContent = currentTierNum !== null
+            ? `Every Tier ${currentTierNum} tank chassis is already unlocked.`
+            : 'Every tank chassis is already unlocked.';
+        } else if (currentStatus === 'owned') {
+          emptyEl.textContent = currentTierNum !== null
+            ? `No Tier ${currentTierNum} tanks are owned yet.`
+            : 'No owned tanks found.';
         } else {
-          emptyEl.textContent = 'No tanks found.';
+          emptyEl.textContent = currentTierNum !== null
+            ? `No Tier ${currentTierNum} tanks found.`
+            : 'No tanks found.';
         }
         emptySection.appendChild(emptyEl);
         resultsContainer.appendChild(emptySection);
@@ -1845,19 +1899,32 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       } else {
         sortShopItems(filteredTanks, ui.shopSort);
         const statusTitleMap = {
-          all: 'SEARCH RESULTS',
+          all: rawQuery ? 'SEARCH RESULTS' : 'MATCHING TANKS',
           buyable: 'AFFORDABLE TANKS',
           locked: 'LOCKED TANKS',
           owned: 'OWNED TANKS'
         };
+        const matchedTierMeta = currentTierNum !== null
+          ? tierMeta.find(m => m.tier === currentTierNum)
+          : null;
+        let flatTitle = statusTitleMap[currentStatus] || 'MATCHING TANKS';
+        let flatTag = `${filteredTanks.length} ${filteredTanks.length === 1 ? 'TANK' : 'TANKS'}`;
+        if (matchedTierMeta) {
+          if (currentStatus === 'all' && !rawQuery) {
+            flatTitle = matchedTierMeta.title;
+            flatTag = `${flatTag} · ${matchedTierMeta.priceTag}`;
+          } else {
+            flatTitle = `TIER ${currentTierNum} · ${flatTitle}`;
+          }
+        }
         const flatSection = document.createElement('div');
         flatSection.className = 'falo-shop-section';
         flatSection.style.setProperty('--section-idx', '1');
         flatSection.innerHTML = `
           <div class="falo-section-header">
             <div class="falo-section-title-wrap">
-              <div class="falo-section-title">${statusTitleMap[currentStatus] || 'MATCHING TANKS'}</div>
-              <div class="falo-ends-in-tag">${filteredTanks.length} ${filteredTanks.length === 1 ? 'TANK' : 'TANKS'}</div>
+              <div class="falo-section-title">${flatTitle}</div>
+              <div class="falo-ends-in-tag">${flatTag}</div>
             </div>
           </div>
         `;
@@ -1906,6 +1973,15 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   statusButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       ui.shopTankStatus = btn.dataset.status || 'all';
+      syncFilterControlsUI();
+      renderTankResults({ updatePreview: true, animate: true });
+    });
+  });
+
+  tierButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextTier = btn.dataset.tier || 'all';
+      ui.shopTankTier = (nextTier !== 'all' && ui.shopTankTier === nextTier) ? 'all' : nextTier;
       syncFilterControlsUI();
       renderTankResults({ updatePreview: true, animate: true });
     });
