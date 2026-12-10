@@ -87,6 +87,9 @@ export class RoomManager {
       this._send(client, {
         type: 'welcome',
         clientId: client.id,
+        capabilities: {
+          gradientProfiles: true
+        },
         rooms: this.listPublicRooms()
       });
 

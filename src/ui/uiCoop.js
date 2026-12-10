@@ -425,7 +425,7 @@ export class CoopLobbyUI {
       this.clearStatus();
       this.setConnectionState('online');
       this.client?.requestRooms();
-      if (this.currentRoom) {
+      if (this.currentRoom || this.client?.room) {
         this.client?.updateProfile(this.getLocalProfile());
       }
     }).catch(() => {

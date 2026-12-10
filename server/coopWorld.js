@@ -2897,6 +2897,7 @@ export class CoopWorld {
       spectateReason: p.spectateReason,
       respawnAtWave: p.respawnAtWave || 0,
       activeColor: p.profile?.activeColor || 'default',
+      customColorConfig: p.profile?.customColorConfig || null,
       fillColor: p.fillColor,
       strokeColor: p.strokeColor,
       kills: p.kills,
