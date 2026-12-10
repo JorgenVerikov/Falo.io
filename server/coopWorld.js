@@ -29,11 +29,20 @@ export function sanitizeHexColor(hex, fallback = '#00b2e1') {
   return fallback;
 }
 
-export function resolveColorPair(activeColor = 'default', customColor = '#00b2e1', customColorConfig = null) {
+export function resolveColorPair(activeColor = 'default', customColor = '#00b2e1', customColorConfig = null, rawFillColor = null) {
   const safeHex = sanitizeHexColor(customColor, '#00b2e1');
-  const safeConfig = (customColorConfig && typeof customColorConfig === 'object')
+  let safeConfig = (customColorConfig && typeof customColorConfig === 'object')
     ? normalizeCustomColorConfig(customColorConfig, safeHex)
     : null;
+  if (!safeConfig && rawFillColor && typeof rawFillColor === 'object' && rawFillColor.isGradient && Array.isArray(rawFillColor.colors) && rawFillColor.colors.length >= 2) {
+    safeConfig = normalizeCustomColorConfig({
+      mode: 'gradient',
+      color: rawFillColor.colors[0] || safeHex,
+      gradientColors: rawFillColor.colors,
+      animated: rawFillColor.animated !== false,
+      customStroke: rawFillColor.hasCustomStroke ? rawFillColor.stroke : null
+    }, safeHex);
+  }
   if (activeColor === 'custom') {
     const input = safeConfig || safeHex;
     const { fillColor, strokeColor } = resolveThemeFillAndStroke('custom', input, '#00b2e1', '#0083a8');
@@ -72,7 +81,12 @@ export function sanitizeProfile(raw = {}) {
     : '';
   const playerName = safeName || 'Pilot';
 
-  const colors = resolveColorPair(raw.activeColor || 'default', raw.customColor || '#00b2e1', raw.customColorConfig || null);
+  const colors = resolveColorPair(
+    raw.activeColor || 'default',
+    raw.customColor || '#00b2e1',
+    raw.customColorConfig || null,
+    raw.fillColor || null
+  );
 
   const validChassis = new Set(['basic']);
   if (Array.isArray(raw.unlockedChassis)) {
@@ -244,6 +258,14 @@ export class CoopPlayer {
     this.name = this.profile.playerName;
     this.fillColor = this.profile.fillColor;
     this.strokeColor = this.profile.strokeColor;
+    if (this.weaponSys && Array.isArray(this.weaponSys.drones)) {
+      for (let i = 0; i < this.weaponSys.drones.length; i++) {
+        const d = this.weaponSys.drones[i];
+        if (!d) continue;
+        if (!d.customColor) d.color = this.fillColor;
+        if (!d.customStrokeColor) d.strokeColor = this.strokeColor;
+      }
+    }
     this._modsDirty = true;
     this.syncModifiers();
   }
@@ -351,11 +373,14 @@ export class CoopWorld {
     this.waveMgr.spawnShatterParticles = (x, y, color, count = 8) => {
       if (this._particleBurstCountThisTick < 28) {
         this._particleBurstCountThisTick++;
+        const particleColor = (color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors.length > 0)
+          ? { isGradient: true, colors: color.colors }
+          : resolveSolidColor(color, '#ffffff');
         this._pendingEvents.push({
           kind: 'particles',
           x: roundNum(x, 1),
           y: roundNum(y, 1),
-          color: resolveSolidColor(color, '#ffffff'),
+          color: particleColor,
           count: Math.min(24, Math.max(2, Math.round(count || 8)))
         });
       }
@@ -2615,6 +2640,7 @@ export class CoopWorld {
         stats: { ...p.stats },
         fc: p.fillColor,
         sc: p.strokeColor,
+        ac: p.profile?.activeColor || 'default',
         oat: roundNum(p.outerArmorTime, 2),
         ca: roundNum(p.cloakAlpha ?? 1, 2),
         ifm: p.iFrameTimer > 0 ? 1 : 0,
@@ -2864,6 +2890,7 @@ export class CoopWorld {
       isSpectating: p.isSpectating,
       spectateReason: p.spectateReason,
       respawnAtWave: p.respawnAtWave || 0,
+      activeColor: p.profile?.activeColor || 'default',
       fillColor: p.fillColor,
       strokeColor: p.strokeColor,
       kills: p.kills,

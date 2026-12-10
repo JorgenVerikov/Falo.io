@@ -197,6 +197,7 @@ export class RoomManager {
         code: room.code,
         name: room.name,
         hostName: host ? host.name : 'Host',
+        hostActiveColor: host ? host.activeColor : 'default',
         hostFillColor: host ? host.fillColor : '#00b2e1',
         hostStrokeColor: host ? host.strokeColor : '#0083a8',
         allowAI: room.allowAI,
@@ -236,6 +237,7 @@ export class RoomManager {
         fillColor: m.fillColor,
         strokeColor: m.strokeColor,
         activeColor: m.activeColor,
+        customColorConfig: m.profile?.customColorConfig || null,
         isGuest: m.profile?.isGuest === undefined ? true : Boolean(m.profile.isGuest),
         ready: Boolean(m.ready),
         isHost: Boolean(m.isHost)

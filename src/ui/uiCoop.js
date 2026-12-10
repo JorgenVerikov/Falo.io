@@ -273,6 +273,7 @@ export class CoopLobbyUI {
 
   refreshPilotHeader() {
     const profile = this.getLocalProfile();
+    this.client?.setLocalProfile?.(profile);
     if (this.pilotNameEl) this.pilotNameEl.textContent = profile.playerName;
     if (this.pilotSwatchEl) {
       this.pilotSwatchEl.style.background = resolveCssFill(profile.fillColor);
