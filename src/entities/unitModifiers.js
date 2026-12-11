@@ -136,9 +136,15 @@ export function syncUnitChassisAndStats({
     const speedCrewMult = isDroneTurret
       ? Math.min(1.35, 1.0 + (gunnerCrewLvl * 0.015))
       : gunnerCrewMult;
+    const playerDroneSpdMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneSpeedMultiplier !== undefined)
+      ? CONFIG.WEAPONS.playerDroneSpeedMultiplier
+      : 1.2;
+    const playerDroneMaxSpd = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneMaxSpeed !== undefined)
+      ? CONFIG.WEAPONS.playerDroneMaxSpeed
+      : 500;
     const baseSpeedVal = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * mSpeed * mLaunch;
     turret.shellSpeed = isDroneTurret
-      ? Math.min(420, baseSpeedVal * speedCrewMult)
+      ? Math.min(playerDroneMaxSpd, baseSpeedVal * speedCrewMult * playerDroneSpdMult)
       : (baseSpeedVal * speedCrewMult);
 
     const cannonBaseWidth = (turretConfig.width !== undefined) ? turretConfig.width : (turret.width !== undefined ? turret.width : 20);
@@ -258,7 +264,13 @@ export function syncUnitChassisAndStats({
     const nDmg = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * (profile.damage ?? 1.68) * gunnerCrewMult;
     const nPen = (baseCfg.penetration + (penStat * inc.shellPenMult)) * (profile.penetration ?? 2.0) * gunnerCrewMult;
     const droneSpeedCrewMult = Math.min(1.35, 1.0 + (gunnerCrewLvl * 0.015));
-    const nSpd = Math.min(420, baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * (profile.bulletSpeed ?? 0.76) * droneSpeedCrewMult);
+    const playerDroneSpdMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneSpeedMultiplier !== undefined)
+      ? CONFIG.WEAPONS.playerDroneSpeedMultiplier
+      : 1.2;
+    const playerDroneMaxSpd = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneMaxSpeed !== undefined)
+      ? CONFIG.WEAPONS.playerDroneMaxSpeed
+      : 500;
+    const nSpd = Math.min(playerDroneMaxSpd, baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * (profile.bulletSpeed ?? 0.76) * droneSpeedCrewMult * playerDroneSpdMult);
     weaponSys.necromancerStats = {
       damage: nDmg,
       penetration: nPen,
@@ -303,10 +315,13 @@ export function syncUnitChassisAndStats({
     if (useNecroStats || useTurretStats) {
       const nStats = weaponSys.necromancerStats;
       const fallbackTurret = weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || weaponSys.turrets[0];
+      const playerDroneHardCap = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneHardCap !== undefined)
+        ? CONFIG.WEAPONS.playerDroneHardCap
+        : 520;
       for (let i = 0; i < weaponSys.drones.length; i++) {
         const d = weaponSys.drones[i];
         if (useNecroStats && !d.isSatellite) {
-          d.speed = Math.min(440, nStats.speed * (d.speedMultiplier ?? 1.0));
+          d.speed = Math.min(playerDroneHardCap, nStats.speed * (d.speedMultiplier ?? 1.0));
           d.damage = nStats.damage;
           if (nStats.penetration > d.maxPenetration) {
             d.penetration += (nStats.penetration - d.maxPenetration);
@@ -320,7 +335,7 @@ export function syncUnitChassisAndStats({
             ? weaponSys.turrets[d.turretIndex]
             : fallbackTurret;
           if (droneTurret) {
-            d.speed = Math.min(440, droneTurret.shellSpeed * (d.speedMultiplier ?? 1.0));
+            d.speed = Math.min(playerDroneHardCap, droneTurret.shellSpeed * (d.speedMultiplier ?? 1.0));
             d.damage = droneTurret.damage;
             if (droneTurret.penetration > d.maxPenetration) {
               d.penetration += (droneTurret.penetration - d.maxPenetration);

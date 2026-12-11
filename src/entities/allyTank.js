@@ -82,11 +82,11 @@ const SMASHER_ONLY_SET = new Set(['smasher', 'landmine', 'spike', 'pion']);
 const ALL_SMASHER_SET = new Set(['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner']);
 const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor', 'prophet']);
 const DRONE_CHASSIS_SET = new Set([
-  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'foreman', 'foredriver',
-  'tyrant', 'autooverlord', 'overczar', 'general', 'spectre', 'headsman', 'conveyor', 'warship',
-  'battleship', 'factory', 'autofactory', 'overtrapper', 'overgunner', 'banshee',
-  'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser', 'whirlwind', 'tornado', 'hurricane',
-  'megatornado', 'tempest', 'thunderbolt', 'typhoon', 'blizzard'
+  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'honcho', 'directordrive',
+  'foreman', 'foredriver', 'tyrant', 'autooverlord', 'overczar', 'general', 'spectre', 'headsman',
+  'kingpin', 'despot', 'conveyor', 'warship', 'battleship', 'factory', 'autofactory', 'overtrapper',
+  'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser',
+  'whirlwind', 'tornado', 'hurricane', 'megatornado', 'tempest', 'thunderbolt', 'typhoon', 'blizzard'
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
@@ -96,7 +96,7 @@ const LONG_SNIPER_CHASSIS_SET = new Set([
 const SNIPER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
   'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'autominigun', 'streamliner', 'cropduster'
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster'
 ]);
 const HEAVY_CHASSIS_SET = new Set([
   'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
@@ -104,13 +104,13 @@ const HEAVY_CHASSIS_SET = new Set([
   'glider', 'firework', 'gustav', 'munition', 'vortex'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
-  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper',
+  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'machinetrapper', 'automachinetrapper', 'gunnertrapper',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
   'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler', 'whirlguard'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
   'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'condor', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
+  'surfer', 'eagle', 'condor', 'defect', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];

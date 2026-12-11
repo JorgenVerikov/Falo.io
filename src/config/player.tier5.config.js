@@ -1491,17 +1491,17 @@ export const TIER5_CHASSIS_CONFIG = {
 
   foredriver: {
     name: 'Foredriver',
-    desc: 'Foreman Tier 5 evolution with two opposing enlarged spawners, Overdrive\'s centered Drive square emblem, and autonomous Sentry Auto Turrets mounted directly atop its two colossal super-drones.',
+    desc: 'Foreman and Overdrive Tier 5 evolution with two opposing enlarged spawners, Overdrive\'s centered Drive square emblem, and autonomous Sentry Auto Turrets mounted directly atop its 5 colossal super-drones.',
     reqLevel: 60,
     tier: 4,
-    upgradesFrom: ['foreman'],
+    upgradesFrom: ['foreman', 'overdrive'],
     shopCost: 2000,
     cameraZoom: 0.78,
     sides: 0,
     radiusMultiplier: 1.0,
     speedMultiplier: 0.92,
     isDroneClass: true,
-    maxDrones: 2,
+    maxDrones: 5,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
       shellPenetration: 'Drone Health',
@@ -1579,7 +1579,7 @@ export const TIER5_CHASSIS_CONFIG = {
         },
         {
           type: 'DRONE_SPAWNER',
-          maxDrones: 2
+          maxDrones: 5
         }
       )
     )
@@ -1590,7 +1590,7 @@ export const TIER5_CHASSIS_CONFIG = {
     desc: 'Single Tier 5 evolution pairing two parallel cannons sharing one wide trapezoid base that fire simultaneously.',
     reqLevel: 60,
     tier: 4,
-    upgradesFrom: ['single'],
+    upgradesFrom: ['single', 'twin'],
     shopCost: 2000,
     cameraZoom: 0.82,
     sides: 0,
@@ -2556,7 +2556,7 @@ export const TIER5_CHASSIS_CONFIG = {
             penetration: 0.85,
             bulletSpeed: 1.45,
             bulletSize: 0.62,
-            reload: 0.44,
+            reload: 0.51,
             spread: 0.24,
             recoil: 0,
             knockback: 0.5,
@@ -2720,7 +2720,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   headsman: {
     name: 'Headsman',
-    desc: 'Overlord and Foreman Tier 5 evolution mounting four massively enlarged cardinal Drone Spawners that deploy up to four colossal, high-durability super-drones simultaneously.',
+    desc: 'Overlord and Foreman Tier 5 evolution mounting four massively enlarged cardinal Drone Spawners that rapidly replenish up to 5 colossal, high-durability super-drones.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['overlord', 'foreman'],
@@ -2730,7 +2730,7 @@ export const TIER5_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     speedMultiplier: 0.92,
     isDroneClass: true,
-    maxDrones: 4,
+    maxDrones: 5,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
       shellPenetration: 'Drone Health',
@@ -2763,7 +2763,7 @@ export const TIER5_CHASSIS_CONFIG = {
         },
         {
           type: 'DRONE_SPAWNER',
-          maxDrones: 4
+          maxDrones: 5
         }
       )
     )
@@ -2771,7 +2771,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   conveyor: {
     name: 'Conveyor',
-    desc: 'Carrier Tier 5 evolution keeping the three-spawner Carrier front layout and adding two outer side-mounted Swarm Spawners angled slightly forward for five-lane simultaneous volleys.',
+    desc: 'Carrier Tier 5 evolution keeping the three-spawner Carrier front layout and adding two outer side-mounted Swarm Spawners angled slightly forward for continuous alternating five-lane streams.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['carrier'],
@@ -2782,7 +2782,7 @@ export const TIER5_CHASSIS_CONFIG = {
     isDroneClass: true,
     unlimitedDrones: true,
     manualDroneSpawn: true,
-    firingMode: 'simultaneous',
+    firingMode: 'alternating',
     maxDrones: 110,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
@@ -2793,12 +2793,12 @@ export const TIER5_CHASSIS_CONFIG = {
       passiveForwardDrift: true
     },
     turrets: [
-      { angleOffset: -58, yOffset: -9 },
-      { angleOffset: -28, yOffset: -4.5 },
-      { angleOffset: 0, yOffset: 0 },
-      { angleOffset: 28, yOffset: 4.5 },
-      { angleOffset: 58, yOffset: 9 }
-    ].map(({ angleOffset, yOffset }) =>
+      { angleOffset: -58, yOffset: -9, fireDelay: 0.6 },
+      { angleOffset: -28, yOffset: -4.5, fireDelay: 0.2 },
+      { angleOffset: 0, yOffset: 0, fireDelay: 0 },
+      { angleOffset: 28, yOffset: 4.5, fireDelay: 0.4 },
+      { angleOffset: 58, yOffset: 9, fireDelay: 0.8 }
+    ].map(({ angleOffset, yOffset, fireDelay }) =>
       createBarrelTurret(
         {
           width: 21,
@@ -2814,14 +2814,14 @@ export const TIER5_CHASSIS_CONFIG = {
           penetration: 0.85,
           bulletSpeed: 1.45,
           bulletSize: 0.62,
-          reload: 0.54,
+          reload: 0.63,
           spread: 0.26,
           recoil: 0,
           knockback: 0.5,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 1.5,
-          fireDelay: 0
+          fireDelay
         },
         {
           type: 'DRONE_SPAWNER',
@@ -2872,7 +2872,7 @@ export const TIER5_CHASSIS_CONFIG = {
             penetration: 1.0,
             bulletSpeed: 1.2,
             bulletSize: 0.65,
-            reload: 0.56,
+            reload: 0.65,
             spread: 0.2,
             recoil: 0,
             knockback: 0.5,
@@ -2889,6 +2889,262 @@ export const TIER5_CHASSIS_CONFIG = {
         )
       )
     )
+  },
+
+  kingpin: {
+    name: 'Kingpin',
+    desc: 'Overlord and Overtrapper Tier 5 evolution pairing a front Trap launcher with three Overlord Drone Spawners on the sides and rear maintaining up to 9 controllable drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['overlord', 'overtrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 9,
+    statLabelOverrides: {
+      shellSpeed: 'Weapon Speed',
+      shellPenetration: 'Weapon Penetration',
+      shellDamage: 'Weapon Damage',
+      reloadSpeed: 'Weapon Reload'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 30,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.72,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 14,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 30,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+        {
+          damage: 1.45,
+          penetration: 4.8,
+          bulletSpeed: 2.2,
+          bulletSize: 1.45,
+          reload: 0.72,
+          spread: 1.5,
+          recoil: 0.45,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 1.0,
+          isTrap: true
+        }
+      ),
+      ...[90, 180, -90].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 35,
+            frontWidth: 35,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            isAutoDrone: false
+          },
+          {
+            damage: 0.70,
+            penetration: 2.0,
+            bulletSpeed: 0.85,
+            bulletSize: 1.2,
+            reload: 2.5,
+            spread: 0,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 9999,
+            fireDelay: 0
+          },
+          {
+            type: 'DRONE_SPAWNER',
+            maxDrones: 9,
+            isAutoDrone: false
+          }
+        )
+      )
+    ]
+  },
+
+  despot: {
+    name: 'Despot',
+    desc: 'Overlord and Overgunner Tier 5 evolution pairing Overgunner\'s alternating front twin-cannon assembly with three Overlord Drone Spawners on the sides and rear maintaining up to 9 controllable drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['overlord', 'overgunner'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 9,
+    firingMode: 'alternating',
+    statLabelOverrides: {
+      shellSpeed: 'Weapon Speed',
+      shellPenetration: 'Weapon Penetration',
+      shellDamage: 'Weapon Damage',
+      reloadSpeed: 'Weapon Reload'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 45,
+          frontWidth: 8,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -6,
+          layer: -1
+        },
+        {
+          damage: 0.58,
+          penetration: 0.85,
+          bulletSpeed: 1.28,
+          bulletSize: 0.585,
+          reload: 1.0,
+          spread: 1.1,
+          recoil: 0.15,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16.5,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 8,
+          length: 45,
+          frontWidth: 8,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 6,
+          layer: -1
+        },
+        {
+          damage: 0.58,
+          penetration: 0.85,
+          bulletSpeed: 1.28,
+          bulletSize: 0.585,
+          reload: 1.0,
+          spread: 1.1,
+          recoil: 0.15,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16.5,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 32,
+          length: 28,
+          frontWidth: 32,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      ),
+      ...[90, 180, -90].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 35,
+            frontWidth: 35,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            isAutoDrone: false
+          },
+          {
+            damage: 0.70,
+            penetration: 2.0,
+            bulletSpeed: 0.85,
+            bulletSize: 1.2,
+            reload: 2.4,
+            spread: 0,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 9999,
+            fireDelay: 0
+          },
+          {
+            type: 'DRONE_SPAWNER',
+            maxDrones: 9,
+            isAutoDrone: false
+          }
+        )
+      )
+    ]
   }
 };
 

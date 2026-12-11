@@ -2911,7 +2911,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.2,
           bulletSize: 0.65,
-          reload: 0.45,
+          reload: 0.52,
           spread: 0.2,
           recoil: 0,
           knockback: 0.5,
@@ -2944,7 +2944,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.2,
           bulletSize: 0.65,
-          reload: 0.45,
+          reload: 0.52,
           spread: 0.2,
           recoil: 0,
           knockback: 0.5,
@@ -2977,7 +2977,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.2,
           bulletSize: 0.65,
-          reload: 0.45,
+          reload: 0.52,
           spread: 0.2,
           recoil: 0,
           knockback: 0.5,
@@ -3010,7 +3010,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.2,
           bulletSize: 0.65,
-          reload: 0.45,
+          reload: 0.52,
           spread: 0.2,
           recoil: 0,
           knockback: 0.5,
@@ -4297,7 +4297,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.90,
           bulletSpeed: 1.45,
           bulletSize: 0.90,
-          reload: 0.50,
+          reload: 0.58,
           spread: 0.22,
           recoil: 0,
           knockback: 0.4,
@@ -4335,7 +4335,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.90,
           bulletSpeed: 1.45,
           bulletSize: 0.90,
-          reload: 0.50,
+          reload: 0.58,
           spread: 0.22,
           recoil: 0,
           knockback: 0.4,
@@ -6699,17 +6699,17 @@ export const TIER4_CHASSIS_CONFIG = {
 
   foreman: {
     name: 'Foreman',
-    desc: 'Director evolution with two massively enlarged opposing spawners commanding two giant, high-durability super-drones with reduced speed and slower spawn rate (requires staying Director until Level 45).',
+    desc: 'Honcho evolution adding a second massively enlarged opposing spawner to command up to 5 giant, high-durability super-drones with reduced speed and slower spawn rate.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['director'],
+    upgradesFrom: ['honcho'],
     shopCost: 1500,
     cameraZoom: 0.80,
     sides: 0,
     radiusMultiplier: 1.0,
     speedMultiplier: 0.92,
     isDroneClass: true,
-    maxDrones: 2,
+    maxDrones: 5,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
       shellPenetration: 'Drone Health',
@@ -6744,7 +6744,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           type: 'DRONE_SPAWNER',
-          maxDrones: 2
+          maxDrones: 5
         }
       )
     )
@@ -7000,7 +7000,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Overseer chassis bearing a centered Drive square emblem whose 8 controllable drones each mount an uncontrolled Auto Turret firing weak Sentry-like rounds at nearby enemies and shapes.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['overseer'],
+    upgradesFrom: ['overseer', 'directordrive'],
     shopCost: 1500,
     cameraZoom: 0.80,
     sides: 0,
@@ -7168,7 +7168,7 @@ export const TIER4_CHASSIS_CONFIG = {
             penetration: 0.85,
             bulletSpeed: 1.45,
             bulletSize: 0.62,
-            reload: 0.42,
+            reload: 0.49,
             spread: 0.24,
             recoil: 0,
             knockback: 0.5,
@@ -7197,7 +7197,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   carrier: {
     name: 'Carrier',
-    desc: 'Cruiser evolution adding a center front Swarm Spawner while shifting the outer pair slightly sideways and angling them ±28 degrees forward; fires all three spawners together with slower reload and slightly wider vision.',
+    desc: 'Cruiser evolution adding a center front Swarm Spawner while shifting the outer pair slightly sideways and angling them ±28 degrees forward; alternates all three spawners with slightly wider vision.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['cruiser'],
@@ -7208,7 +7208,7 @@ export const TIER4_CHASSIS_CONFIG = {
     isDroneClass: true,
     unlimitedDrones: true,
     manualDroneSpawn: true,
-    firingMode: 'simultaneous',
+    firingMode: 'alternating',
     maxDrones: 78,
     statLabelOverrides: {
       shellSpeed: 'Drone Speed',
@@ -7220,10 +7220,10 @@ export const TIER4_CHASSIS_CONFIG = {
     },
     turrets: [
       ...[
-        { angleOffset: -28, yOffset: -4.5 },
-        { angleOffset: 0, yOffset: 0 },
-        { angleOffset: 28, yOffset: 4.5 }
-      ].map(({ angleOffset, yOffset }) =>
+        { angleOffset: -28, yOffset: -4.5, fireDelay: 1 / 3 },
+        { angleOffset: 0, yOffset: 0, fireDelay: 0 },
+        { angleOffset: 28, yOffset: 4.5, fireDelay: 2 / 3 }
+      ].map(({ angleOffset, yOffset, fireDelay }) =>
         createBarrelTurret(
           {
             width: 21,
@@ -7240,14 +7240,14 @@ export const TIER4_CHASSIS_CONFIG = {
             penetration: 0.85,
             bulletSpeed: 1.45,
             bulletSize: 0.62,
-            reload: 0.48,
+            reload: 0.56,
             spread: 0.24,
             recoil: 0,
             knockback: 0.5,
             launchSpeed: 1,
             bulletsPerShot: 1,
             lifetime: 1.5,
-            fireDelay: 0
+            fireDelay
           },
 
           {
@@ -7302,7 +7302,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.85,
           bulletSpeed: 1.45,
           bulletSize: 0.62,
-          reload: 0.38,
+          reload: 0.45,
           spread: 0.24,
           recoil: 0,
           knockback: 0.5,
@@ -7337,7 +7337,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.85,
           bulletSpeed: 1.45,
           bulletSize: 0.62,
-          reload: 0.38,
+          reload: 0.45,
           spread: 0.24,
           recoil: 0,
           knockback: 0.5,
@@ -9656,7 +9656,7 @@ export const TIER4_CHASSIS_CONFIG = {
             penetration: 0.85,
             bulletSpeed: 1.45,
             bulletSize: 0.62,
-            reload: 0.42,
+            reload: 0.49,
             spread: 0.24,
             recoil: 0,
             knockback: 0.5,
@@ -13583,7 +13583,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.95,
           bulletSpeed: 1.25,
           bulletSize: 0.65,
-          reload: 0.55,
+          reload: 0.64,
           spread: 0.25,
           recoil: 0,
           knockback: 0.5,
@@ -13616,7 +13616,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.95,
           bulletSpeed: 1.25,
           bulletSize: 0.65,
-          reload: 0.55,
+          reload: 0.64,
           spread: 0.25,
           recoil: 0,
           knockback: 0.5,
@@ -16477,6 +16477,629 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  doubleflanktwin: {
+    name: 'Double Flank Twin',
+    desc: 'Twin Flank evolution adding opposing side cannons at ±90 degrees to seal lateral blind spots with alternating six-way fire and nullified recoil.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['twinflank'],
+    shopCost: 1500,
+    cameraZoom: 0.85,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      ...[
+        { angleOffset: 0, yOffset: -13, fireDelay: 0 },
+        { angleOffset: 180, yOffset: -13, fireDelay: 0 },
+        { angleOffset: 0, yOffset: 13, fireDelay: 0.5 },
+        { angleOffset: 180, yOffset: 13, fireDelay: 0.5 },
+        { angleOffset: 90, yOffset: 0, fireDelay: 0.25 },
+        { angleOffset: -90, yOffset: 0, fireDelay: 0.75 }
+      ].map(({ angleOffset, yOffset, fireDelay }) =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 48,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset
+          },
+          {
+            damage: 0.60,
+            penetration: 0.90,
+            bulletSpeed: 1,
+            bulletSize: 1,
+            reload: 1,
+            spread: 1,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3,
+            fireDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.65,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      )
+    ]
+  },
+
+  doublegunner: {
+    name: 'Double Gunner',
+    desc: 'Gunner and Twin Flank evolution mounting four-barrel Gunner batteries on both front and rear faces firing alternating high-velocity streams in both directions with nullified recoil.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'twinflank'],
+    shopCost: 1500,
+    cameraZoom: 0.84,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [0, 180].flatMap(baseAngle =>
+      [
+        { width: 12, length: 34, yOffset: -17, fireDelay: 0 },
+        { width: 12, length: 34, yOffset: 17, fireDelay: 0.25 },
+        { width: 14, length: 42, yOffset: -9, fireDelay: 0.5 },
+        { width: 14, length: 42, yOffset: 9, fireDelay: 0.75 }
+      ].map(({ width, length, yOffset, fireDelay }) =>
+        createBarrelTurret(
+          {
+            width,
+            length,
+            frontWidth: width,
+            angleOffset: baseAngle,
+            xOffset: 0,
+            yOffset
+          },
+          {
+            damage: 0.45,
+            penetration: 0.48,
+            bulletSpeed: 1.1,
+            bulletSize: 0.85,
+            reload: 0.95,
+            spread: 1.8,
+            recoil: 0,
+            knockback: 0.55,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.0,
+            fireDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.6,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      )
+    )
+  },
+
+  twintrapperflank: {
+    name: 'Twin Trapper Flank',
+    desc: 'Twin Trapper and Twin Flank evolution pairing splayed twin trap launchers on both front and rear faces to lay alternating bidirectional trap walls with nullified recoil.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['twintrapper', 'twinflank'],
+    shopCost: 1500,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { angleOffset: -6, yOffset: -13, fireDelay: 0 },
+      { angleOffset: 6, yOffset: 13, fireDelay: 0.5 },
+      { angleOffset: 174, yOffset: -13, fireDelay: 0 },
+      { angleOffset: -174, yOffset: 13, fireDelay: 0.5 }
+    ].flatMap(({ angleOffset, yOffset, fireDelay }) => [
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 30,
+          frontWidth: 18,
+          angleOffset,
+          xOffset: 0,
+          yOffset,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.85,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 13,
+          frontWidth: 31,
+          angleOffset,
+          xOffset: 30,
+          yOffset,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1.05,
+          penetration: 3.8,
+          bulletSpeed: 2.1,
+          bulletSize: 1.3,
+          reload: 0.85,
+          spread: 1.4,
+          recoil: 0,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.65,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isTrap: true
+        }
+      )
+    ])
+  },
+
+  splitshot: {
+    name: 'Split Shot',
+    desc: 'Triple Shot evolution adding two smaller rapid cannons tucked between the three main angled barrels to fill gaps across the forward spread arc.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.85,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'simultaneous',
+    turrets: [
+      ...[-30, 30].map((angleOffset) =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 44,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0
+          },
+          {
+            damage: 0.65,
+            penetration: 0.95,
+            bulletSpeed: 1,
+            bulletSize: 1,
+            reload: 0.95,
+            spread: 1,
+            recoil: 0.48,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3,
+            fireDelay: 0,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 2.2,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      ),
+      ...[-15, 15].map((angleOffset) =>
+        createBarrelTurret(
+          {
+            width: 12,
+            length: 47,
+            frontWidth: 12,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0
+          },
+          {
+            damage: 0.36,
+            penetration: 0.72,
+            bulletSpeed: 1.12,
+            bulletSize: 0.62,
+            reload: 0.90,
+            spread: 1.0,
+            recoil: 0.25,
+            knockback: 0.75,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3,
+            fireDelay: 0,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.8,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 50,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.65,
+          penetration: 0.95,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.95,
+          spread: 1,
+          recoil: 0.48,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.2,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      )
+    ]
+  },
+
+  bentgunner: {
+    name: 'Bent Gunner',
+    desc: 'Gunner and Triple Shot evolution mounting six staggered Gunner barrels across the center and angled ±25-degree branches for sweeping high-velocity suppression.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.85,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { angleOffset: -25, yOffset: -19, width: 11, length: 29, fireDelay: 0.333 },
+      { angleOffset: 25, yOffset: 19, width: 11, length: 29, fireDelay: 0.833 },
+      { angleOffset: -25, yOffset: -9, width: 12, length: 37, fireDelay: 0.167 },
+      { angleOffset: 25, yOffset: 9, width: 12, length: 37, fireDelay: 0.667 },
+      { angleOffset: 0, yOffset: -9, width: 14, length: 42, fireDelay: 0 },
+      { angleOffset: 0, yOffset: 9, width: 14, length: 42, fireDelay: 0.5 }
+    ].map(({ angleOffset, yOffset, width, length, fireDelay }) =>
+      createBarrelTurret(
+        {
+          width,
+          length,
+          frontWidth: width,
+          angleOffset,
+          xOffset: 0,
+          yOffset
+        },
+        {
+          damage: 0.38,
+          penetration: 0.48,
+          bulletSpeed: 1.12,
+          bulletSize: 0.80,
+          reload: 0.88,
+          spread: 1.8,
+          recoil: 0.10,
+          knockback: 0.55,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.15,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      )
+    )
+  },
+
+  bentminigun: {
+    name: 'Bent Minigun',
+    desc: 'Minigun and Triple Shot evolution pairing a triple-stacked front Minigun with dual-stacked ±25-degree side cannons for sequential high-velocity bursts and Sniper vision.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['minigun', 'tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { angleOffset: -25, width: 20, lengths: [44, 38], delays: [0, 0.5] },
+      { angleOffset: 25, width: 20, lengths: [44, 38], delays: [0, 0.5] },
+      { angleOffset: 0, width: 22, lengths: [54, 48, 42], delays: [0, 0.333, 0.667] }
+    ].flatMap(({ angleOffset, width, lengths, delays }) =>
+      lengths.map((length, idx) =>
+        createBarrelTurret(
+          {
+            width,
+            length,
+            frontWidth: width,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0
+          },
+          {
+            damage: 0.34,
+            penetration: 0.60,
+            bulletSpeed: 1.24,
+            bulletSize: 0.88,
+            reload: 0.82,
+            spread: 0.75,
+            recoil: 0.11,
+            knockback: 0.60,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.0,
+            fireDelay: delays[idx],
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 0.90,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      )
+    )
+  },
+
+  defect: {
+    name: 'Defect',
+    desc: 'Pairs Triple Shot\'s three front cannons fired with right-click against three high-recoil rear Triple-Shot thrusters fired by left-click or Autofire (E).',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['triangle', 'tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 1.07,
+    firingMode: 'alternating',
+    secondaryAutoFire: false,
+    turrets: [
+      ...[-25, 25, 0].map((angleOffset) =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: angleOffset === 0 ? 50 : 44,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0
+          },
+          {
+            damage: 0.65,
+            penetration: 0.95,
+            bulletSpeed: 1.0,
+            bulletSize: 1.0,
+            reload: 1.0,
+            spread: 1.0,
+            recoil: 0.45,
+            knockback: 1.0,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.0,
+            fireDelay: 0,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.8,
+            coolRate: 16,
+            overheatLockoutTime: 2.0,
+            fireTrigger: 'secondary'
+          }
+        )
+      ),
+      ...[
+        { angleOffset: 155, length: 37, fireDelay: 0 },
+        { angleOffset: -155, length: 37, fireDelay: 0 },
+        { angleOffset: 180, length: 43, fireDelay: 0.5 }
+      ].map(({ angleOffset, length, fireDelay }) =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0
+          },
+          {
+            damage: 0.2,
+            penetration: 0.2,
+            bulletSpeed: 1.0,
+            bulletSize: 1.0,
+            reload: 1.0,
+            spread: 1.0,
+            recoil: 0.60,
+            knockback: 0.5,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 1.5,
+            fireDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 0.75,
+            coolRate: 16,
+            overheatLockoutTime: 2.0,
+            fireTrigger: 'primary'
+          }
+        )
+      )
+    ]
+  },
+
+  waarrk: {
+    name: 'Triple Trapper',
+    desc: 'Twin Trapper and Triple Shot evolution mounting three splayed front trap launchers to project a wide triple-fan trap barrier simultaneously.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['twintrapper', 'tripleshot'],
+    shopCost: 1500,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'simultaneous',
+    turrets: [
+      { angleOffset: -25, baseLength: 28, tipLength: 12, tipFrontWidth: 31 },
+      { angleOffset: 25, baseLength: 28, tipLength: 12, tipFrontWidth: 31 },
+      { angleOffset: 0, baseLength: 34, tipLength: 13, tipFrontWidth: 32 }
+    ].flatMap(({ angleOffset, baseLength, tipLength, tipFrontWidth }) => [
+      createBarrelTurret(
+        {
+          width: 18,
+          length: baseLength,
+          frontWidth: 18,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.78,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 15,
+          fireDelay: 0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 18,
+          length: tipLength,
+          frontWidth: tipFrontWidth,
+          angleOffset,
+          xOffset: baseLength,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 0.96,
+          penetration: 3.8,
+          bulletSpeed: 2.1,
+          bulletSize: 1.3,
+          reload: 0.78,
+          spread: 1.5,
+          recoil: 0.25,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 15,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isTrap: true
+        }
+      )
+    ])
   }
 };
 

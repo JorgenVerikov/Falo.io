@@ -3976,7 +3976,10 @@ export class WeaponSystem {
     const droneRadius = (droneOpts.radius !== undefined)
       ? (droneOpts.radius * (sizeScale / (chassis.radiusMultiplier || 1.0)) * (droneOpts.sizeMultiplier ?? 1.0))
       : (turret.shellRadius * sizeScale * (droneOpts.sizeMultiplier ?? 1.0));
-    const maxSpeed = Math.min(440, turret.shellSpeed * (droneOpts.speedMultiplier ?? 1.0));
+    const droneHardCap = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneHardCap !== undefined)
+      ? CONFIG.WEAPONS.playerDroneHardCap
+      : 520;
+    const maxSpeed = Math.min(droneHardCap, turret.shellSpeed * (droneOpts.speedMultiplier ?? 1.0));
     const ejectSpeed = maxSpeed * (droneOpts.ejectSpeedMultiplier ?? (isSatTurret ? 1.15 : 0.9));
     const vx = Math.cos(barrelAngle) * ejectSpeed;
     const vy = Math.sin(barrelAngle) * ejectSpeed;
@@ -4068,7 +4071,7 @@ export class WeaponSystem {
         droneRadius,
         nStats.damage,
         nStats.penetration,
-        Math.min(440, nStats.speed * (droneOpts.speedMultiplier ?? 1.0)),
+        Math.min((CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneHardCap !== undefined) ? CONFIG.WEAPONS.playerDroneHardCap : 520, nStats.speed * (droneOpts.speedMultiplier ?? 1.0)),
         fill,
         stroke,
         {

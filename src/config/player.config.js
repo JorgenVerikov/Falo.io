@@ -164,7 +164,7 @@ export const SNIPER_LEAN_CHASSIS_SET = new Set([
   'sniper', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker',
   'hunter', 'autohunter', 'xhunter', 'poacher', 'ordnance', 'nimrod', 'rifle', 'autorifle',
   'crossbow', 'armsman', 'revolver', 'marksman', 'fork', 'bushwhacker',
-  'minigun', 'autominigun', 'streamliner', 'cropduster', 'vulture'
+  'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster', 'vulture'
 ]);
 
 export function isSniperLeanChassis(chassisKey, chassisConfig) {

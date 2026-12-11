@@ -172,7 +172,7 @@ export const TIER3_CHASSIS_CONFIG = {
     desc: 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.',
     reqLevel: 30,
     tier: 2,
-    upgradesFrom: ['twin', 'flank'],
+    upgradesFrom: ['flank', 'twin'],
     shopCost: 1000,
     cameraZoom: 0.85,
     sides: 0,
@@ -2464,7 +2464,7 @@ export const TIER3_CHASSIS_CONFIG = {
           penetration: 0.85,
           bulletSpeed: 1.45,
           bulletSize: 0.62,
-          reload: 0.38,
+          reload: 0.45,
           spread: 0.24,
           recoil: 0,
           knockback: 0.5,
@@ -2499,7 +2499,7 @@ export const TIER3_CHASSIS_CONFIG = {
           penetration: 0.85,
           bulletSpeed: 1.45,
           bulletSize: 0.62,
-          reload: 0.38,
+          reload: 0.45,
           spread: 0.24,
           recoil: 0,
           knockback: 0.5,
@@ -4600,6 +4600,156 @@ export const TIER3_CHASSIS_CONFIG = {
             isSatellite: true,
             spawnEjectTimer: 0.08
           }
+        }
+      )
+    ]
+  },
+
+  honcho: {
+    name: 'Honcho',
+    desc: 'Director evolution replacing the standard chute with a single massively enlarged front spawner that deploys up to 3 giant, high-durability super-drones with slower speed and spawn rate.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['director'],
+    shopCost: 1000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.92,
+    isDroneClass: true,
+    maxDrones: 3,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 42,
+          length: 39,
+          frontWidth: 56,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          bulletRadius: 30
+        },
+
+        {
+          damage: 3.6,
+          penetration: 14.0,
+          bulletSpeed: 0.54,
+          bulletSize: 1.0,
+          reload: 4.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 2.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 3
+        }
+      )
+    ]
+  },
+
+  directordrive: {
+    name: 'Directordrive',
+    desc: 'Director evolution bearing a centered Drive square emblem whose 6 controllable drones each mount an uncontrolled Auto Turret firing Sentry-like rounds at nearby threats.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['director'],
+    shopCost: 1000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.92,
+    isDroneClass: true,
+    maxDrones: 6,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 4,
+      sizeRatio: 0.60,
+      angleOffset: 45,
+      color: '#999999',
+      stroke: '#727272'
+    },
+    droneProfile: {
+      shape: 'polygon',
+      sides: 3,
+      angleOffset: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      turret: {
+        isAutoTurret: true,
+        uncontrolled: true,
+        hideMount: false,
+        layer: 1,
+        mountRadiusScale: 0.42,
+        widthScale: 0.48,
+        frontWidthScale: 0.48,
+        lengthScale: 0.96,
+        angleOffset: 0,
+        recoilDistance: 3,
+        maxRecoilRatio: 0.22,
+        shotKick: 3,
+        turnSpeed: 9.5,
+        autoRange: 460,
+        autoFov: 360,
+        strokeWidth: 2.3
+      }
+    },
+    minionBulletProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      spinSpeed: 0,
+      damage: 0.30,
+      penetration: 0.35,
+      bulletSpeed: 0.85,
+      fireRateTicks: 85,
+      radius: 4.5,
+      lifetime: 1.25
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 32,
+          frontWidth: 32,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.65,
+          penetration: 1.75,
+          bulletSpeed: 0.75,
+          bulletSize: 1.2,
+          reload: 3.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6
         }
       )
     ]
