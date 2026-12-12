@@ -8,6 +8,7 @@ import {
 } from '../config/achievements.config.js';
 import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
 import { normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
+import { LEGAL_VERSION, writeStoredLegalConsent } from '../config/legal.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -114,7 +115,8 @@ const DEFAULT_DATA = {
     driver: 0,
     commander: 0
   },
-  hiredAllies: []
+  hiredAllies: [],
+  legalConsent: null
 };
 
 function isNetworkFetchError(err) {
@@ -307,7 +309,18 @@ export class StorageManager {
             buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
             colorIdx: typeof ally?.colorIdx === 'number' ? ally.colorIdx : idx
           }))
-        : []
+        : [],
+      legalConsent: (
+        data.legalConsent &&
+        typeof data.legalConsent === 'object' &&
+        data.legalConsent.version === LEGAL_VERSION &&
+        data.legalConsent.acceptedAt
+      )
+        ? {
+            version: String(data.legalConsent.version),
+            acceptedAt: String(data.legalConsent.acceptedAt)
+          }
+        : null
     };
   }
 
@@ -381,6 +394,9 @@ export class StorageManager {
     }
 
     this.data = this.mergeWithDefaults(userSave || DEFAULT_DATA);
+    if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
+      writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
+    }
     this.lastSyncedRevision = this.localRevision;
     try {
       localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
@@ -649,6 +665,15 @@ export class StorageManager {
       this.data.playerName = name.trim().slice(0, 20);
       this.save();
     }
+  }
+
+  setLegalConsent(record) {
+    if (!record || typeof record !== 'object' || !record.version || !record.acceptedAt) return;
+    this.data.legalConsent = {
+      version: String(record.version),
+      acceptedAt: String(record.acceptedAt)
+    };
+    this.save();
   }
 
   addCoins(amount) {

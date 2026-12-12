@@ -41,6 +41,7 @@ import { EvolutionTreeController } from './uiEvolutionTree.js';
 import { MainMenuController } from './uiMainMenu.js';
 import { EnemyGlossaryController } from './uiGlossary.js';
 import { AchievementsController } from './uiAchievements.js';
+import { LegalController } from './uiLegal.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -124,6 +125,7 @@ export class UIManager {
     this.armoryModal = document.getElementById('armory-modal');
     this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
     this.achievementsModal = document.getElementById('achievements-modal');
+    this.legalModal = document.getElementById('legal-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
     this.settingsModal = document.getElementById('settings-modal');
     this.adminModal = document.getElementById('admin-panel-modal');
@@ -144,6 +146,7 @@ export class UIManager {
     this.evolutionTree = new EvolutionTreeController(this);
     this.enemyGlossary = new EnemyGlossaryController(this);
     this.achievements = new AchievementsController(this);
+    this.legal = new LegalController(this);
     this.mainMenu = new MainMenuController(this);
     this.updateAchievementsButtonCount();
   }
@@ -181,10 +184,18 @@ export class UIManager {
 
     this.authOpenBtn?.addEventListener('click', () => this.showAuthModal());
     document.getElementById('close-auth-modal-btn')?.addEventListener('click', () => this.hideAuthModal());
+    document.getElementById('auth-open-tos-btn')?.addEventListener('click', () => this.showLegal('tos'));
+    document.getElementById('auth-open-eula-btn')?.addEventListener('click', () => this.showLegal('eula'));
     document.getElementById('auth-signin-btn')?.addEventListener('click', async () => this.handleEmailAuth(false));
     document.getElementById('auth-signup-btn')?.addEventListener('click', async () => this.handleEmailAuth(true));
 
     document.getElementById('auth-google-btn')?.addEventListener('click', async () => {
+      const legalCheckbox = document.getElementById('auth-legal-checkbox');
+      if (legalCheckbox && !legalCheckbox.checked) {
+        this.showAuthError('Please agree to the Terms of Service and EULA before continuing.');
+        legalCheckbox.focus();
+        return;
+      }
       try {
         this.authErrorMsg?.classList.add('hidden');
         const result = await signInWithGoogle();
@@ -192,6 +203,9 @@ export class UIManager {
         if (email) {
           this.updateAuthStatusDisplay(email);
           await this.storage.loadSaveData();
+          if (legalCheckbox?.checked) {
+            this.legal?.recordAcceptance();
+          }
           if (!this.storage.onDataChanged) {
             this.refreshAllUIFromStorage();
           }
@@ -293,6 +307,10 @@ export class UIManager {
 
   showAuthModal() {
     this.authErrorMsg.classList.add('hidden');
+    const legalCheckbox = document.getElementById('auth-legal-checkbox');
+    if (legalCheckbox) {
+      legalCheckbox.checked = Boolean(this.legal?.hasAcceptedCurrent());
+    }
     this.openModal(this.authModal);
     this.startAuthLoop();
   }
@@ -311,9 +329,16 @@ export class UIManager {
   async handleEmailAuth(isSignUp) {
     const email = this.authEmailInput.value.trim();
     const password = this.authPassInput.value;
+    const legalCheckbox = document.getElementById('auth-legal-checkbox');
 
     if (!email || !password) {
       this.showAuthError('Please enter both email and password.');
+      return;
+    }
+
+    if (isSignUp && legalCheckbox && !legalCheckbox.checked) {
+      this.showAuthError('Please agree to the Terms of Service and EULA before creating an account.');
+      legalCheckbox.focus();
       return;
     }
 
@@ -321,9 +346,15 @@ export class UIManager {
       this.authErrorMsg.classList.add('hidden');
       if (isSignUp) {
         await signUpEmail(email, password);
+        if (legalCheckbox?.checked) {
+          this.legal?.recordAcceptance();
+        }
         this.showToast('SIGN UP SUCCESS! PLEASE CHECK YOUR INBOX IF VERIFICATION IS ACTIVE.');
       } else {
         await signInEmail(email, password);
+        if (legalCheckbox?.checked) {
+          this.legal?.recordAcceptance();
+        }
         this.showToast(`WELCOME BACK, ${email.split('@')[0].toUpperCase()}!`);
       }
       this.hideAuthModal();
@@ -376,6 +407,7 @@ export class UIManager {
     if (this.onCoopProfileSync) {
       this.onCoopProfileSync();
     }
+    this.legal?.syncConsentUI();
     if (isInMainMenu) {
       this.mainMenu?.onShow({ randomize: false });
     }
@@ -499,14 +531,30 @@ export class UIManager {
 
     document.getElementById('deploy-single-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
-      if (this.onBeforeDeploy) this.onBeforeDeploy();
-      this.hideMainMenuAnimated();
-      if (this.onStartRun) this.onStartRun();
+      const proceed = () => {
+        if (this.isDeploying) return;
+        if (this.onBeforeDeploy) this.onBeforeDeploy();
+        this.hideMainMenuAnimated();
+        if (this.onStartRun) this.onStartRun();
+      };
+      if (this.legal) {
+        this.legal.requireConsent(proceed, 'tos');
+      } else {
+        proceed();
+      }
     });
 
     document.getElementById('deploy-coop-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
-      if (this.onOpenCoopLobby) this.onOpenCoopLobby();
+      const proceed = () => {
+        if (this.isDeploying) return;
+        if (this.onOpenCoopLobby) this.onOpenCoopLobby();
+      };
+      if (this.legal) {
+        this.legal.requireConsent(proceed, 'tos');
+      } else {
+        proceed();
+      }
     });
 
     document.getElementById('main-menu-armory-btn').addEventListener('click', () => {
@@ -519,6 +567,8 @@ export class UIManager {
     document.getElementById('close-enemy-glossary-btn')?.addEventListener('click', () => this.hideEnemyGlossary());
     document.getElementById('main-menu-achievements-btn')?.addEventListener('click', () => this.showAchievements());
     document.getElementById('close-achievements-btn')?.addEventListener('click', () => this.hideAchievements());
+    document.getElementById('main-menu-tos-btn')?.addEventListener('click', () => this.showLegal('tos'));
+    document.getElementById('main-menu-eula-btn')?.addEventListener('click', () => this.showLegal('eula'));
 
     document.getElementById('restart-btn').addEventListener('click', () => {
       this.hideGameOver();
@@ -1402,6 +1452,15 @@ export class UIManager {
 
   hideAchievements() {
     this.achievements?.close();
+  }
+
+  showLegal(docKey = 'tos', opts = {}) {
+    this.legalModal = document.getElementById('legal-modal');
+    this.legal?.open(docKey, opts);
+  }
+
+  hideLegal() {
+    this.legal?.close();
   }
 
   showAchievementUnlocks(unlockedList) {

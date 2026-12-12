@@ -485,6 +485,20 @@
       <button id="auth-logout-btn" class="auth-action-link hidden" type="button">LOG OUT</button>
     </div>
 
+    <!-- Bottom-Center Legal Links -->
+    <nav id="main-menu-legal-links" class="menu-legal-links" aria-label="Legal Documents">
+      <svg class="menu-legal-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+      <button id="main-menu-tos-btn" class="menu-legal-link-btn" type="button">
+        <span class="menu-legal-btn-label">TERMS OF SERVICE</span>
+      </button>
+      <button id="main-menu-eula-btn" class="menu-legal-link-btn is-eula" type="button">
+        <span class="menu-legal-btn-label">EULA</span>
+      </button>
+    </nav>
+
     <!-- Bottom-Right Achievements Button -->
     <button id="main-menu-achievements-btn" class="menu-achievements-btn" type="button" aria-label="Achievements">
       <svg class="menu-achievements-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -519,7 +533,19 @@
           <input type="password" id="auth-password-input" class="setting-input" placeholder="••••••••" autocomplete="current-password" />
         </div>
 
-        <div class="modal-actions" style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px;">
+        <div class="auth-legal-consent-row">
+          <label class="auth-legal-checkbox-label" for="auth-legal-checkbox">
+            <input type="checkbox" id="auth-legal-checkbox" class="auth-legal-checkbox" />
+            <span>
+              I agree to the
+              <button id="auth-open-tos-btn" class="auth-legal-inline-btn" type="button">Terms of Service</button>
+              and
+              <button id="auth-open-eula-btn" class="auth-legal-inline-btn" type="button">End User License Agreement</button>.
+            </span>
+          </label>
+        </div>
+
+        <div class="modal-actions" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
           <div style="display: flex; gap: 8px; width: 100%;">
             <button id="auth-signin-btn" class="modal-btn primary" style="flex: 1;">SIGN IN</button>
             <button id="auth-signup-btn" class="modal-btn secondary" style="flex: 1;">SIGN UP</button>
@@ -792,6 +818,32 @@
                     <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
                     <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
                     <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Legal & Agreements Section -->
+              <div class="falo-shop-section" style="--section-idx: 5;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      LEGAL &amp; AGREEMENTS
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-legal-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">TERMS OF SERVICE &amp; EULA</div>
+                      <div id="settings-legal-status-desc" class="falo-card-subdesc" style="margin: 2px 0 0 0;">Review the Terms of Service and End User License Agreement for Falo.io.</div>
+                    </div>
+                    <div id="settings-legal-status-badge" class="settings-scale-chip">PENDING ACCEPTANCE</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button id="settings-open-tos-btn" class="scale-chip-btn" type="button">VIEW TERMS OF SERVICE</button>
+                    <button id="settings-open-eula-btn" class="scale-chip-btn" type="button">VIEW EULA</button>
                   </div>
                 </div>
               </div>
@@ -1938,6 +1990,58 @@
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal Documents (Terms of Service & EULA) Modal -->
+  <div id="legal-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="legal-doc-title">
+    <div class="falo-shop-window falo-legal-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">LEGAL</div>
+          <div class="falo-shop-tabs" role="tablist" aria-label="Legal Documents">
+            <button id="tab-legal-tos-btn" class="falo-shop-tab active" type="button" role="tab" aria-pressed="true">Terms of Service</button>
+            <button id="tab-legal-eula-btn" class="falo-shop-tab" type="button" role="tab" aria-pressed="false">EULA</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip falo-legal-meta-chip">
+            <span class="legal-chip-dot" aria-hidden="true"></span>
+            <span id="legal-meta-chip" class="chip-coins-amount">VER 2026-12-12</span>
+          </div>
+          <button id="close-legal-btn" class="falo-shop-close-btn" type="button" title="Close Legal Notice" aria-label="Close Legal Notice">✕</button>
+        </div>
+      </div>
+
+      <div id="legal-consent-banner" class="legal-consent-banner hidden">
+        Please review the Terms of Service and End User License Agreement below. Clicking "I Agree &amp; Continue" confirms your acceptance of both agreements.
+      </div>
+
+      <div class="falo-legal-body">
+        <div id="legal-scroll-area" class="falo-shop-scroll-area falo-legal-scroll-area">
+          <div id="legal-unified-plane" class="falo-shop-unified-plane falo-legal-plane">
+            <div class="falo-legal-document">
+              <div class="legal-doc-header">
+                <h2 id="legal-doc-title" class="legal-doc-title">Terms of Service</h2>
+                <p id="legal-doc-subtitle" class="legal-doc-subtitle"></p>
+              </div>
+              <div id="legal-doc-sections" class="legal-doc-sections"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="falo-legal-footer">
+        <div id="legal-footer-status" class="legal-footer-status">Effective December 12, 2026</div>
+        <div class="legal-footer-actions">
+          <button id="legal-decline-btn" class="falo-legal-footer-btn secondary" type="button">
+            <span id="legal-decline-btn-label" class="legal-footer-btn-label">CLOSE</span>
+          </button>
+          <button id="legal-accept-btn" class="falo-legal-footer-btn primary" type="button">
+            <span id="legal-accept-btn-label" class="legal-footer-btn-label">I AGREE &amp; ACCEPT</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

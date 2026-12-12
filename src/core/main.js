@@ -1801,6 +1801,14 @@ function setupInputs() {
     }
 
     if (e.key === 'Escape') {
+      if (uiMgr.legalModal && !uiMgr.legalModal.classList.contains('hidden')) {
+        if (uiMgr.legal?.gateMode) {
+          uiMgr.legal.decline();
+        } else {
+          uiMgr.hideLegal();
+        }
+        return;
+      }
       if (mobileControls && mobileControls.isSelfDestructPromptOpen()) {
         mobileControls.hideSelfDestructPrompt();
         return;
@@ -1849,6 +1857,7 @@ function setupInputs() {
 
     if (e.key === 'Tab') {
       const hasOpenModal =
+        (uiMgr.legalModal && !uiMgr.legalModal.classList.contains('hidden')) ||
         (uiMgr.adminPassModal && !uiMgr.adminPassModal.classList.contains('hidden')) ||
         (uiMgr.adminModal && !uiMgr.adminModal.classList.contains('hidden')) ||
         (uiMgr.settingsModal && !uiMgr.settingsModal.classList.contains('hidden')) ||

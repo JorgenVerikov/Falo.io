@@ -1265,6 +1265,7 @@ export function syncSettingsView(ui) {
   controller.syncSlantGeometry();
   controller.syncScrollPivot();
   controller.syncSlantedScrollbar();
+  ui.legal?.syncConsentUI();
 }
 
 export function switchSettingsTab(ui, nextTab) {
@@ -1605,6 +1606,13 @@ export function initSettingsUI(ui) {
     card.addEventListener('mouseenter', previewControl);
     card.addEventListener('focusin', previewControl);
     card.addEventListener('click', previewControl);
+  });
+
+  document.getElementById('settings-open-tos-btn')?.addEventListener('click', () => {
+    ui.showLegal?.('tos');
+  });
+  document.getElementById('settings-open-eula-btn')?.addEventListener('click', () => {
+    ui.showLegal?.('eula');
   });
 
   selectActiveTabDefaultPreview(ui, { animate: false });
