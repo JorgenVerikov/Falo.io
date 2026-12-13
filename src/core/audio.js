@@ -1235,9 +1235,9 @@ export const COMBAT_MUSIC_STEM_KEYS = ['drums', 'bass', 'other'];
 
 export const COMBAT_MUSIC_LOOP_CONFIG = {
   introStartSec: 0.0,
-  loopStartSec: 0.0,
-  loopEndSec: 59.0,
-  loopCrossfadeSec: 0.035
+  loopStartSec: 10.0,
+  loopEndSec: 58.0,
+  loopCrossfadeSec: 0.04
 };
 
 export const COMBAT_MUSIC_THRESHOLDS = {
@@ -1256,8 +1256,8 @@ export class CombatMusicManager {
     this.stemBuffers = { drums: null, bass: null, other: null };
     this.stemSources = { drums: null, bass: null, other: null };
 
-    this.musicVolume = 0.75;
-    this.headroomScale = 0.85;
+    this.musicVolume = 0.5;
+    this.headroomScale = 0.5;
     this.bossDuckFactor = 1.0;
 
     this.currentVolumes = { drums: 0, bass: 0, other: 0 };
@@ -1692,8 +1692,8 @@ export class MenuMusicManager {
     this.isCrossfading = false;
     this.crossfadeElapsed = 0;
 
-    this.musicVolume = 0.75;
-    this.headroomScale = 0.88;
+    this.musicVolume = 0.3;
+    this.headroomScale = 0.25;
     this.shouldPlay = false;
 
     this.fadeFactor = 0;
