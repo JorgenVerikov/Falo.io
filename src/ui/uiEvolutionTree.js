@@ -27,7 +27,7 @@ const TIER_META = [
   { tier: 6, label: 'TIER 6 · LVL 75' }
 ];
 
-const CLADES = {
+export const CLADES = {
   origin: { key: 'origin', label: 'Origin & Specials', short: 'Specials', color: '#00b2e1', bright: '#38bdf8' },
   twin: { key: 'twin', label: 'Twin', short: 'Twin', color: '#f59e0b', bright: '#fbbf24' },
   flank: { key: 'flank', label: 'Flank Guard', short: 'Flank', color: '#22c55e', bright: '#4ade80' },
@@ -55,7 +55,7 @@ const LEFT_WING_CLADES = ['twin', 'flank', 'director', 'trapper', 'desmos'];
 const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
 
 // Curated [key, clade, primaryParent] assignments in display order for balanced left-to-right subtrees
-const TREE_ASSIGNMENTS = [
+export const TREE_ASSIGNMENTS = [
   ['basic', 'origin', null],
 
   // Twin clade (Left Wing)

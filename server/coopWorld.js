@@ -1120,6 +1120,62 @@ export class CoopWorld {
     return true;
   }
 
+  handleSetAllyEvolution(playerId, allyId, chassisKey) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver || !this.allowAI || !this.waveMgr.allies || this.waveMgr.allies.length === 0) return false;
+
+    const unlocked = this.hostProfile?.unlockedChassis || ['basic'];
+    const crew = this.hostProfile?.crewLevels || {};
+    const anchorChassis = this._getAnchorChassis();
+    const targetKey = (chassisKey === null || chassisKey === '' || chassisKey === 'random')
+      ? null
+      : String(chassisKey);
+
+    if (targetKey !== null && !CONFIG.CHASSIS?.[targetKey]) {
+      return false;
+    }
+
+    const allies = this.waveMgr.allies;
+    const targets = (allyId === 'all')
+      ? allies.filter(Boolean)
+      : allies.filter(a => a && (String(a.unitId) === String(allyId) || String(a.id) === String(allyId)));
+    if (targets.length === 0) return false;
+
+    let anyApplied = false;
+    let lastReason = null;
+    for (let i = 0; i < targets.length; i++) {
+      const ally = targets[i];
+      const res = ally.setOrderedEvolution(
+        targetKey,
+        unlocked,
+        crew,
+        Boolean(this.allyGodMode || ally.godMode),
+        anchorChassis,
+        allies,
+        this.waveMgr.waveNumber
+      );
+      if (res.ok) anyApplied = true;
+      else lastReason = res.reason;
+    }
+
+    if (!anyApplied) {
+      const errText = lastReason === 'locked'
+        ? 'TANK LOCKED IN HOST ARMORY'
+        : (lastReason === 'unreachable' ? 'UNREACHABLE FROM CURRENT CHASSIS' : 'INVALID EVOLUTION ORDER');
+      this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: errText });
+      return false;
+    }
+
+    const targetLabel = targetKey ? (CONFIG.CHASSIS[targetKey]?.name || targetKey).toUpperCase() : 'RANDOM';
+    const whoLabel = targets.length === 1 ? String(targets[0].name || 'ALLY').toUpperCase() : 'SQUAD';
+    this._pendingEvents.push({
+      kind: 'toast',
+      targetId: null,
+      text: `${whoLabel} EVOLUTION FOCUS: ${targetLabel}`
+    });
+    return true;
+  }
+
   handleSelfDestruct(playerId) {
     const p = this.players.get(playerId);
     if (!p || this.isGameOver || p.isSpectating || p.isDying || p.dead) return false;
@@ -2738,6 +2794,7 @@ export class CoopWorld {
         ctm: roundNum(a.chatTimer || 0, 2),
         cd: roundNum(a.chatDuration || 2.1, 2),
         ms: a.moraleState || 'NORMAL',
+        oe: a.orderedEvolution || null,
         ts
       };
       if (Math.abs(a.vx || 0) >= 1) out.vx = Math.round(a.vx);

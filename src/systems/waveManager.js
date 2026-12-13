@@ -525,11 +525,13 @@ export class WaveManager {
         const e = rawHumanEntries[i];
         const u = e && e.unit;
         if (!u || e.isSpectating || u.dead || u.destroyed || u.isDying) continue;
+        u.activeChassis = e.activeChassis || u.activeChassis || 'basic';
         activeHumanEntries.push(e);
         activeHumanUnits.push(u);
         if (!u.isDowned) livingHumanUnits.push(u);
       }
     } else if (player) {
+      player.activeChassis = activeChassisKey || player.activeChassis || 'basic';
       activeHumanUnits.push(player);
       if (!player.isDowned) livingHumanUnits.push(player);
     }

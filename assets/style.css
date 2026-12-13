@@ -2911,6 +2911,7 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 
 #armory-modal.modal-overlay,
 #evolution-tree-modal.modal-overlay,
+#ally-evolution-modal.modal-overlay,
 #settings-modal.modal-overlay,
 #enemy-glossary-modal.modal-overlay,
 #achievements-modal.modal-overlay,
@@ -2937,6 +2938,7 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 
 #armory-modal.modal-overlay.active,
 #evolution-tree-modal.modal-overlay.active,
+#ally-evolution-modal.modal-overlay.active,
 #settings-modal.modal-overlay.active,
 #enemy-glossary-modal.modal-overlay.active,
 #achievements-modal.modal-overlay.active,
@@ -10273,7 +10275,7 @@ body.theme-light .shop-preview-rename-input {
   position: fixed;
   top: calc(84px * var(--ui-scale));
   right: calc(16px * var(--ui-scale));
-  width: calc(254px * var(--ui-scale));
+  width: calc(292px * var(--ui-scale));
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--ui-scale));
@@ -10412,9 +10414,18 @@ body.theme-light .shop-preview-rename-input {
   font-size: calc(10.5px * var(--ui-scale));
   font-weight: 900;
   letter-spacing: 0.6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transform: skewX(-8deg);
   text-shadow: 1px 1px 0 rgba(0, 40, 56, 0.55);
+}
+
+.ally-evo-order-btn {
+  background: linear-gradient(125deg, #334155 0%, #1e293b 100%);
+  border-color: #0f172a;
+  color: #e2e8f0;
+  text-shadow: none;
 }
 
 .ally-stance-btn:hover {
@@ -13070,7 +13081,7 @@ body.theme-light .site-loading-tank {
   background:
     radial-gradient(ellipse at 50% 48%, rgba(2, 4, 8, 0.34) 18%, rgba(2, 3, 7, 0.72) 60%, rgba(1, 1, 4, 0.94) 100%),
     rgba(4, 6, 10, 0.40);
-  transition: opacity 2.0s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity 2.2s cubic-bezier(0.22, 0.61, 0.36, 1), background 2.2s ease;
 }
 
 .ares-speech-vignette.is-strong {
@@ -13085,10 +13096,17 @@ body.theme-light .site-loading-tank {
   opacity: 0.42;
 }
 
+.ares-speech-vignette.is-mirage {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(2, 3, 7, 0.44) 16%, rgba(1, 2, 6, 0.80) 56%, rgba(0, 0, 2, 0.96) 100%),
+    rgba(2, 3, 8, 0.36);
+}
+
 .ares-speech-vignette.hidden {
   display: block !important;
   opacity: 0;
-  transition: opacity 2.6s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 4.5s cubic-bezier(0.25, 0.46, 0.45, 0.94), background 3.4s ease;
 }
 
 .ares-subtitle-overlay {
@@ -13855,6 +13873,1144 @@ body.theme-light .falo-legal-footer-btn.secondary {
   }
 }
 
+/* ========================================================
+   ALLY EVOLUTION ORDERS MODAL (M HOTKEY)
+   ======================================================== */
+#ally-evolution-modal.ingame-translucent.modal-overlay {
+  background: rgba(10, 12, 16, 0.28);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
 
+#ally-evolution-modal.ingame-translucent .falo-ally-evo-window {
+  background-color: rgba(20, 24, 32, 0.84);
+}
 
+#ally-evolution-modal.ingame-translucent .falo-shop-header {
+  background-color: rgba(23, 27, 36, 0.9);
+}
 
+#ally-evolution-modal.ingame-translucent .ally-evo-sidebar {
+  background-color: rgba(15, 19, 26, 0.72);
+}
+
+#ally-evolution-modal.ingame-translucent .ally-evo-main {
+  background-color: rgba(22, 26, 34, 0.56);
+}
+
+body.theme-light #ally-evolution-modal.ingame-translucent.modal-overlay {
+  background: rgba(226, 232, 240, 0.26);
+}
+
+body.theme-light #ally-evolution-modal.ingame-translucent .falo-ally-evo-window {
+  background-color: rgba(226, 232, 240, 0.88);
+}
+
+body.theme-light #ally-evolution-modal.ingame-translucent .falo-shop-header {
+  background-color: rgba(224, 229, 236, 0.94);
+}
+
+body.theme-light #ally-evolution-modal.ingame-translucent .ally-evo-sidebar {
+  background-color: rgba(214, 220, 230, 0.78);
+}
+
+body.theme-light #ally-evolution-modal.ingame-translucent .ally-evo-main {
+  background-color: rgba(226, 231, 239, 0.62);
+}
+
+.falo-ally-evo-window {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: #181c24;
+}
+
+body.theme-light .falo-ally-evo-window {
+  background-color: #dde2ea;
+}
+
+/* Header Layout & Controls (matching Evolution Tree / Armory chrome) */
+.falo-ally-evo-window .falo-shop-header {
+  padding-top: calc(10px * var(--ui-scale));
+  padding-bottom: calc(10px * var(--ui-scale));
+  height: auto;
+  min-height: calc(58px * var(--ui-scale));
+  flex-wrap: wrap;
+  row-gap: calc(8px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .falo-shop-header-left {
+  will-change: transform;
+  flex: 1 1 calc(180px * var(--ui-scale));
+  min-width: 0;
+  gap: calc(16px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .falo-shop-logo {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.falo-ally-evo-window .falo-shop-header-right {
+  will-change: transform;
+  flex: 0 1 auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(8px * var(--ui-scale)) calc(11px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .evo-hybrid-toggle-btn {
+  height: calc(35px * var(--ui-scale));
+  padding: 0 calc(13px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  border: calc(2.5px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #334155;
+  background: linear-gradient(130deg, #2b313d 0%, #191d24 100%);
+  color: #cbd5e1;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 18px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+
+.falo-ally-evo-window .evo-hybrid-toggle-btn:hover {
+  filter: brightness(1.1);
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: -6px 7px 0 rgba(0, 0, 0, 0.48), 0 10px 22px rgba(0, 0, 0, 0.34);
+}
+
+.falo-ally-evo-window .evo-hybrid-toggle-btn:active {
+  filter: brightness(0.92);
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.42);
+}
+
+.falo-ally-evo-window .evo-hybrid-toggle-btn.is-active {
+  background: linear-gradient(125deg, #f59e0b 0%, #d97706 72%, #b45309 100%);
+  border-color: #241604;
+  border-bottom-color: #78350f;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(69, 26, 3, 0.45);
+}
+
+body.theme-light .falo-ally-evo-window .evo-hybrid-toggle-btn {
+  background: linear-gradient(165deg, #f8fafc 0%, #e2e7ef 100%);
+  border-color: #161a22;
+  border-bottom-color: #64748b;
+  color: #1e293b;
+  box-shadow: -5px 6px 0 rgba(15, 23, 42, 0.22), 0 8px 18px rgba(15, 23, 42, 0.14);
+}
+
+body.theme-light .falo-ally-evo-window .evo-hybrid-toggle-btn:hover {
+  border-color: #009ac4;
+  color: #0f172a;
+}
+
+body.theme-light .falo-ally-evo-window .evo-hybrid-toggle-btn.is-active {
+  background: linear-gradient(125deg, #f59e0b 0%, #d97706 72%, #b45309 100%);
+  border-color: #241604;
+  border-bottom-color: #78350f;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(69, 26, 3, 0.45);
+}
+
+.falo-ally-evo-window #close-ally-evolution-btn,
+body.theme-light .falo-ally-evo-window #close-ally-evolution-btn {
+  width: auto;
+  height: calc(35px * var(--ui-scale));
+  flex-shrink: 0;
+  padding: 0 calc(15px * var(--ui-scale));
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  border-radius: calc(4px * var(--ui-scale));
+  background: linear-gradient(135deg, #f8575e 0%, #d9383f 100%);
+  border: calc(2.5px * var(--ui-scale)) solid #240c0f;
+  border-bottom-width: calc(5px * var(--ui-scale));
+  border-bottom-color: #88171c;
+  color: #ffffff;
+  text-shadow: 1.5px 2px 0 rgba(69, 10, 10, 0.55);
+  -webkit-text-stroke: 0;
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42), 0 8px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease, box-shadow 0.16s ease;
+}
+
+.falo-ally-evo-window #close-ally-evolution-btn:hover,
+body.theme-light .falo-ally-evo-window #close-ally-evolution-btn:hover {
+  transform: skewX(-10deg) !important;
+  filter: brightness(1.1);
+  box-shadow: -7px 8px 0 rgba(0, 0, 0, 0.48), 0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+.falo-ally-evo-window #close-ally-evolution-btn:active,
+body.theme-light .falo-ally-evo-window #close-ally-evolution-btn:active {
+  transform: skewX(-10deg) !important;
+  filter: brightness(0.92);
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.44);
+}
+
+/* Empty State */
+.ally-evo-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  text-align: center;
+}
+
+.ally-evo-empty-state.hidden,
+.ally-evo-workspace.hidden {
+  display: none !important;
+}
+
+.ally-evo-empty-title {
+  font-size: calc(20px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #f8fafc;
+}
+
+.ally-evo-empty-sub {
+  max-width: 460px;
+  font-size: calc(13.5px * var(--ui-scale));
+  font-weight: 600;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
+body.theme-light .ally-evo-empty-title {
+  color: #0f172a;
+}
+
+body.theme-light .ally-evo-empty-sub {
+  color: #475569;
+}
+
+/* Workspace Layout */
+.ally-evo-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: calc(286px * var(--ui-scale)) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+/* Left Sidebar: AI Squadmates */
+.ally-evo-sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: calc(18px * var(--ui-scale)) calc(20px * var(--ui-scale)) calc(22px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  border-right: calc(2.5px * var(--ui-scale)) solid #0e1116;
+  background-color: #151922;
+  background-image: linear-gradient(180deg, rgba(0, 178, 225, 0.05) 0%, transparent 180px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+
+.ally-evo-sidebar-plane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--ui-scale));
+  will-change: transform;
+  transform: perspective(920px) rotateY(6.5deg);
+}
+
+body.theme-light .ally-evo-sidebar {
+  background-color: #cfd6e0;
+  background-image: linear-gradient(180deg, rgba(0, 154, 196, 0.08) 0%, transparent 180px);
+  border-right-color: rgba(22, 26, 34, 0.22);
+}
+
+.ally-evo-sidebar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #94a3b8;
+  padding-bottom: calc(6px * var(--ui-scale));
+  border-bottom: 2px solid rgba(0, 178, 225, 0.35);
+}
+
+body.theme-light .ally-evo-sidebar-title {
+  color: #334155;
+  border-bottom-color: rgba(0, 154, 196, 0.4);
+}
+
+.ally-evo-ally-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(11px * var(--ui-scale));
+  padding: 4px 6px 8px 6px;
+}
+
+.ally-evo-ally-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(11px * var(--ui-scale));
+  width: 100%;
+  padding: calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(5px * var(--ui-scale));
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #090b0f;
+  background: linear-gradient(140deg, #272d39 0%, #1b2029 100%);
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  font-family: 'Exo 2', sans-serif;
+  transform: skewX(3.5deg);
+  box-shadow: -4px 5px 0 rgba(0, 0, 0, 0.38), 0 6px 14px rgba(0, 0, 0, 0.24);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.ally-evo-ally-btn:hover {
+  border-color: #38bdf8;
+  border-bottom-color: #007a9e;
+  background: linear-gradient(140deg, #2f3746 0%, #202632 100%);
+  box-shadow: -6px 7px 0 rgba(0, 0, 0, 0.46), 0 8px 18px rgba(0, 178, 225, 0.2);
+  z-index: 2;
+}
+
+.ally-evo-ally-btn:active {
+  filter: brightness(0.94);
+  box-shadow: -2px 3px 0 rgba(0, 0, 0, 0.38);
+}
+
+.ally-evo-ally-btn.is-selected {
+  border-color: #00b2e1;
+  border-bottom-color: #007a9e;
+  background: linear-gradient(140deg, rgba(0, 178, 225, 0.24) 0%, rgba(16, 44, 62, 0.92) 100%);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.46), 0 0 0 2px rgba(0, 196, 244, 0.3);
+  z-index: 3;
+}
+
+.ally-evo-ally-btn.is-dead {
+  opacity: 0.68;
+}
+
+body.theme-light .ally-evo-ally-btn {
+  background: linear-gradient(165deg, #ffffff 0%, #e9eef5 100%);
+  border-color: #1e293b;
+  border-bottom-color: #475569;
+  color: #0f172a;
+  box-shadow: -4px 5px 0 rgba(15, 23, 42, 0.18), 0 6px 14px rgba(15, 23, 42, 0.1);
+}
+
+body.theme-light .ally-evo-ally-btn:hover {
+  border-color: #009ac4;
+  border-bottom-color: #006d8c;
+  background: linear-gradient(165deg, #ffffff 0%, #eff6ff 100%);
+  box-shadow: -6px 7px 0 rgba(15, 23, 42, 0.24), 0 8px 18px rgba(0, 154, 196, 0.18);
+}
+
+body.theme-light .ally-evo-ally-btn.is-selected {
+  border-color: #008bb3;
+  border-bottom-color: #005d78;
+  background: linear-gradient(165deg, #e0f6ff 0%, #c8ecfb 100%);
+  box-shadow: -5px 6px 0 rgba(15, 23, 42, 0.24), 0 0 0 2px rgba(0, 154, 196, 0.26);
+}
+
+.ally-evo-ally-thumb {
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  flex-shrink: 0;
+  object-fit: contain;
+  transform: skewX(-3.5deg);
+  filter: drop-shadow(-3px 4px 0 rgba(0, 0, 0, 0.3));
+  transition: transform 0.14s ease;
+}
+
+.ally-evo-ally-btn:hover .ally-evo-ally-thumb {
+  transform: skewX(-3.5deg) scale(1.06);
+}
+
+.ally-evo-ally-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ally-evo-ally-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ally-evo-ally-name {
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ally-evo-ally-lvl {
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.ally-evo-ally-sub {
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ally-evo-ally-order {
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 800;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ally-evo-ally-order.is-ordered {
+  color: #38bdf8;
+}
+
+body.theme-light .ally-evo-ally-lvl,
+body.theme-light .ally-evo-ally-sub {
+  color: #475569;
+}
+
+body.theme-light .ally-evo-ally-order {
+  color: #334155;
+}
+
+body.theme-light .ally-evo-ally-order.is-ordered {
+  color: #007ea3;
+}
+
+/* Main Tactical Workspace (Grid-Paper Backdrop + Unified 3D Scrollable Plane) */
+.ally-evo-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: #1c2028;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+body.theme-light .ally-evo-main {
+  background-color: #d8dde5;
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+}
+
+.ally-evo-main-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: calc(20px * var(--ui-scale)) calc(38px * var(--ui-scale)) calc(32px * var(--ui-scale)) calc(30px * var(--ui-scale));
+  scrollbar-gutter: stable;
+}
+
+.ally-evo-main-plane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14px * var(--ui-scale));
+  will-change: transform;
+  transform: perspective(960px) rotateY(-5.8deg);
+}
+
+/* Path Banner Card */
+.ally-evo-path-banner {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--ui-scale));
+  padding: calc(14px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  border-radius: calc(6px * var(--ui-scale));
+  border: calc(2.5px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #007a9e;
+  background: linear-gradient(135deg, rgba(35, 41, 52, 0.96) 0%, rgba(22, 26, 34, 0.96) 100%);
+  transform: skewX(-2.5deg);
+  box-shadow: -6px 7px 0 rgba(0, 0, 0, 0.38), 0 10px 22px rgba(0, 0, 0, 0.24);
+  flex-shrink: 0;
+}
+
+body.theme-light .ally-evo-path-banner {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.97) 0%, rgba(236, 241, 248, 0.97) 100%);
+  border-color: #161a22;
+  border-bottom-color: #007a9e;
+  box-shadow: -6px 7px 0 rgba(15, 23, 42, 0.2), 0 10px 22px rgba(15, 23, 42, 0.1);
+}
+
+.ally-evo-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ally-evo-banner-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ally-evo-banner-title {
+  font-size: calc(16px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.25px;
+  color: #f8fafc;
+}
+
+.ally-evo-banner-sub {
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.ally-evo-banner-status {
+  padding: calc(5px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(3.5px * var(--ui-scale));
+  border-bottom-color: #334155;
+  background: linear-gradient(130deg, #2b313d 0%, #1b2029 100%);
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: #cbd5e1;
+  white-space: nowrap;
+  transform: skewX(-10deg);
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+body.theme-light .ally-evo-banner-title {
+  color: #0f172a;
+}
+
+body.theme-light .ally-evo-banner-sub {
+  color: #475569;
+}
+
+body.theme-light .ally-evo-banner-status {
+  background: linear-gradient(165deg, #f8fafc 0%, #e2e8f0 100%);
+  border-color: #1e293b;
+  border-bottom-color: #64748b;
+  color: #334155;
+  box-shadow: -3px 4px 0 rgba(15, 23, 42, 0.16);
+}
+
+/* Skewed Beveled Cyan Reset Button (matching Falo.io primary action buttons) */
+.ally-evo-reset-btn {
+  padding: calc(6.5px * var(--ui-scale)) calc(15px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  border: calc(2.5px * var(--ui-scale)) solid #0b1924;
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #005873;
+  background: linear-gradient(125deg, #00c4f4 0%, #009ac4 68%, #0082a8 100%);
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  text-shadow: 1px 1.5px 0 rgba(0, 40, 56, 0.55);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transform: skewX(-10deg);
+  box-shadow: -4px 5px 0 rgba(0, 0, 0, 0.36);
+  transition: filter 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.ally-evo-reset-btn:hover {
+  filter: brightness(1.1);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.44);
+}
+
+.ally-evo-reset-btn:active {
+  filter: brightness(0.92);
+  box-shadow: -2px 3px 0 rgba(0, 0, 0, 0.36);
+}
+
+body.theme-light .ally-evo-reset-btn {
+  border-color: #0b1924;
+  border-bottom-color: #005873;
+  background: linear-gradient(125deg, #00c4f4 0%, #009ac4 68%, #0082a8 100%);
+  color: #ffffff;
+  box-shadow: -4px 5px 0 rgba(15, 23, 42, 0.22);
+}
+
+/* Path Step Chain */
+.ally-evo-path-chain {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale));
+  flex-wrap: wrap;
+}
+
+.ally-evo-step {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--ui-scale));
+  padding: calc(6px * var(--ui-scale)) calc(11px * var(--ui-scale));
+  border-radius: calc(5px * var(--ui-scale));
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(3.5px * var(--ui-scale));
+  border-bottom-color: #334155;
+  background: linear-gradient(145deg, #252b36 0%, #191d26 100%);
+  box-shadow: -3px 3px 0 rgba(0, 0, 0, 0.28);
+}
+
+.ally-evo-step.is-current {
+  border-bottom-color: #64748b;
+}
+
+.ally-evo-step.is-next {
+  border-color: #d97706;
+  border-bottom-color: #92400e;
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.2) 0%, rgba(36, 28, 16, 0.85) 100%);
+}
+
+.ally-evo-step.is-target {
+  border-color: #00b2e1;
+  border-bottom-color: #007a9e;
+  background: linear-gradient(145deg, rgba(0, 178, 225, 0.22) 0%, rgba(16, 40, 56, 0.9) 100%);
+}
+
+body.theme-light .ally-evo-step {
+  background: linear-gradient(165deg, #ffffff 0%, #e9eef5 100%);
+  border-color: #1e293b;
+  border-bottom-color: #64748b;
+  box-shadow: -3px 3px 0 rgba(15, 23, 42, 0.14);
+}
+
+body.theme-light .ally-evo-step.is-next {
+  background: linear-gradient(165deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #b45309;
+  border-bottom-color: #78350f;
+}
+
+body.theme-light .ally-evo-step.is-target {
+  background: linear-gradient(165deg, #e0f6ff 0%, #c8ecfb 100%);
+  border-color: #008bb3;
+  border-bottom-color: #005d78;
+}
+
+.ally-evo-step-thumb {
+  width: calc(34px * var(--ui-scale));
+  height: calc(34px * var(--ui-scale));
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3));
+}
+
+.ally-evo-step-random-mark {
+  width: calc(34px * var(--ui-scale));
+  height: calc(34px * var(--ui-scale));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(18px * var(--ui-scale));
+  font-weight: 900;
+  color: #38bdf8;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.16);
+  border: 2px dashed rgba(56, 189, 248, 0.6);
+  flex-shrink: 0;
+}
+
+body.theme-light .ally-evo-step-random-mark {
+  color: #007ea3;
+  background: rgba(0, 178, 225, 0.14);
+  border-color: rgba(0, 139, 179, 0.55);
+}
+
+.ally-evo-step-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ally-evo-step-name {
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.ally-evo-step-meta {
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+body.theme-light .ally-evo-step-name {
+  color: #0f172a;
+}
+
+body.theme-light .ally-evo-step-meta {
+  color: #475569;
+}
+
+.ally-evo-step-arrow {
+  font-size: calc(16px * var(--ui-scale));
+  font-weight: 900;
+  color: #38bdf8;
+}
+
+body.theme-light .ally-evo-step-arrow {
+  color: #007ea3;
+}
+
+/* Filter Dock (Unified on the 3D plane so Lineages & Tiers lean in lockstep) */
+.ally-evo-filters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(8px * var(--ui-scale));
+  padding-left: calc(4px * var(--ui-scale));
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.falo-ally-evo-window .ally-evo-clade-bar,
+.falo-ally-evo-window .ally-evo-tier-bar {
+  transform: skewX(-5deg);
+  flex-wrap: wrap;
+  overflow: visible;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.falo-ally-evo-window .ally-evo-clade-bar {
+  padding: calc(4px * var(--ui-scale)) calc(7px * var(--ui-scale));
+  gap: calc(3px * var(--ui-scale)) calc(4px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .ally-evo-tier-bar {
+  padding: calc(3.5px * var(--ui-scale)) calc(7px * var(--ui-scale));
+  gap: calc(3px * var(--ui-scale)) calc(4px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .ally-evo-clade-bar .evo-clade-btn {
+  padding: calc(3.5px * var(--ui-scale)) calc(8px * var(--ui-scale));
+  gap: 5px;
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.falo-ally-evo-window .ally-evo-tier-bar .evo-tier-btn {
+  padding: calc(3px * var(--ui-scale)) calc(8.5px * var(--ui-scale));
+  gap: 5px;
+  font-size: calc(11px * var(--ui-scale));
+}
+
+/* Target Tank Selection Grid */
+.ally-evo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(246px * var(--ui-scale)), 1fr));
+  grid-auto-rows: max-content;
+  gap: calc(13px * var(--ui-scale));
+  padding: 2px 4px calc(12px * var(--ui-scale)) 4px;
+}
+
+/* Sleek Custom Scrollbars matching Armory & Preview panes */
+@supports not selector(::-webkit-scrollbar) {
+  .ally-evo-main-scroll,
+  .ally-evo-sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
+  }
+
+  body.theme-light .ally-evo-main-scroll,
+  body.theme-light .ally-evo-sidebar {
+    scrollbar-color: rgba(15, 23, 42, 0.26) transparent;
+  }
+}
+
+.ally-evo-main-scroll::-webkit-scrollbar,
+.ally-evo-sidebar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.ally-evo-main-scroll::-webkit-scrollbar-button,
+.ally-evo-sidebar::-webkit-scrollbar-button,
+.ally-evo-ally-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.ally-evo-main-scroll::-webkit-scrollbar-track,
+.ally-evo-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ally-evo-main-scroll::-webkit-scrollbar-thumb,
+.ally-evo-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.34);
+  border-radius: 9999px;
+}
+
+.ally-evo-main-scroll::-webkit-scrollbar-thumb:hover,
+.ally-evo-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.72);
+}
+
+body.theme-light .ally-evo-main-scroll::-webkit-scrollbar-track,
+body.theme-light .ally-evo-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body.theme-light .ally-evo-main-scroll::-webkit-scrollbar-thumb,
+body.theme-light .ally-evo-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light .ally-evo-main-scroll::-webkit-scrollbar-thumb:hover,
+body.theme-light .ally-evo-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 154, 196, 0.72);
+}
+
+/* Target Tank Selection Cards (Beveled Tilted Armory Style, Zero Hit-Box Shift on Hover) */
+.ally-evo-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(12px * var(--ui-scale));
+  padding: calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: calc(6px * var(--ui-scale));
+  border: calc(2px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4.5px * var(--ui-scale));
+  border-bottom-color: #090b0f;
+  background: linear-gradient(145deg, #272d39 0%, #1b2029 100%);
+  color: #f8fafc;
+  text-align: left;
+  font-family: 'Exo 2', sans-serif;
+  cursor: pointer;
+  transform: skewX(-3.5deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.4), 0 8px 18px rgba(0, 0, 0, 0.24);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease, opacity 0.14s ease;
+}
+
+.ally-evo-card:hover:not(:disabled) {
+  border-color: var(--card-accent, #38bdf8);
+  border-bottom-color: var(--card-accent, #009ac4);
+  background: linear-gradient(145deg, #303847 0%, #212733 100%);
+  box-shadow: -7px 8px 0 rgba(0, 0, 0, 0.48), 0 10px 22px rgba(0, 178, 225, 0.22);
+  z-index: 3;
+}
+
+.ally-evo-card:active:not(:disabled) {
+  filter: brightness(0.94);
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.38);
+}
+
+.ally-evo-card.is-active {
+  border-color: #00b2e1;
+  border-bottom-color: #007a9e;
+  background: linear-gradient(145deg, rgba(0, 178, 225, 0.24) 0%, rgba(16, 44, 62, 0.94) 100%);
+  box-shadow: -6px 7px 0 rgba(0, 0, 0, 0.46), 0 0 0 2px rgba(0, 196, 244, 0.3);
+  z-index: 4;
+}
+
+.ally-evo-card.is-disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  box-shadow: -3px 4px 0 rgba(0, 0, 0, 0.24);
+}
+
+.ally-evo-card.is-disabled.is-active {
+  opacity: 0.92;
+}
+
+body.theme-light .ally-evo-card {
+  background: linear-gradient(165deg, #ffffff 0%, #edf1f7 100%);
+  border-color: #1e293b;
+  border-bottom-color: #475569;
+  color: #0f172a;
+  box-shadow: -5px 6px 0 rgba(15, 23, 42, 0.18), 0 8px 18px rgba(15, 23, 42, 0.1);
+}
+
+body.theme-light .ally-evo-card:hover:not(:disabled) {
+  border-color: var(--card-accent, #009ac4);
+  border-bottom-color: var(--card-accent, #006d8c);
+  background: linear-gradient(165deg, #ffffff 0%, #eff6ff 100%);
+  box-shadow: -7px 8px 0 rgba(15, 23, 42, 0.25), 0 10px 22px rgba(0, 154, 196, 0.18);
+}
+
+body.theme-light .ally-evo-card.is-active {
+  border-color: #008bb3;
+  border-bottom-color: #005d78;
+  background: linear-gradient(165deg, #e0f6ff 0%, #c8ecfb 100%);
+  box-shadow: -6px 7px 0 rgba(15, 23, 42, 0.24), 0 0 0 2px rgba(0, 154, 196, 0.26);
+}
+
+body.theme-light .ally-evo-card.is-disabled {
+  background: linear-gradient(165deg, rgba(248, 250, 252, 0.88) 0%, rgba(226, 232, 240, 0.88) 100%);
+  border-color: rgba(30, 41, 59, 0.45);
+  border-bottom-color: rgba(71, 85, 105, 0.55);
+  box-shadow: -3px 4px 0 rgba(15, 23, 42, 0.1);
+}
+
+.ally-evo-card-visual {
+  width: calc(52px * var(--ui-scale));
+  height: calc(52px * var(--ui-scale));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transform: skewX(3.5deg);
+}
+
+.ally-evo-card-img {
+  width: calc(52px * var(--ui-scale));
+  height: calc(52px * var(--ui-scale));
+  object-fit: contain;
+  filter: drop-shadow(-3px 4px 0 rgba(0, 0, 0, 0.3));
+  transition: transform 0.15s ease;
+}
+
+.ally-evo-card:hover:not(:disabled) .ally-evo-card-img {
+  transform: scale(1.07);
+}
+
+.ally-evo-random-visual {
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.16);
+  border: 2px dashed rgba(56, 189, 248, 0.65);
+  font-size: calc(24px * var(--ui-scale));
+  font-weight: 900;
+  color: #38bdf8;
+}
+
+body.theme-light .ally-evo-random-visual {
+  background: rgba(0, 178, 225, 0.14);
+  border-color: rgba(0, 139, 179, 0.6);
+  color: #007ea3;
+}
+
+.ally-evo-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ally-evo-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ally-evo-card-name {
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ally-evo-card-flag {
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  color: #38bdf8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ally-evo-card.is-disabled .ally-evo-card-flag {
+  color: #94a3b8;
+}
+
+.ally-evo-card.is-disabled.is-active .ally-evo-card-flag {
+  color: #38bdf8;
+}
+
+.ally-evo-card-meta {
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ally-evo-card-route {
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.theme-light .ally-evo-card-meta {
+  color: #475569;
+}
+
+body.theme-light .ally-evo-card-route {
+  color: #334155;
+}
+
+body.theme-light .ally-evo-card-flag {
+  color: #007ea3;
+}
+
+body.theme-light .ally-evo-card.is-disabled .ally-evo-card-flag {
+  color: #64748b;
+}
+
+body.theme-light .ally-evo-card.is-disabled.is-active .ally-evo-card-flag {
+  color: #007ea3;
+}
+
+.ally-evo-grid-note {
+  grid-column: 1 / -1;
+  padding: calc(11px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  border-radius: calc(5px * var(--ui-scale));
+  border: 2px dashed rgba(148, 163, 184, 0.34);
+  background: rgba(15, 20, 28, 0.45);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+  text-align: center;
+}
+
+body.theme-light .ally-evo-grid-note {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(30, 41, 59, 0.24);
+  color: #475569;
+}
+
+.ally-evo-grid-empty {
+  grid-column: 1 / -1;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+body.theme-light .ally-evo-grid-empty {
+  color: #475569;
+}
+
+@media (max-width: 860px) {
+  .ally-evo-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .ally-evo-sidebar {
+    border-right: none;
+    border-bottom: 2px solid #0e1116;
+    max-height: 170px;
+    padding: 10px 14px;
+  }
+
+  body.theme-light .ally-evo-sidebar {
+    border-bottom-color: rgba(22, 26, 34, 0.22);
+  }
+
+  .ally-evo-ally-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .ally-evo-ally-list::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .ally-evo-ally-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .ally-evo-ally-list::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.34);
+    border-radius: 9999px;
+  }
+
+  .ally-evo-sidebar-plane,
+  .ally-evo-main-plane {
+    transform: none !important;
+  }
+
+  .ally-evo-ally-btn {
+    width: 224px;
+    flex-shrink: 0;
+    transform: none;
+  }
+
+  .ally-evo-ally-thumb,
+  .ally-evo-card,
+  .ally-evo-card-visual,
+  .ally-evo-path-banner {
+    transform: none;
+  }
+
+  .ally-evo-main-scroll {
+    padding: 12px 14px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .falo-ally-evo-window .falo-shop-header-left,
+  .falo-ally-evo-window .falo-shop-header-right,
+  .ally-evo-sidebar-plane,
+  .ally-evo-main-plane {
+    transform: none !important;
+  }
+
+  .falo-ally-evo-window .evo-hybrid-toggle-btn,
+  .falo-ally-evo-window #close-ally-evolution-btn,
+  .ally-evo-ally-btn,
+  .ally-evo-ally-thumb,
+  .ally-evo-card,
+  .ally-evo-card-img,
+  .ally-evo-reset-btn {
+    transition: none !important;
+  }
+}

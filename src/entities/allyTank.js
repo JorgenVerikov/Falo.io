@@ -1,4 +1,5 @@
 import { CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor, resolveSolidColor } from '../core/config.js';
+import { findEvolutionPath } from '../core/progression.js';
 import { WeaponSystem, WEAPON_TYPE } from './weapons.js';
 import { tintHexColor } from './shapes.js';
 import { syncUnitChassisAndStats } from './unitModifiers.js';
@@ -562,6 +563,7 @@ export class AllyTank {
     this.destroyed = false;
     this.respawnAtWave = null;
     this.godMode = false;
+    this.orderedEvolution = null;
     this.adminLockedChassis = null;
     this.adminLockedStats = false;
 
@@ -694,6 +696,18 @@ export class AllyTank {
   }
 
   chooseAdaptiveEvolution(unlockedSet, playerChassis = 'basic', allAllies = [], waveNumber = 1) {
+    if (this.orderedEvolution && CONFIG.CHASSIS[this.orderedEvolution] && unlockedSet.has(this.orderedEvolution)) {
+      if (this.activeChassis === this.orderedEvolution) {
+        return null;
+      }
+      const orderedPath = findEvolutionPath(this.activeChassis, this.orderedEvolution, unlockedSet);
+      if (orderedPath && orderedPath.length >= 2) {
+        const nextStep = orderedPath[1];
+        const nextReq = CONFIG.CHASSIS[nextStep]?.reqLevel || 1;
+        return this.level >= nextReq ? nextStep : null;
+      }
+    }
+
     const candidates = getDirectUnlockedEvolutions(this.activeChassis, this.level, unlockedSet);
     if (candidates.length === 0) return null;
 
@@ -769,6 +783,56 @@ export class AllyTank {
     }
 
     return bestKey;
+  }
+
+  setOrderedEvolution(chassisKey = null, unlockedChassis = ['basic'], crewLevels = {}, godMode = false, playerChassis = 'basic', allAllies = [], waveNumber = 1) {
+    const unlockedSet = new Set(['basic', ...(unlockedChassis || [])]);
+    if (chassisKey === null || chassisKey === '' || chassisKey === 'random') {
+      this.orderedEvolution = null;
+      if (this.activeChassis === 'basic') {
+        this.currentRole = this.preferredEarlyRole;
+      }
+      if (!this.dead && !this.destroyed) {
+        this.syncLevelAndProgression(
+          this.level,
+          unlockedChassis,
+          crewLevels,
+          Boolean(godMode || this.godMode),
+          playerChassis,
+          allAllies,
+          waveNumber
+        );
+      }
+      return { ok: true, target: null, path: null };
+    }
+
+    if (typeof chassisKey !== 'string' || !CONFIG.CHASSIS[chassisKey]) {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (!unlockedSet.has(chassisKey)) {
+      return { ok: false, reason: 'locked' };
+    }
+    const path = findEvolutionPath(this.activeChassis, chassisKey, unlockedSet);
+    if (!path) {
+      return { ok: false, reason: 'unreachable' };
+    }
+
+    this.orderedEvolution = chassisKey;
+    if (this.activeChassis === 'basic') {
+      this.currentRole = inferChassisRole(chassisKey);
+    }
+    if (!this.dead && !this.destroyed) {
+      this.syncLevelAndProgression(
+        this.level,
+        unlockedChassis,
+        crewLevels,
+        Boolean(godMode || this.godMode),
+        playerChassis,
+        allAllies,
+        waveNumber
+      );
+    }
+    return { ok: true, target: chassisKey, path };
   }
 
   setAdminChassis(chassisKey, unlockedChassis = ['basic'], crewLevels = {}, godMode = false, playerChassis = 'basic', allAllies = [], waveNumber = 1) {
@@ -952,7 +1016,7 @@ export class AllyTank {
         this.weaponSys.loadChassisConfig(this.adminLockedChassis);
       }
     } else {
-      for (let step = 0; step < 4; step++) {
+      for (let step = 0; step < 6; step++) {
         const nextStep = this.chooseAdaptiveEvolution(unlockedSet, playerChassis, allAllies, waveNumber);
         if (!nextStep || !unlockedSet.has(nextStep)) break;
 
@@ -985,9 +1049,9 @@ export class AllyTank {
       }
     }
 
-    // Determine active build profile dynamically from current chassis role + early leaning
+    // Determine active build profile dynamically from current chassis role + ordered target / early leaning
     const effectiveRole = (this.activeChassis === 'basic')
-      ? this.preferredEarlyRole
+      ? (this.orderedEvolution ? inferChassisRole(this.orderedEvolution) : this.preferredEarlyRole)
       : inferChassisRole(this.activeChassis);
     this.currentRole = effectiveRole;
 

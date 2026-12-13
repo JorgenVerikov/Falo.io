@@ -1138,17 +1138,21 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
   const allies = Array.isArray(snap.allies) ? snap.allies : [];
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
-    if (!a || a.dead || a.dy || !a.dn) continue;
+    if (!a || a.dead || a.destroyed || a.dy || a.isDying) continue;
+    if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
+    const isDowned = Boolean(a.dn || a.isDowned);
+    if (!isDowned && a.hp !== undefined && a.hp <= 0) continue;
+    const rawName = String(a.name || 'Ally').slice(0, 12);
     targets.push({
-      name: a.name || 'Ally',
+      name: `${rawName} [AI]`,
       x: a.x,
       y: a.y,
-      r: a.r || 25,
-      fc: a.fc || '#00b2e1',
-      sc: a.sc || '#0083a8',
-      dn: true,
-      rvb: Boolean(a.rvb),
-      dnt: a.dnt || 0
+      r: a.r || a.radius || 25,
+      fc: a.fc || a.fillColor || '#00b2e1',
+      sc: a.sc || a.strokeColor || '#0083a8',
+      dn: isDowned,
+      rvb: Boolean(a.rvb || a.isBeingRevived),
+      dnt: a.dnt ?? a.downedTimer ?? 0
     });
   }
 
@@ -1308,6 +1312,10 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     const b = bosses[i];
     if (!b || b.dead || b.destroyed || b.isDying || (b.hp !== undefined && b.hp <= 0)) continue;
     if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+    const cfg = b.config || CONFIG.ENEMIES?.[b.archetypeKey] || {};
+    const bossKey = String(b.archetypeKey || b.k || cfg.key || '').toLowerCase();
+    const rawBossName = String(cfg.name || b.name || '').toLowerCase();
+    if (cfg.hideBossPointer || bossKey === 'mirage' || rawBossName === 'mirage') continue;
 
     const sx = (b.x - camX) * zoom + halfW;
     const sy = (b.y - camY) * zoom + halfH;
@@ -1338,7 +1346,6 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     const px = halfW + ux * clampScale;
     const py = halfH + uy * clampScale;
 
-    const cfg = b.config || CONFIG.ENEMIES?.[b.archetypeKey] || {};
     const fillColor = b.color || cfg.color || '#f14e54';
     const strokeColor = b.stroke || cfg.stroke || '#7f1d1d';
     const bossName = String(cfg.name || b.name || 'Boss').toUpperCase().slice(0, 18);

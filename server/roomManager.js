@@ -560,6 +560,11 @@ export class RoomManager {
       room.world.handleIgnoreEvolution(client.id);
     } else if (type === 'cycle_stance') {
       room.world.handleCycleStance(client.id);
+    } else if (type === 'set_ally_evolution') {
+      const ok = room.world.handleSetAllyEvolution(client.id, msg.allyId, msg.chassisKey);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
     } else if (type === 'self_destruct') {
       room.world.handleSelfDestruct(client.id);
     } else if (type === 'admin_action') {
@@ -595,6 +600,7 @@ export class RoomManager {
 
     const roomJson = JSON.stringify(this.serializeRoom(room));
     const initialWorldJson = JSON.stringify(world.getSnapshot());
+    const hostUnlockedJson = JSON.stringify(world.hostProfile?.unlockedChassis || ['basic']);
     for (let i = 0; i < room.members.length; i++) {
       const member = room.members[i];
       const client = this.clients.get(member.clientId);
@@ -602,7 +608,7 @@ export class RoomManager {
       const selfJson = JSON.stringify(world.buildSelfState(member.playerId));
       this._sendRaw(
         client,
-        `{"type":"match_started","selfId":${JSON.stringify(member.playerId)},"room":${roomJson},"self":${selfJson},"world":${initialWorldJson}}`
+        `{"type":"match_started","selfId":${JSON.stringify(member.playerId)},"room":${roomJson},"hostUnlockedChassis":${hostUnlockedJson},"self":${selfJson},"world":${initialWorldJson}}`
       );
     }
 

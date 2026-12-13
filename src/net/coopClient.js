@@ -212,6 +212,7 @@ export class CoopClient {
     this.room = null;
     this.selfState = null;
     this.latestWorld = null;
+    this.hostUnlockedChassis = null;
 
     this._snapshotBuffer = [];
     this.particles = [];
@@ -481,6 +482,7 @@ export class CoopClient {
     this.selfId = null;
     this.selfState = null;
     this.latestWorld = null;
+    this.hostUnlockedChassis = null;
     this._legacySelfFlatHex = null;
     this._legacySelfCanUpgradeEntities = false;
     this._legacyHasOtherFlatCollision = false;
@@ -1484,6 +1486,7 @@ export class CoopClient {
         this.selfId = msg.selfId || this.selfId || this.clientId;
         this._upgradeRoom(msg.room);
         this.room = msg.room || this.room;
+        this.hostUnlockedChassis = Array.isArray(msg.hostUnlockedChassis) ? msg.hostUnlockedChassis : ['basic'];
         this._upgradeSelfState(msg.self);
         this.selfState = msg.self || null;
         this._upgradeWorld(msg.world);
@@ -1506,6 +1509,7 @@ export class CoopClient {
         this.room = msg.room || this.room;
         this.selfState = null;
         this.latestWorld = null;
+        this.hostUnlockedChassis = null;
         this._resetClockAndPrediction();
         this.onRoomReturnedStaging?.(msg);
         break;
@@ -1603,6 +1607,10 @@ export class CoopClient {
 
   cycleStance() {
     this._send({ type: 'cycle_stance' });
+  }
+
+  setAllyEvolutionOrder(allyId, chassisKey) {
+    this._send({ type: 'set_ally_evolution', allyId, chassisKey });
   }
 
   selfDestruct() {

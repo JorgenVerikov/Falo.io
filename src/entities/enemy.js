@@ -7,7 +7,7 @@ import { solveBallisticIntercept, getBulletEvasionVector, getShapeManeuverVector
 import { updateNormalEnemyBehavior } from './enemyNormalAI.js';
 import { updateSpecializedEnemyBehavior } from './enemySpecializedAI.js';
 import { updateInfantryEnemyBehavior } from './enemyInfantryAI.js';
-import { updateBossBehavior, updateBossSpawner, updateBossWeapons } from './enemyBoss.js';
+import { updateBossBehavior, updateBossSpawner, updateBossWeapons, selectBossAdaptiveTarget, isSmasherClassUnit, BOSS_SMASHER_IGNORE_PENALTY } from './enemyBoss.js';
 import { getRetreatChanceMultiplier } from './enemyRetreat.js';
 
 export { Particle, ResourceShape, ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem };
@@ -18,6 +18,8 @@ let nextFallbackSquadId = 10000;
 // Shared preallocated scratch objects to eliminate per-enemy per-frame garbage allocations
 const _aiCtx = {
   player: null,
+  primaryTarget: null,
+  alliesList: null,
   allEnemies: null,
   dx: 0,
   dy: 0,
@@ -124,6 +126,13 @@ export class EnemyUnit {
     this.ownedDrones = (this.isBoss || this.hasSpawner) ? [] : null;
     this.bossSpawnTimer = 0;
     this.bossInitialBurstDone = false;
+    this.bossActiveTarget = null;
+    this.bossPrevTarget = null;
+    this.bossTargetHoldTimer = 0;
+    this.bossTargetDuration = 0;
+    this.bossWantTargetSwitch = false;
+    this.bossTargetJustSwitched = false;
+    this.strafeDirSmooth = 0;
 
     if (this.config && this.config.skipWaveStatScaling) {
       this.upgrades = {
@@ -574,9 +583,11 @@ export class EnemyUnit {
       return;
     }
 
-    // Select closest standing squad member (player or living non-downed ally)
+    // Select target (adaptive target switching for Beta/Fallen Booster, closest otherwise)
     let player = playerArg;
-    if (allies && allies.length > 0) {
+    if (this.isBoss && this.config.ai?.adaptiveTargeting) {
+      player = selectBossAdaptiveTarget(this, dt, playerArg, allies);
+    } else if (allies && allies.length > 0) {
       let bestTarget = null;
       let bestScore = Infinity;
 
@@ -584,7 +595,8 @@ export class EnemyUnit {
         if (!cand || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
         const dist = Math.hypot(cand.x - this.x, cand.y - this.y);
         const isCloaked = (cand.cloakAlpha !== undefined && cand.cloakAlpha < 0.25) && dist > (this.radius + (cand.radius || 25) + 32);
-        const score = dist + (isCloaked ? 450 : 0);
+        const smasherPenalty = ((this.isBoss || this.isBossMinion) && isSmasherClassUnit(cand)) ? BOSS_SMASHER_IGNORE_PENALTY : 0;
+        const score = dist + (isCloaked ? 450 : 0) + smasherPenalty;
         if (score < bestScore) {
           bestScore = score;
           bestTarget = cand;
@@ -1041,6 +1053,8 @@ export class EnemyUnit {
 
     // 4. Populate shared AI context & dispatch to Enemy Class Behavior Module
     _aiCtx.player = perceivedPlayer;
+    _aiCtx.primaryTarget = playerArg;
+    _aiCtx.alliesList = allies;
     _aiCtx.allEnemies = allEnemies;
     _aiCtx.dx = dx;
     _aiCtx.dy = dy;

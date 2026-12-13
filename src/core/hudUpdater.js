@@ -74,6 +74,7 @@ export class HUDUpdater {
       barText: document.getElementById('gauge-text'),
       overheatBanner: document.getElementById('overheat-banner'),
       allySquadHud: document.getElementById('ally-squad-hud'),
+      allyEvoOrderBtn: document.getElementById('ally-evo-order-btn'),
       allyStanceBtn: document.getElementById('ally-stance-btn'),
       allySquadToggleBtn: document.getElementById('ally-squad-toggle-btn'),
       allySquadToggleIcon: document.getElementById('ally-squad-toggle-icon'),
@@ -480,6 +481,10 @@ export class HUDUpdater {
       els.allySquadCornerCount.textContent = cornerCountStr;
     }
 
+    if (els.allyEvoOrderBtn) {
+      els.allyEvoOrderBtn.classList.toggle('hidden', allies.length === 0);
+    }
+
     if (els.allyStanceBtn) {
       els.allyStanceBtn.classList.toggle('hidden', allies.length === 0);
       if (allies.length > 0) {
@@ -553,7 +558,12 @@ export class HUDUpdater {
       const a = allies[i];
       const chassisKey = a.activeChassis ?? a.ch ?? 'basic';
       const chassisCfg = CONFIG.CHASSIS[chassisKey] || {};
-      const chassisName = chassisCfg.name || 'Basic Tank';
+      const orderedKey = a.orderedEvolution ?? a.oe ?? null;
+      const orderedCfg = orderedKey ? CONFIG.CHASSIS[orderedKey] : null;
+      const baseChassisName = chassisCfg.name || 'Basic Tank';
+      const chassisName = (orderedCfg && orderedKey !== chassisKey)
+        ? `${baseChassisName} -> ${orderedCfg.name || orderedKey}`
+        : baseChassisName;
       const maxHp = Math.max(1, a.maxHp ?? a.mhp ?? 1);
       const hp = a.hp ?? maxHp;
       const isDead = Boolean(a.dead || a.destroyed || a.isDying || a.dy);
@@ -624,7 +634,7 @@ export class HUDUpdater {
         statSig += blocked ? 'x' : String(val);
       }
 
-      const rowSig = `A|${a.name}|${chassisKey}|${hpPct}|${stateLabel}|${stateClass}|${serializeFillKey(fillColor)}|${statSig}`;
+      const rowSig = `A|${a.name}|${chassisKey}|${orderedKey || ''}|${hpPct}|${stateLabel}|${stateClass}|${serializeFillKey(fillColor)}|${statSig}`;
       sig += `;${rowSig}`;
       rowsData.push({
         isHuman: false,

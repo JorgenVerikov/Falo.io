@@ -6,8 +6,178 @@ import { tintHexColor } from './shapes.js';
 
 let nextBossDroneId = 1;
 const _candidatesScratch = [];
+const _targetCandsScratch = [];
 const _shieldNodesScratch = [];
 const _interceptScratch = { x: 0, y: 0 };
+
+const SMASHER_CLASS_KEYS = new Set([
+  'smasher',
+  'landmine',
+  'autosmasher',
+  'spike',
+  'pion',
+  'revolutioner'
+]);
+
+export const BOSS_SMASHER_IGNORE_PENALTY = 25000;
+
+export function isSmasherClassUnit(unit) {
+  if (!unit) return false;
+  const chassisKey = unit.activeChassis || unit.chassisKey || unit.ch || null;
+  if (!chassisKey) return false;
+  if (SMASHER_CLASS_KEYS.has(chassisKey)) return true;
+  const cfg = CONFIG.CHASSIS && CONFIG.CHASSIS[chassisKey];
+  if (!cfg) return false;
+  const rules = cfg.statRules;
+  return Boolean(rules && rules.maxStatLevel >= 10 && (cfg.hasDashAbility || (rules.blockBulletStats && !cfg.isDroneClass)));
+}
+
+/**
+ * Adaptive target selection for dynamic pursuer bosses (Beta, Fallen Booster).
+ * Evaluates all living non-downed enemies around the boss, tracks hold/variety timers,
+ * and switches targets opportunistically or during flank repositions.
+ */
+export function selectBossAdaptiveTarget(unit, dt, playerArg, allies = []) {
+  const cands = _targetCandsScratch;
+  cands.length = 0;
+
+  const addCandidate = (cand) => {
+    if (!cand || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
+    if (cands.indexOf(cand) !== -1) return;
+    cands.push(cand);
+  };
+
+  addCandidate(playerArg);
+  if (Array.isArray(allies)) {
+    for (let i = 0; i < allies.length; i++) {
+      addCandidate(allies[i]);
+    }
+  }
+
+  if (cands.length === 0) {
+    unit.bossActiveTarget = playerArg || null;
+    return playerArg;
+  }
+
+  if (cands.length === 1) {
+    const onlyTarget = cands[0];
+    if (unit.bossActiveTarget && unit.bossActiveTarget !== onlyTarget) {
+      unit.bossPrevTarget = unit.bossActiveTarget;
+      unit.bossTargetJustSwitched = true;
+      unit.bossTargetDuration = 0;
+    }
+    unit.bossActiveTarget = onlyTarget;
+    unit.bossWantTargetSwitch = false;
+    return onlyTarget;
+  }
+
+  unit.bossTargetDuration = (unit.bossTargetDuration || 0) + dt;
+  unit.bossTargetHoldTimer = Math.max(0, (unit.bossTargetHoldTimer || 0) - dt);
+
+  const curTarget = unit.bossActiveTarget;
+  let curValid = false;
+  let curDist = Infinity;
+  let curCloaked = false;
+  let curIsSmasher = false;
+  let hasNonSmasher = false;
+  let minOtherVisibleDist = Infinity;
+
+  for (let i = 0; i < cands.length; i++) {
+    const cand = cands[i];
+    if (!isSmasherClassUnit(cand)) {
+      hasNonSmasher = true;
+    }
+  }
+
+  for (let i = 0; i < cands.length; i++) {
+    const cand = cands[i];
+    const d = Math.hypot(cand.x - unit.x, cand.y - unit.y);
+    const isCloaked = (cand.cloakAlpha !== undefined && cand.cloakAlpha < 0.25)
+      && d > (unit.radius + (cand.radius || 25) + 32);
+    const isSmasher = isSmasherClassUnit(cand);
+
+    if (!isCloaked && cand !== curTarget && (!hasNonSmasher || !isSmasher)) {
+      if (d < minOtherVisibleDist) minOtherVisibleDist = d;
+    }
+
+    if (cand === curTarget) {
+      curValid = true;
+      curDist = d;
+      curCloaked = isCloaked;
+      curIsSmasher = isSmasher;
+    }
+  }
+
+  const wantSwitch = Boolean(unit.bossWantTargetSwitch);
+  unit.bossWantTargetSwitch = false;
+
+  const timerExpired = unit.bossTargetHoldTimer <= 0;
+  const cloakedWithVisibleOther = curCloaked && Number.isFinite(minOtherVisibleDist);
+  const smasherWithNonSmasherOther = curIsSmasher && hasNonSmasher;
+  const ambushedByCloser = curValid && Number.isFinite(minOtherVisibleDist) && (minOtherVisibleDist < curDist * 0.58 - 70);
+  const currentFled = curValid && curDist > 760 && Number.isFinite(minOtherVisibleDist) && (minOtherVisibleDist < curDist * 0.72);
+
+  if (curValid && !wantSwitch && !timerExpired && !cloakedWithVisibleOther && !smasherWithNonSmasherOther && !ambushedByCloser && !currentFled) {
+    return curTarget;
+  }
+
+  const varietyBiasActive = (wantSwitch || timerExpired)
+    && Number.isFinite(minOtherVisibleDist)
+    && (minOtherVisibleDist < Math.max(920, curDist * 1.45));
+
+  let bestTarget = cands[0];
+  let bestScore = Infinity;
+  const cosU = Math.cos(unit.angle || 0);
+  const sinU = Math.sin(unit.angle || 0);
+
+  for (let i = 0; i < cands.length; i++) {
+    const cand = cands[i];
+    const dx = cand.x - unit.x;
+    const dy = cand.y - unit.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const isCloaked = (cand.cloakAlpha !== undefined && cand.cloakAlpha < 0.25)
+      && d > (unit.radius + (cand.radius || 25) + 32);
+
+    let score = d;
+    if (isCloaked) {
+      score += 1200;
+    }
+    if (isSmasherClassUnit(cand)) {
+      score += BOSS_SMASHER_IGNORE_PENALTY;
+    }
+
+    const maxHp = cand.maxHp || 50;
+    const hpRatio = Math.max(0, Math.min(1, (cand.hp ?? maxHp) / maxHp));
+    score -= (1 - hpRatio) * 140;
+
+    // Slight preference for enemies ahead/flanking rather than dead behind
+    const align = (dx / d) * cosU + (dy / d) * sinU;
+    score -= align * 95;
+
+    if (varietyBiasActive && cand === curTarget) {
+      score += 260 + Math.min(240, (unit.bossTargetDuration || 0) * 55);
+    } else if (cands.length >= 3 && cand === unit.bossPrevTarget && varietyBiasActive) {
+      score += 85;
+    }
+
+    if (score < bestScore) {
+      bestScore = score;
+      bestTarget = cand;
+    }
+  }
+
+  if (bestTarget !== curTarget) {
+    unit.bossPrevTarget = curTarget || null;
+    unit.bossActiveTarget = bestTarget;
+    unit.bossTargetDuration = 0;
+    unit.bossTargetHoldTimer = 1.6 + Math.random() * 1.2;
+    unit.bossTargetJustSwitched = true;
+  } else if (timerExpired) {
+    unit.bossTargetHoldTimer = 1.1 + Math.random() * 0.7;
+  }
+
+  return bestTarget;
+}
 
 /**
  * Controlled Pink Drone spawned by the Guardian of the Pentagons.
@@ -148,7 +318,7 @@ export class BossDrone {
       if (d > maxAggro && dOwner > maxAggro) return;
       const isCloaked = (cand.cloakAlpha !== undefined && cand.cloakAlpha < 0.25) && d > (this.radius + (cand.radius || 25) + 32);
       if (isCloaked) return;
-      const score = d;
+      const score = d + (isSmasherClassUnit(cand) ? BOSS_SMASHER_IGNORE_PENALTY : 0);
       if (score < bestScore) {
         bestScore = score;
         target = cand;
@@ -605,6 +775,265 @@ function updateAresBehavior(unit, dt, ctx, out, ai) {
   out.targetWaypointY = ctx.player.y;
 }
 
+function pickBoosterRepositionPoint(unit, ctx, ai) {
+  const fromTargetAngle = Math.atan2(unit.y - ctx.player.y, unit.x - ctx.player.x);
+  if (!unit.orbitDir || Math.random() < 0.8) {
+    unit.orbitDir = unit.orbitDir ? -unit.orbitDir : (Math.random() < 0.5 ? 1 : -1);
+  }
+
+  const panicDist = ai.panicRepositionDist ?? 240;
+  const safePassDist = ai.safePassDist ?? 270;
+  const minR = ai.repositionMinDist ?? 380;
+  const maxR = ai.repositionMaxDist ?? 580;
+  const targetR = minR + Math.random() * Math.max(40, maxR - minR);
+
+  let spreadBase;
+  if (ai.hitAndRun && ctx.dist < safePassDist) {
+    spreadBase = Math.PI * (0.14 + Math.random() * 0.28);
+  } else if (ctx.dist < panicDist) {
+    spreadBase = Math.PI * (0.22 + Math.random() * 0.28);
+  } else {
+    spreadBase = Math.PI * (0.36 + Math.random() * 0.28);
+  }
+
+  let chosenDir = unit.orbitDir;
+  let bestAng = fromTargetAngle + chosenDir * spreadBase;
+
+  // When surrounded by multiple enemies, prefer flanking/disengaging into an open arc
+  const allies = ctx.alliesList;
+  const hasMultipleTargets = (Array.isArray(allies) && allies.length > 0) || (ctx.primaryTarget && ctx.primaryTarget !== ctx.player);
+  if (hasMultipleTargets) {
+    const hazardRadius = ai.hitAndRun ? 320 : 210;
+    let bestFlankScore = -Infinity;
+    for (let s = 0; s < 2; s++) {
+      const sign = s === 0 ? unit.orbitDir : -unit.orbitDir;
+      const candAng = fromTargetAngle + sign * spreadBase;
+      const wx = ctx.player.x + Math.cos(candAng) * targetR;
+      const wy = ctx.player.y + Math.sin(candAng) * targetR;
+
+      let flankScore = (sign === unit.orbitDir) ? 40 : 0;
+      const checkOther = (cand) => {
+        if (!cand || cand === ctx.player || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
+        const dw = Math.hypot(cand.x - wx, cand.y - wy);
+        if (dw < hazardRadius) {
+          flankScore -= (hazardRadius - dw) * (ai.hitAndRun ? 1.8 : 1.4);
+        } else if (dw < 580 && !ai.hitAndRun) {
+          flankScore += 65;
+        }
+      };
+      checkOther(ctx.primaryTarget);
+      if (Array.isArray(allies)) {
+        for (let i = 0; i < allies.length; i++) {
+          checkOther(allies[i]);
+        }
+      }
+      if (flankScore > bestFlankScore) {
+        bestFlankScore = flankScore;
+        chosenDir = sign;
+        bestAng = candAng;
+      }
+    }
+    unit.orbitDir = chosenDir;
+  }
+
+  unit.boosterRepositionX = ctx.player.x + Math.cos(bestAng) * targetR;
+  unit.boosterRepositionY = ctx.player.y + Math.sin(bestAng) * targetR;
+}
+
+function updateBoosterBehavior(unit, dt, ctx, out, ai) {
+  if (!unit.boosterState) {
+    unit.boosterState = 'CHASE';
+    unit.boosterStateTimer = 0;
+    const minI = ai.repositionIntervalMin ?? 2.2;
+    const maxI = ai.repositionIntervalMax ?? 3.5;
+    unit.boosterNextRepoTime = minI + Math.random() * Math.max(0.2, maxI - minI);
+    unit.boosterPivotTimer = 0;
+  }
+
+  unit.boosterStateTimer += dt;
+  if (unit.boosterPivotTimer > 0) {
+    unit.boosterPivotTimer = Math.max(0, unit.boosterPivotTimer - dt);
+  }
+
+  let aimAngle = ctx.directAngle;
+  if (ai.leadBulletSpeed && !ctx.playerCloaked) {
+    const intercept = solveBallisticIntercept(
+      unit.x,
+      unit.y,
+      ctx.player.x,
+      ctx.player.y,
+      ctx.pVx || 0,
+      ctx.pVy || 0,
+      ai.leadBulletSpeed,
+      _interceptScratch
+    );
+    aimAngle = Math.atan2(intercept.y - unit.y, intercept.x - unit.x);
+  }
+
+  const panicDist = ai.panicRepositionDist ?? 240;
+  const safePassDist = ai.safePassDist ?? 270;
+  const repoTurnRate = ai.repositionTurnRate ?? 5.6;
+  const minRepoTime = ai.minRepositionTime ?? 0;
+
+  if (unit.bossTargetJustSwitched) {
+    unit.bossTargetJustSwitched = false;
+    const switchErr = Math.abs(Math.atan2(Math.sin(aimAngle - unit.angle), Math.cos(aimAngle - unit.angle)));
+    unit.boosterPivotTimer = switchErr > 0.55 ? 0.65 : 0.25;
+    if (unit.boosterState === 'REPOSITION') {
+      const mustFinishRun = ai.hitAndRun && (unit.boosterStateTimer < minRepoTime || ctx.dist < safePassDist);
+      if (!mustFinishRun && (ctx.dist > safePassDist + 140 || switchErr < 0.7)) {
+        unit.boosterState = 'CHASE';
+        unit.boosterStateTimer = 0;
+        const minI = ai.repositionIntervalMin ?? 2.2;
+        const maxI = ai.repositionIntervalMax ?? 3.5;
+        unit.boosterNextRepoTime = minI + Math.random() * Math.max(0.2, maxI - minI);
+      } else {
+        pickBoosterRepositionPoint(unit, ctx, ai);
+      }
+    }
+  }
+
+  if (unit.boosterState === 'CHASE') {
+    const forwardDot = Math.cos(ctx.directAngle - unit.angle);
+    const overshootDist = ai.overshootDist ?? 420;
+    const maxJukeDist = ai.maxJukeDist ?? 800;
+
+    const tooClosePass = (ctx.dist < panicDist) && (unit.boosterStateTimer > (ai.hitAndRun ? 0.35 : 0.45));
+    const overshotTarget = (forwardDot < (ai.hitAndRun ? 0.20 : 0.05)) && (ctx.dist < overshootDist) && (unit.boosterStateTimer > 0.45);
+    const periodicJuke = (unit.boosterStateTimer >= (unit.boosterNextRepoTime ?? 2.6)) && (ctx.dist <= maxJukeDist);
+
+    if (tooClosePass || overshotTarget || periodicJuke) {
+      unit.boosterState = 'REPOSITION';
+      unit.boosterStateTimer = 0;
+      unit.bossWantTargetSwitch = true;
+      pickBoosterRepositionPoint(unit, ctx, ai);
+    }
+  }
+
+  if (unit.boosterState === 'REPOSITION') {
+    if (unit.boosterRepositionX === undefined || unit.boosterRepositionY === undefined) {
+      pickBoosterRepositionPoint(unit, ctx, ai);
+    }
+
+    const toDestX = unit.boosterRepositionX - unit.x;
+    const toDestY = unit.boosterRepositionY - unit.y;
+    const toDestDist = Math.hypot(toDestX, toDestY) || 1;
+    let desiredHeading = Math.atan2(toDestY, toDestX);
+
+    if (ctx.dist < safePassDist) {
+      const awayAngle = Math.atan2(unit.y - ctx.player.y, unit.x - ctx.player.x);
+      const diffFromAway = Math.atan2(Math.sin(desiredHeading - awayAngle), Math.cos(desiredHeading - awayAngle));
+      if (Math.abs(diffFromAway) > Math.PI * 0.46) {
+        desiredHeading = awayAngle + Math.sign(diffFromAway || 1) * (Math.PI * 0.34);
+      }
+    }
+
+    const angleDiff = Math.atan2(Math.sin(desiredHeading - unit.angle), Math.cos(desiredHeading - unit.angle));
+    unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), repoTurnRate * dt);
+
+    out.dirX = toDestX / toDestDist;
+    out.dirY = toDestY / toDestDist;
+    out.targetWaypointX = unit.boosterRepositionX;
+    out.targetWaypointY = unit.boosterRepositionY;
+
+    const minTimeOk = unit.boosterStateTimer >= minRepoTime;
+    const arrivedClear = minTimeOk && toDestDist < 165 && ctx.dist >= safePassDist;
+    const repoDur = ai.repositionDuration ?? 1.15;
+    const timedOut = minTimeOk && ((unit.boosterStateTimer >= repoDur && ctx.dist >= panicDist) || unit.boosterStateTimer >= (repoDur + 0.65));
+    const targetFledFar = ctx.dist > (ai.maxChaseAbortRepoDist ?? 840) && unit.boosterStateTimer > 0.35;
+
+    if (arrivedClear || timedOut || targetFledFar) {
+      unit.boosterState = 'CHASE';
+      unit.boosterStateTimer = 0;
+      const minI = ai.repositionIntervalMin ?? 2.2;
+      const maxI = ai.repositionIntervalMax ?? 3.5;
+      unit.boosterNextRepoTime = minI + Math.random() * Math.max(0.2, maxI - minI);
+      unit.boosterPivotTimer = ai.hitAndRun ? 0.65 : 0.55;
+      unit.bossWantTargetSwitch = true;
+    }
+    return;
+  }
+
+  // CHASE: Pivot toward intercept vector and pursue aggressively
+  const angleDiff = Math.atan2(Math.sin(aimAngle - unit.angle), Math.cos(aimAngle - unit.angle));
+  const baseTurn = ai.turnRate ?? 2.7;
+  const effTurn = (unit.boosterPivotTimer > 0)
+    ? repoTurnRate
+    : (Math.abs(angleDiff) > 1.05 ? Math.max(baseTurn, 4.2) : baseTurn);
+  unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), effTurn * dt);
+
+  if (Math.abs(angleDiff) > 0.55) {
+    const moveX = Math.cos(unit.angle) * 0.45 + Math.cos(aimAngle) * 0.55;
+    const moveY = Math.sin(unit.angle) * 0.45 + Math.sin(aimAngle) * 0.55;
+    const mag = Math.hypot(moveX, moveY) || 1;
+    out.dirX = moveX / mag;
+    out.dirY = moveY / mag;
+  } else {
+    out.dirX = Math.cos(unit.angle);
+    out.dirY = Math.sin(unit.angle);
+  }
+  out.targetWaypointX = ctx.player.x;
+  out.targetWaypointY = ctx.player.y;
+}
+
+function applySlowBossStrafe(unit, dt, ctx, out, ai) {
+  if (unit.strafeDirSmooth === undefined) {
+    unit.strafeDirSmooth = 0;
+  }
+
+  const switchMin = ai.strafeSwitchIntervalMin ?? 4.5;
+  const switchMax = ai.strafeSwitchIntervalMax ?? 7.0;
+  unit.orbitTimer = (unit.orbitTimer ?? switchMin) - dt;
+  if (unit.orbitTimer <= 0) {
+    unit.orbitDir = (unit.orbitDir || 1) * -1;
+    unit.orbitTimer = switchMin + Math.random() * Math.max(0.5, switchMax - switchMin);
+  }
+
+  const pref = ai.preferredRange ?? 330;
+  const startRange = ai.strafeStartRange ?? (pref + 300);
+  const minRange = ai.minRange ?? Math.max(150, (unit.radius || 150) + 25);
+
+  let desiredStrafeMag;
+  let radialWeight;
+  if (ctx.dist >= startRange) {
+    desiredStrafeMag = 0;
+    radialWeight = 1.0;
+  } else if (ctx.dist > pref) {
+    const t = Math.max(0, Math.min(1, 1 - (ctx.dist - pref) / Math.max(1, startRange - pref)));
+    desiredStrafeMag = 0.35 + t * 0.60;
+    radialWeight = 0.95 - t * 0.45;
+  } else if (ctx.dist >= minRange) {
+    desiredStrafeMag = 0.95;
+    radialWeight = 0.42;
+  } else {
+    // Never backpedal: hold forward pressure while curving laterally
+    desiredStrafeMag = 0.98;
+    radialWeight = 0.25;
+  }
+
+  const desiredStrafeSigned = (unit.orbitDir || 1) * desiredStrafeMag;
+  const rate = ai.strafeTransitionRate ?? 0.32;
+  const step = rate * dt;
+  if (unit.strafeDirSmooth < desiredStrafeSigned) {
+    unit.strafeDirSmooth = Math.min(desiredStrafeSigned, unit.strafeDirSmooth + step);
+  } else {
+    unit.strafeDirSmooth = Math.max(desiredStrafeSigned, unit.strafeDirSmooth - step);
+  }
+
+  const dirX = Math.cos(ctx.directAngle);
+  const dirY = Math.sin(ctx.directAngle);
+  const tangX = -dirY;
+  const tangY = dirX;
+
+  const moveX = dirX * radialWeight + tangX * unit.strafeDirSmooth;
+  const moveY = dirY * radialWeight + tangY * unit.strafeDirSmooth;
+  const mag = Math.hypot(moveX, moveY) || 1;
+  out.dirX = moveX / mag;
+  out.dirY = moveY / mag;
+  out.targetWaypointX = ctx.player.x;
+  out.targetWaypointY = ctx.player.y;
+}
+
 /**
  * Updates Boss movement & steering. Bosses are always aggressive and never retreat.
  */
@@ -629,8 +1058,18 @@ export function updateBossBehavior(unit, dt, ctx, out) {
     return;
   }
 
+  if (ai.repositionLikeMirage) {
+    updateBoosterBehavior(unit, dt, ctx, out, ai);
+    return;
+  }
+
   if (ai.autoSpinSpeed) {
     unit.angle += ai.autoSpinSpeed * dt;
+    if (ai.strafeTransitionRate) {
+      applySlowBossStrafe(unit, dt, ctx, out, ai);
+      return;
+    }
+
     const pref = ai.preferredRange ?? 270;
     const dirX = Math.cos(ctx.directAngle);
     const dirY = Math.sin(ctx.directAngle);
@@ -681,6 +1120,10 @@ export function updateBossBehavior(unit, dt, ctx, out) {
   unit.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
 
   if (ai.strafe) {
+    if (ai.strafeTransitionRate) {
+      applySlowBossStrafe(unit, dt, ctx, out, ai);
+      return;
+    }
     unit.orbitTimer = (unit.orbitTimer ?? 2.0) - dt;
     if (unit.orbitTimer <= 0) {
       unit.orbitDir = (unit.orbitDir || 1) * -1;
@@ -786,7 +1229,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
     const state = unit.turretStates[tIdx];
     const mountAngle = unit.angle + (t.angleOffset || 0);
     const isSpawner = t.type === WEAPON_TYPE.DRONE_SPAWNER;
-    if (t.shootsBullet === false && !isSpawner) {
+    if (t.shootsBullet === false && !(isSpawner && t.isAutoTurret)) {
       if (t.isAutoTurret && t.autoSpinSpeed) {
         state.spinOffset = (state.spinOffset || 0) + t.autoSpinSpeed * dt;
         state.worldAngle = mountAngle + state.spinOffset;
@@ -823,13 +1266,13 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
         }
       }
       state.shouldFire = anyInRange;
-    } else if (t.isAutoTurret || isSpawner) {
-      const autoRange = t.autoRange ?? t.droneAggroRange ?? 980;
-      const fovHalf = (((t.autoFov ?? (isSpawner ? 360 : 200)) * Math.PI) / 180) * 0.5;
+    } else if (t.isAutoTurret) {
+      const autoRange = t.autoRange ?? 980;
+      const fovHalf = (((t.autoFov ?? 200) * Math.PI) / 180) * 0.5;
       const turnSpeed = t.autoTurnSpeed ?? t.turnSpeed ?? 6.5;
 
       let bestTarget = null;
-      let bestDist = Infinity;
+      let bestScore = Infinity;
       for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
         const cand = candidates[cIdx];
         const d = Math.hypot(cand.x - mx, cand.y - my);
@@ -837,8 +1280,9 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
         const directA = Math.atan2(cand.y - my, cand.x - mx);
         const relA = Math.atan2(Math.sin(directA - mountAngle), Math.cos(directA - mountAngle));
         if (Math.abs(relA) > fovHalf) continue;
-        if (d < bestDist) {
-          bestDist = d;
+        const score = d + (isSmasherClassUnit(cand) ? BOSS_SMASHER_IGNORE_PENALTY : 0);
+        if (score < bestScore) {
+          bestScore = score;
           bestTarget = cand;
         }
       }
@@ -1056,12 +1500,14 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       const sState = unit.shieldTurretStates[i];
 
       let bestTarget = null;
-      let bestDist = Infinity;
+      let bestScore = Infinity;
       for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
         const cand = candidates[cIdx];
         const d = Math.hypot(cand.x - node.x, cand.y - node.y);
-        if (d <= sRange && d < bestDist) {
-          bestDist = d;
+        if (d > sRange) continue;
+        const score = d + (isSmasherClassUnit(cand) ? BOSS_SMASHER_IGNORE_PENALTY : 0);
+        if (score < bestScore) {
+          bestScore = score;
           bestTarget = cand;
         }
       }
@@ -1189,14 +1635,14 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
 
     const turretState = unit.turretStates && unit.turretStates[turretIdx];
     const baseSpawnerAngle = unit.angle + (turret.angleOffset ?? Math.PI);
-    const spawnerAngle = (turretState && turretState.worldAngle !== null && turretState.worldAngle !== undefined)
+    const spawnerAngle = (turret.isAutoTurret && turretState && turretState.worldAngle !== null && turretState.worldAngle !== undefined)
       ? turretState.worldAngle
       : baseSpawnerAngle;
     const spread = (Math.random() - 0.5) * 0.34;
     const ejectAngle = spawnerAngle + spread;
     const xOff = (turret.xOffset || 0) * sizeScale;
     const yOff = (turret.yOffset || 0) * sizeScale;
-    const mouthLen = (turret.length || 16) * sizeScale + 8;
+    const mouthLen = (turret.length || 16) * sizeScale + 4;
     const sx = unit.x + Math.cos(spawnerAngle) * (xOff + mouthLen) - Math.sin(spawnerAngle) * yOff;
     const sy = unit.y + Math.sin(spawnerAngle) * (xOff + mouthLen) + Math.cos(spawnerAngle) * yOff;
 

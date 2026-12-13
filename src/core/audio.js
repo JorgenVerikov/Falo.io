@@ -1,15 +1,120 @@
 export const ARES_BOSS_MUSIC_URL =
-  '/assets/aistudio/NieR_Automata_-_Grandma__Destruction__EPIC_VERSION_371af82b.mp3';
+  '/assets/audio/NieR_Automata_-_Grandma__Destruction__EPIC_VERSION_371af82b.mp3';
 
 export const DREADNOUGHT_BOSS_MUSIC_URL =
-  '/assets/aistudio/Twilight_of_the_Gods_-_Fire_Emblem_Echoes_Shadows_of_Valentia_e4eb0ff6.mp3';
+  '/assets/audio/Twilight_of_the_Gods_-_Fire_Emblem_Echoes_Shadows_of_Valentia_e4eb0ff6.mp3';
+
+export const FALLEN_BOOSTER_BOSS_MUSIC_URL =
+  '/assets/audio/Song_For_Wemmbu_DEADLOCK_e9e6f9f3.mp3';
+
+export const HIVEMIND_BOSS_MUSIC_URL =
+  '/assets/audio/library_of_ruina_inspired_sketch_0f6799e9.mp3';
+
+export const MIRAGE_BOSS_MUSIC_URL =
+  '/assets/audio/Karl_Heisenberg_Boss_Theme_Music_Resident_Evil_8_Village_Soundtrack_OST_d93d1032.mp3';
+
+export const FALLEN_OVERLORD_BOSS_MUSIC_URL =
+  '/assets/audio/Limbus_Company_-_Canto_I_Battle_Theme_B2_b5cb906a.mp3';
+
+export const GUARDIAN_BOSS_MUSIC_URL =
+  '/assets/audio/core_to_myself_8721befe.mp3';
+
+export const DEFENDER_BOSS_MUSIC_URL =
+  '/assets/audio/ROOFTOP_DASH_b1af0f38.mp3';
+
+export const BETA_BOSS_MUSIC_URL =
+  '/assets/audio/Ivory_Under_Siege_418fbb9e.mp3';
+
+export const ALPHA_BOSS_MUSIC_URL =
+  '/assets/audio/VOIDSIDE_SWORDFIGHT_e2be9f0b.mp3';
+
+export const SUMMONER_BOSS_MUSIC_URL =
+  '/assets/audio/BATTLE_IN_AN_ICE_TEMPLE_THAT_I_TOTALLY_KNOW_HOW_TO_ESCAPE_9380808b.mp3';
 
 export const BOSS_MUSIC_TRACKS = {
   ares: ARES_BOSS_MUSIC_URL,
-  dreadnought: DREADNOUGHT_BOSS_MUSIC_URL
+  dreadnought: DREADNOUGHT_BOSS_MUSIC_URL,
+  mirage: MIRAGE_BOSS_MUSIC_URL,
+  hivemind: HIVEMIND_BOSS_MUSIC_URL,
+  fallen_overlord: FALLEN_OVERLORD_BOSS_MUSIC_URL,
+  fallen_booster: FALLEN_BOOSTER_BOSS_MUSIC_URL,
+  alpha: ALPHA_BOSS_MUSIC_URL,
+  beta: BETA_BOSS_MUSIC_URL,
+  defender: DEFENDER_BOSS_MUSIC_URL,
+  summoner: SUMMONER_BOSS_MUSIC_URL,
+  guardian: GUARDIAN_BOSS_MUSIC_URL
 };
 
-export const ARES_SPEECH_AUDIO_URL = '/assets/aistudio/Ares_s_Speech_1cbbaab1.mp3';
+export const BOSS_MUSIC_LOOP_CONFIG = {
+  ares: {
+    initialStartSec: 1.05,
+    loopStartSec: 81.6,
+    loopEndSec: 343.8,
+    crossfadeSec: 1.4
+  },
+  dreadnought: {
+    initialStartSec: 0.18,
+    loopStartSec: 58.1,
+    loopEndSec: 231.8,
+    crossfadeSec: 1.2
+  },
+  mirage: {
+    initialStartSec: 1.75,
+    loopStartSec: 104.5,
+    loopEndSec: 507.6,
+    crossfadeSec: 1.4
+  },
+  hivemind: {
+    initialStartSec: 1.2,
+    loopStartSec: 26.0,
+    loopEndSec: 128.5,
+    crossfadeSec: 1.0
+  },
+  fallen_overlord: {
+    initialStartSec: 0.0,
+    loopStartSec: 24.5,
+    loopEndSec: 98.4,
+    crossfadeSec: 1.0
+  },
+  fallen_booster: {
+    initialStartSec: 0.25,
+    loopStartSec: 30.5,
+    loopEndSec: 156.0,
+    crossfadeSec: 1.0
+  },
+  alpha: {
+    initialStartSec: 0.35,
+    loopStartSec: 27.1,
+    loopEndSec: 118.7,
+    crossfadeSec: 1.0
+  },
+  beta: {
+    initialStartSec: 0.05,
+    loopStartSec: 39.7,
+    loopEndSec: 165.6,
+    crossfadeSec: 1.1
+  },
+  defender: {
+    initialStartSec: 0.25,
+    loopStartSec: 22.45,
+    loopEndSec: 122.8,
+    crossfadeSec: 1.0
+  },
+  summoner: {
+    initialStartSec: 0.35,
+    loopStartSec: 15.1,
+    loopEndSec: 65.1,
+    crossfadeSec: 0.85
+  },
+  guardian: {
+    initialStartSec: 0.0,
+    loopStartSec: 25.8,
+    loopEndSec: 116.5,
+    crossfadeSec: 0.9
+  }
+};
+
+export const ARES_SPEECH_AUDIO_URL = '/assets/audio/Ares_s_Speech_1cbbaab1.mp3';
 
 export const ARES_ENTRANCE_LEAD_IN_MS = 1400;
 export const ARES_ENTRANCE_SPEECH_END_SEC = 24.15;
@@ -33,6 +138,15 @@ export function getBossMusicTrackForConfig(cfgOrKey) {
     const normalized = cfgOrKey.trim().toLowerCase();
     if (normalized === 'ares') return 'ares';
     if (normalized === 'dreadnought') return 'dreadnought';
+    if (normalized === 'mirage') return 'mirage';
+    if (normalized === 'hivemind') return 'hivemind';
+    if (normalized === 'fallen_overlord' || normalized === 'fallen overlord') return 'fallen_overlord';
+    if (normalized === 'fallen_booster' || normalized === 'fallen booster') return 'fallen_booster';
+    if (normalized === 'guardian' || normalized === 'guardian of the pentagons') return 'guardian';
+    if (normalized === 'defender') return 'defender';
+    if (normalized === 'summoner') return 'summoner';
+    if (normalized === 'alpha') return 'alpha';
+    if (normalized === 'beta') return 'beta';
     return null;
   }
   const key = (cfgOrKey.key || cfgOrKey.archetypeKey || cfgOrKey.k || '').toLowerCase();
@@ -40,6 +154,34 @@ export function getBossMusicTrackForConfig(cfgOrKey) {
   const fullName = (cfgOrKey.fullName || '').toLowerCase();
   if (key === 'ares' || name === 'ares' || fullName === 'ares') return 'ares';
   if (key === 'dreadnought' || name === 'dreadnought' || fullName === 'dreadnought') return 'dreadnought';
+  if (key === 'mirage' || name === 'mirage' || fullName === 'mirage') return 'mirage';
+  if (key === 'hivemind' || name === 'hivemind' || fullName === 'hivemind') return 'hivemind';
+  if (
+    key === 'fallen_overlord' ||
+    name === 'fallen overlord' ||
+    fullName === 'fallen overlord'
+  ) {
+    return 'fallen_overlord';
+  }
+  if (
+    key === 'fallen_booster' ||
+    name === 'fallen booster' ||
+    fullName === 'fallen booster'
+  ) {
+    return 'fallen_booster';
+  }
+  if (
+    key === 'guardian' ||
+    name === 'guardian' ||
+    fullName === 'guardian' ||
+    fullName === 'guardian of the pentagons'
+  ) {
+    return 'guardian';
+  }
+  if (key === 'defender' || name === 'defender' || fullName === 'defender') return 'defender';
+  if (key === 'summoner' || name === 'summoner' || fullName === 'summoner') return 'summoner';
+  if (key === 'alpha' || name === 'alpha' || fullName === 'alpha') return 'alpha';
+  if (key === 'beta' || name === 'beta' || fullName === 'beta') return 'beta';
   return null;
 }
 
@@ -48,6 +190,15 @@ export function getBossMusicTrackForEntity(boss) {
   const directKey = (boss.archetypeKey || boss.k || '').toLowerCase();
   if (directKey === 'ares') return 'ares';
   if (directKey === 'dreadnought') return 'dreadnought';
+  if (directKey === 'mirage') return 'mirage';
+  if (directKey === 'hivemind') return 'hivemind';
+  if (directKey === 'fallen_overlord') return 'fallen_overlord';
+  if (directKey === 'fallen_booster') return 'fallen_booster';
+  if (directKey === 'guardian') return 'guardian';
+  if (directKey === 'defender') return 'defender';
+  if (directKey === 'summoner') return 'summoner';
+  if (directKey === 'alpha') return 'alpha';
+  if (directKey === 'beta') return 'beta';
   if (boss.config) {
     const cfgTrack = getBossMusicTrackForConfig(boss.config);
     if (cfgTrack) return cfgTrack;
@@ -56,6 +207,15 @@ export function getBossMusicTrackForEntity(boss) {
   const fullName = (boss.fullName || '').toLowerCase();
   if (name === 'ares' || fullName === 'ares') return 'ares';
   if (name === 'dreadnought' || fullName === 'dreadnought') return 'dreadnought';
+  if (name === 'mirage' || fullName === 'mirage') return 'mirage';
+  if (name === 'hivemind' || fullName === 'hivemind') return 'hivemind';
+  if (name === 'fallen overlord' || fullName === 'fallen overlord') return 'fallen_overlord';
+  if (name === 'fallen booster' || fullName === 'fallen booster') return 'fallen_booster';
+  if (name === 'guardian' || fullName === 'guardian' || fullName === 'guardian of the pentagons') return 'guardian';
+  if (name === 'defender' || fullName === 'defender') return 'defender';
+  if (name === 'summoner' || fullName === 'summoner') return 'summoner';
+  if (name === 'alpha' || fullName === 'alpha') return 'alpha';
+  if (name === 'beta' || fullName === 'beta') return 'beta';
   return null;
 }
 
@@ -75,10 +235,82 @@ export function isDreadnoughtBossEntity(boss) {
   return getBossMusicTrackForEntity(boss) === 'dreadnought';
 }
 
+export function isMirageBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'mirage';
+}
+
+export function isMirageBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'mirage';
+}
+
+export function isHivemindBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'hivemind';
+}
+
+export function isHivemindBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'hivemind';
+}
+
+export function isFallenOverlordBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'fallen_overlord';
+}
+
+export function isFallenOverlordBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'fallen_overlord';
+}
+
+export function isFallenBoosterBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'fallen_booster';
+}
+
+export function isFallenBoosterBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'fallen_booster';
+}
+
+export function isGuardianBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'guardian';
+}
+
+export function isGuardianBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'guardian';
+}
+
+export function isDefenderBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'defender';
+}
+
+export function isDefenderBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'defender';
+}
+
+export function isSummonerBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'summoner';
+}
+
+export function isSummonerBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'summoner';
+}
+
+export function isAlphaBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'alpha';
+}
+
+export function isAlphaBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'alpha';
+}
+
+export function isBetaBossConfig(cfgOrKey) {
+  return getBossMusicTrackForConfig(cfgOrKey) === 'beta';
+}
+
+export function isBetaBossEntity(boss) {
+  return getBossMusicTrackForEntity(boss) === 'beta';
+}
+
 export class BossMusicManager {
   constructor() {
     this.audio = null;
-    this.audioByTrack = new Map();
+    this.tracksByKey = new Map();
     this.musicVolume = 0.75;
     this.activeTrackKey = null;
     this.shouldPlay = false;
@@ -99,9 +331,212 @@ export class BossMusicManager {
     };
   }
 
+  _seekAudio(audio, targetSec) {
+    if (!audio) return;
+    const safeSec = Math.max(0, Number(targetSec) || 0);
+    audio._pendingSeekSec = (audio.readyState < 1 && safeSec > 0.01) ? safeSec : null;
+    try {
+      audio.currentTime = safeSec;
+    } catch (_) {
+      audio._pendingSeekSec = safeSec;
+    }
+  }
+
+  _createAudioElement(src, trackKey, deckIdx) {
+    const audio = new Audio(src);
+    audio.loop = false;
+    audio.preload = 'auto';
+    audio.volume = 0;
+    audio._pendingSeekSec = null;
+    audio.addEventListener('loadedmetadata', () => {
+      if (audio._pendingSeekSec !== null) {
+        const target = audio._pendingSeekSec;
+        audio._pendingSeekSec = null;
+        try { audio.currentTime = target; } catch (_) {}
+      }
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (this.shouldPlay && this.activeTrackKey === trackKey) {
+        this._updateTrackLoop(trackKey, 0);
+      }
+    });
+    audio.addEventListener('ended', () => {
+      this._handleDeckEnded(trackKey, deckIdx);
+    });
+    return audio;
+  }
+
+  _ensureTrackState(trackKey = this.activeTrackKey || 'ares') {
+    const safeKey = BOSS_MUSIC_TRACKS[trackKey] ? trackKey : 'ares';
+    const existing = this.tracksByKey.get(safeKey);
+    if (existing) {
+      return existing;
+    }
+    if (typeof Audio === 'undefined') return null;
+
+    const src = BOSS_MUSIC_TRACKS[safeKey];
+    const state = {
+      key: safeKey,
+      decks: [
+        this._createAudioElement(src, safeKey, 0),
+        this._createAudioElement(src, safeKey, 1)
+      ],
+      activeDeckIdx: 0,
+      gains: [1, 0],
+      isCrossfading: false,
+      crossfadeElapsed: 0
+    };
+    this.tracksByKey.set(safeKey, state);
+    if (!this.audio) {
+      this.audio = state.decks[0];
+    }
+    return state;
+  }
+
+  _getLoopConfig(trackKey) {
+    const state = this.tracksByKey.get(trackKey);
+    const activeAudio = state ? state.decks[state.activeDeckIdx] : null;
+    const base = BOSS_MUSIC_LOOP_CONFIG[trackKey] || {
+      initialStartSec: 0,
+      loopStartSec: 0,
+      loopEndSec: 0,
+      crossfadeSec: 1.0
+    };
+
+    const dur = activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0;
+    let loopEndSec = base.loopEndSec;
+    if (dur > 10) {
+      loopEndSec = loopEndSec > 0 ? Math.min(loopEndSec, Math.max(4, dur - 0.5)) : Math.max(4, dur - 2.0);
+    }
+    const loopStartSec = Math.max(0, Math.min(base.loopStartSec || 0, Math.max(0, loopEndSec - 4)));
+    const crossfadeSec = Math.max(0.25, Math.min(base.crossfadeSec || 1.0, Math.max(0.5, (loopEndSec - loopStartSec) * 0.25)));
+
+    return {
+      initialStartSec: Math.max(0, Math.min(base.initialStartSec || 0, Math.max(0, loopEndSec - 2))),
+      loopStartSec,
+      loopEndSec,
+      crossfadeSec
+    };
+  }
+
+  _handleDeckEnded(trackKey, deckIdx) {
+    if (!this.shouldPlay || this.activeTrackKey !== trackKey) return;
+    const state = this.tracksByKey.get(trackKey);
+    if (!state || state.activeDeckIdx !== deckIdx) return;
+
+    const loopCfg = this._getLoopConfig(trackKey);
+    const audio = state.decks[deckIdx];
+    const standbyIdx = 1 - deckIdx;
+    const standby = state.decks[standbyIdx];
+
+    if (state.isCrossfading && standby && !standby.paused) {
+      this._finishCrossfade(state);
+      return;
+    }
+
+    this._seekAudio(audio, loopCfg.loopStartSec);
+    state.gains[deckIdx] = 1;
+    state.gains[standbyIdx] = 0;
+    state.isCrossfading = false;
+    state.crossfadeElapsed = 0;
+    this.applyAudioVolume();
+    this._attemptPlay();
+  }
+
+  _finishCrossfade(state) {
+    const oldIdx = state.activeDeckIdx;
+    const newIdx = 1 - oldIdx;
+    const oldDeck = state.decks[oldIdx];
+    const newDeck = state.decks[newIdx];
+    const loopCfg = this._getLoopConfig(state.key);
+
+    if (oldDeck) {
+      oldDeck.volume = 0;
+      if (!oldDeck.paused) oldDeck.pause();
+      this._seekAudio(oldDeck, loopCfg.loopStartSec);
+    }
+
+    state.activeDeckIdx = newIdx;
+    state.gains[newIdx] = 1;
+    state.gains[oldIdx] = 0;
+    state.isCrossfading = false;
+    state.crossfadeElapsed = 0;
+    if (this.activeTrackKey === state.key && newDeck) {
+      this.audio = newDeck;
+    }
+    this.applyAudioVolume();
+  }
+
+  _updateTrackLoop(trackKey, dt = 0) {
+    if (!this.shouldPlay || this.activeTrackKey !== trackKey) return;
+    const state = this.tracksByKey.get(trackKey);
+    if (!state) return;
+
+    const activeIdx = state.activeDeckIdx;
+    const standbyIdx = 1 - activeIdx;
+    const activeDeck = state.decks[activeIdx];
+    const standbyDeck = state.decks[standbyIdx];
+    if (!activeDeck || activeDeck.paused) return;
+
+    const loopCfg = this._getLoopConfig(trackKey);
+    if (loopCfg.loopEndSec <= loopCfg.loopStartSec + 1) return;
+
+    const curTime = activeDeck.currentTime || 0;
+    const crossfadeTriggerSec = loopCfg.loopEndSec - loopCfg.crossfadeSec;
+
+    if (!state.isCrossfading) {
+      if (curTime < crossfadeTriggerSec) return;
+
+      // Prepare and start standby deck from loopStartSec before reaching loopEndSec
+      state.isCrossfading = true;
+      state.crossfadeElapsed = Math.max(0, curTime - crossfadeTriggerSec);
+      if (standbyDeck) {
+        this._seekAudio(standbyDeck, loopCfg.loopStartSec);
+        standbyDeck.muted = false;
+        standbyDeck.volume = 0;
+        try {
+          const p = standbyDeck.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => {
+              // If standby deck cannot start, let active deck seek cleanly at loopEndSec
+            });
+          }
+        } catch (_) {}
+      }
+    } else {
+      state.crossfadeElapsed = Math.max(state.crossfadeElapsed + dt, Math.max(0, curTime - crossfadeTriggerSec));
+    }
+
+    const standbyPlaying = Boolean(standbyDeck && !standbyDeck.paused && !standbyDeck.ended);
+    if (!standbyPlaying) {
+      // Single-deck fallback if standby deck couldn't play
+      if (curTime >= loopCfg.loopEndSec) {
+        this._seekAudio(activeDeck, loopCfg.loopStartSec);
+        state.isCrossfading = false;
+        state.crossfadeElapsed = 0;
+        state.gains[activeIdx] = 1;
+        state.gains[standbyIdx] = 0;
+        this.applyAudioVolume();
+      }
+      return;
+    }
+
+    const rawProgress = Math.max(0, Math.min(1, state.crossfadeElapsed / loopCfg.crossfadeSec));
+    if (rawProgress >= 1 || curTime >= loopCfg.loopEndSec) {
+      this._finishCrossfade(state);
+      return;
+    }
+
+    // Equal-power crossfade keeps total perceived loudness smooth across the splice
+    state.gains[activeIdx] = Math.cos(rawProgress * Math.PI * 0.5);
+    state.gains[standbyIdx] = Math.sin(rawProgress * Math.PI * 0.5);
+    this.applyAudioVolume();
+  }
+
   unlock() {
     if (this._audioUnlocked) return;
-    const audio = this.ensureAudio(this.activeTrackKey || 'ares');
+    const state = this._ensureTrackState(this.activeTrackKey || 'ares');
+    const audio = state ? state.decks[state.activeDeckIdx] : null;
     if (!audio || this._primingPromise) return;
     if (this.shouldPlay && !audio.paused) {
       this._audioUnlocked = true;
@@ -138,22 +573,8 @@ export class BossMusicManager {
   }
 
   ensureAudio(trackKey = this.activeTrackKey || 'ares') {
-    const safeKey = BOSS_MUSIC_TRACKS[trackKey] ? trackKey : 'ares';
-    const existing = this.audioByTrack.get(safeKey);
-    if (existing) {
-      return existing;
-    }
-    if (typeof Audio === 'undefined') return null;
-
-    const audio = new Audio(BOSS_MUSIC_TRACKS[safeKey]);
-    audio.loop = true;
-    audio.preload = 'auto';
-    audio.volume = 0;
-    this.audioByTrack.set(safeKey, audio);
-    if (!this.audio) {
-      this.audio = audio;
-    }
-    return audio;
+    const state = this._ensureTrackState(trackKey);
+    return state ? state.decks[state.activeDeckIdx] : null;
   }
 
   setMusicVolume(volume) {
@@ -172,28 +593,53 @@ export class BossMusicManager {
   }
 
   applyAudioVolume() {
-    if (!this.audio) return;
-    const effective = Math.max(0, Math.min(1, this.musicVolume * this.fadeFactor * this.speechDuckFactor));
-    this.audio.volume = effective;
+    const curvedFade = (this.targetFade === 0 && !this.shouldPlay)
+      ? Math.pow(Math.max(0, this.fadeFactor), 1.45)
+      : this.fadeFactor;
+    const baseEffective = Math.max(0, Math.min(1, this.musicVolume * curvedFade * this.speechDuckFactor));
+    if (this.activeTrackKey) {
+      const state = this.tracksByKey.get(this.activeTrackKey);
+      if (state) {
+        for (let i = 0; i < state.decks.length; i++) {
+          const deck = state.decks[i];
+          if (!deck) continue;
+          const gain = state.gains[i] ?? 0;
+          deck.volume = Math.max(0, Math.min(1, baseEffective * gain));
+        }
+        return;
+      }
+    }
+    if (this.audio) {
+      this.audio.volume = baseEffective;
+    }
   }
 
   _pauseOtherTracks(exceptTrackKey) {
-    for (const [key, trackAudio] of this.audioByTrack.entries()) {
-      if (key === exceptTrackKey || !trackAudio) continue;
-      trackAudio.volume = 0;
-      if (!trackAudio.paused) {
-        trackAudio.pause();
+    for (const [key, state] of this.tracksByKey.entries()) {
+      if (key === exceptTrackKey || !state) continue;
+      state.isCrossfading = false;
+      state.crossfadeElapsed = 0;
+      state.activeDeckIdx = 0;
+      state.gains[0] = 1;
+      state.gains[1] = 0;
+      for (let i = 0; i < state.decks.length; i++) {
+        const deck = state.decks[i];
+        if (!deck) continue;
+        deck.volume = 0;
+        if (!deck.paused) {
+          deck.pause();
+        }
+        try {
+          deck.currentTime = 0;
+        } catch (_) {}
       }
-      try {
-        trackAudio.currentTime = 0;
-      } catch (_) {}
     }
   }
 
   startBossMusic(trackKey = 'ares', { restart = false } = {}) {
     const safeKey = BOSS_MUSIC_TRACKS[trackKey] ? trackKey : 'ares';
-    const audio = this.ensureAudio(safeKey);
-    if (!audio) return;
+    const state = this._ensureTrackState(safeKey);
+    if (!state) return;
 
     const prevTrack = this.activeTrackKey;
     const wasPlayingSameTrack = this.shouldPlay && prevTrack === safeKey;
@@ -202,17 +648,32 @@ export class BossMusicManager {
       this._pauseOtherTracks(safeKey);
     }
 
-    this.audio = audio;
     this.activeTrackKey = safeKey;
     this.shouldPlay = true;
 
+    let audio = state.decks[state.activeDeckIdx];
+    const loopCfg = this._getLoopConfig(safeKey);
+
     if (restart || prevTrack !== safeKey || (!wasPlayingSameTrack && audio.paused)) {
-      try {
-        audio.currentTime = 0;
-      } catch (_) {}
+      state.isCrossfading = false;
+      state.crossfadeElapsed = 0;
+      state.activeDeckIdx = 0;
+      state.gains[0] = 1;
+      state.gains[1] = 0;
+      const standby = state.decks[1];
+      if (standby) {
+        standby.volume = 0;
+        if (!standby.paused) standby.pause();
+        this._seekAudio(standby, loopCfg.loopStartSec);
+      }
+      audio = state.decks[0];
+      this._seekAudio(audio, loopCfg.initialStartSec);
       this.fadeFactor = 0;
+    } else if (!this.shouldPlay && this.targetFade === 0 && this.fadeFactor > 0) {
+      this.fadeFactor = Math.pow(Math.max(0, this.fadeFactor), 1.45);
     }
 
+    this.audio = audio;
     this.targetFade = 1;
     this.fadeDuration = 1.2;
     this.applyAudioVolume();
@@ -231,12 +692,49 @@ export class BossMusicManager {
     this.startBossMusic('dreadnought', opts);
   }
 
+  startMirageBossMusic(opts = {}) {
+    this.startBossMusic('mirage', opts);
+  }
+
+  startHivemindBossMusic(opts = {}) {
+    this.startBossMusic('hivemind', opts);
+  }
+
+  startFallenOverlordBossMusic(opts = {}) {
+    this.startBossMusic('fallen_overlord', opts);
+  }
+
+  startFallenBoosterBossMusic(opts = {}) {
+    this.startBossMusic('fallen_booster', opts);
+  }
+
+  startGuardianBossMusic(opts = {}) {
+    this.startBossMusic('guardian', opts);
+  }
+
+  startDefenderBossMusic(opts = {}) {
+    this.startBossMusic('defender', opts);
+  }
+
+  startSummonerBossMusic(opts = {}) {
+    this.startBossMusic('summoner', opts);
+  }
+
+  startAlphaBossMusic(opts = {}) {
+    this.startBossMusic('alpha', opts);
+  }
+
+  startBetaBossMusic(opts = {}) {
+    this.startBossMusic('beta', opts);
+  }
+
   stopBossMusic({ immediate = false } = {}) {
     this.shouldPlay = false;
-    this.activeTrackKey = null;
+    const prevTrackKey = this.activeTrackKey;
     this._removeUnlockListeners();
 
     if (!this.audio) {
+      this.activeTrackKey = null;
       this.fadeFactor = 0;
       this.targetFade = 0;
       this._stopFadeLoop();
@@ -245,6 +743,7 @@ export class BossMusicManager {
     }
 
     if (immediate || this.audio.paused || this.fadeFactor <= 0.005) {
+      this.activeTrackKey = null;
       this.fadeFactor = 0;
       this.targetFade = 0;
       this._stopFadeLoop();
@@ -253,8 +752,10 @@ export class BossMusicManager {
       return;
     }
 
+    // Keep activeTrackKey until fade-out completes so crossfading decks fade out cleanly together
+    this._fadingOutTrackKey = prevTrackKey;
     this.targetFade = 0;
-    this.fadeDuration = 1.1;
+    this.fadeDuration = 4.2;
     this._startFadeLoop();
   }
 
@@ -270,6 +771,42 @@ export class BossMusicManager {
     return this.isTrackActive('dreadnought');
   }
 
+  isMirageMusicActive() {
+    return this.isTrackActive('mirage');
+  }
+
+  isHivemindMusicActive() {
+    return this.isTrackActive('hivemind');
+  }
+
+  isFallenOverlordMusicActive() {
+    return this.isTrackActive('fallen_overlord');
+  }
+
+  isFallenBoosterMusicActive() {
+    return this.isTrackActive('fallen_booster');
+  }
+
+  isGuardianMusicActive() {
+    return this.isTrackActive('guardian');
+  }
+
+  isDefenderMusicActive() {
+    return this.isTrackActive('defender');
+  }
+
+  isSummonerMusicActive() {
+    return this.isTrackActive('summoner');
+  }
+
+  isAlphaMusicActive() {
+    return this.isTrackActive('alpha');
+  }
+
+  isBetaMusicActive() {
+    return this.isTrackActive('beta');
+  }
+
   _attemptPlay() {
     if (!this.audio || !this.shouldPlay) return;
     try {
@@ -279,6 +816,7 @@ export class BossMusicManager {
         playPromise.then(() => {
           this._audioUnlocked = true;
           this._removeUnlockListeners();
+          this._startFadeLoop();
         }).catch(() => {
           this._attachUnlockListeners();
         });
@@ -338,16 +876,23 @@ export class BossMusicManager {
         this.speechDuckFactor = Math.max(this.targetSpeechDuck, this.speechDuckFactor - duckStep);
       }
 
+      if (this.shouldPlay && this.activeTrackKey) {
+        this._updateTrackLoop(this.activeTrackKey, dt);
+      }
+
       this.applyAudioVolume();
 
       if (this.targetFade === 0 && !this.shouldPlay && this.fadeFactor <= 0.001) {
         this.fadeFactor = 0;
+        this.activeTrackKey = null;
+        this._fadingOutTrackKey = null;
         this.applyAudioVolume();
         this._pauseOtherTracks(null);
         return;
       }
 
       if (
+        this.shouldPlay ||
         Math.abs(this.fadeFactor - this.targetFade) > 0.001 ||
         Math.abs(this.speechDuckFactor - this.targetSpeechDuck) > 0.001
       ) {
@@ -676,6 +1221,902 @@ export class AresSpeechManager {
       this._attemptPlay({ syncFromElapsed: true });
     } else {
       this._removeUnlockListeners();
+    }
+  }
+}
+
+export const COMBAT_MUSIC_STEMS = {
+  drums: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Drums__2f0f9aa0.wav',
+  bass: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Bass__55075398.wav',
+  other: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Other__85968749.wav'
+};
+
+export const COMBAT_MUSIC_STEM_KEYS = ['drums', 'bass', 'other'];
+
+export const COMBAT_MUSIC_LOOP_CONFIG = {
+  introStartSec: 0.0,
+  loopStartSec: 0.0,
+  loopEndSec: 59.0,
+  loopCrossfadeSec: 0.035
+};
+
+export const COMBAT_MUSIC_THRESHOLDS = {
+  drumsMinEnemies: 1,
+  bassMinEnemies: 5,
+  otherMinEnemies: 10
+};
+
+export const COMBAT_MUSIC_IDLE_DRUMS_VOLUME = 0.2;
+
+export class CombatMusicManager {
+  constructor() {
+    this.audioCtx = null;
+    this.masterGain = null;
+    this.stemGains = { drums: null, bass: null, other: null };
+    this.stemBuffers = { drums: null, bass: null, other: null };
+    this.stemSources = { drums: null, bass: null, other: null };
+
+    this.musicVolume = 0.75;
+    this.headroomScale = 0.85;
+    this.bossDuckFactor = 1.0;
+
+    this.currentVolumes = { drums: 0, bass: 0, other: 0 };
+    this.targetVolumes = { drums: 0, bass: 0, other: 0 };
+
+    this.isActive = false;
+    this.isSuppressed = false;
+    this.enemyCount = 0;
+    this.isPlayingNodes = false;
+
+    this._loadPromise = null;
+    this._buffersReady = false;
+    this._loadFailed = false;
+    this._audioUnlocked = false;
+    this._pendingUnlock = false;
+    this._rafId = null;
+    this._lastTickTime = 0;
+
+    this._boundUnlockHandler = () => {
+      this._handleUserGestureUnlock();
+    };
+  }
+
+  _ensureContext() {
+    if (this.audioCtx) return this.audioCtx;
+    if (typeof window === 'undefined') return null;
+    const AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtxCtor) return null;
+
+    const ctx = new AudioCtxCtor();
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0;
+    masterGain.connect(ctx.destination);
+
+    this.audioCtx = ctx;
+    this.masterGain = masterGain;
+
+    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+      const key = COMBAT_MUSIC_STEM_KEYS[i];
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = 0;
+      gainNode.connect(masterGain);
+      this.stemGains[key] = gainNode;
+    }
+    return ctx;
+  }
+
+  _bakeLoopCrossfade(buffer) {
+    if (!buffer || !Number.isFinite(buffer.sampleRate)) return buffer;
+    const sr = buffer.sampleRate;
+    const startIdx = Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopStartSec * sr);
+    const endIdx = Math.min(buffer.length, Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopEndSec * sr));
+    const fadeSamples = Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopCrossfadeSec * sr);
+    if (fadeSamples <= 8 || endIdx <= startIdx + fadeSamples) {
+      return buffer;
+    }
+
+    const canOverlapLead = startIdx >= fadeSamples;
+    const leadInSamples = Math.min(Math.floor(0.008 * sr), Math.floor(fadeSamples * 0.5));
+
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const data = buffer.getChannelData(ch);
+      if (canOverlapLead) {
+        for (let k = 0; k < fadeSamples; k++) {
+          const t = k / fadeSamples;
+          const fadeOut = Math.cos(t * Math.PI * 0.5);
+          const fadeIn = Math.sin(t * Math.PI * 0.5);
+          const tailIdx = endIdx - fadeSamples + k;
+          const leadIdx = startIdx - fadeSamples + k;
+          data[tailIdx] = data[tailIdx] * fadeOut + data[leadIdx] * fadeIn;
+        }
+      } else {
+        // Loop wraps back to 0:00 — smoothly taper tail to zero at loopEndSec and soften start sample
+        for (let k = 0; k < fadeSamples; k++) {
+          const t = k / fadeSamples;
+          const fadeOut = Math.cos(t * Math.PI * 0.5);
+          const tailIdx = endIdx - fadeSamples + k;
+          data[tailIdx] *= fadeOut;
+        }
+        for (let k = 0; k < leadInSamples; k++) {
+          const t = k / leadInSamples;
+          data[startIdx + k] *= Math.sin(t * Math.PI * 0.5);
+        }
+      }
+    }
+    return buffer;
+  }
+
+  preload() {
+    if (this._buffersReady || this._loadFailed) return this._loadPromise;
+    if (this._loadPromise) return this._loadPromise;
+
+    const ctx = this._ensureContext();
+    if (!ctx || typeof fetch === 'undefined') return null;
+
+    this._loadPromise = Promise.all(
+      COMBAT_MUSIC_STEM_KEYS.map(async (key) => {
+        const res = await fetch(COMBAT_MUSIC_STEMS[key]);
+        if (!res.ok) {
+          throw new Error(`Failed to load combat stem ${key}: ${res.status}`);
+        }
+        const arrayBuf = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrayBuf);
+        this.stemBuffers[key] = this._bakeLoopCrossfade(decoded);
+      })
+    ).then(() => {
+      this._buffersReady = true;
+      if (this.isActive) {
+        this._ensureNodesStarted();
+        this._startFadeLoop();
+      }
+    }).catch((err) => {
+      console.warn('[CombatMusic] Could not load combat music stems:', err);
+      this._loadFailed = true;
+      this._loadPromise = null;
+    });
+
+    return this._loadPromise;
+  }
+
+  unlock() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'running') {
+      this._audioUnlocked = true;
+      this._removeUnlockListeners();
+      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+      return;
+    }
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (this.audioCtx && this.audioCtx.state === 'running') {
+            this._audioUnlocked = true;
+            this._removeUnlockListeners();
+            if (this.isActive) {
+              this._ensureNodesStarted();
+              this._startFadeLoop();
+            }
+          }
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  setMusicVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.musicVolume = Math.max(0, Math.min(1, num));
+    this._applyGains();
+    if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
+      this._ensureNodesStarted();
+    }
+  }
+
+  _hasPositiveTarget() {
+    return (
+      this.targetVolumes.drums > 0.001 ||
+      this.targetVolumes.bass > 0.001 ||
+      this.targetVolumes.other > 0.001
+    );
+  }
+
+  _hasAudibleCurrent() {
+    return (
+      this.currentVolumes.drums > 0.001 ||
+      this.currentVolumes.bass > 0.001 ||
+      this.currentVolumes.other > 0.001
+    );
+  }
+
+  _needsFadeStep() {
+    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+      const key = COMBAT_MUSIC_STEM_KEYS[i];
+      if (Math.abs(this.currentVolumes[key] - this.targetVolumes[key]) > 0.001) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  setCombatState({ active = false, enemyCount = 0, suppressed = false, bossDuckFactor = 1.0 } = {}) {
+    const safeCount = Math.max(0, Math.floor(Number(enemyCount) || 0));
+    const safeDuck = Math.max(0, Math.min(1, Number.isFinite(bossDuckFactor) ? bossDuckFactor : 1.0));
+    const duckChanged = Math.abs(safeDuck - this.bossDuckFactor) > 0.002;
+
+    this.isActive = Boolean(active);
+    this.isSuppressed = Boolean(suppressed);
+    this.enemyCount = safeCount;
+    this.bossDuckFactor = safeDuck;
+
+    if (!this.isActive || this.isSuppressed) {
+      this.targetVolumes.drums = 0;
+      this.targetVolumes.bass = 0;
+      this.targetVolumes.other = 0;
+    } else if (safeCount < COMBAT_MUSIC_THRESHOLDS.drumsMinEnemies) {
+      this.targetVolumes.drums = COMBAT_MUSIC_IDLE_DRUMS_VOLUME;
+      this.targetVolumes.bass = 0;
+      this.targetVolumes.other = 0;
+    } else {
+      this.targetVolumes.drums = 1;
+      this.targetVolumes.bass = safeCount >= COMBAT_MUSIC_THRESHOLDS.bassMinEnemies ? 1 : 0;
+      this.targetVolumes.other = safeCount >= COMBAT_MUSIC_THRESHOLDS.otherMinEnemies ? 1 : 0;
+    }
+
+    if (this.isActive) {
+      if (!this._buffersReady && !this._loadFailed) {
+        this.preload();
+      }
+      if (this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+    }
+
+    if (duckChanged) {
+      this._applyGains();
+    }
+
+    if (this._needsFadeStep() || (!this.isActive && (this.isPlayingNodes || this._hasAudibleCurrent()))) {
+      this._startFadeLoop();
+    }
+  }
+
+  stop({ immediate = false } = {}) {
+    this.isActive = false;
+    this.isSuppressed = false;
+    this.enemyCount = 0;
+    this.targetVolumes.drums = 0;
+    this.targetVolumes.bass = 0;
+    this.targetVolumes.other = 0;
+    this._removeUnlockListeners();
+
+    if (immediate || !this.isPlayingNodes) {
+      this.currentVolumes.drums = 0;
+      this.currentVolumes.bass = 0;
+      this.currentVolumes.other = 0;
+      this._stopNodes();
+      this._applyGains();
+      this._stopFadeLoop();
+      return;
+    }
+
+    this._startFadeLoop();
+  }
+
+  _ensureNodesStarted() {
+    if (this.isPlayingNodes || !this._buffersReady) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (this.audioCtx && this.audioCtx.state === 'running') {
+              this._audioUnlocked = true;
+              this._removeUnlockListeners();
+            }
+          }).catch(() => {
+            this._attachUnlockListeners();
+          });
+        }
+      } catch (_) {
+        this._attachUnlockListeners();
+      }
+      if (ctx.state === 'suspended') {
+        this._attachUnlockListeners();
+      }
+    } else {
+      this._audioUnlocked = true;
+    }
+
+    const startOffset = COMBAT_MUSIC_LOOP_CONFIG.introStartSec;
+    const startAt = ctx.currentTime + 0.04;
+
+    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+      const key = COMBAT_MUSIC_STEM_KEYS[i];
+      const buffer = this.stemBuffers[key];
+      const gainNode = this.stemGains[key];
+      if (!buffer || !gainNode) continue;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.loopStart = COMBAT_MUSIC_LOOP_CONFIG.loopStartSec;
+      src.loopEnd = Math.min(COMBAT_MUSIC_LOOP_CONFIG.loopEndSec, buffer.duration);
+      src.connect(gainNode);
+      try {
+        src.start(startAt, Math.min(startOffset, Math.max(0, buffer.duration - 0.1)));
+      } catch (_) {
+        src.start(startAt);
+      }
+      this.stemSources[key] = src;
+    }
+
+    this.isPlayingNodes = true;
+    this._applyGains();
+  }
+
+  _stopNodes() {
+    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+      const key = COMBAT_MUSIC_STEM_KEYS[i];
+      const src = this.stemSources[key];
+      this.stemSources[key] = null;
+      if (!src) continue;
+      try {
+        src.stop();
+      } catch (_) {}
+      try {
+        src.disconnect();
+      } catch (_) {}
+    }
+    this.isPlayingNodes = false;
+  }
+
+  _applyGains() {
+    const ctx = this.audioCtx;
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const masterLevel = Math.max(0, Math.min(1, this.musicVolume * this.headroomScale * this.bossDuckFactor));
+    try {
+      this.masterGain.gain.setTargetAtTime(masterLevel, now, 0.035);
+    } catch (_) {
+      this.masterGain.gain.value = masterLevel;
+    }
+
+    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+      const key = COMBAT_MUSIC_STEM_KEYS[i];
+      const gainNode = this.stemGains[key];
+      if (!gainNode) continue;
+      const linear = Math.max(0, Math.min(1, this.currentVolumes[key] || 0));
+      const shaped = linear <= 0.0005 ? 0 : Math.pow(linear, 1.35);
+      try {
+        gainNode.gain.setTargetAtTime(shaped, now, 0.035);
+      } catch (_) {
+        gainNode.gain.value = shaped;
+      }
+    }
+  }
+
+  _attachUnlockListeners() {
+    if (this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = true;
+    window.addEventListener('pointerdown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('keydown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._boundUnlockHandler, { passive: true });
+  }
+
+  _removeUnlockListeners() {
+    if (!this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = false;
+    window.removeEventListener('pointerdown', this._boundUnlockHandler);
+    window.removeEventListener('keydown', this._boundUnlockHandler);
+    window.removeEventListener('touchstart', this._boundUnlockHandler);
+  }
+
+  _handleUserGestureUnlock() {
+    this.unlock();
+  }
+
+  _startFadeLoop() {
+    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    this._lastTickTime = performance.now();
+    const tick = (now) => {
+      this._rafId = null;
+      const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
+      this._lastTickTime = now;
+
+      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+
+      const fadeInSec = 1.15;
+      const fadeOutSec = this.isSuppressed ? 1.45 : 2.35;
+      let anyChanging = false;
+
+      for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
+        const key = COMBAT_MUSIC_STEM_KEYS[i];
+        const cur = this.currentVolumes[key];
+        const target = this.targetVolumes[key];
+        if (cur < target) {
+          const next = Math.min(target, cur + dt / fadeInSec);
+          this.currentVolumes[key] = next;
+          if (Math.abs(next - target) > 0.001) anyChanging = true;
+        } else if (cur > target) {
+          const next = Math.max(target, cur - dt / fadeOutSec);
+          this.currentVolumes[key] = next;
+          if (Math.abs(next - target) > 0.001) anyChanging = true;
+        }
+      }
+
+      this._applyGains();
+
+      const hasAudible = this._hasAudibleCurrent();
+
+      // Only stop nodes after leaving an active run (menu / game over); during runs keep all stems playing silently
+      if (!this.isActive && !hasAudible) {
+        if (this.isPlayingNodes) {
+          this._stopNodes();
+        }
+        return;
+      }
+
+      if (anyChanging || (!this.isActive && hasAudible)) {
+        this._rafId = requestAnimationFrame(tick);
+      }
+    };
+    this._rafId = requestAnimationFrame(tick);
+  }
+
+  _stopFadeLoop() {
+    if (this._rafId && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
+}
+
+export const MAIN_MENU_MUSIC_URL = '/assets/aistudio/The_Last_Pale_Light_a169aaad.mp3';
+
+export class MenuMusicManager {
+  constructor() {
+    this.decks = [];
+    this.audio = null;
+    this.activeDeckIdx = 0;
+    this.gains = [1, 0];
+    this.isCrossfading = false;
+    this.crossfadeElapsed = 0;
+
+    this.musicVolume = 0.75;
+    this.headroomScale = 0.88;
+    this.shouldPlay = false;
+
+    this.fadeFactor = 0;
+    this.targetFade = 0;
+    this.fadeDuration = 1.6;
+
+    this._rafId = null;
+    this._lastTickTime = 0;
+    this._pendingUnlock = false;
+    this._audioUnlocked = false;
+    this._primingPromise = null;
+
+    this._boundUnlockHandler = () => {
+      this._handleUserGestureUnlock();
+    };
+  }
+
+  _seekAudio(audio, targetSec) {
+    if (!audio) return;
+    const safeSec = Math.max(0, Number(targetSec) || 0);
+    audio._pendingSeekSec = (audio.readyState < 1 && safeSec > 0.01) ? safeSec : null;
+    try {
+      audio.currentTime = safeSec;
+    } catch (_) {
+      audio._pendingSeekSec = safeSec;
+    }
+  }
+
+  _createDeck(deckIdx) {
+    const audio = new Audio(MAIN_MENU_MUSIC_URL);
+    audio.loop = false;
+    audio.preload = 'auto';
+    audio.volume = 0;
+    audio._pendingSeekSec = null;
+    audio.addEventListener('loadedmetadata', () => {
+      if (audio._pendingSeekSec !== null) {
+        const target = audio._pendingSeekSec;
+        audio._pendingSeekSec = null;
+        try { audio.currentTime = target; } catch (_) {}
+      }
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (this.shouldPlay) {
+        this._updateLoop(0);
+      }
+    });
+    audio.addEventListener('ended', () => {
+      this._handleDeckEnded(deckIdx);
+    });
+    return audio;
+  }
+
+  _ensureDecks() {
+    if (this.decks.length === 2) return this.decks;
+    if (typeof Audio === 'undefined') return null;
+    this.decks = [this._createDeck(0), this._createDeck(1)];
+    this.audio = this.decks[this.activeDeckIdx] || this.decks[0];
+    return this.decks;
+  }
+
+  _getLoopConfig() {
+    const activeAudio = this.decks[this.activeDeckIdx] || null;
+    const dur = activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0;
+    const baseLoopStart = 16.08;
+    const baseLoopEnd = 145.28;
+    const baseCrossfade = 1.2;
+
+    if (dur <= 12) {
+      return {
+        initialStartSec: 0.0,
+        loopStartSec: baseLoopStart,
+        loopEndSec: baseLoopEnd,
+        crossfadeSec: baseCrossfade
+      };
+    }
+
+    const loopEndSec = Math.min(baseLoopEnd, Math.max(20, dur - 0.5));
+    const loopStartSec = Math.max(0, Math.min(baseLoopStart, Math.max(0, loopEndSec - 4)));
+    const crossfadeSec = Math.max(0.25, Math.min(baseCrossfade, Math.max(0.5, (loopEndSec - loopStartSec) * 0.25)));
+    return {
+      initialStartSec: 0.0,
+      loopStartSec,
+      loopEndSec,
+      crossfadeSec
+    };
+  }
+
+  _handleDeckEnded(deckIdx) {
+    if (!this.shouldPlay || this.activeDeckIdx !== deckIdx) return;
+    const decks = this.decks;
+    if (decks.length < 2) return;
+
+    const loopCfg = this._getLoopConfig();
+    const audio = decks[deckIdx];
+    const standbyIdx = 1 - deckIdx;
+    const standby = decks[standbyIdx];
+
+    if (this.isCrossfading && standby && !standby.paused) {
+      this._finishCrossfade();
+      return;
+    }
+
+    this._seekAudio(audio, loopCfg.loopStartSec);
+    this.gains[deckIdx] = 1;
+    this.gains[standbyIdx] = 0;
+    this.isCrossfading = false;
+    this.crossfadeElapsed = 0;
+    this.applyAudioVolume();
+    this._attemptPlay();
+  }
+
+  _finishCrossfade() {
+    const oldIdx = this.activeDeckIdx;
+    const newIdx = 1 - oldIdx;
+    const oldDeck = this.decks[oldIdx];
+    const newDeck = this.decks[newIdx];
+    const loopCfg = this._getLoopConfig();
+
+    if (oldDeck) {
+      oldDeck.volume = 0;
+      if (!oldDeck.paused) oldDeck.pause();
+      this._seekAudio(oldDeck, loopCfg.loopStartSec);
+    }
+
+    this.activeDeckIdx = newIdx;
+    this.gains[newIdx] = 1;
+    this.gains[oldIdx] = 0;
+    this.isCrossfading = false;
+    this.crossfadeElapsed = 0;
+    if (newDeck) {
+      this.audio = newDeck;
+    }
+    this.applyAudioVolume();
+  }
+
+  _updateLoop(dt = 0) {
+    if (!this.shouldPlay || this.decks.length < 2) return;
+    const activeIdx = this.activeDeckIdx;
+    const standbyIdx = 1 - activeIdx;
+    const activeDeck = this.decks[activeIdx];
+    const standbyDeck = this.decks[standbyIdx];
+    if (!activeDeck || activeDeck.paused) return;
+
+    const loopCfg = this._getLoopConfig();
+    if (loopCfg.loopEndSec <= loopCfg.loopStartSec + 1) return;
+
+    const curTime = activeDeck.currentTime || 0;
+    const crossfadeTriggerSec = loopCfg.loopEndSec - loopCfg.crossfadeSec;
+
+    if (!this.isCrossfading) {
+      if (curTime < crossfadeTriggerSec) return;
+
+      this.isCrossfading = true;
+      this.crossfadeElapsed = Math.max(0, curTime - crossfadeTriggerSec);
+      if (standbyDeck) {
+        if (Math.abs((standbyDeck.currentTime || 0) - loopCfg.loopStartSec) > 0.08) {
+          this._seekAudio(standbyDeck, loopCfg.loopStartSec);
+        }
+        standbyDeck.muted = false;
+        standbyDeck.volume = 0;
+        try {
+          const p = standbyDeck.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => {});
+          }
+        } catch (_) {}
+      }
+    } else {
+      this.crossfadeElapsed = Math.max(this.crossfadeElapsed + dt, Math.max(0, curTime - crossfadeTriggerSec));
+    }
+
+    const standbyPlaying = Boolean(standbyDeck && !standbyDeck.paused && !standbyDeck.ended);
+    if (!standbyPlaying) {
+      if (curTime >= loopCfg.loopEndSec) {
+        this._seekAudio(activeDeck, loopCfg.loopStartSec);
+        this.isCrossfading = false;
+        this.crossfadeElapsed = 0;
+        this.gains[activeIdx] = 1;
+        this.gains[standbyIdx] = 0;
+        this.applyAudioVolume();
+      }
+      return;
+    }
+
+    const rawProgress = Math.max(0, Math.min(1, this.crossfadeElapsed / loopCfg.crossfadeSec));
+    if (rawProgress >= 1 || curTime >= loopCfg.loopEndSec) {
+      this._finishCrossfade();
+      return;
+    }
+
+    this.gains[activeIdx] = Math.cos(rawProgress * Math.PI * 0.5);
+    this.gains[standbyIdx] = Math.sin(rawProgress * Math.PI * 0.5);
+    this.applyAudioVolume();
+  }
+
+  unlock() {
+    const decks = this._ensureDecks();
+    const audio = decks ? decks[this.activeDeckIdx] : null;
+    if (!audio) return;
+
+    if (this.shouldPlay) {
+      if (!audio.paused) {
+        this._audioUnlocked = true;
+        this._removeUnlockListeners();
+      } else {
+        this._attemptPlay();
+      }
+      return;
+    }
+
+    if (this._audioUnlocked || this._primingPromise) return;
+    try {
+      const wasMuted = audio.muted;
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        this._primingPromise = p.then(() => {
+          this._primingPromise = null;
+          this._audioUnlocked = true;
+          if (!this.shouldPlay) {
+            if (!audio.paused) audio.pause();
+            try { audio.currentTime = 0; } catch (_) {}
+          }
+          audio.muted = wasMuted;
+        }).catch(() => {
+          this._primingPromise = null;
+          audio.muted = wasMuted;
+        });
+      } else {
+        this._audioUnlocked = true;
+        if (!this.shouldPlay && !audio.paused) {
+          audio.pause();
+          try { audio.currentTime = 0; } catch (_) {}
+        }
+        audio.muted = wasMuted;
+      }
+    } catch (_) {
+      this._primingPromise = null;
+    }
+  }
+
+  setMusicVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.musicVolume = Math.max(0, Math.min(1, num));
+    this.applyAudioVolume();
+    if (this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
+      this._attemptPlay();
+    }
+  }
+
+  applyAudioVolume() {
+    const curvedFade = (this.targetFade === 0 && !this.shouldPlay)
+      ? Math.pow(Math.max(0, this.fadeFactor), 1.45)
+      : this.fadeFactor;
+    const baseEffective = Math.max(0, Math.min(1, this.musicVolume * this.headroomScale * curvedFade));
+    for (let i = 0; i < this.decks.length; i++) {
+      const deck = this.decks[i];
+      if (!deck) continue;
+      const gain = this.gains[i] ?? 0;
+      deck.volume = Math.max(0, Math.min(1, baseEffective * gain));
+    }
+  }
+
+  startMenuMusic({ restart = false, fadeDuration = 1.6 } = {}) {
+    const decks = this._ensureDecks();
+    if (!decks) return;
+
+    const wasPlaying = this.shouldPlay;
+    this.shouldPlay = true;
+
+    let audio = decks[this.activeDeckIdx] || decks[0];
+    const loopCfg = this._getLoopConfig();
+    if (restart || (!wasPlaying && audio.paused && this.fadeFactor <= 0.005)) {
+      this.isCrossfading = false;
+      this.crossfadeElapsed = 0;
+      this.activeDeckIdx = 0;
+      this.gains[0] = 1;
+      this.gains[1] = 0;
+      const standby = decks[1];
+      if (standby) {
+        standby.volume = 0;
+        if (!standby.paused) standby.pause();
+        this._seekAudio(standby, loopCfg.loopStartSec);
+      }
+      audio = decks[0];
+      this._seekAudio(audio, loopCfg.initialStartSec);
+      this.fadeFactor = 0;
+    }
+
+    this.audio = audio;
+    this.targetFade = 1;
+    this.fadeDuration = Math.max(0.2, Number(fadeDuration) || 1.6);
+    this.applyAudioVolume();
+    this._startFadeLoop();
+
+    if (this.musicVolume > 0 && audio.paused) {
+      this._attemptPlay();
+    }
+  }
+
+  stopMenuMusic({ immediate = false, fadeDuration = 1.0 } = {}) {
+    this.shouldPlay = false;
+    this._removeUnlockListeners();
+
+    if (!this.audio || immediate || this.fadeFactor <= 0.005) {
+      this.fadeFactor = 0;
+      this.targetFade = 0;
+      this._stopFadeLoop();
+      this._pauseAllDecks();
+      return;
+    }
+
+    this.targetFade = 0;
+    this.fadeDuration = Math.max(0.15, Number(fadeDuration) || 1.0);
+    this._startFadeLoop();
+  }
+
+  _pauseAllDecks() {
+    this.isCrossfading = false;
+    this.crossfadeElapsed = 0;
+    this.activeDeckIdx = 0;
+    this.gains[0] = 1;
+    this.gains[1] = 0;
+    for (let i = 0; i < this.decks.length; i++) {
+      const deck = this.decks[i];
+      if (!deck) continue;
+      deck.volume = 0;
+      if (!deck.paused) deck.pause();
+      try {
+        deck.currentTime = 0;
+      } catch (_) {}
+    }
+    if (this.decks[0]) {
+      this.audio = this.decks[0];
+    }
+  }
+
+  _attemptPlay() {
+    if (!this.audio || !this.shouldPlay || this.musicVolume <= 0) return;
+    try {
+      this.audio.muted = false;
+      const playPromise = this.audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(() => {
+          this._audioUnlocked = true;
+          this._removeUnlockListeners();
+          this._startFadeLoop();
+        }).catch(() => {
+          this._attachUnlockListeners();
+        });
+      }
+    } catch (_) {
+      this._attachUnlockListeners();
+    }
+  }
+
+  _attachUnlockListeners() {
+    if (this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = true;
+    window.addEventListener('pointerdown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('keydown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._boundUnlockHandler, { passive: true });
+  }
+
+  _removeUnlockListeners() {
+    if (!this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = false;
+    window.removeEventListener('pointerdown', this._boundUnlockHandler);
+    window.removeEventListener('keydown', this._boundUnlockHandler);
+    window.removeEventListener('touchstart', this._boundUnlockHandler);
+  }
+
+  _handleUserGestureUnlock() {
+    if (!this.shouldPlay || !this.audio) {
+      this._removeUnlockListeners();
+      return;
+    }
+    if (this.audio.paused && this.musicVolume > 0) {
+      this._attemptPlay();
+    } else {
+      this._removeUnlockListeners();
+    }
+  }
+
+  _startFadeLoop() {
+    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    this._lastTickTime = performance.now();
+    const tick = (now) => {
+      this._rafId = null;
+      const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
+      this._lastTickTime = now;
+
+      const step = dt / Math.max(0.1, this.fadeDuration);
+      if (this.fadeFactor < this.targetFade) {
+        this.fadeFactor = Math.min(this.targetFade, this.fadeFactor + step);
+      } else if (this.fadeFactor > this.targetFade) {
+        this.fadeFactor = Math.max(this.targetFade, this.fadeFactor - step);
+      }
+
+      if (this.shouldPlay) {
+        this._updateLoop(dt);
+      }
+
+      this.applyAudioVolume();
+
+      if (this.targetFade === 0 && !this.shouldPlay && this.fadeFactor <= 0.001) {
+        this.fadeFactor = 0;
+        this._pauseAllDecks();
+        return;
+      }
+
+      if (this.shouldPlay || Math.abs(this.fadeFactor - this.targetFade) > 0.001) {
+        this._rafId = requestAnimationFrame(tick);
+      }
+    };
+    this._rafId = requestAnimationFrame(tick);
+  }
+
+  _stopFadeLoop() {
+    if (this._rafId && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
     }
   }
 }

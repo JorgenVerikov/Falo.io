@@ -189,6 +189,7 @@
       <div class="ally-squad-header">
         <span class="ally-squad-title">SQUAD</span>
         <div class="ally-squad-actions">
+          <button id="ally-evo-order-btn" class="ally-stance-btn ally-evo-order-btn" type="button" title="Order AI Evolution Path [M]">EVO [M]</button>
           <button id="ally-stance-btn" class="ally-stance-btn" type="button" title="Cycle Squad Order [G]">AUTO [G]</button>
           <button id="ally-squad-toggle-btn" class="ally-squad-toggle-btn" type="button" title="Minimize Squad Panel [Tab]" aria-expanded="true">
             <span class="ally-squad-toggle-key">TAB</span>
@@ -968,6 +969,14 @@
                     <div class="key-info">
                       <div class="key-title">Evolution Tree</div>
                       <div class="key-desc">PC: Y Key / Toggles translucent tree overlay in-game</div>
+                    </div>
+                  </div>
+
+                  <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="allyevo" tabindex="0">
+                    <div class="key-badge">M</div>
+                    <div class="key-info">
+                      <div class="key-title">Ally Evolution Orders</div>
+                      <div class="key-desc">PC: M Key / View AI evolution paths and assign target tanks</div>
                     </div>
                   </div>
 
@@ -1820,6 +1829,54 @@
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ally Evolution Orders Modal (M Hotkey) -->
+  <div id="ally-evolution-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-ally-evo-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">ALLY EVOLUTION ORDERS</div>
+          <div class="evo-header-hint">View each AI squadmate's evolution path (default Random) and pick what they should become · M or ESC to close</div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="evo-search-wrap">
+            <input id="ally-evo-search-input" type="text" class="evo-search-input" placeholder="Find tank..." autocomplete="off" spellcheck="false" aria-label="Search target tank" />
+          </div>
+          <button id="ally-evo-show-all-btn" class="evo-hybrid-toggle-btn" type="button" aria-pressed="false" title="Show off-branch and locked tanks">ALL BRANCHES: OFF</button>
+          <button id="close-ally-evolution-btn" class="falo-shop-close-btn" title="Close Ally Evolution Orders">✕</button>
+        </div>
+      </div>
+
+      <div id="ally-evo-empty-state" class="ally-evo-empty-state hidden">
+        <div class="ally-evo-empty-title">No AI Allies Deployed</div>
+        <div class="ally-evo-empty-sub">Hire allied squadmates in the Armory before starting a run to inspect or assign their evolution paths.</div>
+      </div>
+
+      <div id="ally-evo-workspace" class="ally-evo-workspace">
+        <aside id="ally-evo-sidebar" class="ally-evo-sidebar" aria-label="AI Squadmates">
+          <div id="ally-evo-sidebar-plane" class="ally-evo-sidebar-plane">
+            <div class="ally-evo-sidebar-title">AI Squadmates</div>
+            <div id="ally-evo-ally-list" class="ally-evo-ally-list"></div>
+          </div>
+        </aside>
+
+        <section id="ally-evo-main" class="ally-evo-main">
+          <div id="ally-evo-main-scroll" class="ally-evo-main-scroll">
+            <div id="ally-evo-main-plane" class="ally-evo-main-plane">
+              <div id="ally-evo-path-banner" class="ally-evo-path-banner" aria-live="polite"></div>
+
+              <div id="ally-evo-filters" class="ally-evo-filters">
+                <div id="ally-evo-clade-bar" class="evo-clade-bar ally-evo-clade-bar" role="tablist" aria-label="Tank Lineages"></div>
+                <div id="ally-evo-tier-bar" class="evo-tier-bar ally-evo-tier-bar" role="tablist" aria-label="Tank Tiers"></div>
+              </div>
+
+              <div id="ally-evo-grid" class="ally-evo-grid" role="list" aria-label="Target Tank Selection"></div>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   </div>

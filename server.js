@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -22,8 +23,14 @@ app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
 });
 
-app.get(['/auth/callback', '/auth/callback/'], (req, res) => {
+app.get(['/auth/callback', '/auth/callback/', '/auth/callback.html'], (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  const builtCallbackPath = path.join(__dirname, 'public', 'auth', 'callback.html');
+  if (fs.existsSync(builtCallbackPath)) {
+    res.sendFile(builtCallbackPath);
+    return;
+  }
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8" /><title>Completing Sign-In...</title></head>
@@ -31,20 +38,23 @@ app.get(['/auth/callback', '/auth/callback/'], (req, res) => {
 <p>Completing sign-in...</p>
 <script>
 (function() {
-  var payload = {
-    type: 'SUPABASE_OAUTH_CALLBACK',
-    hash: window.location.hash || '',
-    search: window.location.search || ''
-  };
-  if (window.opener) {
-    try {
-      window.opener.postMessage(payload, window.location.origin);
-    } catch (e) {
-      try { window.opener.postMessage(payload, '*'); } catch (_) {}
+  var hash = window.location.hash || '';
+  var search = window.location.search || '';
+  var payload = { type: 'SUPABASE_OAUTH_CALLBACK', hash: hash, search: search, ts: Date.now() };
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      var bc = new BroadcastChannel('falo_oauth_callback');
+      bc.postMessage(payload);
+      bc.close();
     }
-    window.close();
+  } catch (_) {}
+  try { localStorage.setItem('falo_oauth_callback_payload', JSON.stringify(payload)); } catch (_) {}
+  if (window.opener && !window.opener.closed) {
+    try { window.opener.postMessage(payload, window.location.origin); } catch (_) {}
+    try { window.opener.postMessage(payload, '*'); } catch (_) {}
+    setTimeout(function() { try { window.close(); } catch (_) {} }, 80);
   } else {
-    window.location.replace('/' + (window.location.search || '') + (window.location.hash || ''));
+    window.location.replace('/' + search + hash);
   }
 })();
 </script>
@@ -52,10 +62,13 @@ app.get(['/auth/callback', '/auth/callback/'], (req, res) => {
 </html>`);
 });
 
-// Serve uploaded AI Studio assets from public/assets/aistudio
-app.use('/assets/aistudio', express.static(path.join(__dirname, 'public', 'assets', 'aistudio'), {
-  maxAge: '0'
-}));
+// Serve uploaded AI Studio media assets stored in public/assets/aistudio
+const aistudioAssetsDir = path.join(__dirname, 'public', 'assets', 'aistudio');
+if (fs.existsSync(aistudioAssetsDir)) {
+  app.use('/assets/aistudio', express.static(aistudioAssetsDir, {
+    maxAge: '1h'
+  }));
+}
 
 // Serve static assets from project root
 app.use(express.static(__dirname, {

@@ -124,29 +124,30 @@ export async function signInWithGoogle() {
     let pollTimer = null;
     let timeoutTimer = null;
 
+    let bc = null;
+
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('storage', onStorage);
+      if (bc) {
+        try { bc.close(); } catch (_) {}
+        bc = null;
+      }
       if (pollTimer) clearInterval(pollTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
     };
 
-    const onMessage = async (event) => {
-      const origin = event.origin || '';
-      const validOrigin =
-        event.source === popup ||
-        origin === window.location.origin ||
-        origin.endsWith('.run.app') ||
-        origin.endsWith('.vercel.app') ||
-        origin.includes('localhost');
-      if (!validOrigin) return;
-      if (!event.data || event.data.type !== 'SUPABASE_OAUTH_CALLBACK') return;
+    const processPayload = async (data) => {
+      if (settled) return;
+      if (!data || data.type !== 'SUPABASE_OAUTH_CALLBACK') return;
 
       settled = true;
       cleanup();
+      try { localStorage.removeItem('falo_oauth_callback_payload'); } catch (_) {}
 
       try {
-        const hashParams = new URLSearchParams((event.data.hash || '').replace(/^#/, ''));
-        const searchParams = new URLSearchParams((event.data.search || '').replace(/^\?/, ''));
+        const hashParams = new URLSearchParams((data.hash || '').replace(/^#/, ''));
+        const searchParams = new URLSearchParams((data.search || '').replace(/^\?/, ''));
 
         const errDesc =
           hashParams.get('error_description') ||
@@ -191,9 +192,46 @@ export async function signInWithGoogle() {
       }
     };
 
+    const onMessage = (event) => {
+      const origin = event.origin || '';
+      const validOrigin =
+        event.source === popup ||
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.endsWith('.vercel.app') ||
+        origin.includes('localhost');
+      if (!validOrigin) return;
+      processPayload(event.data);
+    };
+
+    const onStorage = (event) => {
+      if (event.key !== 'falo_oauth_callback_payload' || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        processPayload(parsed);
+      } catch (_) {}
+    };
+
     window.addEventListener('message', onMessage);
+    window.addEventListener('storage', onStorage);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('falo_oauth_callback');
+        bc.onmessage = (event) => processPayload(event.data);
+      }
+    } catch (_) {}
 
     pollTimer = setInterval(() => {
+      try {
+        const rawFallback = localStorage.getItem('falo_oauth_callback_payload');
+        if (rawFallback) {
+          const parsed = JSON.parse(rawFallback);
+          if (parsed && parsed.type === 'SUPABASE_OAUTH_CALLBACK' && (Date.now() - (parsed.ts || 0)) < 180000) {
+            processPayload(parsed);
+            return;
+          }
+        }
+      } catch (_) {}
       if (!settled && popup.closed) {
         settled = true;
         cleanup();

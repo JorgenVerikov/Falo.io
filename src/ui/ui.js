@@ -38,6 +38,7 @@ import {
   setupAdminDataActions
 } from './uiAdmin.js';
 import { EvolutionTreeController } from './uiEvolutionTree.js';
+import { AllyEvolutionController } from './uiAllyEvolution.js';
 import { MainMenuController } from './uiMainMenu.js';
 import { EnemyGlossaryController } from './uiGlossary.js';
 import { AchievementsController } from './uiAchievements.js';
@@ -127,6 +128,7 @@ export class UIManager {
     this.achievementsModal = document.getElementById('achievements-modal');
     this.legalModal = document.getElementById('legal-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
+    this.allyEvolutionModal = document.getElementById('ally-evolution-modal');
     this.settingsModal = document.getElementById('settings-modal');
     this.adminModal = document.getElementById('admin-panel-modal');
     this.adminPassModal = document.getElementById('admin-pass-modal');
@@ -144,6 +146,7 @@ export class UIManager {
     this.bindEvents();
     this.initAdminMenuUI();
     this.evolutionTree = new EvolutionTreeController(this);
+    this.allyEvolution = new AllyEvolutionController(this);
     this.enemyGlossary = new EnemyGlossaryController(this);
     this.achievements = new AchievementsController(this);
     this.legal = new LegalController(this);
@@ -865,6 +868,7 @@ export class UIManager {
     this._bossFightDarkness = false;
     this._aresVignetteMode = 'none';
     this._syncScreenVignette();
+    if (this.allyEvolution?.isOpen()) this.allyEvolution.close();
     this.setAresSubtitle('');
   }
 
@@ -895,6 +899,10 @@ export class UIManager {
     if (this.evolutionTreeModal) {
       this.evolutionTreeModal.classList.remove('active', 'ingame-translucent');
       this.evolutionTreeModal.classList.add('hidden');
+    }
+    if (this.allyEvolutionModal) {
+      this.allyEvolutionModal.classList.remove('active', 'ingame-translucent');
+      this.allyEvolutionModal.classList.add('hidden');
     }
     clearTimeout(this.deployTimeout);
     this.isDeploying = false;
@@ -1089,8 +1097,10 @@ export class UIManager {
     this._syncScreenVignette();
   }
 
-  setBossFightDarkness(active = false) {
-    const next = Boolean(active);
+  setBossFightDarkness(activeOrMode = false) {
+    const next = activeOrMode === 'mirage'
+      ? 'mirage'
+      : ((activeOrMode === 'boss' || activeOrMode === true) ? 'boss' : 'none');
     if (this._bossFightDarkness === next) return;
     this._bossFightDarkness = next;
     this._syncScreenVignette();
@@ -1098,15 +1108,18 @@ export class UIManager {
 
   _syncScreenVignette() {
     if (!this.aresVignetteEl) return;
+    const bossMode = this._bossFightDarkness === 'mirage'
+      ? 'mirage'
+      : ((this._bossFightDarkness === 'boss' || this._bossFightDarkness === true) ? 'boss' : 'none');
     const effectiveMode = (this._aresVignetteMode === 'strong' || this._aresVignetteMode === 'soft')
       ? this._aresVignetteMode
-      : (this._bossFightDarkness ? 'boss' : 'none');
+      : bossMode;
 
     if (effectiveMode === this._activeScreenVignetteMode) return;
     const wasHidden = this._activeScreenVignetteMode === 'none' || !this._activeScreenVignetteMode;
     this._activeScreenVignetteMode = effectiveMode;
 
-    this.aresVignetteEl.classList.remove('is-strong', 'is-soft', 'is-boss');
+    this.aresVignetteEl.classList.remove('is-strong', 'is-soft', 'is-boss', 'is-mirage');
     if (effectiveMode !== 'none') {
       if (wasHidden) {
         this.aresVignetteEl.classList.remove('hidden');
@@ -1118,6 +1131,8 @@ export class UIManager {
         this.aresVignetteEl.classList.add('is-strong');
       } else if (effectiveMode === 'soft') {
         this.aresVignetteEl.classList.add('is-soft');
+      } else if (effectiveMode === 'mirage') {
+        this.aresVignetteEl.classList.add('is-mirage');
       } else if (effectiveMode === 'boss') {
         this.aresVignetteEl.classList.add('is-boss');
       }
@@ -1473,6 +1488,22 @@ export class UIManager {
 
   toggleEvolutionTree(inGame = false) {
     if (this.evolutionTree) this.evolutionTree.toggle(inGame);
+  }
+
+  showAllyEvolution(inGame = true) {
+    if (this.allyEvolution) this.allyEvolution.open(inGame);
+  }
+
+  hideAllyEvolution() {
+    if (this.allyEvolution) this.allyEvolution.close();
+  }
+
+  toggleAllyEvolution(inGame = true) {
+    if (this.allyEvolution) this.allyEvolution.toggle(inGame);
+  }
+
+  refreshAllyEvolutionIfOpen() {
+    if (this.allyEvolution) this.allyEvolution.refreshIfOpen();
   }
 
   renderShopContent() {
