@@ -2916,6 +2916,7 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 #enemy-glossary-modal.modal-overlay,
 #achievements-modal.modal-overlay,
 #coop-lobby-modal.modal-overlay,
+#legal-modal.modal-overlay,
 #admin-panel-modal.modal-overlay,
 #admin-user-data-modal.modal-overlay {
   z-index: 130;
@@ -2943,6 +2944,7 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
 #enemy-glossary-modal.modal-overlay.active,
 #achievements-modal.modal-overlay.active,
 #coop-lobby-modal.modal-overlay.active,
+#legal-modal.modal-overlay.active,
 #admin-panel-modal.modal-overlay.active,
 #admin-user-data-modal.modal-overlay.active {
   opacity: 1;

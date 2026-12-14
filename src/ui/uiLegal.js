@@ -360,6 +360,9 @@ export class LegalController {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (!this.ui?.isGameActive?.()) {
+      this.ui?.mainMenu?.onShow();
+    }
     this.ui?.closeModal(this.modal, () => {
       this.stopLoop();
     });
@@ -376,12 +379,15 @@ export class LegalController {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (!wasGate && !this.ui?.isGameActive?.()) {
+      this.ui?.mainMenu?.onShow();
+    }
     this.ui?.closeModal(this.modal, () => {
       this.stopLoop();
       if (typeof nextAction === 'function') {
         nextAction();
       }
-    }, 180);
+    });
     if (!wasGate) {
       this.ui?.showToast('TERMS OF SERVICE & EULA ACCEPTED');
     }

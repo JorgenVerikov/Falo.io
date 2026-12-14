@@ -1242,11 +1242,11 @@ export const COMBAT_MUSIC_LOOP_CONFIG = {
 
 export const COMBAT_MUSIC_THRESHOLDS = {
   drumsMinEnemies: 1,
-  bassMinEnemies: 5,
-  otherMinEnemies: 10
+  bassMinEnemies: 6,
+  otherMinEnemies: 11
 };
 
-export const COMBAT_MUSIC_IDLE_DRUMS_VOLUME = 0.2;
+export const COMBAT_MUSIC_IDLE_DRUMS_VOLUME = 0.4;
 
 export class CombatMusicManager {
   constructor() {
@@ -1256,8 +1256,8 @@ export class CombatMusicManager {
     this.stemBuffers = { drums: null, bass: null, other: null };
     this.stemSources = { drums: null, bass: null, other: null };
 
-    this.musicVolume = 0.5;
-    this.headroomScale = 0.5;
+    this.musicVolume = 1.0;
+    this.headroomScale = 1.0;
     this.bossDuckFactor = 1.0;
 
     this.currentVolumes = { drums: 0, bass: 0, other: 0 };
@@ -1692,8 +1692,8 @@ export class MenuMusicManager {
     this.isCrossfading = false;
     this.crossfadeElapsed = 0;
 
-    this.musicVolume = 0.3;
-    this.headroomScale = 0.25;
+    this.musicVolume = 1.0;
+    this.headroomScale = 1.0;
     this.shouldPlay = false;
 
     this.fadeFactor = 0;
