@@ -91,21 +91,21 @@ const DRONE_CHASSIS_SET = new Set([
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'bushwhacker', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
   'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator'
 ]);
 const SNIPER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster'
+  'bushwhacker', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'heat', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster'
 ]);
 const HEAVY_CHASSIS_SET = new Set([
-  'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'launcher',
+  'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
   'glider', 'firework', 'gustav', 'munition', 'vortex'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
-  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'machinetrapper', 'automachinetrapper', 'gunnertrapper',
+  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'machinetrapper', 'automachinetrapper', 'gunnertrapper', 'equalizer',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
   'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler', 'whirlguard'
 ]);

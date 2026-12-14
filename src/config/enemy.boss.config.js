@@ -47,7 +47,7 @@ export const BOSS_ENEMIES_CONFIG = {
         droneHp: 25,
         droneDamage: 4.5,
         droneRadiusMultiplier: 1,
-        droneSpeedMultiplier: 2.3,
+        droneSpeedMultiplier: 3.1,
         droneDrag: 3.5,
         droneLisfetime: 10.0,
         droneAggroRange: 950,

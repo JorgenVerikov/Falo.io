@@ -3009,7 +3009,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   despot: {
     name: 'Despot',
-    desc: 'Overlord and Overgunner Tier 5 evolution pairing Overgunner\'s alternating front twin-cannon assembly with three Overlord Drone Spawners on the sides and rear maintaining up to 9 controllable drones.',
+    desc: 'Overlord and Overgunner Tier 5 evolution pairing front Half Gunner cannons with three Overlord Drone Spawners on the sides and rear maintaining up to 9 controllable drones.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['overlord', 'overgunner'],
@@ -3027,21 +3027,22 @@ export const TIER5_CHASSIS_CONFIG = {
       reloadSpeed: 'Weapon Reload'
     },
     turrets: [
+      // Front Half Gunner cannons (drawn beneath rectangular base)
       createBarrelTurret(
         {
-          width: 8,
-          length: 45,
-          frontWidth: 8,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: -6,
+          yOffset: -6.5,
           layer: -1
         },
         {
           damage: 0.58,
           penetration: 0.85,
           bulletSpeed: 1.28,
-          bulletSize: 0.585,
+          bulletSize: 0.90,
           reload: 1.0,
           spread: 1.1,
           recoil: 0.15,
@@ -3065,19 +3066,19 @@ export const TIER5_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 8,
-          length: 45,
-          frontWidth: 8,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: 6,
+          yOffset: 6.5,
           layer: -1
         },
         {
           damage: 0.58,
           penetration: 0.85,
           bulletSpeed: 1.28,
-          bulletSize: 0.585,
+          bulletSize: 0.90,
           reload: 1.0,
           spread: 1.1,
           recoil: 0.15,
@@ -3099,11 +3100,12 @@ export const TIER5_CHASSIS_CONFIG = {
           overheatLockoutTime: 2.0
         }
       ),
+      // Half Gunner rectangular front base
       createBarrelTurret(
         {
-          width: 32,
-          length: 28,
-          frontWidth: 32,
+          width: 28,
+          length: 30,
+          frontWidth: 28,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -3145,7 +3147,104 @@ export const TIER5_CHASSIS_CONFIG = {
         )
       )
     ]
+  },
+
+  heat: {
+    name: 'Heat',
+    desc: 'Dual and Gunner Tier 5 evolution mounting four Gunner-arranged pairs of stacked Hunter-style barrels that fire alternating high-velocity two-round bursts with extended Sniper vision.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['dual', 'gunner'],
+    shopCost: 2000,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      ...[
+        { tipWidth: 8, tipLength: 35, sleeveWidth: 11, sleeveLength: 30, yOffset: -17, baseDelay: 0.25 },
+        { tipWidth: 8, tipLength: 35, sleeveWidth: 11, sleeveLength: 30, yOffset: 17, baseDelay: 0.75 },
+        { tipWidth: 8.5, tipLength: 42, sleeveWidth: 12, sleeveLength: 36, yOffset: -9, baseDelay: 0 },
+        { tipWidth: 8.5, tipLength: 42, sleeveWidth: 12, sleeveLength: 36, yOffset: 9, baseDelay: 0.50 }
+      ].flatMap(({ tipWidth, tipLength, sleeveWidth, sleeveLength, yOffset, baseDelay }) => [
+        // Longer thin lead barrel (drawn beneath sleeve)
+        createBarrelTurret(
+          {
+            width: tipWidth,
+            length: tipLength,
+            frontWidth: tipWidth,
+            angleOffset: 0,
+            xOffset: 0,
+            yOffset,
+            layer: -1
+          },
+          {
+            damage: 0.42,
+            penetration: 0.78,
+            bulletSpeed: 1.42,
+            bulletSize: 0.92,
+            reload: 1.45,
+            spread: 0.7,
+            recoil: 0.10,
+            knockback: 0.70,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.3,
+            fireDelay: baseDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.6,
+            coolRate: 17.5,
+            overheatLockoutTime: 2.0
+          }
+        ),
+        // Shorter wider follow-up sleeve barrel
+        createBarrelTurret(
+          {
+            width: sleeveWidth,
+            length: sleeveLength,
+            frontWidth: sleeveWidth,
+            angleOffset: 0,
+            xOffset: 0,
+            yOffset,
+            layer: 0
+          },
+          {
+            damage: 0.52,
+            penetration: 0.92,
+            bulletSpeed: 1.42,
+            bulletSize: 0.95,
+            reload: 1.45,
+            spread: 0.35,
+            recoil: 0.12,
+            knockback: 0.80,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.3,
+            fireDelay: baseDelay + 0.05,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.6,
+            coolRate: 17.5,
+            overheatLockoutTime: 2.0
+          }
+        )
+      ])
+    ]
   }
 };
+
 
 

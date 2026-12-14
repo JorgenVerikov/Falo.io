@@ -207,6 +207,7 @@ export const TREE_ASSIGNMENTS = [
   ['poacher', 'sniper', 'hunter'],
   ['nimrod', 'sniper', 'hunter'],
   ['dual', 'sniper', 'hunter'],
+  ['heat', 'sniper', 'dual'],
   ['assassin', 'sniper', 'sniper'],
   ['falcon', 'sniper', 'assassin'],
   ['ranger', 'sniper', 'assassin'],
@@ -242,6 +243,13 @@ export const TREE_ASSIGNMENTS = [
   ['autogunner', 'machinegun', 'gunner'],
   ['machinegunner', 'machinegun', 'gunner'],
   ['nailgun', 'machinegun', 'gunner'],
+  ['battery', 'machinegun', 'gunner'],
+  ['buttbuttin', 'machinegun', 'gunner'],
+  ['blower', 'machinegun', 'gunner'],
+  ['rimfire', 'machinegun', 'gunner'],
+  ['volley', 'machinegun', 'gunner'],
+  ['corvette', 'machinegun', 'gunner'],
+  ['equalizer', 'machinegun', 'gunner'],
 
   // Pounder clade (Right Wing)
   ['pounder', 'pounder', 'basic'],

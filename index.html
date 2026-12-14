@@ -11,8 +11,8 @@
       var s = window.location.search || '';
       var combined = h + '&' + s;
       var hasOAuth = /access_token=|refresh_token=|error_description=|[?&](code|error)=/.test(combined);
-      if (window.opener && hasOAuth && (window.name === 'supabase_google_oauth' || /access_token=|code=/.test(combined))) {
-        window.opener.postMessage({ type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s }, '*');
+      if (window.opener && hasOAuth && (window.name === 'supabase_google_oauth' || /access_token=|code=|error=/.test(combined))) {
+        window.opener.postMessage({ type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s, ts: Date.now() }, window.location.origin);
         window.close();
       }
     } catch (e) {}

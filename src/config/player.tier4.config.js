@@ -7658,7 +7658,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   gunnertrapper: {
     name: 'Gunner Trapper',
-    desc: 'Front twin high-penetration gunner cannons paired with a reinforced rear trap launcher.',
+    desc: 'Front high-penetration Half Gunner cannons paired with a reinforced rear trap launcher.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['trapguard', 'gunner'],
@@ -7668,21 +7668,23 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     firingMode: 'alternating',
     turrets: [
+      // Front Half Gunner cannons (drawn beneath rectangular base)
       createBarrelTurret(
         {
-          width: 11,
-          length: 40,
-          frontWidth: 11,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: -8
+          yOffset: -6.5,
+          layer: -1
         },
 
         {
           damage: 0.50,
           penetration: 1.0,
           bulletSpeed: 1.30,
-          bulletSize: 0.85,
+          bulletSize: 0.90,
           reload: 0.90,
           spread: 1.4,
           recoil: 0.10,
@@ -7708,19 +7710,20 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 11,
-          length: 40,
-          frontWidth: 11,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: 8
+          yOffset: 6.5,
+          layer: -1
         },
 
         {
           damage: 0.50,
           penetration: 1.0,
           bulletSpeed: 1.30,
-          bulletSize: 0.85,
+          bulletSize: 0.90,
           reload: 0.90,
           spread: 1.4,
           recoil: 0.10,
@@ -7741,6 +7744,21 @@ export const TIER4_CHASSIS_CONFIG = {
           heatPerShot: 3.0,
           coolRate: 16,
           overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Half Gunner rectangular front base
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 30,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
         }
       ),
 
@@ -8314,9 +8332,9 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 12,
-          length: 34,
-          frontWidth: 12,
+          width: 11,
+          length: 30,
+          frontWidth: 11,
           angleOffset: 0,
           xOffset: 0,
           yOffset: -17
@@ -8352,9 +8370,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 12,
-          length: 34,
-          frontWidth: 12,
+          width: 11,
+          length: 30,
+          frontWidth: 11,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 17
@@ -8390,9 +8408,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 14,
-          length: 42,
-          frontWidth: 14,
+          width: 12,
+          length: 36,
+          frontWidth: 12,
           angleOffset: 0,
           xOffset: 0,
           yOffset: -9
@@ -8428,9 +8446,9 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 14,
-          length: 42,
-          frontWidth: 14,
+          width: 12,
+          length: 36,
+          frontWidth: 12,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 9
@@ -8885,7 +8903,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   overgunner: {
     name: 'Overgunner',
-    desc: 'Replaces two Gunner cannons with a rectangular twin-cannon mount firing half-sized bullets while two rear spawners deploy 6 controllable drones that orbit, ram targets, follow Autofire (E), or hold position with Override (R).',
+    desc: 'Mounts front Half Gunner cannons on a rectangular base while two rear spawners deploy 6 controllable drones that orbit, ram targets, follow Autofire (E), or hold position with Override (R).',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['overseer', 'gunner'],
@@ -8903,15 +8921,15 @@ export const TIER4_CHASSIS_CONFIG = {
       reloadSpeed: 'Weapon Reload'
     },
     turrets: [
-      // Front alternating pair of thin cannons (drawn beneath rectangular base)
+      // Front Half Gunner cannons (drawn beneath rectangular base)
       createBarrelTurret(
         {
-          width: 8,
-          length: 45,
-          frontWidth: 8,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: -6,
+          yOffset: -6.5,
           layer: -1
         },
 
@@ -8919,7 +8937,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 0.55,
           penetration: 0.80,
           bulletSpeed: 1.25,
-          bulletSize: 0.585,
+          bulletSize: 0.90,
           reload: 1.1,
           spread: 1.1,
           recoil: 0.15,
@@ -8945,12 +8963,12 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 8,
-          length: 45,
-          frontWidth: 8,
+          width: 9,
+          length: 44,
+          frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
-          yOffset: 6,
+          yOffset: 6.5,
           layer: -1
         },
 
@@ -8958,7 +8976,7 @@ export const TIER4_CHASSIS_CONFIG = {
           damage: 0.55,
           penetration: 0.80,
           bulletSpeed: 1.25,
-          bulletSize: 0.585,
+          bulletSize: 0.90,
           reload: 1.1,
           spread: 1.1,
           recoil: 0.15,
@@ -8982,12 +9000,12 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       ),
 
-      // Rectangular front base mounting the twin cannons
+      // Half Gunner rectangular front base
       createBarrelTurret(
         {
-          width: 32,
-          length: 28,
-          frontWidth: 32,
+          width: 28,
+          length: 30,
+          frontWidth: 28,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -16551,10 +16569,10 @@ export const TIER4_CHASSIS_CONFIG = {
     firingMode: 'alternating',
     turrets: [0, 180].flatMap(baseAngle =>
       [
-        { width: 12, length: 34, yOffset: -17, fireDelay: 0 },
-        { width: 12, length: 34, yOffset: 17, fireDelay: 0.25 },
-        { width: 14, length: 42, yOffset: -9, fireDelay: 0.5 },
-        { width: 14, length: 42, yOffset: 9, fireDelay: 0.75 }
+        { width: 11, length: 30, yOffset: -17, fireDelay: 0 },
+        { width: 11, length: 30, yOffset: 17, fireDelay: 0.25 },
+        { width: 12, length: 36, yOffset: -9, fireDelay: 0.5 },
+        { width: 12, length: 36, yOffset: 9, fireDelay: 0.75 }
       ].map(({ width, length, yOffset, fireDelay }) =>
         createBarrelTurret(
           {
@@ -16818,12 +16836,12 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     firingMode: 'alternating',
     turrets: [
-      { angleOffset: -25, yOffset: -19, width: 11, length: 29, fireDelay: 0.333 },
-      { angleOffset: 25, yOffset: 19, width: 11, length: 29, fireDelay: 0.833 },
-      { angleOffset: -25, yOffset: -9, width: 12, length: 37, fireDelay: 0.167 },
-      { angleOffset: 25, yOffset: 9, width: 12, length: 37, fireDelay: 0.667 },
-      { angleOffset: 0, yOffset: -9, width: 14, length: 42, fireDelay: 0 },
-      { angleOffset: 0, yOffset: 9, width: 14, length: 42, fireDelay: 0.5 }
+      { angleOffset: -25, yOffset: -19, width: 10, length: 30, fireDelay: 0.333 },
+      { angleOffset: 25, yOffset: 19, width: 10, length: 30, fireDelay: 0.833 },
+      { angleOffset: -25, yOffset: -9, width: 11, length: 33, fireDelay: 0.167 },
+      { angleOffset: 25, yOffset: 9, width: 11, length: 33, fireDelay: 0.667 },
+      { angleOffset: 0, yOffset: -9, width: 12, length: 36, fireDelay: 0 },
+      { angleOffset: 0, yOffset: 9, width: 12, length: 36, fireDelay: 0.5 }
     ].map(({ angleOffset, yOffset, width, length, fireDelay }) =>
       createBarrelTurret(
         {
@@ -17100,7 +17118,821 @@ export const TIER4_CHASSIS_CONFIG = {
         }
       )
     ])
+  },
+
+  battery: {
+    name: 'Battery',
+    desc: 'Gunner evolution mounting five staggered parallel miniguns in a chevron array that fire cascading high-velocity streams.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { width: 10, length: 30, yOffset: -18, fireDelay: 0.6 },
+      { width: 10, length: 30, yOffset: 18, fireDelay: 0.8 },
+      { width: 11, length: 35, yOffset: -9.5, fireDelay: 0.2 },
+      { width: 11, length: 35, yOffset: 9.5, fireDelay: 0.4 },
+      { width: 11, length: 40, yOffset: 0, fireDelay: 0 }
+    ].map(({ width, length, yOffset, fireDelay }) =>
+      createBarrelTurret(
+        {
+          width,
+          length,
+          frontWidth: width,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset
+        },
+        {
+          damage: 0.48,
+          penetration: 0.58,
+          bulletSpeed: 1.18,
+          bulletSize: 0.85,
+          reload: 0.88,
+          spread: 1.5,
+          recoil: 0.10,
+          knockback: 0.55,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.7,
+          coolRate: 17,
+          overheatLockoutTime: 2.0
+        }
+      )
+    )
+  },
+
+  buttbuttin: {
+    name: 'Buttbuttin',
+    desc: 'Pairs Assassin\'s long front rifle and extended field of view with rear Half Gunner cannons for rear suppression and forward recoil boost.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'assassin'],
+    shopCost: 1500,
+    cameraZoom: 0.68,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      // Front Assassin rifle + tapered collar
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 63,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          barrelRecoilAmount: 7
+        },
+        {
+          damage: 1.05,
+          penetration: 1.25,
+          bulletSpeed: 1.5,
+          bulletSize: 0.9,
+          reload: 2.0,
+          spread: 0,
+          recoil: 1.8,
+          knockback: 1.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.6,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 42,
+          length: 32,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      ),
+
+      // Rear Half Gunner cannons (drawn beneath rectangular base)
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 44,
+          frontWidth: 9,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: -6.5,
+          layer: -1
+        },
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.25,
+          bulletSize: 0.90,
+          reload: 0.92,
+          spread: 1.4,
+          recoil: 0.25,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 44,
+          frontWidth: 9,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 6.5,
+          layer: -1
+        },
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.25,
+          bulletSize: 0.90,
+          reload: 0.92,
+          spread: 1.4,
+          recoil: 0.25,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      // Half Gunner rectangular rear base
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 30,
+          frontWidth: 28,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  blower: {
+    name: 'Blower',
+    desc: 'Combines Destroyer\'s heavy front cannon with rear Half Gunner cannons for rear cover fire and forward thrust.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'destroyer'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      // Front Destroyer heavy cannon
+      createBarrelTurret(
+        {
+          width: 38,
+          length: 46,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          barrelRecoilAmount: 12,
+          barrelRecoilDecay: 14
+        },
+        {
+          damage: 3.0,
+          penetration: 2.0,
+          bulletSpeed: 0.72,
+          bulletSize: 1.05,
+          reload: 1.55,
+          spread: 0.2,
+          recoil: 4.5,
+          knockback: 2.0,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.25
+        }
+      ),
+
+      // Rear Half Gunner cannons (drawn beneath rectangular base)
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 44,
+          frontWidth: 9,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: -6.5,
+          layer: -1
+        },
+        {
+          damage: 0.50,
+          penetration: 0.95,
+          bulletSpeed: 1.25,
+          bulletSize: 0.90,
+          reload: 0.90,
+          spread: 1.4,
+          recoil: 0.30,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 44,
+          frontWidth: 9,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 6.5,
+          layer: -1
+        },
+        {
+          damage: 0.50,
+          penetration: 0.95,
+          bulletSpeed: 1.25,
+          bulletSize: 0.90,
+          reload: 0.90,
+          spread: 1.4,
+          recoil: 0.30,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.8,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      // Half Gunner rectangular rear base
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 30,
+          frontWidth: 28,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  rimfire: {
+    name: 'Rimfire',
+    desc: 'Combines an extended-base Half Gunner cannon mount with Gunner\'s outer side barrels for dense four-barrel frontal suppression.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      // Outer Gunner side guns (drawn beneath rectangular base)
+      createBarrelTurret(
+        {
+          width: 11,
+          length: 30,
+          frontWidth: 11,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -17,
+          layer: -1
+        },
+        {
+          damage: 0.50,
+          penetration: 0.65,
+          bulletSpeed: 1.15,
+          bulletSize: 0.85,
+          reload: 0.90,
+          spread: 1.6,
+          recoil: 0.10,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.25,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.0,
+          coolRate: 17,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 11,
+          length: 30,
+          frontWidth: 11,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 17,
+          layer: -1
+        },
+        {
+          damage: 0.50,
+          penetration: 0.65,
+          bulletSpeed: 1.15,
+          bulletSize: 0.85,
+          reload: 0.90,
+          spread: 1.6,
+          recoil: 0.10,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.75,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.0,
+          coolRate: 17,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Inner Half Gunner front cannons (drawn beneath rectangular base)
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 46,
+          frontWidth: 9,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -6.5,
+          layer: -1
+        },
+        {
+          damage: 0.52,
+          penetration: 0.95,
+          bulletSpeed: 1.30,
+          bulletSize: 0.90,
+          reload: 0.90,
+          spread: 1.2,
+          recoil: 0.10,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.2,
+          coolRate: 17,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 9,
+          length: 46,
+          frontWidth: 9,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 6.5,
+          layer: -1
+        },
+        {
+          damage: 0.52,
+          penetration: 0.95,
+          bulletSpeed: 1.30,
+          bulletSize: 0.90,
+          reload: 0.90,
+          spread: 1.2,
+          recoil: 0.10,
+          knockback: 0.6,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.2,
+          coolRate: 17,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      // Half Gunner rectangular front base (compact, extending past side barrels)
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 33,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  volley: {
+    name: 'Volley',
+    desc: 'Widened four-barrel Gunner evolution firing slightly bigger, heavier-hitting bullets in a steady alternating barrage.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner'],
+    shopCost: 1500,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { width: 14, length: 30, yOffset: -16.5, fireDelay: 0 },
+      { width: 14, length: 30, yOffset: 16.5, fireDelay: 0.25 },
+      { width: 14, length: 37, yOffset: -8.5, fireDelay: 0.5 },
+      { width: 14, length: 37, yOffset: 8.5, fireDelay: 0.75 }
+    ].map(({ width, length, yOffset, fireDelay }) =>
+      createBarrelTurret(
+        {
+          width,
+          length,
+          frontWidth: width,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset
+        },
+        {
+          damage: 0.62,
+          penetration: 0.70,
+          bulletSpeed: 1.08,
+          bulletSize: 0.90,
+          reload: 0.98,
+          spread: 1.6,
+          recoil: 0.16,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.1,
+          fireDelay,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.3,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      )
+    )
+  },
+
+  corvette: {
+    name: 'Corvette',
+    desc: 'Gunner and Cruiser evolution combining four compact Gunner cannons with two angled Swarm Spawners bridging the outer side barrels to the inner guns, launching Swarm Drones diagonally outward alongside rapid gunfire.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'cruiser'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    unlimitedDrones: true,
+    manualDroneSpawn: true,
+    firingMode: 'alternating',
+    maxDrones: 48,
+    statLabelOverrides: {
+      shellSpeed: 'Weapon Speed',
+      shellPenetration: 'Weapon Penetration',
+      shellDamage: 'Weapon Damage',
+      reloadSpeed: 'Weapon Reload'
+    },
+    droneOptions: {
+      passiveForwardDrift: true
+    },
+    turrets: [
+      // Angled Swarm Spawners whose front mouths form the diagonal bridges between outer and inner Gunner cannons
+      createBarrelTurret(
+        {
+          width: 16,
+          length: 37.5,
+          frontWidth: 9.6,
+          angleOffset: -38.66,
+          xOffset: 0,
+          yOffset: 6,
+          layer: -1,
+          barrelRecoilAmount: 3.5,
+          isAutoDrone: false
+        },
+        {
+          damage: 0.16,
+          penetration: 0.80,
+          bulletSpeed: 1.45,
+          bulletSize: 0.60,
+          reload: 0.60,
+          spread: 0.24,
+          recoil: 0,
+          knockback: 0.45,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 48,
+          isAutoDrone: false,
+          manualDroneSpawn: true,
+          droneLifetimePenScale: 0.16
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 16,
+          length: 37.5,
+          frontWidth: 9.6,
+          angleOffset: 38.66,
+          xOffset: 0,
+          yOffset: -6,
+          layer: -1,
+          barrelRecoilAmount: 3.5,
+          isAutoDrone: false
+        },
+        {
+          damage: 0.16,
+          penetration: 0.80,
+          bulletSpeed: 1.45,
+          bulletSize: 0.60,
+          reload: 0.60,
+          spread: 0.24,
+          recoil: 0,
+          knockback: 0.45,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0.5
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 48,
+          isAutoDrone: false,
+          manualDroneSpawn: true,
+          droneLifetimePenScale: 0.16
+        }
+      ),
+
+      // Four compact Gunner cannons (outer side pair + inner main pair)
+      ...[
+        { width: 11, length: 30, yOffset: -17, fireDelay: 0.25 },
+        { width: 11, length: 30, yOffset: 17, fireDelay: 0.75 },
+        { width: 12, length: 36, yOffset: -9, fireDelay: 0 },
+        { width: 12, length: 36, yOffset: 9, fireDelay: 0.5 }
+      ].map(({ width, length, yOffset, fireDelay }) =>
+        createBarrelTurret(
+          {
+            width,
+            length,
+            frontWidth: width,
+            angleOffset: 0,
+            xOffset: 0,
+            yOffset,
+            layer: 0
+          },
+          {
+            damage: 0.44,
+            penetration: 0.52,
+            bulletSpeed: 1.12,
+            bulletSize: 0.85,
+            reload: 0.94,
+            spread: 1.7,
+            recoil: 0.10,
+            knockback: 0.55,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.0,
+            fireDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.8,
+            coolRate: 16.5,
+            overheatLockoutTime: 2.0
+          }
+        )
+      )
+    ]
+  },
+
+  equalizer: {
+    name: 'Equalizer',
+    desc: 'Gunner and Trapper evolution replacing all four Gunner barrels with compact staggered Trapper launchers that ripple dense clusters of mini-traps forward.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['gunner', 'machinetrapper', 'twintrapper'],
+    shopCost: 1500,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      ...[
+        { width: 11, baseLength: 26, tipLength: 7, frontWidth: 19, yOffset: -17, layer: -1, fireDelay: 0.25 },
+        { width: 11, baseLength: 26, tipLength: 7, frontWidth: 19, yOffset: 17, layer: -1, fireDelay: 0.75 },
+        { width: 12, baseLength: 32, tipLength: 7, frontWidth: 19, yOffset: -9, layer: 0, fireDelay: 0 },
+        { width: 12, baseLength: 32, tipLength: 7, frontWidth: 19, yOffset: 9, layer: 0, fireDelay: 0.5 }
+      ].flatMap(({ width, baseLength, tipLength, frontWidth, yOffset, layer, fireDelay }) => [
+        createBarrelTurret(
+          {
+            width,
+            length: baseLength,
+            frontWidth: width,
+            angleOffset: 0,
+            xOffset: 0,
+            yOffset,
+            layer,
+            shootsBullet: false,
+            playsRecoil: true,
+            barrelRecoilAmount: 4,
+            barrelRecoilDecay: 20
+          },
+          {
+            damage: 1,
+            penetration: 1,
+            bulletSpeed: 1,
+            bulletSize: 1,
+            reload: 0.88,
+            spread: 1,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 14,
+            fireDelay
+          }
+        ),
+        createBarrelTurret(
+          {
+            width,
+            length: tipLength,
+            frontWidth,
+            angleOffset: 0,
+            xOffset: baseLength,
+            yOffset,
+            layer,
+            shootsBullet: true,
+            playsRecoil: true,
+            barrelRecoilAmount: 4,
+            barrelRecoilDecay: 20
+          },
+          {
+            damage: 0.62,
+            penetration: 2.1,
+            bulletSpeed: 2.2,
+            bulletSize: 1.25,
+            reload: 0.88,
+            spread: 1.8,
+            recoil: 0.08,
+            knockback: 0.7,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 14,
+            fireDelay,
+            bulletShape: 'trap',
+            bulletSides: 3,
+            bulletInnerRadius: 0.40,
+            bulletAngleOffset: 0
+          },
+          {
+            type: 'THERMAL',
+            heatPerShot: 1.9,
+            coolRate: 16.5,
+            overheatLockoutTime: 2.0,
+            isTrap: true
+          }
+        )
+      ])
+    ]
   }
 };
+
+
 
 

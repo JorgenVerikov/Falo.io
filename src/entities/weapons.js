@@ -3960,7 +3960,7 @@ export class WeaponSystem {
       spawnY = player.y;
     } else {
       const perpAngle = barrelAngle + Math.PI / 2;
-      const barrelTipLen = turret.length * sizeScale;
+      const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
       spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * (turret.yOffset * sizeScale);
       spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * (turret.yOffset * sizeScale);
     }

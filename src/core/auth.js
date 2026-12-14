@@ -57,6 +57,8 @@ export async function signInEmail(email, password) {
   return data;
 }
 
+let cachedGoogleProviderEnabled = null;
+
 /**
  * Check if an external OAuth provider is enabled on the Supabase project
  */
@@ -68,12 +70,19 @@ async function isSupabaseProviderEnabled(provider) {
     if (!resp.ok) return true;
     const settings = await resp.json();
     if (settings?.external && Object.prototype.hasOwnProperty.call(settings.external, provider)) {
-      return Boolean(settings.external[provider]);
+      const enabled = Boolean(settings.external[provider]);
+      if (provider === 'google') cachedGoogleProviderEnabled = enabled;
+      return enabled;
     }
   } catch {
     // Fall through if settings endpoint cannot be reached
   }
   return true;
+}
+
+// Warm the provider-enabled check without blocking the click gesture for window.open
+if (typeof window !== 'undefined') {
+  isSupabaseProviderEnabled('google');
 }
 
 /**
@@ -83,9 +92,11 @@ export async function signInWithGoogle() {
   const client = getSupabase();
   if (!client) throw new Error('Supabase client is not available.');
 
-  const googleEnabled = await isSupabaseProviderEnabled('google');
-  if (!googleEnabled) {
-    throw new Error('Google sign-in is disabled in the Supabase project. Enable Google under Authentication > Providers in Supabase, or sign in with Email.');
+  if (cachedGoogleProviderEnabled === false) {
+    const stillDisabled = !(await isSupabaseProviderEnabled('google'));
+    if (stillDisabled) {
+      throw new Error('Google sign-in is disabled in the Supabase project. Enable Google under Authentication > Providers in Supabase, or sign in with Email.');
+    }
   }
 
   const redirectTo = `${window.location.origin}/auth/callback`;
@@ -100,6 +111,10 @@ export async function signInWithGoogle() {
   if (error) throw error;
   if (!data?.url) throw new Error('Failed to generate Google sign-in URL.');
 
+  const startedAt = Date.now();
+  try { localStorage.removeItem('falo_oauth_callback_payload'); } catch (_) {}
+  try { localStorage.setItem('falo_oauth_popup_pending', String(startedAt)); } catch (_) {}
+
   const inIframe = window.self !== window.top;
   const width = 520;
   const height = 660;
@@ -112,6 +127,7 @@ export async function signInWithGoogle() {
   );
 
   if (!popup) {
+    try { localStorage.removeItem('falo_oauth_popup_pending'); } catch (_) {}
     if (!inIframe) {
       window.location.assign(data.url);
       return data;
@@ -123,12 +139,22 @@ export async function signInWithGoogle() {
     let settled = false;
     let pollTimer = null;
     let timeoutTimer = null;
-
     let bc = null;
+
+    const sendAck = (ts) => {
+      const ack = { type: 'SUPABASE_OAUTH_CALLBACK_ACK', ts: ts || Date.now() };
+      if (bc) {
+        try { bc.postMessage(ack); } catch (_) {}
+      }
+      if (popup && !popup.closed) {
+        try { popup.postMessage(ack, window.location.origin); } catch (_) {}
+      }
+    };
 
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('storage', onStorage);
+      try { localStorage.removeItem('falo_oauth_popup_pending'); } catch (_) {}
       if (bc) {
         try { bc.close(); } catch (_) {}
         bc = null;
@@ -137,17 +163,19 @@ export async function signInWithGoogle() {
       if (timeoutTimer) clearTimeout(timeoutTimer);
     };
 
-    const processPayload = async (data) => {
+    const processPayload = async (payload) => {
       if (settled) return;
-      if (!data || data.type !== 'SUPABASE_OAUTH_CALLBACK') return;
+      if (!payload || payload.type !== 'SUPABASE_OAUTH_CALLBACK') return;
+      if (typeof payload.ts === 'number' && payload.ts < startedAt - 2000) return;
 
       settled = true;
+      sendAck(payload.ts);
       cleanup();
       try { localStorage.removeItem('falo_oauth_callback_payload'); } catch (_) {}
 
       try {
-        const hashParams = new URLSearchParams((data.hash || '').replace(/^#/, ''));
-        const searchParams = new URLSearchParams((data.search || '').replace(/^\?/, ''));
+        const hashParams = new URLSearchParams((payload.hash || '').replace(/^#/, ''));
+        const searchParams = new URLSearchParams((payload.search || '').replace(/^\?/, ''));
 
         const errDesc =
           hashParams.get('error_description') ||
@@ -193,14 +221,7 @@ export async function signInWithGoogle() {
     };
 
     const onMessage = (event) => {
-      const origin = event.origin || '';
-      const validOrigin =
-        event.source === popup ||
-        origin === window.location.origin ||
-        origin.endsWith('.run.app') ||
-        origin.endsWith('.vercel.app') ||
-        origin.includes('localhost');
-      if (!validOrigin) return;
+      if (event.origin !== window.location.origin) return;
       processPayload(event.data);
     };
 
@@ -221,23 +242,31 @@ export async function signInWithGoogle() {
       }
     } catch (_) {}
 
-    pollTimer = setInterval(() => {
+    pollTimer = setInterval(async () => {
       try {
         const rawFallback = localStorage.getItem('falo_oauth_callback_payload');
         if (rawFallback) {
           const parsed = JSON.parse(rawFallback);
-          if (parsed && parsed.type === 'SUPABASE_OAUTH_CALLBACK' && (Date.now() - (parsed.ts || 0)) < 180000) {
+          if (parsed && parsed.type === 'SUPABASE_OAUTH_CALLBACK' && (parsed.ts || 0) >= startedAt - 2000) {
             processPayload(parsed);
             return;
           }
         }
       } catch (_) {}
+
       if (!settled && popup.closed) {
         settled = true;
         cleanup();
+        try {
+          const { data: { session } } = await client.auth.getSession();
+          if (session?.user) {
+            resolve({ user: session.user, session });
+            return;
+          }
+        } catch (_) {}
         reject(new Error('Google sign-in cancelled.'));
       }
-    }, 350);
+    }, 300);
 
     timeoutTimer = setTimeout(() => {
       if (!settled) {

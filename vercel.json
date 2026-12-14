@@ -11,6 +11,10 @@
       "destination": "/auth/callback.html"
     },
     {
+      "source": "/callback.html",
+      "destination": "/auth/callback.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
