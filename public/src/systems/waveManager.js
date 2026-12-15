@@ -1,6 +1,33 @@
 import { CONFIG } from '../core/config.js';
 import { ResourceShape, EnemyUnit, Particle } from '../entities/enemy.js';
+import { AllyTank } from '../entities/allyTank.js';
+import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { PhysicsSystem } from './physics.js';
+import { SpatialHashGrid } from './spatialGrid.js';
+
+let _cachedShapeTypesRef = null;
+let _cachedShapeKeys = [];
+let _cachedShapeWeights = [];
+let _cachedShapeTotalWeight = 0;
+
+function getShapeSpawnWeightMeta() {
+  const types = CONFIG.SHAPES?.types;
+  if (_cachedShapeTypesRef !== types) {
+    _cachedShapeTypesRef = types;
+    const keys = types ? Object.keys(types) : [];
+    const weights = new Array(keys.length);
+    let total = 0;
+    for (let i = 0; i < keys.length; i++) {
+      const w = (types[keys[i]] && types[keys[i]].spawnWeight) || 1.0;
+      weights[i] = w;
+      total += w;
+    }
+    _cachedShapeKeys = keys;
+    _cachedShapeWeights = weights;
+    _cachedShapeTotalWeight = total;
+  }
+  return { keys: _cachedShapeKeys, weights: _cachedShapeWeights, totalWeight: _cachedShapeTotalWeight };
+}
 
 export class WaveManager {
   constructor() {
@@ -10,25 +37,212 @@ export class WaveManager {
     this.graceTimer = 0;
     this.score = 0;
     this.isPaused = false;
+    this.storage = null;
+    this.onEnemyGlossaryUnlock = null;
+    this.onEnemyGlossaryMilestone = null;
+    this.onEnemyGlossaryProgress = null;
+    this.onAchievementsUnlocked = null;
+    this.onBossSpawned = null;
+    this.onBossDefeated = null;
+    this.onAresEntranceStart = null;
+    this.onAresEntranceCancelled = null;
+    this.onAresEntranceTimeout = null;
+    this.onAllyRespawned = null;
+    this.onWaveStarted = null;
+    this.onWaveBreakStarted = null;
+    this.onHumanKilledShape = null;
+    this.onHumanKilledEnemy = null;
+    this.onAllyKilledShape = null;
+    this.onAllyKilledEnemy = null;
+    this._lastPlayer = null;
+    this._lastChassisKey = 'basic';
+    this._lastExtraCtx = {};
 
     this.enemyQueue = [];
+    this.pendingBossQueue = [];
+    this.aresIntroState = null;
+    this.aresIntroMaxWaitSec = 34.0;
+    this.mirageIntroMaxWaitSec = 8.0;
     this.spawnTimer = 0;
 
     this.shapes = [];
     this.enemies = [];
+    this.allies = [];
     this.particles = [];
     this.enemyBullets = [];
     this.nextSquadId = 1;
 
+    this._activeHumanEntriesScratch = [];
+    this._activeHumanUnitsScratch = [];
+    this._livingHumanUnitsScratch = [];
+    this._playerProjScratch = [];
+    this._enemyAllyListScratch = [];
+    this._despawnAnglesScratch = [];
+    this._localCountsScratch = [];
+    this._exhaustedRefsScratch = [];
+    this._refCandidatesScratch = [];
+    this._shapeBossScratch = [];
+    this._spawnShapeGrid = new SpatialHashGrid(180);
+    this._spawnQueryScratch = [];
+    this._aiShapeGrid = new SpatialHashGrid(220);
+    this._aiEnemyGrid = new SpatialHashGrid(240);
+    this._aiProjGrid = new SpatialHashGrid(200);
+    this._heavyListScratch = [];
+    this._advancingListScratch = [];
+    this._coverTankListScratch = [];
+    this._operativeListScratch = [];
+    this._archetypeMap = new Map();
+    this._archetypeArrayPool = [];
+    this._activeTrapBulletsScratch = [];
+    this._allyCtxScratch = {
+      player: null,
+      humanPlayers: null,
+      allies: null,
+      enemies: null,
+      shapes: null,
+      enemyBullets: null,
+      waveMgr: this,
+      squadStance: 'AUTO',
+      crewLevels: null,
+      allyGodMode: false
+    };
+    this._fallbackAnchor = { x: 0, y: 0, radius: 25 };
+
     // Do not load or start arena wave until run begins
   }
 
+  refreshShapeGrid() {
+    const shapes = this.shapes;
+    const grid = this._aiShapeGrid;
+    grid.beginFrame();
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (!s || s.dead || s.destroyed) continue;
+      grid.insert(s, s.x, s.y, s.radius || 30, false);
+    }
+    shapes._spatialGrid = grid;
+    shapes._spatialGridLen = shapes.length;
+  }
+
+  refreshEnemyGrid() {
+    const enemies = this.enemies;
+    const grid = this._aiEnemyGrid;
+    grid.beginFrame();
+
+    const heavyList = this._heavyListScratch;
+    const advancingList = this._advancingListScratch;
+    const coverTankList = this._coverTankListScratch;
+    const operativeList = this._operativeListScratch;
+    heavyList.length = 0;
+    advancingList.length = 0;
+    coverTankList.length = 0;
+    operativeList.length = 0;
+
+    let poolIdx = 0;
+    for (const arr of this._archetypeMap.values()) {
+      arr.length = 0;
+      this._archetypeArrayPool[poolIdx++] = arr;
+    }
+    this._archetypeMap.clear();
+    let poolCursor = 0;
+
+    let livingCount = 0;
+    let hasLivingHeavy = false;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.destroyed) continue;
+
+      livingCount++;
+      const forceOversize = Boolean(e.isBoss || e.config?.orbitShield);
+      grid.insert(e, e.x, e.y, e.radius || 25, forceOversize);
+
+      const key = e.archetypeKey;
+      let archList = this._archetypeMap.get(key);
+      if (!archList) {
+        archList = poolCursor < poolIdx ? this._archetypeArrayPool[poolCursor++] : [];
+        archList.length = 0;
+        this._archetypeMap.set(key, archList);
+      }
+      archList.push(e);
+
+      const isHeavy = (key === 'heavy' || key === 'auto_hex');
+      if (isHeavy) {
+        hasLivingHeavy = true;
+        heavyList.push(e);
+      }
+      if ((key === 'chaser' || isHeavy) && !e.isRetreating) {
+        advancingList.push(e);
+      }
+      if (key === 'operative') {
+        operativeList.push(e);
+      }
+      if (
+        !e.isRetreating &&
+        (isHeavy || key === 'howitzer' || key === 'ranged' || key === 'suppressor' || key === 'sapper')
+      ) {
+        coverTankList.push(e);
+      }
+    }
+
+    enemies._spatialGrid = grid;
+    enemies._spatialGridLen = enemies.length;
+    enemies._metaLen = enemies.length;
+    enemies._livingCount = livingCount;
+    enemies._hasLivingHeavy = hasLivingHeavy;
+    enemies._heavyList = heavyList;
+    enemies._advancingList = advancingList;
+    enemies._coverTankList = coverTankList;
+    enemies._operativeList = operativeList;
+    enemies._archetypeMap = this._archetypeMap;
+  }
+
+  refreshEnemyBulletTraps() {
+    const enemyBullets = this.enemyBullets;
+    const traps = this._activeTrapBulletsScratch;
+    traps.length = 0;
+    for (let i = 0; i < enemyBullets.length; i++) {
+      const b = enemyBullets[i];
+      if (b && !b.dead && b.isTrap) {
+        traps.push(b);
+      }
+    }
+    enemyBullets._activeTraps = traps;
+    enemyBullets._activeTrapsLen = enemyBullets.length;
+  }
+
+  refreshProjGrid(playerProjectiles) {
+    if (!playerProjectiles || playerProjectiles.length <= 16) {
+      if (playerProjectiles) {
+        playerProjectiles._spatialGrid = null;
+        playerProjectiles._spatialGridLen = playerProjectiles.length;
+      }
+      return;
+    }
+    const grid = this._aiProjGrid;
+    grid.beginFrame();
+    for (let i = 0; i < playerProjectiles.length; i++) {
+      const p = playerProjectiles[i];
+      if (!p || p.dead || p.destroyed) continue;
+      grid.insert(p, p.x, p.y, p.radius || 10, false);
+    }
+    playerProjectiles._spatialGrid = grid;
+    playerProjectiles._spatialGridLen = playerProjectiles.length;
+  }
+
   clearAll() {
+    const hadAresIntro = Boolean(this.aresIntroState);
+    this.aresIntroState = null;
+    if (hadAresIntro) {
+      this.onAresEntranceCancelled?.();
+    }
     this.shapes = [];
     this.enemies = [];
+    this.allies = [];
     this.particles = [];
     this.enemyBullets = [];
     this.enemyQueue = [];
+    this.pendingBossQueue = [];
     this.graceTimer = 0;
     this.breakTimer = 0;
     this.spawnTimer = 0;
@@ -36,17 +250,116 @@ export class WaveManager {
     this.score = 0;
   }
 
+  spawnAlliesForRun(player, storageData, initialLevel = 1, playerChassis = 'basic', allyGodMode = false) {
+    this._lastPlayer = player || this._lastPlayer;
+    this._lastChassisKey = playerChassis || 'basic';
+    this._lastExtraCtx = {
+      ...(this._lastExtraCtx || {}),
+      playerLevel: initialLevel,
+      crewLevels: storageData?.crewLevels || {},
+      allyGodMode: Boolean(allyGodMode)
+    };
+    this.allies = [];
+    const hired = Array.isArray(storageData?.hiredAllies) ? storageData.hiredAllies.slice(0, CONFIG.ALLIES?.maxAllies || 3) : [];
+    if (hired.length === 0) return;
+
+    const unlockedChassis = storageData?.unlockedChassis || ['basic'];
+    const crewLevels = storageData?.crewLevels || {};
+    const allyColor = {
+      fill: storageData?.fillColor || player?.fillColor || '#00b2e1',
+      stroke: storageData?.strokeColor || player?.strokeColor || '#0083a8'
+    };
+
+    for (let i = 0; i < hired.length; i++) {
+      const slotCfg = hired[i];
+      const angle = ((i - (hired.length - 1) / 2) * 0.95) + Math.PI * 0.85;
+      const dist = 120;
+      const ax = (player?.x || 0) + Math.cos(angle) * dist;
+      const ay = (player?.y || 0) + Math.sin(angle) * dist;
+
+      const ally = new AllyTank(slotCfg, i, ax, ay, unlockedChassis, allyColor, playerChassis);
+      ally.godMode = Boolean(allyGodMode);
+      ally.syncLevelAndProgression(initialLevel, unlockedChassis, crewLevels, Boolean(allyGodMode), playerChassis, this.allies, this.waveNumber);
+      this.allies.push(ally);
+    }
+
+    AllyCommunicationSystem.onSpawned(this.allies, player);
+  }
+
   clearShapes() {
     this.shapes = [];
   }
 
   clearEnemies() {
+    const hadAresIntro = Boolean(this.aresIntroState);
+    this.aresIntroState = null;
+    if (hadAresIntro) {
+      this.onAresEntranceCancelled?.();
+    }
     this.enemies = [];
     this.enemyBullets = [];
+    this.pendingBossQueue = [];
   }
 
   setWaveNumber(waveNum) {
     this.waveNumber = Math.max(1, waveNum);
+    this.respawnEligibleAllies(this.waveNumber);
+  }
+
+  respawnEligibleAllies(waveNum = this.waveNumber) {
+    if (!Array.isArray(this.allies) || this.allies.length === 0) return [];
+    const entries = Array.isArray(this._lastExtraCtx?.humanEntries) ? this._lastExtraCtx.humanEntries : null;
+    let player = this._lastPlayer;
+    if (entries && entries.length > 0) {
+      let fallbackAlive = null;
+      let aliveStanding = null;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const u = e && e.unit;
+        if (!u || e.isSpectating || u.dead || u.isDying) continue;
+        if (!fallbackAlive) fallbackAlive = u;
+        if (!u.isDowned) {
+          aliveStanding = u;
+          break;
+        }
+      }
+      if (aliveStanding) player = aliveStanding;
+      else if (fallbackAlive) player = fallbackAlive;
+    }
+    if (!player || player.dead || player.isDying || player.isSpectating) return [];
+
+    const storageData = this._lastExtraCtx?.hostStorageData || this.storage?.data || {};
+    const unlockedChassis = storageData.unlockedChassis || ['basic'];
+    const crewLevels = this._lastExtraCtx?.crewLevels || storageData.crewLevels || {};
+    const playerLevel = this._lastExtraCtx?.playerLevel || 1;
+    const playerChassis = this._lastChassisKey || 'basic';
+    const respawned = [];
+
+    for (let i = 0; i < this.allies.length; i++) {
+      const ally = this.allies[i];
+      if (!ally) continue;
+      if (!(ally.dead || ally.destroyed)) continue;
+      if (ally.respawnAtWave == null || waveNum < ally.respawnAtWave) continue;
+
+      const angle = ((i - (this.allies.length - 1) / 2) * 0.95) + Math.PI * 0.85;
+      const dist = 125;
+      const ax = (player.x || 0) + Math.cos(angle) * dist;
+      const ay = (player.y || 0) + Math.sin(angle) * dist;
+      const hostFill = storageData?.fillColor || (entries ? null : player?.fillColor);
+      const hostStroke = storageData?.strokeColor || (entries ? null : player?.strokeColor);
+      if (hostFill) {
+        ally.setColorTheme(hostFill, hostStroke);
+      }
+      ally.godMode = Boolean(this._lastExtraCtx?.allyGodMode || ally.godMode);
+      ally.respawn(ax, ay, this, unlockedChassis, crewLevels, playerLevel, playerChassis, this.allies);
+      respawned.push(ally);
+    }
+
+    if (respawned.length > 0) {
+      AllyCommunicationSystem.onUnitRevived(respawned[0], this.allies, false, player);
+      this.onAllyRespawned?.(respawned, waveNum);
+    }
+    return respawned;
   }
 
   spawnEnemy(player, archetype = 'chaser', count = 1) {
@@ -72,9 +385,13 @@ export class WaveManager {
   }
 
   spawnShape(player, shapeType = 'square', count = 1, nearPlayer = true) {
+    const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
+    const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = nearPlayer ? (60 + Math.random() * 140) : (CONFIG.SHAPES.minSpawnDist + Math.random() * 200);
+      const dist = nearPlayer
+        ? (60 + Math.random() * 140)
+        : Math.sqrt(minR * minR + Math.random() * (maxR * maxR - minR * minR));
       const x = (player ? player.x : 0) + Math.cos(angle) * dist;
       const y = (player ? player.y : 0) + Math.sin(angle) * dist;
       this.shapes.push(new ResourceShape(x, y, shapeType));
@@ -85,7 +402,9 @@ export class WaveManager {
     this.waveNumber = waveNum;
     this.isBreak = false;
     this.enemyQueue = [];
+    this.pendingBossQueue = [];
     this.spawnTimer = 0;
+    this.respawnEligibleAllies(waveNum);
 
     const graceInterval = (CONFIG.WAVE && CONFIG.WAVE.graceInterval) ? CONFIG.WAVE.graceInterval : 5;
     const graceDuration = (CONFIG.WAVE && CONFIG.WAVE.graceDuration) ? CONFIG.WAVE.graceDuration : 20.0;
@@ -97,14 +416,29 @@ export class WaveManager {
       this.graceTimer = 0;
     }
 
-    const maxEnemies = (CONFIG.WAVE && CONFIG.WAVE.maxEnemyCount !== undefined) ? CONFIG.WAVE.maxEnemyCount : 1000;
-    const totalEnemies = Math.min(maxEnemies, Math.floor(CONFIG.WAVE.baseEnemyCount * Math.pow(CONFIG.WAVE.growthFactor, this.waveNumber - 1)));
+    const totalEnemies = this.getWaveTotalEnemies(this.waveNumber);
 
-    // Dynamic enemy eligibility check reading directly from CONFIG.ENEMIES
+    // Dynamic enemy eligibility check reading directly from CONFIG.ENEMIES (excluding bosses)
     const availableArchetypes = Object.keys(CONFIG.ENEMIES).filter(key => {
-      const minW = CONFIG.ENEMIES[key].minWave || 1;
+      const cfg = CONFIG.ENEMIES[key];
+      if (!cfg || cfg.isBoss) return false;
+      if (cfg.spawnWeight !== undefined && cfg.spawnWeight <= 0) return false;
+      const minW = cfg.minWave || 1;
       return this.waveNumber >= minW;
     });
+
+    // Queue one random boss from all bosses eligible on this milestone wave (every 15 waves by default)
+    const eligibleBosses = Object.keys(CONFIG.ENEMIES).filter(key => {
+      const cfg = CONFIG.ENEMIES[key];
+      if (!cfg || !cfg.isBoss) return false;
+      const interval = cfg.bossWaveInterval || 15;
+      const minW = cfg.minWave || interval;
+      return this.waveNumber >= minW && this.waveNumber % interval === 0;
+    });
+    if (eligibleBosses.length > 0) {
+      const chosenBoss = eligibleBosses[Math.floor(Math.random() * eligibleBosses.length)];
+      this.pendingBossQueue.push(chosenBoss);
+    }
 
     // Dynamic weighted selection for enemies using spawnWeight (matching shape spawn structure)
     let totalSpawnWeight = 0;
@@ -128,59 +462,265 @@ export class WaveManager {
 
       this.enemyQueue.push(selected);
     }
+    this.onWaveStarted?.(this.waveNumber);
   }
 
-  update(dt, player, playerWeapon, activeChassisKey, playerStats = {}) {
+  getWaveTotalEnemies(waveNum = this.waveNumber) {
+    const cfg = CONFIG.WAVE || {};
+    const w = Math.max(1, waveNum || 1);
+    const base = cfg.baseEnemyCount ?? 4;
+    const linear = cfg.enemiesPerWaveLinear ?? 2.2;
+    const curveCoef = cfg.enemiesWaveCurveCoef ?? 0.45;
+    const curveExp = cfg.enemiesWaveCurveExponent ?? 1.15;
+    const maxEnemies = cfg.maxEnemyCount ?? 250;
+    const rawTotal = Math.round(base + (w - 1) * linear + Math.pow(w - 1, curveExp) * curveCoef);
+    return Math.min(maxEnemies, Math.max(1, rawTotal));
+  }
+
+  getMaxActiveEnemies(waveNum = this.waveNumber) {
+    const cfg = CONFIG.WAVE || {};
+    const w = Math.max(1, waveNum || 1);
+    const baseActive = cfg.baseMaxActiveEnemies ?? 14;
+    const perWave = cfg.maxActivePerWave ?? 0.85;
+    const cap = cfg.maxActiveCap ?? 45;
+    return Math.min(cap, Math.max(baseActive, Math.round(baseActive + (w - 1) * perWave)));
+  }
+
+  getSpawnInterval(waveNum = this.waveNumber) {
+    const base = (CONFIG.WAVE && CONFIG.WAVE.spawnInterval !== undefined) ? CONFIG.WAVE.spawnInterval : 1.45;
+    const minInterval = (CONFIG.WAVE && CONFIG.WAVE.minSpawnInterval !== undefined) ? CONFIG.WAVE.minSpawnInterval : 0.55;
+    const decay = (CONFIG.WAVE && CONFIG.WAVE.spawnIntervalDecay !== undefined) ? CONFIG.WAVE.spawnIntervalDecay : 0.96;
+    const w = Math.max(1, waveNum || 1);
+    return Math.max(minInterval, base * Math.pow(decay, w - 1));
+  }
+
+  countActiveNonMinionEnemies() {
+    let count = 0;
+    const list = this.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e.dead && !e.isBossMinion) count++;
+    }
+    return count;
+  }
+
+  update(dt, player, playerWeapon, activeChassisKey, playerStats = {}, extraCtx = {}) {
+    if (player) this._lastPlayer = player;
+    if (activeChassisKey) this._lastChassisKey = activeChassisKey;
+    if (extraCtx) this._lastExtraCtx = extraCtx;
     if (this.isPaused) return;
+
+    const rawHumanEntries = Array.isArray(extraCtx?.humanEntries) && extraCtx.humanEntries.length > 0
+      ? extraCtx.humanEntries
+      : null;
+
+    const activeHumanEntries = rawHumanEntries ? this._activeHumanEntriesScratch : null;
+    const activeHumanUnits = this._activeHumanUnitsScratch;
+    const livingHumanUnits = this._livingHumanUnitsScratch;
+    if (activeHumanEntries) activeHumanEntries.length = 0;
+    activeHumanUnits.length = 0;
+    livingHumanUnits.length = 0;
+
+    if (rawHumanEntries) {
+      for (let i = 0; i < rawHumanEntries.length; i++) {
+        const e = rawHumanEntries[i];
+        const u = e && e.unit;
+        if (!u || e.isSpectating || u.dead || u.destroyed || u.isDying) continue;
+        u.activeChassis = e.activeChassis || u.activeChassis || 'basic';
+        activeHumanEntries.push(e);
+        activeHumanUnits.push(u);
+        if (!u.isDowned) livingHumanUnits.push(u);
+      }
+    } else if (player) {
+      player.activeChassis = activeChassisKey || player.activeChassis || 'basic';
+      activeHumanUnits.push(player);
+      if (!player.isDowned) livingHumanUnits.push(player);
+    }
+
+    const spawnRefUnits = livingHumanUnits.length > 0 ? livingHumanUnits : activeHumanUnits;
+    const primaryTarget = livingHumanUnits[0] || activeHumanUnits[0] || player;
+
+    let activeEnemyCount = this.countActiveNonMinionEnemies();
+    const maxActiveOnField = this.getMaxActiveEnemies(this.waveNumber);
+
+    if (this.aresIntroState) {
+      if (!this.aresIntroState.anchor && primaryTarget) {
+        this.aresIntroState.anchor = primaryTarget;
+      }
+      this.aresIntroState.elapsed += dt;
+      if (this.aresIntroState.elapsed >= this.aresIntroState.maxWaitSec) {
+        this.completeAresEntrance(true);
+        activeEnemyCount = this.countActiveNonMinionEnemies();
+      }
+    }
 
     if (this.graceTimer > 0) {
       this.graceTimer -= dt;
-    } else if (!this.isBreak && this.enemyQueue.length > 0) {
-      this.spawnTimer += dt;
-      if (this.spawnTimer >= CONFIG.WAVE.spawnInterval) {
-        this.spawnTimer = 0;
-        const archetype = this.enemyQueue.shift();
-        const cfg = CONFIG.ENEMIES[archetype];
-        if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
-          this.spawnEnemySquad(player, archetype);
+    } else if (!this.isBreak && !this.aresIntroState) {
+      while (this.pendingBossQueue.length > 0) {
+        const bossKey = this.pendingBossQueue.shift();
+        const anchor = spawnRefUnits.length > 0
+          ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+          : (player || this._fallbackAnchor);
+        this.spawnSingleEnemy(anchor, bossKey);
+        if (this.aresIntroState) break;
+      }
+      if (!this.aresIntroState && this.enemyQueue.length > 0) {
+        const spawnInterval = this.getSpawnInterval();
+        if (activeEnemyCount < maxActiveOnField) {
+          this.spawnTimer += dt;
+          if (this.spawnTimer >= spawnInterval) {
+            this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
+            const archetype = this.enemyQueue.shift();
+            const cfg = CONFIG.ENEMIES[archetype];
+            const anchor = spawnRefUnits.length > 0
+              ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+              : (player || this._fallbackAnchor);
+            if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
+              this.spawnEnemySquad(anchor, archetype);
+            } else {
+              this.spawnSingleEnemy(anchor, archetype);
+            }
+            activeEnemyCount = this.countActiveNonMinionEnemies();
+          }
         } else {
-          this.spawnSingleEnemy(player, archetype);
+          this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
         }
       }
     }
 
-    const activeEnemies = this.enemies.filter(e => !e.dead);
-
-    if (!this.isBreak && this.graceTimer <= 0 && this.enemyQueue.length === 0 && activeEnemies.length === 0) {
+    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
       this.isBreak = true;
       this.breakTimer = CONFIG.WAVE.breakDuration;
-    } else if (this.isBreak) {
+      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+      this.onWaveBreakStarted?.(this.waveNumber);
+    } else if (this.isBreak && !this.aresIntroState) {
       this.breakTimer -= dt;
       if (this.breakTimer <= 0) {
         this.startWave(this.waveNumber + 1);
       }
     }
 
-    this.maintainShapes(player);
+    this.maintainShapes(primaryTarget, spawnRefUnits);
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
 
-    const rawProjectiles = (playerWeapon && playerWeapon.projectiles) ? playerWeapon.projectiles : [];
-    const rawDrones = (playerWeapon && playerWeapon.drones) ? playerWeapon.drones : [];
-    const playerProjectiles = rawDrones.length > 0 ? rawProjectiles.concat(rawDrones) : rawProjectiles;
-    for (const s of this.shapes) s.update(dt, this);
-    const totalRemainingEnemies = this.getRemainingEnemyCount();
-    for (const e of this.enemies) e.update(dt, player, this.enemyBullets, playerStats.moveSpeed || 0, this.enemies, playerProjectiles, totalRemainingEnemies, this.shapes);
-    for (const b of this.enemyBullets) b.update(dt);
+    const allyCtx = this._allyCtxScratch;
+    allyCtx.player = primaryTarget;
+    allyCtx.humanPlayers = activeHumanUnits;
+    allyCtx.allies = this.allies;
+    allyCtx.enemies = this.enemies;
+    allyCtx.shapes = this.shapes;
+    allyCtx.enemyBullets = this.enemyBullets;
+    allyCtx.waveMgr = this;
+    allyCtx.squadStance = extraCtx.squadStance || 'AUTO';
+    allyCtx.crewLevels = extraCtx.crewLevels || {};
+    allyCtx.allyGodMode = Boolean(extraCtx.allyGodMode);
+    for (let i = 0; i < this.allies.length; i++) {
+      this.allies[i].update(dt, allyCtx);
+    }
 
-    // Despawn retreating enemies when they reach or exceed distance threshold from the player so wave does not get stuck
+    const playerProjectiles = this._playerProjScratch;
+    playerProjectiles.length = 0;
+    if (activeHumanEntries) {
+      for (let i = 0; i < activeHumanEntries.length; i++) {
+        const ws = activeHumanEntries[i].weaponSys;
+        if (!ws) continue;
+        if (ws.projectiles && ws.projectiles.length > 0) {
+          for (let j = 0; j < ws.projectiles.length; j++) playerProjectiles.push(ws.projectiles[j]);
+        }
+        if (ws.drones && ws.drones.length > 0) {
+          for (let j = 0; j < ws.drones.length; j++) playerProjectiles.push(ws.drones[j]);
+        }
+      }
+    } else if (playerWeapon) {
+      const rawProjectiles = playerWeapon.projectiles;
+      if (rawProjectiles && rawProjectiles.length > 0) {
+        for (let j = 0; j < rawProjectiles.length; j++) playerProjectiles.push(rawProjectiles[j]);
+      }
+      const rawDrones = playerWeapon.drones;
+      if (rawDrones && rawDrones.length > 0) {
+        for (let j = 0; j < rawDrones.length; j++) playerProjectiles.push(rawDrones[j]);
+      }
+    }
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (!a || a.dead || a.destroyed || !a.weaponSys) continue;
+      const ap = a.weaponSys.projectiles;
+      if (ap && ap.length > 0) {
+        for (let j = 0; j < ap.length; j++) playerProjectiles.push(ap[j]);
+      }
+      const ad = a.weaponSys.drones;
+      if (ad && ad.length > 0) {
+        for (let j = 0; j < ad.length; j++) playerProjectiles.push(ad[j]);
+      }
+    }
+
+    const shapesList = this.shapes;
+    for (let i = 0; i < shapesList.length; i++) {
+      shapesList[i].update(dt, this);
+    }
+
+    const pendingAresIntro = this.aresIntroState
+      ? 1 + (this.aresIntroState.extraSpawns ? this.aresIntroState.extraSpawns.length : 0)
+      : 0;
+    const totalRemainingEnemies = this.enemyQueue.length + this.pendingBossQueue.length + pendingAresIntro + activeEnemyCount;
+
+    let enemyAllyList = this.allies;
+    if (activeHumanEntries) {
+      const eAllies = this._enemyAllyListScratch;
+      eAllies.length = 0;
+      for (let i = 0; i < livingHumanUnits.length; i++) {
+        const u = livingHumanUnits[i];
+        if (u !== primaryTarget) eAllies.push(u);
+      }
+      for (let i = 0; i < this.allies.length; i++) {
+        eAllies.push(this.allies[i]);
+      }
+      enemyAllyList = eAllies;
+    }
+
+    const frameNowMs = performance.now();
+    const pMoveSpeed = playerStats.moveSpeed || 0;
+    const enemiesList = this.enemies;
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
+    this.refreshEnemyBulletTraps();
+    this.refreshProjGrid(playerProjectiles);
+    for (let i = 0; i < enemiesList.length; i++) {
+      enemiesList[i].update(dt, primaryTarget, this.enemyBullets, pMoveSpeed, enemiesList, playerProjectiles, totalRemainingEnemies, shapesList, enemyAllyList, frameNowMs);
+    }
+
+    const enemyBulletCount = this.enemyBullets.length;
+    for (let i = 0; i < enemyBulletCount; i++) {
+      this.enemyBullets[i].update(dt, this.enemyBullets);
+    }
+
+    // Despawn retreating enemies when they reach or exceed distance threshold from all active players so wave does not get stuck
     const retreatThreshold = (CONFIG.WAVE && CONFIG.WAVE.retreatDespawnThreshold) ? CONFIG.WAVE.retreatDespawnThreshold : 1200;
     const retreatThresholdSq = retreatThreshold * retreatThreshold;
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (!e.dead && !e.destroyed && e.isRetreating) {
-        const edx = e.x - player.x;
-        const edy = e.y - player.y;
-        if (edx * edx + edy * edy >= retreatThresholdSq) {
-          e.despawn();
+    const retreatRefsLen = spawnRefUnits.length > 0 ? spawnRefUnits.length : (player ? 1 : 0);
+    if (retreatRefsLen > 0) {
+      for (let i = 0; i < enemiesList.length; i++) {
+        const e = enemiesList[i];
+        if (!e.dead && !e.destroyed && e.isRetreating) {
+          let minDistSq = Infinity;
+          if (spawnRefUnits.length > 0) {
+            for (let rIdx = 0; rIdx < spawnRefUnits.length; rIdx++) {
+              const ref = spawnRefUnits[rIdx];
+              const edx = e.x - ref.x;
+              const edy = e.y - ref.y;
+              const dSq = edx * edx + edy * edy;
+              if (dSq < minDistSq) minDistSq = dSq;
+            }
+          } else {
+            const edx = e.x - player.x;
+            const edy = e.y - player.y;
+            minDistSq = edx * edx + edy * edy;
+          }
+          if (minDistSq >= retreatThresholdSq) {
+            e.despawn();
+          }
         }
       }
     }
@@ -196,14 +736,18 @@ export class WaveManager {
     }
     this.particles.length = pWrite;
 
-    PhysicsSystem.resolvePhysicalCollisions(this, dt, player, playerWeapon, activeChassisKey, playerStats);
+    PhysicsSystem.resolvePhysicalCollisions(this, dt, player, playerWeapon, activeChassisKey, playerStats, rawHumanEntries);
 
     this.compactDestroyedEntities();
+    this.refreshShapeGrid();
+    this.refreshEnemyGrid();
 
     // Immediate check if wave cleared after despawns and collisions
-    if (!this.isBreak && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.enemies.filter(e => !e.dead).length === 0) {
+    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
       this.isBreak = true;
       this.breakTimer = CONFIG.WAVE.breakDuration;
+      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+      this.onWaveBreakStarted?.(this.waveNumber);
     }
   }
 
@@ -224,46 +768,193 @@ export class WaveManager {
   }
 
   // Fully Extensible Shape Spawner reading spawnWeight directly from CONFIG.SHAPES.types
-  maintainShapes(player) {
-    const despawnRadiusSq = CONFIG.SHAPES.despawnRadius * CONFIG.SHAPES.despawnRadius;
-    for (const shape of this.shapes) {
-      if (!shape.isDying) {
-        const sdx = shape.x - player.x;
-        const sdy = shape.y - player.y;
-        if (sdx * sdx + sdy * sdy > despawnRadiusSq) {
+  maintainShapes(player, refUnits = null) {
+    const hasCustomRefs = Array.isArray(refUnits) && refUnits.length > 0;
+    const refsLen = hasCustomRefs ? refUnits.length : 1;
+    const singleRef = hasCustomRefs ? refUnits[0] : (player || this._fallbackAnchor);
+
+    const despawnR = CONFIG.SHAPES.despawnRadius ?? 3400;
+    const despawnRadiusSq = despawnR * despawnR;
+    const despawnedForwardAngles = this._despawnAnglesScratch;
+    despawnedForwardAngles.length = 0;
+
+    let activeShapesCount = 0;
+    const shapes = this.shapes;
+    for (let i = 0; i < shapes.length; i++) {
+      const shape = shapes[i];
+      if (!shape) continue;
+      if (!shape.isDying && !shape.destroyed) {
+        let minDistSq = Infinity;
+        let nearestDx = 0;
+        let nearestDy = 0;
+        if (refsLen === 1) {
+          nearestDx = shape.x - singleRef.x;
+          nearestDy = shape.y - singleRef.y;
+          minDistSq = nearestDx * nearestDx + nearestDy * nearestDy;
+        } else {
+          for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+            const ref = refUnits[rIdx];
+            const sdx = shape.x - ref.x;
+            const sdy = shape.y - ref.y;
+            const dSq = sdx * sdx + sdy * sdy;
+            if (dSq < minDistSq) {
+              minDistSq = dSq;
+              nearestDx = sdx;
+              nearestDy = sdy;
+            }
+          }
+        }
+        if (minDistSq > despawnRadiusSq) {
           shape.destroyed = true;
+          despawnedForwardAngles.push(Math.atan2(-nearestDy, -nearestDx));
+        } else if (!shape.dead) {
+          activeShapesCount++;
+        }
+      } else if (!shape.dead && !shape.destroyed) {
+        activeShapesCount++;
+      }
+    }
+
+    const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
+    const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
+    const baseMax = CONFIG.SHAPES.maxCount;
+    let effectiveCoverage = 1.0;
+    if (refsLen > 1) {
+      const sepScale = maxR * 1.45;
+      for (let i = 1; i < refsLen; i++) {
+        const cur = refUnits[i];
+        let nearestDistSq = Infinity;
+        for (let j = 0; j < i; j++) {
+          const prev = refUnits[j];
+          const dx = cur.x - prev.x;
+          const dy = cur.y - prev.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < nearestDistSq) nearestDistSq = dSq;
+        }
+        effectiveCoverage += Math.min(1.0, Math.sqrt(nearestDistSq) / sepScale);
+      }
+    }
+    const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage));
+
+    if (activeShapesCount >= targetCount || shapes.length >= targetCount + 20) {
+      return;
+    }
+
+    const { keys: shapeKeys, weights: shapeWeights, totalWeight: totalSpawnWeight } = getShapeSpawnWeightMeta();
+    const outerFrontierMinR = Math.max(minR, maxR * 0.65);
+    const minRSq = minR * minR;
+    const maxRSq = maxR * maxR;
+    const outerFrontierMinRSq = outerFrontierMinR * outerFrontierMinR;
+
+    const localCounts = this._localCountsScratch;
+    const exhaustedRefs = this._exhaustedRefsScratch;
+    localCounts.length = refsLen;
+    exhaustedRefs.length = refsLen;
+    for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+      localCounts[rIdx] = 0;
+      exhaustedRefs[rIdx] = false;
+    }
+
+    if (refsLen > 1) {
+      for (let i = 0; i < shapes.length; i++) {
+        const s = shapes[i];
+        if (!s || s.dead || s.destroyed) continue;
+        for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+          const ref = refUnits[rIdx];
+          const dx = s.x - ref.x;
+          const dy = s.y - ref.y;
+          if (dx * dx + dy * dy <= maxRSq) {
+            localCounts[rIdx]++;
+          }
         }
       }
     }
 
-    const shapeKeys = Object.keys(CONFIG.SHAPES.types);
-    let totalSpawnWeight = 0;
-    shapeKeys.forEach(key => {
-      totalSpawnWeight += (CONFIG.SHAPES.types[key].spawnWeight || 1.0);
-    });
+    const bosses = this._shapeBossScratch;
+    bosses.length = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i];
+      if (enemy && !enemy.dead && !enemy.destroyed && enemy.isBoss) {
+        bosses.push(enemy);
+      }
+    }
 
-    let activeShapesCount = this.shapes.filter(s => !s.dead).length;
+    const candidates = this._refCandidatesScratch;
+    const pickLeastCrowdedRefIndex = () => {
+      if (refsLen === 1) return exhaustedRefs[0] ? -1 : 0;
+      let minCount = Infinity;
+      candidates.length = 0;
+      for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+        if (exhaustedRefs[rIdx]) continue;
+        const c = localCounts[rIdx];
+        if (c < minCount) {
+          minCount = c;
+          candidates.length = 0;
+          candidates.push(rIdx);
+        } else if (c === minCount) {
+          candidates.push(rIdx);
+        }
+      }
+      if (candidates.length === 0) return -1;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
 
-    while (activeShapesCount < CONFIG.SHAPES.maxCount && this.shapes.length < CONFIG.SHAPES.maxCount + 10) {
+    const spawnGrid = this._spawnShapeGrid;
+    const spawnQuery = this._spawnQueryScratch;
+    spawnGrid.beginFrame();
+    for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
+      const existing = shapes[sIdx];
+      if (!existing || existing.dead || existing.destroyed) continue;
+      spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
+    }
+
+    while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
+      const refIdx = pickLeastCrowdedRefIndex();
+      if (refIdx < 0) break;
+      const spawnRef = refsLen === 1 ? singleRef : refUnits[refIdx];
+
       let x = 0;
       let y = 0;
       let validSpawn = false;
       let attempts = 0;
+      const forwardHintAngle = despawnedForwardAngles.length > 0 ? despawnedForwardAngles.pop() : null;
 
       while (!validSpawn && attempts < 10) {
         attempts++;
-        const angle = Math.random() * Math.PI * 2;
-        const dist = CONFIG.SHAPES.minSpawnDist + Math.random() * (CONFIG.SHAPES.maxSpawnDist - CONFIG.SHAPES.minSpawnDist);
-        x = player.x + Math.cos(angle) * dist;
-        y = player.y + Math.sin(angle) * dist;
+        let angle;
+        let dist;
+        if (forwardHintAngle !== null) {
+          angle = forwardHintAngle + (Math.random() - 0.5) * (Math.PI * 1.15);
+          dist = Math.sqrt(outerFrontierMinRSq + Math.random() * (maxRSq - outerFrontierMinRSq));
+        } else {
+          angle = Math.random() * Math.PI * 2;
+          dist = Math.sqrt(minRSq + Math.random() * (maxRSq - minRSq));
+        }
+        x = spawnRef.x + Math.cos(angle) * dist;
+        y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        for (const existing of this.shapes) {
-          if (!existing.dead) {
-            const edx = existing.x - x;
-            const edy = existing.y - y;
-            const r = existing.radius + 30;
-            if (edx * edx + edy * edy < r * r) {
+        spawnGrid.query(x, y, 32, spawnQuery, 24);
+        for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+          const existing = spawnQuery[sIdx];
+          if (existing.dead || existing.destroyed) continue;
+          const r = existing.radius + 30;
+          const edx = existing.x - x;
+          if (edx > r || edx < -r) continue;
+          const edy = existing.y - y;
+          if (edy > r || edy < -r) continue;
+          if (edx * edx + edy * edy < r * r) {
+            validSpawn = false;
+            break;
+          }
+        }
+        if (validSpawn && bosses.length > 0) {
+          for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
+            const enemy = bosses[bIdx];
+            const bdx = enemy.x - x;
+            const bdy = enemy.y - y;
+            const br = enemy.radius + 70;
+            if (bdx * bdx + bdy * bdy < br * br) {
               validSpawn = false;
               break;
             }
@@ -271,19 +962,24 @@ export class WaveManager {
         }
       }
 
+      if (!validSpawn) {
+        exhaustedRefs[refIdx] = true;
+        continue;
+      }
+
       let rand = Math.random() * totalSpawnWeight;
       let selectedType = shapeKeys[0] || 'square';
-
-      for (const key of shapeKeys) {
-        const w = CONFIG.SHAPES.types[key].spawnWeight || 1.0;
+      for (let k = 0; k < shapeKeys.length; k++) {
+        const w = shapeWeights[k];
         if (rand < w) {
-          selectedType = key;
+          selectedType = shapeKeys[k];
           break;
         }
         rand -= w;
       }
 
       const typeCfg = CONFIG.SHAPES.types[selectedType] || {};
+      let addedCount = 0;
       if (typeCfg.groupSpawn || selectedType === 'egg') {
         let groupCount;
         if (Array.isArray(typeCfg.groupSizes) && typeCfg.groupSizes.length > 0) {
@@ -293,17 +989,47 @@ export class WaveManager {
           const gMax = typeCfg.groupSizeMax || 7;
           groupCount = Math.floor(gMin + Math.random() * (gMax - gMin + 1));
         }
-        for (let g = 0; g < groupCount && activeShapesCount < CONFIG.SHAPES.maxCount; g++) {
+        for (let g = 0; g < groupCount && activeShapesCount < targetCount; g++) {
           const spreadDist = (g === 0) ? 0 : (16 + Math.random() * 45);
           const spreadAngle = Math.random() * Math.PI * 2;
           const eggX = x + Math.cos(spreadAngle) * spreadDist;
           const eggY = y + Math.sin(spreadAngle) * spreadDist;
-          this.shapes.push(new ResourceShape(eggX, eggY, selectedType));
-          activeShapesCount++;
+          let insideBoss = false;
+          for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
+            const enemy = bosses[bIdx];
+            const bdx = enemy.x - eggX;
+            const bdy = enemy.y - eggY;
+            const br = enemy.radius + 50;
+            if (bdx * bdx + bdy * bdy < br * br) {
+              insideBoss = true;
+              break;
+            }
+          }
+          if (!insideBoss) {
+            const newShape = new ResourceShape(eggX, eggY, selectedType);
+            shapes.push(newShape);
+            spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
+            activeShapesCount++;
+            addedCount++;
+          }
         }
       } else {
-        this.shapes.push(new ResourceShape(x, y, selectedType));
+        const newShape = new ResourceShape(x, y, selectedType);
+        shapes.push(newShape);
+        spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
         activeShapesCount++;
+        addedCount = 1;
+      }
+
+      if (refsLen > 1 && addedCount > 0) {
+        for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+          const ref = refUnits[rIdx];
+          const dx = x - ref.x;
+          const dy = y - ref.y;
+          if (dx * dx + dy * dy <= maxRSq) {
+            localCounts[rIdx] += addedCount;
+          }
+        }
       }
     }
   }
@@ -336,18 +1062,253 @@ export class WaveManager {
     return squadSize;
   }
 
+  computeBossSpawnPosition(anchor, cfg, extraCtx = this._lastExtraCtx) {
+    const baseStatRadius = CONFIG.PLAYER?.baseRadius || 25;
+    const bossBodyRadius = baseStatRadius * (cfg?.radiusMultiplier ?? 6);
+    let bossOuterRadius = bossBodyRadius;
+    if (cfg?.orbitShield) {
+      bossOuterRadius = Math.max(
+        bossOuterRadius,
+        bossBodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50))
+      );
+    }
+    if (cfg?.outerArmor) {
+      bossOuterRadius = Math.max(
+        bossOuterRadius,
+        bossBodyRadius * (cfg.outerArmor.radiusMultiplier ?? 1.55)
+      );
+    }
+    bossOuterRadius += 35;
+
+    const viewport = extraCtx?.viewport || null;
+    let halfW = 1120;
+    let halfH = 660;
+    if (viewport && viewport.width > 0 && viewport.height > 0) {
+      const effZoom = Math.max(0.42, Math.min(viewport.zoom || 0.85, viewport.targetZoom || viewport.zoom || 0.85));
+      halfW = Math.max(560, (viewport.width * 0.5) / effZoom);
+      halfH = Math.max(340, (viewport.height * 0.5) / effZoom);
+    } else if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+      const effZoom = 0.72;
+      halfW = Math.max(560, (window.innerWidth * 0.5) / effZoom);
+      halfH = Math.max(340, (window.innerHeight * 0.5) / effZoom);
+    }
+
+    const avoidRefs = [];
+    const seen = new Set();
+    const addRef = (ref) => {
+      if (!ref || !Number.isFinite(ref.x) || !Number.isFinite(ref.y)) return;
+      const key = `${Math.round(ref.x)}:${Math.round(ref.y)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      avoidRefs.push(ref);
+    };
+
+    const humanEntries = Array.isArray(extraCtx?.humanEntries) ? extraCtx.humanEntries : null;
+    if (humanEntries) {
+      for (let i = 0; i < humanEntries.length; i++) {
+        const entry = humanEntries[i];
+        const u = entry?.unit;
+        if (u && !entry.isSpectating && !u.dead && !u.destroyed && !u.isDying) {
+          addRef(u);
+        }
+      }
+    }
+    if (viewport && Number.isFinite(viewport.cameraX) && Number.isFinite(viewport.cameraY)) {
+      addRef({ x: viewport.cameraX, y: viewport.cameraY });
+    }
+    addRef(anchor || this._lastPlayer || { x: 0, y: 0 });
+
+    const centerRef = (viewport && Number.isFinite(viewport.cameraX) && Number.isFinite(viewport.cameraY))
+      ? { x: viewport.cameraX, y: viewport.cameraY }
+      : (anchor || avoidRefs[0] || { x: 0, y: 0 });
+
+    const extraOffscreenBuffer = 110;
+    const randomBand = 150;
+    const clearW = halfW + bossOuterRadius + extraOffscreenBuffer;
+    const clearH = halfH + bossOuterRadius + extraOffscreenBuffer;
+    const clearDiag = Math.hypot(clearW, clearH);
+
+    let bestX = centerRef.x;
+    let bestY = centerRef.y;
+    let bestScore = -Infinity;
+
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const cosA = Math.abs(Math.cos(angle));
+      const sinA = Math.abs(Math.sin(angle));
+      const edgeX = cosA > 0.01 ? (clearW / cosA) : clearDiag;
+      const edgeY = sinA > 0.01 ? (clearH / sinA) : clearDiag;
+      const minReqDist = Math.min(clearDiag, edgeX, edgeY);
+      const expansion = attempt >= 12 ? 180 : 0;
+      const dist = minReqDist + expansion + Math.random() * randomBand;
+
+      const cx = centerRef.x + Math.cos(angle) * dist;
+      const cy = centerRef.y + Math.sin(angle) * dist;
+
+      let allOffscreen = true;
+      let minClearance = Infinity;
+      for (let rIdx = 0; rIdx < avoidRefs.length; rIdx++) {
+        const ref = avoidRefs[rIdx];
+        const adx = Math.abs(cx - ref.x);
+        const ady = Math.abs(cy - ref.y);
+        if (adx < halfW + bossOuterRadius + 60 && ady < halfH + bossOuterRadius + 60) {
+          allOffscreen = false;
+        }
+        const d = Math.hypot(cx - ref.x, cy - ref.y);
+        if (d < minClearance) minClearance = d;
+      }
+
+      if (allOffscreen) {
+        return { x: cx, y: cy };
+      }
+      if (minClearance > bestScore) {
+        bestScore = minClearance;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+
+    return { x: bestX, y: bestY };
+  }
+
+  isAresArchetype(archetype) {
+    if (!archetype) return false;
+    if (archetype === 'ares') return true;
+    const cfg = CONFIG.ENEMIES?.[archetype];
+    return Boolean(cfg && (cfg.name === 'Ares' || cfg.fullName === 'Ares'));
+  }
+
+  isMirageArchetype(archetype) {
+    if (!archetype) return false;
+    if (archetype === 'mirage') return true;
+    const cfg = CONFIG.ENEMIES?.[archetype];
+    return Boolean(cfg && (cfg.key === 'mirage' || cfg.name === 'Mirage' || cfg.fullName === 'Mirage'));
+  }
+
+  hasLivingAres() {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e || e.dead || e.destroyed || e.isDying) continue;
+      if (
+        e.archetypeKey === 'ares' ||
+        e.config?.key === 'ares' ||
+        e.config?.name === 'Ares' ||
+        e.config?.fullName === 'Ares'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  hasLivingMirage() {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e || e.dead || e.destroyed || e.isDying) continue;
+      if (
+        e.archetypeKey === 'mirage' ||
+        e.config?.key === 'mirage' ||
+        e.config?.name === 'Mirage' ||
+        e.config?.fullName === 'Mirage'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getBossIntroProfile(archetype) {
+    if (this.isAresArchetype(archetype) && !this.hasLivingAres()) return 'ares';
+    if (this.isMirageArchetype(archetype) && !this.hasLivingMirage()) return 'mirage';
+    return null;
+  }
+
+  completeAresEntrance(fromTimeout = false) {
+    if (!this.aresIntroState) return null;
+    const intro = this.aresIntroState;
+    this.aresIntroState = null;
+    const anchor = intro.anchor || this._lastPlayer;
+    const primary = this.spawnSingleEnemy(
+      anchor,
+      intro.archetype,
+      intro.xOverride,
+      intro.yOverride,
+      { ...intro.opts, skipAresIntro: true }
+    );
+    if (Array.isArray(intro.extraSpawns)) {
+      for (let i = 0; i < intro.extraSpawns.length; i++) {
+        const extra = intro.extraSpawns[i];
+        this.spawnSingleEnemy(
+          extra.anchor || anchor,
+          extra.archetype,
+          extra.xOverride,
+          extra.yOverride,
+          { ...extra.opts, skipAresIntro: true }
+        );
+      }
+    }
+    if (fromTimeout) {
+      this.onAresEntranceTimeout?.();
+    }
+    return primary;
+  }
+
   spawnSingleEnemy(player, archetype, xOverride = null, yOverride = null, opts = {}) {
+    const introProfile = !opts.skipAresIntro ? this.getBossIntroProfile(archetype) : null;
+    if (introProfile) {
+      const anchor = player || this._lastPlayer || null;
+      if (!this.aresIntroState) {
+        const defaultWait = introProfile === 'mirage'
+          ? (this.mirageIntroMaxWaitSec ?? 8.0)
+          : (this.aresIntroMaxWaitSec ?? 34.0);
+        this.aresIntroState = {
+          archetype,
+          profile: introProfile,
+          anchor,
+          xOverride,
+          yOverride,
+          opts: { ...opts, skipAresIntro: true },
+          extraSpawns: [],
+          elapsed: 0,
+          maxWaitSec: opts.aresMaxWaitSec ?? defaultWait
+        };
+        this.onAresEntranceStart?.(archetype, introProfile);
+      } else {
+        this.aresIntroState.extraSpawns.push({
+          archetype,
+          anchor,
+          xOverride,
+          yOverride,
+          opts: { ...opts, skipAresIntro: true }
+        });
+      }
+      return null;
+    }
+
     let x = xOverride;
     let y = yOverride;
+    const cfg = CONFIG.ENEMIES[archetype];
     if (x === null || y === null) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 650 + Math.random() * 400;
-      x = (player ? player.x : 0) + Math.cos(angle) * dist;
-      y = (player ? player.y : 0) + Math.sin(angle) * dist;
+      if (cfg && cfg.isBoss) {
+        const pos = this.computeBossSpawnPosition(player, cfg, this._lastExtraCtx);
+        x = pos.x;
+        y = pos.y;
+      } else {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 650 + Math.random() * 400;
+        x = (player ? player.x : 0) + Math.cos(angle) * dist;
+        y = (player ? player.y : 0) + Math.sin(angle) * dist;
+      }
     }
 
     const enemy = new EnemyUnit(x, y, archetype, this.waveNumber, opts);
+    if (enemy.isBoss && player) {
+      enemy.angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+    }
     this.enemies.push(enemy);
+    if (enemy.isBoss) {
+      this.onBossSpawned?.(enemy);
+    }
     return enemy;
   }
 
@@ -359,8 +1320,30 @@ export class WaveManager {
   }
 
   getRemainingEnemyCount() {
-    const activeEnemies = this.enemies.filter(e => !e.dead).length;
-    return this.enemyQueue.length + activeEnemies;
+    const activeEnemies = this.countActiveNonMinionEnemies();
+    const pendingAresIntro = this.aresIntroState
+      ? 1 + (this.aresIntroState.extraSpawns ? this.aresIntroState.extraSpawns.length : 0)
+      : 0;
+    return this.enemyQueue.length + this.pendingBossQueue.length + pendingAresIntro + activeEnemies;
+  }
+
+  getActiveBosses() {
+    const bosses = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e && e.isBoss && !e.dead && !e.destroyed) {
+        bosses.push(e);
+      }
+    }
+    return bosses;
+  }
+
+  getActiveBoss() {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e && e.isBoss && !e.dead && !e.destroyed) return e;
+    }
+    return null;
   }
 
   spawnShatterParticles(x, y, color, count = 8) {
@@ -369,10 +1352,39 @@ export class WaveManager {
     }
   }
 
-  draw(canvasMgr) {
-    for (const s of this.shapes) s.draw(canvasMgr);
-    for (const e of this.enemies) e.draw(canvasMgr);
+  draw(canvasMgr, opts = {}) {
+    const showOverlays = !opts.skipOverlays;
+    const bounds = canvasMgr._camBounds;
+    for (const s of this.shapes) {
+      if (bounds) {
+        const pad = (s.radius || 30) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.draw(canvasMgr, showOverlays);
+    }
+    for (const a of this.allies) a.draw(canvasMgr, showOverlays);
+    for (const e of this.enemies) e.draw(canvasMgr, showOverlays);
     for (const b of this.enemyBullets) b.draw(canvasMgr.ctx);
+    if (!opts.skipParticles) {
+      for (const p of this.particles) p.draw(canvasMgr.ctx);
+    }
+  }
+
+  drawOverlays(canvasMgr) {
     for (const p of this.particles) p.draw(canvasMgr.ctx);
+    const bounds = canvasMgr._camBounds;
+    for (const s of this.shapes) {
+      if (bounds) {
+        const pad = (s.radius || 30) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawOverlays(canvasMgr.ctx);
+    }
+    for (const a of this.allies) a.drawOverlays(canvasMgr);
+    for (const e of this.enemies) e.drawOverlays(canvasMgr.ctx);
   }
 }

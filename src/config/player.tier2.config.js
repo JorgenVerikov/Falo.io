@@ -336,8 +336,8 @@ export const TIER2_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 46,
-          frontWidth: 32,
+          length: 48,
+          frontWidth: 36,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0

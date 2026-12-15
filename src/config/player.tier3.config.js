@@ -2271,7 +2271,7 @@ export const TIER3_CHASSIS_CONFIG = {
         {
           width: 20,
           length: 48,
-          frontWidth: 34,
+          frontWidth: 36,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0
@@ -2300,6 +2300,57 @@ export const TIER3_CHASSIS_CONFIG = {
         {
           type: 'THERMAL',
           heatPerShot: 3.4,
+          coolRate: 16,
+          overheatLockoutTime: 2.3
+        }
+      )
+    ]
+  },
+
+  diesel: {
+    name: 'Diesel',
+    desc: 'Machine Gun evolution with a longer, wider flared cannon firing larger rounds at a higher fire rate in exchange for wider, more inaccurate spread.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['machinegun'],
+    shopCost: 1000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 54,
+          frontWidth: 50,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.76,
+          penetration: 1.08,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 0.31,
+          spread: 11.5,
+          recoil: 0.85,
+          knockback: 1.08,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.7,
           coolRate: 16,
           overheatLockoutTime: 2.3
         }
@@ -3006,10 +3057,10 @@ export const TIER3_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 18,
+          width: 23,
           length: 30,
-          frontWidth: 18,
-          angleOffset: -6,
+          frontWidth: 23,
+          angleOffset: -2.5,
           xOffset: 0,
           yOffset: -13,
           shootsBullet: false,
@@ -3034,10 +3085,10 @@ export const TIER3_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 18,
+          width: 23,
           length: 13,
           frontWidth: 31,
-          angleOffset: -6,
+          angleOffset: -2.5,
           xOffset: 30,
           yOffset: -13,
           shootsBullet: true,
@@ -3073,10 +3124,10 @@ export const TIER3_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 18,
+          width: 23,
           length: 30,
-          frontWidth: 18,
-          angleOffset: 6,
+          frontWidth: 23,
+          angleOffset: 2.5,
           xOffset: 0,
           yOffset: 13,
           shootsBullet: false,
@@ -3101,10 +3152,10 @@ export const TIER3_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 18,
+          width: 23,
           length: 13,
           frontWidth: 31,
-          angleOffset: 6,
+          angleOffset: 2.5,
           xOffset: 30,
           yOffset: 13,
           shootsBullet: true,

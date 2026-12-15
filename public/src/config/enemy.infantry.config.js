@@ -18,12 +18,19 @@ export const INFANTRY_ENEMIES_CONFIG = {
     xp: 45,
     weight: 1.3,
     spawnWeight: 0.06,
-    color: '#3b8262',
-    stroke: '#265740',
+    color: '#7d1d29',
+    stroke: '#4d0d15',
     turrets: [
       {
-        width: 15, length: 58, frontWidth: 15, angleOffset: 0, xOffset: 0, yOffset: 0,
-        shootsBullet: true, playsRecoil: true, fireDelayTicks: 0
+        width: 15,
+        length: 58,
+        frontWidth: 15,
+        angleOffset: 0,
+        xOffset: 0,
+        yOffset: 0,
+        shootsBullet: true,
+        playsRecoil: true,
+        fireDelayTicks: 0
       }
     ],
     weapon: {

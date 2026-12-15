@@ -7,6 +7,25 @@ export const SUPABASE_URL = 'https://wqimapojtpkqzrhckjhy.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxaW1hcG9qdHBrcXpyaGNramh5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYwODg0MTMsImV4cCI6MjEwMTY2NDQxM30.iUuzHLcb3e0r2C9CSHd_7wuskd62hPYbCYxlHeJdjKk';
 
 let supabaseClient = null;
+let authLockChain = Promise.resolve();
+
+function runAuthLock(_name, _acquireTimeout, fn) {
+  const next = authLockChain.then(() => fn(), () => fn());
+  authLockChain = next.catch(() => {});
+  return next;
+}
+
+function withTimeout(promise, ms, fallbackValue) {
+  let timerId = null;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timerId = setTimeout(() => resolve(fallbackValue), ms);
+    })
+  ]).finally(() => {
+    if (timerId !== null) clearTimeout(timerId);
+  });
+}
 
 export function getSupabase() {
   if (!supabaseClient) {
@@ -15,7 +34,8 @@ export function getSupabase() {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: true
+          detectSessionInUrl: true,
+          lock: runAuthLock
         }
       });
     } else {
@@ -297,7 +317,14 @@ export async function getUser() {
   if (!client) return null;
 
   try {
-    const { data: { user }, error } = await client.auth.getUser();
+    const TIMEOUT_SENTINEL = Symbol('auth_timeout');
+    const result = await withTimeout(client.auth.getUser(), 4000, TIMEOUT_SENTINEL);
+    if (result === TIMEOUT_SENTINEL) {
+      console.warn('[AUTH] getUser timed out; checking cached session.');
+      const sessionRes = await withTimeout(client.auth.getSession(), 1500, null);
+      return sessionRes?.data?.session?.user || null;
+    }
+    const { data: { user }, error } = result || { data: { user: null }, error: null };
     if (error || !user) return null;
     return user;
   } catch (err) {

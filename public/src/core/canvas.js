@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js';
+import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
 
 export class CanvasManager {
   constructor(canvasId) {
@@ -9,6 +9,10 @@ export class CanvasManager {
     this.width = 0;
     this.height = 0;
     this.theme = 'light';
+    this.shadowsEnabled = true;
+    this._dashArcVisAlpha = 0;
+    this._dashArcHoldTimer = 0;
+    this._dashArcLastTimeMs = 0;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -22,6 +26,10 @@ export class CanvasManager {
 
   setTheme(themeName) {
     this.theme = themeName;
+  }
+
+  setShadowsEnabled(enabled) {
+    this.shadowsEnabled = Boolean(enabled);
   }
 
   resize() {
@@ -72,6 +80,15 @@ export class CanvasManager {
   }
 
   beginCamera(camera) {
+    const zoom = camera.zoom || 0.85;
+    const halfW = (this.width / 2) / zoom + 160;
+    const halfH = (this.height / 2) / zoom + 160;
+    this._camBounds = {
+      minX: camera.x - halfW,
+      maxX: camera.x + halfW,
+      minY: camera.y - halfH,
+      maxY: camera.y + halfH
+    };
     this.ctx.save();
     this.ctx.translate(
       (this.width / 2) * this.dpr,
@@ -83,20 +100,89 @@ export class CanvasManager {
 
   endCamera() {
     this.ctx.restore();
+    this._camBounds = null;
   }
 
-  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4) {
+  beginShadowEntityPass(camera) {
+    if (!this._entityCanvas) {
+      this._entityCanvas = document.createElement('canvas');
+      this._entityCtx = this._entityCanvas.getContext('2d');
+    }
+    const w = Math.max(1, this.canvas.width);
+    const h = Math.max(1, this.canvas.height);
+    if (this._entityCanvas.width !== w || this._entityCanvas.height !== h) {
+      this._entityCanvas.width = w;
+      this._entityCanvas.height = h;
+    }
+
+    const ectx = this._entityCtx;
+    ectx.setTransform(1, 0, 0, 1, 0, 0);
+    ectx.clearRect(0, 0, w, h);
+
+    this._shadowSavedCtx = this.ctx;
+    this.ctx = ectx;
+    this.beginCamera(camera);
+  }
+
+  endShadowEntityPass(camera) {
+    if (!this._shadowSavedCtx || !this._entityCanvas) return;
+    this.endCamera();
+    this.ctx = this._shadowSavedCtx;
+    this._shadowSavedCtx = null;
+
+    const ctx = this.ctx;
+    const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
+    const s = Math.max(0.35, zoom * this.dpr);
+    const cartoonyX = -5.5 * s;
+    const cartoonyY = 6.5 * s;
+    const blurY = 7.5 * s;
+    const blurR = Math.min(24, 14 * s);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (typeof ctx.filter === 'string') {
+      ctx.filter = `drop-shadow(${cartoonyX.toFixed(1)}px ${cartoonyY.toFixed(1)}px 0px rgba(0, 0, 0, 0.42)) drop-shadow(0px ${blurY.toFixed(1)}px ${blurR.toFixed(1)}px rgba(0, 0, 0, 0.28))`;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+      ctx.filter = 'none';
+    } else {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      ctx.shadowBlur = blurR;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = blurY;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = cartoonyX;
+      ctx.shadowOffsetY = cartoonyY;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4, innerRadius = 0) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(angle);
+    const rot = angle || 0;
 
     ctx.beginPath();
     if (sides === 0) {
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    } else if (innerRadius > 0) {
+      const totalPts = sides * 2;
+      for (let i = 0; i < totalPts; i++) {
+        const a = rot + (i * Math.PI) / sides;
+        const r = (i % 2 === 0) ? radius : innerRadius;
+        const px = r * Math.cos(a);
+        const py = r * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
     } else {
       for (let i = 0; i < sides; i++) {
-        const a = (i * 2 * Math.PI) / sides;
+        const a = rot + (i * 2 * Math.PI) / sides;
         const px = radius * Math.cos(a);
         const py = radius * Math.sin(a);
         if (i === 0) ctx.moveTo(px, py);
@@ -105,18 +191,135 @@ export class CanvasManager {
       ctx.closePath();
     }
 
-    ctx.fillStyle = fillColor;
+    ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, radius);
     ctx.fill();
 
     ctx.lineWidth = strokeWidth;
-    ctx.strokeStyle = strokeColor;
+    ctx.strokeStyle = applyCanvasStroke(ctx, fillColor, strokeColor, 0, 0, radius);
     ctx.lineJoin = 'round';
     ctx.stroke();
 
     ctx.restore();
   }
 
-  drawTurretBarrel(x, y, width, length, angle, offsetX = 0, offsetY = 0, frontWidth = width, fillColor = '#999999', strokeColor = '#727272', strokeWidth = 3.5) {
+  drawBodyEmblem(x, y, radius, angle = 0, emblem = null, strokeWidth = 3.2, spinTime = 0, parentColors = null) {
+    if (!emblem) return;
+    const baseFill = parentColors?.color ?? emblem.color ?? '#999999';
+    const baseStroke = parentColors?.stroke ?? emblem.stroke ?? '#727272';
+    if (Array.isArray(emblem.layers)) {
+      const inherited = { color: baseFill, stroke: baseStroke };
+      for (let i = 0; i < emblem.layers.length; i++) {
+        this.drawBodyEmblem(x, y, radius, angle, emblem.layers[i], strokeWidth, spinTime, inherited);
+      }
+      return;
+    }
+    const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
+    const resolvedAngle = emblem.spinSpeed
+      ? (emblemAngleRad + spinTime * emblem.spinSpeed)
+      : (angle + emblemAngleRad);
+    if (emblem.type === 'diamond') {
+      const ctx = this.ctx;
+      const major = radius * (emblem.sizeRatio ?? 0.82);
+      const minor = radius * (emblem.widthRatio ?? 0.40);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(resolvedAngle);
+      ctx.beginPath();
+      ctx.moveTo(major, 0);
+      ctx.lineTo(0, minor);
+      ctx.lineTo(-major, 0);
+      ctx.lineTo(0, -minor);
+      ctx.closePath();
+      ctx.fillStyle = baseFill;
+      ctx.fill();
+      ctx.lineWidth = strokeWidth;
+      ctx.strokeStyle = baseStroke;
+      ctx.lineJoin = emblem.lineJoin || 'round';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (emblem.type === 'polygon' || emblem.type === 'square') {
+      const outer = radius * (emblem.sizeRatio ?? 0.60);
+      const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
+      const inner = emblem.innerRadiusRatio ? outer * emblem.innerRadiusRatio : 0;
+      this.drawPolygon(
+        x,
+        y,
+        outer,
+        sides,
+        resolvedAngle,
+        baseFill,
+        baseStroke,
+        strokeWidth,
+        inner
+      );
+      return;
+    }
+    if (emblem.type !== 'cross') return;
+    const ctx = this.ctx;
+    const outer = radius * (emblem.sizeRatio ?? 0.62);
+    const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(resolvedAngle);
+
+    ctx.beginPath();
+    ctx.moveTo(outer, -halfArm);
+    ctx.lineTo(outer, halfArm);
+    ctx.lineTo(halfArm, halfArm);
+    ctx.lineTo(halfArm, outer);
+    ctx.lineTo(-halfArm, outer);
+    ctx.lineTo(-halfArm, halfArm);
+    ctx.lineTo(-outer, halfArm);
+    ctx.lineTo(-outer, -halfArm);
+    ctx.lineTo(-halfArm, -halfArm);
+    ctx.lineTo(-halfArm, -outer);
+    ctx.lineTo(halfArm, -outer);
+    ctx.lineTo(halfArm, -halfArm);
+    ctx.closePath();
+
+    ctx.fillStyle = emblem.color || '#f14e54';
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = emblem.stroke || '#8f3134';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  drawOrbitShieldRing(x, y, radius, shield = null) {
+    if (!shield) return;
+    const ctx = this.ctx;
+    const ringRadius = radius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(2, radius * (shield.ringThicknessMultiplier ?? 0.22));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = shield.ringColor || '#343444';
+    ctx.lineWidth = ringThickness;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawOrbitShieldNodes(nodes = [], strokeWidth = 3.2) {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      this.drawPolygon(
+        n.x, n.y, n.radius,
+        n.sides ?? 6,
+        n.angle || 0,
+        n.color || '#5c5c64',
+        n.stroke || '#343444',
+        strokeWidth
+      );
+    }
+  }
+
+  drawTurretBarrel(x, y, width, length, angle, offsetX = 0, offsetY = 0, frontWidth = width, fillColor = '#999999', strokeColor = '#727272', strokeWidth = 3.5, options = null) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
@@ -127,18 +330,29 @@ export class CanvasManager {
     ctx.lineWidth = strokeWidth;
 
     const bx = offsetX;
-    const halfBack = width / 2;
-    const halfFront = frontWidth / 2;
+    const verts = options && Array.isArray(options.vertices) && options.vertices.length >= 3 ? options.vertices : null;
+    const scale = (options && typeof options.scale === 'number') ? options.scale : 1;
 
     ctx.beginPath();
-    ctx.moveTo(bx, offsetY - halfBack);
-    ctx.lineTo(bx + length, offsetY - halfFront);
-    ctx.lineTo(bx + length, offsetY + halfFront);
-    ctx.lineTo(bx, offsetY + halfBack);
+    if (verts) {
+      for (let i = 0; i < verts.length; i++) {
+        const vx = bx + (verts[i][0] ?? verts[i].x ?? 0) * scale;
+        const vy = offsetY + (verts[i][1] ?? verts[i].y ?? 0) * scale;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+    } else {
+      const halfBack = width / 2;
+      const halfFront = frontWidth / 2;
+      ctx.moveTo(bx, offsetY - halfBack);
+      ctx.lineTo(bx + length, offsetY - halfFront);
+      ctx.lineTo(bx + length, offsetY + halfFront);
+      ctx.lineTo(bx, offsetY + halfBack);
+    }
     ctx.closePath();
 
     ctx.fill();
-    ctx.lineJoin = 'miter';
+    ctx.lineJoin = (options && options.lineJoin) ? options.lineJoin : 'round';
     ctx.stroke();
 
     ctx.restore();
@@ -148,7 +362,7 @@ export class CanvasManager {
   drawStrokedText(text, x, y, fontSize = 16, fillColor = '#ffffff', strokeColor = '#000000', strokeWidth = 3.5, align = 'center') {
     const ctx = this.ctx;
     ctx.save();
-    ctx.font = `900 ${fontSize}px 'Ubuntu', sans-serif`;
+    ctx.font = `900 ${fontSize}px 'Exo 2', sans-serif`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.lineWidth = strokeWidth;
@@ -185,11 +399,129 @@ export class CanvasManager {
     ctx.restore();
   }
 
+  // Draw Genshin-style curved blue dash charge bar on the left side of the tank (fades out when full)
+  drawDashChargeArc(x, y, radius, charges, maxCharges, cooldownTimer, cooldownMax, isDashing = false) {
+    const segCount = Math.max(1, Math.round(maxCharges || 2));
+    const safeCharges = Math.max(0, Math.min(segCount, Number.isFinite(charges) ? charges : segCount));
+    const shouldShow = Boolean(isDashing) || safeCharges < segCount;
+
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const gapMs = this._dashArcLastTimeMs > 0 ? (nowMs - this._dashArcLastTimeMs) : 0;
+    if (gapMs > 250) {
+      this._dashArcVisAlpha = 0;
+      this._dashArcHoldTimer = 0;
+    }
+    const dt = this._dashArcLastTimeMs > 0 ? Math.min(0.08, Math.max(0.001, gapMs / 1000)) : 0.016;
+    this._dashArcLastTimeMs = nowMs;
+
+    if (shouldShow) {
+      this._dashArcHoldTimer = 0.20;
+      this._dashArcVisAlpha = Math.min(1, this._dashArcVisAlpha + dt / 0.12);
+    } else {
+      if (this._dashArcVisAlpha <= 0.002) {
+        this._dashArcVisAlpha = 0;
+        this._dashArcHoldTimer = 0;
+        return;
+      }
+      if (this._dashArcHoldTimer > 0) {
+        this._dashArcHoldTimer = Math.max(0, this._dashArcHoldTimer - dt);
+      } else {
+        this._dashArcVisAlpha = Math.max(0, this._dashArcVisAlpha - dt / 0.38);
+      }
+    }
+
+    const tAlpha = this._dashArcVisAlpha;
+    const easedAlpha = tAlpha * tAlpha * (3 - 2 * tAlpha);
+    if (easedAlpha <= 0.004) return;
+
+    const cdMax = Math.max(0.1, Number(cooldownMax) || 5.5);
+    const cdRem = safeCharges >= segCount ? 0 : Math.max(0, Math.min(cdMax, Number(cooldownTimer) || 0));
+    const rechargeFrac = safeCharges >= segCount ? 0 : (1 - cdRem / cdMax);
+    const totalFill = Math.max(0, Math.min(segCount, safeCharges + rechargeFrac));
+
+    const ctx = this.ctx;
+    const isLight = this.theme === 'light';
+    const arcRadius = radius + Math.max(12, radius * 0.42);
+    const barWidth = Math.max(4.6, Math.min(6.0, radius * 0.20));
+    const totalStart = Math.PI * 0.56;
+    const totalEnd = Math.PI * 1.44;
+    const totalSpan = totalEnd - totalStart;
+
+    const visualGapPx = Math.max(11.5, barWidth * 2.2);
+    const gapAngle = segCount > 1 ? (visualGapPx / arcRadius) : 0;
+    const segSpan = (totalSpan - gapAngle * (segCount - 1)) / segCount;
+
+    ctx.save();
+    ctx.globalAlpha = (ctx.globalAlpha ?? 1) * easedAlpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const trackColor = isLight ? 'rgba(15, 23, 42, 0.28)' : 'rgba(15, 23, 42, 0.62)';
+
+    for (let i = 0; i < segCount; i++) {
+      const segStart = totalStart + i * (segSpan + gapAngle);
+      const segEnd = segStart + segSpan;
+      const segFill = Math.max(0, Math.min(1, totalFill - i));
+
+      // Flat empty track
+      ctx.beginPath();
+      ctx.arc(x, y, arcRadius, segStart, segEnd, false);
+      ctx.strokeStyle = trackColor;
+      ctx.lineWidth = barWidth;
+      ctx.stroke();
+
+      // Flat blue charge fill sweeping bottom-to-top
+      if (segFill > 0.008) {
+        const fillEnd = segStart + (segEnd - segStart) * segFill;
+        const isReadySeg = segFill >= 0.999;
+
+        // Thin contrast outline (black in light mode, white in dark mode)
+        ctx.beginPath();
+        ctx.arc(x, y, arcRadius, segStart, fillEnd, false);
+        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = barWidth + 2.0;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(x, y, arcRadius, segStart, fillEnd, false);
+        ctx.strokeStyle = isReadySeg ? '#38bdf8' : 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = barWidth;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
   drawDebugCircle(x, y, radius, color = '#ff0055') {
     const ctx = this.ctx;
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawDebugPolygon(x, y, radius, sides, angle = 0, color = '#ff0055') {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    if (sides === 0) {
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    } else {
+      for (let i = 0; i < sides; i++) {
+        const a = (i * 2 * Math.PI) / sides;
+        const px = radius * Math.cos(a);
+        const py = radius * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.stroke();

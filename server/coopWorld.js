@@ -18,7 +18,7 @@ import { syncUnitChassisAndStats } from '../src/entities/unitModifiers.js';
 import { inferChassisRole, getDesiredStatMapForRole } from '../src/entities/allyTank.js';
 import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
-import { ARES_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
+import { ARES_ENTRANCE_TOTAL_DURATION_SEC, MIRAGE_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -361,6 +361,7 @@ export class CoopWorld {
 
     this.waveMgr = new WaveManager();
     this.waveMgr.aresIntroMaxWaitSec = ARES_ENTRANCE_TOTAL_DURATION_SEC + 0.75;
+    this.waveMgr.mirageIntroMaxWaitSec = MIRAGE_ENTRANCE_TOTAL_DURATION_SEC + 0.75;
     this.waveMgr.storage = {
       data: this.hostProfile,
       recordEnemyKill: () => null
@@ -386,8 +387,8 @@ export class CoopWorld {
       }
     };
 
-    this.waveMgr.onAresEntranceStart = () => {
-      this._pendingEvents.push({ kind: 'ares_intro' });
+    this.waveMgr.onAresEntranceStart = (_archetype, profile = 'ares') => {
+      this._pendingEvents.push({ kind: 'ares_intro', profile });
     };
 
     this.waveMgr.onAresEntranceCancelled = () => {

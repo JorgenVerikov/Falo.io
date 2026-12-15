@@ -1,4 +1,10 @@
-import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
+import {
+  normalizeRefreshRate,
+  normalizeMusicVolume,
+  normalizeMobileFireMode,
+  normalizeMobileAimAssist
+} from '../core/storage.js';
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
 
 const SETTINGS_TAB_ORDER = ['display', 'controls'];
@@ -16,7 +22,14 @@ const CONTROL_ITEMS = {
     name: 'Fire & Aim Cannons',
     badge: 'LEFT CLICK / SPACE',
     meta: 'Combat · PC & Mobile',
-    desc: 'Aim with your cursor and hold Left Click or Spacebar to fire main cannons, or drag the right touch joystick on mobile.'
+    desc: 'Aim with your cursor and hold Left Click or Spacebar to fire on desktop. On mobile, aim cleanly with the right stick without wasting shots using Outer Edge, Fire Button, or Release triggers.'
+  },
+  dash: {
+    key: 'dash',
+    name: 'Evasive Dash',
+    badge: 'Q / DASH BTN',
+    meta: 'Mobility & Immunity · 2 Charges',
+    desc: 'Dash in your movement or aim direction with full damage immunity during the burst. Standard tanks store 2 dash charges shown as a curved blue bar on the left side of the tank.'
   },
   autofire: {
     key: 'autofire',
@@ -31,6 +44,13 @@ const CONTROL_ITEMS = {
     badge: 'C',
     meta: 'Automation · PC & Mobile',
     desc: 'Continuously rotate your tank turret 360 degrees for omnidirectional suppression. Press C on desktop or tap Auto Spin on mobile.'
+  },
+  override: {
+    key: 'override',
+    name: 'Override',
+    badge: 'R',
+    meta: 'Auto Turrets · PC & Mobile',
+    desc: 'Take manual control of all Auto Turrets with your cursor and fire trigger, or deactivate their automatic firing. Press R on desktop or tap Override on mobile.'
   },
   stats: {
     key: 'stats',
@@ -67,13 +87,13 @@ function generateControlSvg(key) {
     move: `
       <g transform="translate(88,88)">
         <rect x="-24" y="-56" width="48" height="44" rx="8" fill="#1e2430" stroke="#00b2e1" stroke-width="4"/>
-        <text x="0" y="-27" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="22">W</text>
+        <text x="0" y="-27" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">W</text>
         <rect x="-76" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="-52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="Ubuntu, sans-serif" font-weight="900" font-size="22">A</text>
+        <text x="-52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">A</text>
         <rect x="-24" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="0" y="25" text-anchor="middle" fill="#e2e8f0" font-family="Ubuntu, sans-serif" font-weight="900" font-size="22">S</text>
+        <text x="0" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">S</text>
         <rect x="28" y="-4" width="48" height="44" rx="8" fill="#1e2430" stroke="#64748b" stroke-width="3.5"/>
-        <text x="52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="Ubuntu, sans-serif" font-weight="900" font-size="22">D</text>
+        <text x="52" y="25" text-anchor="middle" fill="#e2e8f0" font-family="'Exo 2', sans-serif" font-weight="900" font-size="22">D</text>
         <path d="M0 -72 L-9 -61 L9 -61 Z" fill="#00b2e1"/>
         <path d="M0 58 L-9 47 L9 47 Z" fill="#94a3b8"/>
         <path d="M-92 18 L-81 9 L-81 27 Z" fill="#94a3b8"/>
@@ -84,15 +104,25 @@ function generateControlSvg(key) {
         <circle cx="0" cy="0" r="54" fill="none" stroke="#00b2e1" stroke-width="5" stroke-dasharray="18 10"/>
         <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.18" stroke="#00b2e1" stroke-width="4"/>
         <circle cx="0" cy="0" r="6" fill="#f14e54"/>
-        <line x1="0" y1="-70" x2="0" y2="-36" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="0" y1="36" x2="0" y2="70" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="-70" y1="0" x2="-36" y2="0" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-        <line x1="36" y1="0" x2="70" y2="0" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="0" y1="-70" x2="0" y2="-36" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="0" y1="36" x2="0" y2="70" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="-70" y1="0" x2="-36" y2="0" stroke-width="5" stroke-linecap="round"/>
+        <line class="control-svg-stroke" x1="36" y1="0" x2="70" y2="0" stroke-width="5" stroke-linecap="round"/>
+      </g>`,
+    dash: `
+      <g transform="translate(88,88)">
+        <path d="M -16 52 A 54 54 0 0 1 -52 10" fill="none" stroke="#0f172a" stroke-opacity="0.45" stroke-width="11" stroke-linecap="round"/>
+        <path d="M -52 -10 A 54 54 0 0 1 -16 -52" fill="none" stroke="#0f172a" stroke-opacity="0.45" stroke-width="11" stroke-linecap="round"/>
+        <path d="M -16 52 A 54 54 0 0 1 -52 10" fill="none" stroke="#00b2e1" stroke-width="7.5" stroke-linecap="round"/>
+        <path d="M -52 -10 A 54 54 0 0 1 -16 -52" fill="none" stroke="#00b2e1" stroke-width="7.5" stroke-linecap="round"/>
+        <rect x="-12" y="-28" width="56" height="56" rx="13" fill="#1e2430" stroke="#00b2e1" stroke-width="4.5"/>
+        <text x="16" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34">Q</text>
+        <text class="control-svg-caption" x="0" y="72" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">2 DASH CHARGES</text>
       </g>`,
     autofire: `
       <g transform="translate(88,88)">
         <rect x="-46" y="-46" width="92" height="92" rx="14" fill="#1e2430" stroke="#00b2e1" stroke-width="5"/>
-        <text x="0" y="15" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="44">E</text>
+        <text x="0" y="15" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="44">E</text>
         <circle cx="48" cy="-42" r="14" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
         <circle cx="70" cy="-42" r="9" fill="#00b2e1" stroke="#007a9e" stroke-width="3"/>
       </g>`,
@@ -101,7 +131,14 @@ function generateControlSvg(key) {
         <path d="M 48 -18 A 52 52 0 1 0 42 32" fill="none" stroke="#00b2e1" stroke-width="7" stroke-linecap="round"/>
         <path d="M 56 -32 L 54 -8 L 30 -16 Z" fill="#00b2e1"/>
         <rect x="-30" y="-30" width="60" height="60" rx="12" fill="#1e2430" stroke="#64748b" stroke-width="4"/>
-        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="34">C</text>
+        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34">C</text>
+      </g>`,
+    override: `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="-2" r="56" fill="none" stroke="#00b2e1" stroke-width="4" stroke-dasharray="12 8"/>
+        <rect x="-32" y="-34" width="64" height="64" rx="13" fill="#1e2430" stroke="#00b2e1" stroke-width="4.5"/>
+        <text x="0" y="10" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="36">R</text>
+        <circle cx="0" cy="-58" r="7" fill="#f59e0b" stroke="#92400e" stroke-width="2.5"/>
       </g>`,
     stats: `
       <g transform="translate(88,88)">
@@ -111,7 +148,7 @@ function generateControlSvg(key) {
         <rect x="-58" y="-14" width="76" height="12" rx="3" fill="#10b981"/>
         <rect x="-62" y="14" width="124" height="20" rx="6" fill="#1e2430" stroke="#475569" stroke-width="3"/>
         <rect x="-58" y="18" width="108" height="12" rx="3" fill="#f59e0b"/>
-        <text x="0" y="58" text-anchor="middle" fill="#cbd5e1" font-family="Ubuntu, sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
+        <text class="control-svg-caption" x="0" y="58" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="18" letter-spacing="1">KEYS 1 - 8</text>
       </g>`,
     evotree: `
       <g transform="translate(88,88)">
@@ -120,18 +157,80 @@ function generateControlSvg(key) {
         <circle cx="-42" cy="0" r="20" fill="#00b2e1" stroke="#007a9e" stroke-width="4.5"/>
         <circle cx="34" cy="-38" r="20" fill="#a855f7" stroke="#7e22ce" stroke-width="4.5"/>
         <circle cx="34" cy="38" r="20" fill="#eab308" stroke="#ca8a04" stroke-width="4.5"/>
-        <text x="-42" y="6" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="16">Y</text>
+        <text x="-42" y="6" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="16">Y</text>
       </g>`,
     destruct: `
       <g transform="translate(88,88)">
         <polygon points="0,-62 58,42 -58,42" fill="#f14e54" fill-opacity="0.22" stroke="#f14e54" stroke-width="6" stroke-linejoin="round"/>
-        <line x1="0" y1="-26" x2="0" y2="8" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
-        <circle cx="0" cy="24" r="5" fill="#ffffff"/>
+        <line class="control-svg-danger-ink" x1="0" y1="-26" x2="0" y2="8" stroke-width="7" stroke-linecap="round"/>
+        <circle class="control-svg-danger-ink" cx="0" cy="24" r="5" stroke="none"/>
       </g>`,
     esc: `
       <g transform="translate(88,88)">
         <rect x="-58" y="-40" width="116" height="80" rx="14" fill="#1e2430" stroke="#f14e54" stroke-width="5"/>
-        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="Ubuntu, sans-serif" font-weight="900" font-size="34" letter-spacing="1.5">ESC</text>
+        <text x="0" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="34" letter-spacing="1.5">ESC</text>
+      </g>`,
+    'mobilefire-outer': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="64" fill="#1e2430" stroke="#64748b" stroke-width="4"/>
+        <circle cx="0" cy="0" r="49" fill="none" stroke="#f14e54" stroke-width="4" stroke-dasharray="10 6"/>
+        <circle cx="0" cy="0" r="24" fill="#00b2e1" fill-opacity="0.16" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 5"/>
+        <circle cx="38" cy="-24" r="18" fill="#f14e54" stroke="#ffffff" stroke-width="3"/>
+        <text class="control-svg-caption" x="0" y="76" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM INNER · PUSH EDGE</text>
+      </g>`,
+    'mobilefire-button': `
+      <g transform="translate(88,88)">
+        <circle cx="28" cy="10" r="44" fill="#1e2430" stroke="#00b2e1" stroke-width="4"/>
+        <circle cx="28" cy="10" r="17" fill="#00b2e1" fill-opacity="0.55" stroke="#ffffff" stroke-width="3"/>
+        <circle cx="-42" cy="8" r="26" fill="#f14e54" stroke="#161a22" stroke-width="4"/>
+        <text x="-42" y="12" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="900" font-size="13">FIRE</text>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SEPARATE FIRE BUTTON</text>
+      </g>`,
+    'mobilefire-release': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="58" fill="#1e2430" stroke="#f59e0b" stroke-width="4"/>
+        <circle cx="0" cy="0" r="20" fill="none" stroke="#64748b" stroke-width="2.5" stroke-dasharray="5 4"/>
+        <line x1="0" y1="0" x2="36" y2="-32" stroke="#facc15" stroke-width="4" stroke-dasharray="6 4"/>
+        <circle cx="36" cy="-32" r="16" fill="#f59e0b" stroke="#fef08a" stroke-width="3"/>
+        <text class="control-svg-caption" x="0" y="76" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">AIM &amp; RELEASE TO FIRE</text>
+      </g>`,
+    'mobileassist-off': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="0" r="50" fill="none" stroke="#64748b" stroke-width="4"/>
+        <line x1="-64" y1="0" x2="64" y2="0" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
+        <line x1="0" y1="-64" x2="0" y2="64" stroke="#94a3b8" stroke-width="3" stroke-dasharray="8 6"/>
+        <circle cx="0" cy="0" r="7" fill="#94a3b8"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MANUAL AIM</text>
+      </g>`,
+    'mobileassist-soft': `
+      <g transform="translate(88,88)">
+        <path d="M -42 36 L 26 -54 A 62 62 0 0 1 56 -16 Z" fill="#00b2e1" fill-opacity="0.18" stroke="#00b2e1" stroke-width="2.5" stroke-dasharray="6 4"/>
+        <circle cx="-42" cy="36" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
+        <polygon points="34,-44 50,-16 18,-16" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
+        <line x1="-28" y1="22" x2="26" y2="-26" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SOFT CONE SNAP</text>
+      </g>`,
+    'mobileassist-lock': `
+      <g transform="translate(88,88)">
+        <circle cx="-38" cy="32" r="18" fill="#00b2e1" stroke="#007a9e" stroke-width="4"/>
+        <polygon points="34,-34 52,-4 16,-4" fill="#f14e54" stroke="#991b1b" stroke-width="3.5"/>
+        <circle cx="34" cy="-16" r="30" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="10 6"/>
+        <line x1="-22" y1="20" x2="20" y2="-8" stroke="#f59e0b" stroke-width="3.5" stroke-dasharray="6 4"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SMART AUTO LOCK</text>
+      </g>`,
+    'music-active': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#00b2e1" fill-opacity="0.22" stroke="#00b2e1" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M 24 -22 A 28 28 0 0 1 24 22" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
+        <path d="M 42 -36 A 46 46 0 0 1 42 36" fill="none" stroke="#00b2e1" stroke-width="5" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MUSIC ACTIVE</text>
+      </g>`,
+    'music-muted': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#64748b" fill-opacity="0.2" stroke="#64748b" stroke-width="4.5" stroke-linejoin="round"/>
+        <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MUSIC MUTED</text>
       </g>`
   };
 
@@ -398,13 +497,14 @@ export class SettingsPreviewController {
       this.previewBtn.disabled = Boolean(item.btnDisabled);
     }
 
-    if (item.kind === 'control') {
+    if (item.kind === 'control' || item.svgKey) {
+      const emblemKey = item.svgKey || item.key;
       this.previewCanvas?.classList.add('hidden');
       if (this.previewEmblem) {
         this.previewEmblem.classList.remove('hidden');
-        if (isNewKey || this.lastRenderedEmblemKey !== item.key) {
-          this.previewEmblem.innerHTML = generateControlSvg(item.key);
-          this.lastRenderedEmblemKey = item.key;
+        if (isNewKey || this.lastRenderedEmblemKey !== emblemKey) {
+          this.previewEmblem.innerHTML = generateControlSvg(emblemKey);
+          this.lastRenderedEmblemKey = emblemKey;
         }
       }
     } else {
@@ -469,19 +569,17 @@ export class SettingsPreviewController {
     }
     ctx.stroke();
 
-    // Decorative arena shapes
-    const bob1 = Math.sin(this.swayTime * 1.1) * 4;
-    const bob2 = Math.cos(this.swayTime * 0.9) * 4;
-    drawPreviewPolygon(ctx, x + cardW * 0.2, y + cardH * 0.28 + bob1, 13, 4, this.spinAngle * 0.4, '#ffe869', '#bfa642', 2.6);
-    drawPreviewPolygon(ctx, x + cardW * 0.82, y + cardH * 0.72 + bob2, 14, 3, -this.spinAngle * 0.5, '#fc7677', '#bd5354', 2.6);
+    const previewShadows = (this.currentItem.kind === 'shadows')
+      ? Boolean(this.currentItem.shadows)
+      : (typeof this.ui.storage?.data?.settings?.shadows === 'boolean' ? this.ui.storage.data.settings.shadows : true);
 
     const activeColorKey = this.ui.storage?.data?.activeColor || 'default';
-    let fillColor = (activeColorKey === 'custom')
-      ? (this.ui.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    let strokeColor = (activeColorKey === 'custom')
-      ? computeStrokeColor(fillColor)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    let { fillColor, strokeColor } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.ui.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
 
     if (this.currentItem.kind === 'theme') {
       fillColor = isLight ? '#00b2e1' : '#bf7ff5';
@@ -490,24 +588,76 @@ export class SettingsPreviewController {
 
     const scaleMult = this.currentItem.kind === 'scale' ? (this.currentItem.scale || 1.0) : 1.0;
 
-    // Tank inside the preview arena
     const cx = x + cardW * 0.5;
     const cy = y + cardH * 0.52;
     const tankR = (this.currentItem.kind === 'scale' ? 20 : 25) * (0.85 + 0.15 * scaleMult);
     const barrelLen = tankR * 1.9;
     const barrelW = tankR * 0.84;
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(this.tankAngle);
-    ctx.fillStyle = '#999999';
-    ctx.strokeStyle = '#666666';
-    ctx.lineWidth = 3;
-    ctx.fillRect(0, -barrelW * 0.5, barrelLen, barrelW);
-    ctx.strokeRect(0, -barrelW * 0.5, barrelLen, barrelW);
-    ctx.restore();
+    const drawArenaEntities = (targetCtx) => {
+      // Decorative arena shapes
+      const bob1 = Math.sin(this.swayTime * 1.1) * 4;
+      const bob2 = Math.cos(this.swayTime * 0.9) * 4;
+      drawPreviewPolygon(targetCtx, x + cardW * 0.2, y + cardH * 0.28 + bob1, 13, 4, this.spinAngle * 0.4, '#ffe869', '#bfa642', 2.6);
+      drawPreviewPolygon(targetCtx, x + cardW * 0.82, y + cardH * 0.72 + bob2, 14, 3, -this.spinAngle * 0.5, '#fc7677', '#bd5354', 2.6);
 
-    drawPreviewPolygon(ctx, cx, cy, tankR, 0, this.tankAngle, fillColor, strokeColor, 3.2);
+      // Tank inside the preview arena
+      targetCtx.save();
+      targetCtx.translate(cx, cy);
+      targetCtx.rotate(this.tankAngle);
+      targetCtx.fillStyle = '#999999';
+      targetCtx.strokeStyle = '#666666';
+      targetCtx.lineWidth = 3;
+      targetCtx.fillRect(0, -barrelW * 0.5, barrelLen, barrelW);
+      targetCtx.strokeRect(0, -barrelW * 0.5, barrelLen, barrelW);
+      targetCtx.restore();
+
+      drawPreviewPolygon(targetCtx, cx, cy, tankR, 0, this.tankAngle, fillColor, strokeColor, 3.2);
+    };
+
+    if (previewShadows) {
+      if (!this._previewEntityCanvas) {
+        this._previewEntityCanvas = document.createElement('canvas');
+        this._previewEntityCtx = this._previewEntityCanvas.getContext('2d');
+      }
+      const pw = this.previewCanvas.width;
+      const ph = this.previewCanvas.height;
+      if (this._previewEntityCanvas.width !== pw || this._previewEntityCanvas.height !== ph) {
+        this._previewEntityCanvas.width = pw;
+        this._previewEntityCanvas.height = ph;
+      }
+      const pctx = this._previewEntityCtx;
+      pctx.setTransform(1, 0, 0, 1, 0, 0);
+      pctx.clearRect(0, 0, pw, ph);
+      pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawArenaEntities(pctx);
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const sx = -5 * dpr;
+      const sy = 6 * dpr;
+      const by = 7 * dpr;
+      const br = 12 * dpr;
+      if (typeof ctx.filter === 'string') {
+        ctx.filter = `drop-shadow(${sx.toFixed(1)}px ${sy.toFixed(1)}px 0px rgba(0, 0, 0, 0.42)) drop-shadow(0px ${by.toFixed(1)}px ${br.toFixed(1)}px rgba(0, 0, 0, 0.28))`;
+        ctx.drawImage(this._previewEntityCanvas, 0, 0);
+        ctx.filter = 'none';
+      } else {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+        ctx.shadowBlur = br;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = by;
+        ctx.drawImage(this._previewEntityCanvas, 0, 0);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = sx;
+        ctx.shadowOffsetY = sy;
+        ctx.drawImage(this._previewEntityCanvas, 0, 0);
+      }
+      ctx.restore();
+    } else {
+      drawArenaEntities(ctx);
+    }
 
     // If previewing HUD scale, render miniature scaled HUD elements inside the viewport
     if (this.currentItem.kind === 'scale') {
@@ -548,10 +698,61 @@ export class SettingsPreviewController {
       ctx.roundRect(x + cardW - badgeW - 10, y + 10, badgeW, badgeH, 5);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(11 * (0.9 + 0.1 * scaleMult))}px Ubuntu, sans-serif`;
+      ctx.font = `900 ${Math.round(11 * (0.9 + 0.1 * scaleMult))}px 'Exo 2', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${Math.round(scaleMult * 100)}%`, x + cardW - badgeW * 0.5 - 10, y + 10 + badgeH * 0.5 + 0.5);
+    }
+
+    if (this.currentItem.kind === 'refresh') {
+      const hz = normalizeRefreshRate(this.currentItem.refreshRate || 240);
+      const ratio = (hz - 60) / (240 - 60);
+      const sweepSpeed = 1.4 + ratio * 3.8;
+      const sweepAngle = (this.swayTime * sweepSpeed) % (Math.PI * 2);
+
+      // Motion cadence arc around tank
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, tankR + 14, sweepAngle, sweepAngle + Math.PI * 0.85);
+      ctx.strokeStyle = isLight ? 'rgba(0, 178, 225, 0.85)' : 'rgba(56, 189, 248, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, tankR + 21, -sweepAngle * 0.7, -sweepAngle * 0.7 + Math.PI * 0.55);
+      ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.42)' : 'rgba(168, 85, 247, 0.52)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      // Refresh badge top-right
+      const badgeW = 68;
+      const badgeH = 22;
+      ctx.fillStyle = '#00b2e1';
+      ctx.beginPath();
+      ctx.roundRect(x + cardW - badgeW - 10, y + 10, badgeW, badgeH, 5);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = "900 11.5px 'Exo 2', sans-serif";
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${hz}Hz`, x + cardW - badgeW * 0.5 - 10, y + 10 + badgeH * 0.5 + 0.5);
+
+      // Frame interval pill bottom-center
+      const frameMs = (1000 / hz).toFixed(1);
+      const barW = 136;
+      const barH = 18;
+      const barX = cx - barW * 0.5;
+      const barY = y + cardH - 12 - barH;
+      ctx.fillStyle = isLight ? 'rgba(30, 41, 59, 0.78)' : 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 5);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = "800 10px 'Exo 2', sans-serif";
+      ctx.fillText(`${frameMs} ms / frame`, cx, barY + barH * 0.5 + 0.5);
     }
 
     ctx.restore();
@@ -576,52 +777,40 @@ export class SettingsPreviewController {
     this.curNx += (this.targetNx - this.curNx) * lerp;
     this.curNy += (this.targetNy - this.curNy) * lerp;
 
+    const swayCfg = CONFIG.CAMERA?.menuSway || {};
+
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.65) * 0.1;
-      const swayNy = Math.cos(this.swayTime * 0.5) * 0.08;
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
-      const isDesktop = window.innerWidth > 820;
-
+      const isCompact = window.innerWidth <= 820;
       if (this.headerLeft) {
-        this.headerLeft.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
+        this.headerLeft.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
       }
-
       if (this.headerRight) {
-        this.headerRight.style.transform = isDesktop
-          ? `translate3d(${(effNx * 5).toFixed(2)}px, ${(effNy * 2.5).toFixed(2)}px, 0)`
-          : '';
+        this.headerRight.style.transform = isCompact
+          ? ''
+          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
       }
-
       if (this.unifiedPlane) {
-        if (isDesktop) {
-          const ctx = effNx * 6;
-          const cty = effNy * 4;
-          const cry = -effNx * 2.2;
-          const crx = effNy * 1.6;
-          this.unifiedPlane.style.transform =
-            `perspective(1500px) translate3d(${ctx.toFixed(2)}px, ${cty.toFixed(2)}px, 0) rotateY(${cry.toFixed(2)}deg) rotateX(${crx.toFixed(2)}deg)`;
-        } else {
-          this.unifiedPlane.style.transform = '';
-        }
+        this.unifiedPlane.style.transform = isCompact
+          ? ''
+          : `perspective(960px) translate3d(${(-effNx * 5).toFixed(2)}px, ${(-effNy * 4).toFixed(2)}px, 0) rotateY(${(6 + effNx * 1.8).toFixed(2)}deg) rotateX(${(-effNy * 1.4).toFixed(2)}deg)`;
+      }
+      if (this.previewInfo) {
+        this.previewInfo.style.transform = isCompact
+          ? ''
+          : `perspective(920px) translate3d(${(-effNx * 6).toFixed(2)}px, ${(-effNy * 4.5).toFixed(2)}px, 0) rotateY(${(-5 + effNx * 1.8).toFixed(2)}deg) rotateX(${(1 - effNy * 1.4).toFixed(2)}deg)`;
       }
 
       if (this.previewStage) {
         const tx = -effNx * 5;
-        const ty = effNy * 4 + Math.sin(this.swayTime * 1.05) * 3.0;
+        const ty = effNy * 4 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
         this.previewStage.style.transform =
           `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
-      }
-
-      if (this.previewInfo) {
-        const infoRy = -3.8 - effNx * 2.2;
-        const infoRx = effNy * 1.8;
-        const infoTx = -effNx * 4;
-        const infoTy = effNy * 2;
-        this.previewInfo.style.transform =
-          `perspective(950px) translate3d(${infoTx.toFixed(2)}px, ${infoTy.toFixed(2)}px, 0) rotateY(${infoRy.toFixed(2)}deg) rotateX(${infoRx.toFixed(2)}deg)`;
       }
 
       const bgTarget = this.previewBackdrop || this.previewPane;
@@ -642,7 +831,7 @@ export class SettingsPreviewController {
         const rect = this.previewCanvas.getBoundingClientRect();
         const cx = rect.left + rect.width * 0.52;
         const cy = rect.top + rect.height * 0.5;
-        const idleAngle = 2.35 + Math.sin(this.swayTime * 0.7) * 0.14;
+        const idleAngle = 2.35 + Math.sin(this.swayTime * (swayCfg.idleAimSpeed ?? 0.75)) * (swayCfg.idleAimAmplitude ?? 0.18);
         const targetAngle = this.hasPointer
           ? Math.atan2(this.mouseY - cy, this.mouseX - cx)
           : idleAngle;
@@ -734,6 +923,188 @@ function buildScalePreviewData(ui, scaleVal) {
   };
 }
 
+function buildRefreshRatePreviewData(ui, refreshVal) {
+  const hz = normalizeRefreshRate(refreshVal);
+  const activeHz = normalizeRefreshRate(ui.storage?.data?.settings?.refreshRate || 240);
+  const isActive = activeHz === hz;
+  const tierLabel = hz === 60 ? 'Standard Cap' : (hz >= 240 ? 'Ultra High Refresh' : 'High Refresh Cap');
+  return {
+    kind: 'refresh',
+    key: `refresh-${hz}`,
+    refreshRate: hz,
+    name: `Refresh Rate · ${hz}Hz`,
+    metaText: `Frame Pacing · ${tierLabel}`,
+    desc: `Caps simulation and arena rendering up to ${hz} frames per second (${(1000 / hz).toFixed(1)} ms interval), limited by your display refresh rate.`,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? 'ACTIVE RATE' : `APPLY ${hz}Hz`,
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      const currentTheme = ui.storage.data.settings?.theme || 'light';
+      const currentScale = parseFloat(ui.storage.data.settings?.uiScale || 1.0);
+      ui.storage.saveSettings(currentTheme, currentScale, hz);
+      ui.applySettings();
+      ui.showToast(`REFRESH RATE SET TO ${hz}Hz`);
+    }
+  };
+}
+
+function buildShadowsPreviewData(ui, shadowsVal) {
+  const enabled = Boolean(shadowsVal);
+  const activeShadows = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
+    ? ui.storage.data.settings.shadows
+    : true;
+  const isActive = activeShadows === enabled;
+  return {
+    kind: 'shadows',
+    key: `shadows-${enabled ? 'on' : 'off'}`,
+    shadows: enabled,
+    name: `Arena Shadows · ${enabled ? 'ON' : 'OFF'}`,
+    metaText: enabled ? 'Visual Polish · Cartoony + Soft Blur' : 'Visual Polish · Flat Classic Arena',
+    desc: enabled
+      ? 'Adds crisp cartoony drop shadows paired with soft ambient blur beneath tanks, shapes, and projectiles—matching the main menu style.'
+      : 'Disables in-game entity drop shadows for flat classic rendering and maximum raw frame-time efficiency.',
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (enabled ? 'SHADOWS ON' : 'SHADOWS OFF') : (enabled ? 'ENABLE SHADOWS' : 'DISABLE SHADOWS'),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      const currentTheme = ui.storage.data.settings?.theme || 'light';
+      const currentScale = parseFloat(ui.storage.data.settings?.uiScale || 1.0);
+      const currentHz = normalizeRefreshRate(ui.storage.data.settings?.refreshRate || 240);
+      ui.storage.saveSettings(currentTheme, currentScale, currentHz, enabled);
+      ui.applySettings();
+      ui.showToast(`ARENA SHADOWS ${enabled ? 'ENABLED' : 'DISABLED'}`);
+    }
+  };
+}
+
+function buildMusicPreviewData(ui, volVal) {
+  const safeVol = normalizeMusicVolume(volVal);
+  const activeVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+  const isActive = Math.abs(activeVol - safeVol) < 0.01;
+  const pct = Math.round(safeVol * 100);
+  const isMuted = safeVol <= 0;
+  return {
+    kind: 'music',
+    key: `music-${pct}`,
+    svgKey: isMuted ? 'music-muted' : 'music-active',
+    musicVolume: safeVol,
+    name: `Music Volume · ${isMuted ? 'Muted' : `${pct}%`}`,
+    metaText: isMuted ? 'Audio Output · Muted' : 'Audio Output · Music Playback',
+    desc: isMuted
+      ? 'Mutes in-game music playback. Raise the volume at any time to re-enable music.'
+      : `Sets in-game music playback volume to ${pct}%.`,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (isMuted ? 'MUTED' : `ACTIVE (${pct}%)`) : (isMuted ? 'MUTE MUSIC' : `SET ${pct}% VOLUME`),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMusicSettings(safeVol);
+      ui.applySettings();
+      ui.showToast(isMuted ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
+    }
+  };
+}
+
+function getMobileFireModeMeta(mode) {
+  switch (normalizeMobileFireMode(mode)) {
+    case 'button':
+      return {
+        label: 'Fire Button + Aim Stick',
+        shortBadge: 'FIRE BUTTON + STICK',
+        desc: 'The right joystick strictly aims your turret with zero accidental shots. Press or hold the dedicated FIRE button beside it when you are ready to shoot.'
+      };
+    case 'release':
+      return {
+        label: 'Release to Shoot',
+        shortBadge: 'RELEASE TO SHOOT',
+        desc: 'Drag the aim stick to line up your target without firing. Lift your thumb to fire a clean shot, or slide back to the center ring to cancel.'
+      };
+    case 'outer':
+    default:
+      return {
+        label: 'Outer Edge Fire',
+        shortBadge: 'OUTER EDGE FIRE',
+        desc: 'Aim freely inside the inner zone without firing a bullet. Push the thumbstick past the outer red ring to fire continuously.'
+      };
+  }
+}
+
+function getMobileAssistMeta(mode) {
+  switch (normalizeMobileAimAssist(mode)) {
+    case 'soft':
+      return {
+        label: 'Soft Snap',
+        shortBadge: 'SOFT SNAP',
+        desc: 'Magnetically snaps touch aim toward enemies and shapes inside your aim cone with subtle velocity lead, while letting you swipe freely to switch targets.'
+      };
+    case 'lock':
+      return {
+        label: 'Auto Lock',
+        shortBadge: 'AUTO LOCK',
+        desc: 'Automatically locks onto the nearest threat (or an enemy in the direction you point) and leads moving targets automatically.'
+      };
+    case 'off':
+    default:
+      return {
+        label: 'Manual (Off)',
+        shortBadge: 'OFF (MANUAL)',
+        desc: 'Pure 1:1 raw touch aiming with no automatic target snapping or lock-on.'
+      };
+  }
+}
+
+function buildMobileFirePreviewData(ui, mode) {
+  const safeMode = normalizeMobileFireMode(mode);
+  const activeMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+  const isActive = activeMode === safeMode;
+  const info = getMobileFireModeMeta(safeMode);
+  return {
+    kind: 'mobileFire',
+    key: `mobilefire-${safeMode}`,
+    svgKey: `mobilefire-${safeMode}`,
+    mode: safeMode,
+    name: `Mobile Fire · ${info.label}`,
+    metaText: 'Mobile Touch Ergonomics · Fire Trigger',
+    desc: info.desc,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? 'ACTIVE TRIGGER' : `USE ${info.label.toUpperCase()}`,
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMobileSettings(safeMode, undefined);
+      ui.applySettings();
+      ui.showToast(`MOBILE FIRE: ${info.shortBadge}`);
+    }
+  };
+}
+
+function buildMobileAssistPreviewData(ui, mode) {
+  const safeMode = normalizeMobileAimAssist(mode);
+  const activeMode = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
+  const isActive = activeMode === safeMode;
+  const info = getMobileAssistMeta(safeMode);
+  return {
+    kind: 'mobileAssist',
+    key: `mobileassist-${safeMode}`,
+    svgKey: `mobileassist-${safeMode}`,
+    mode: safeMode,
+    name: `Mobile Aim Assist · ${info.label}`,
+    metaText: 'Mobile Target Guidance · Singleplayer & Co-op',
+    desc: info.desc,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? 'ACTIVE ASSIST' : `SET ${info.label.toUpperCase()}`,
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveMobileSettings(undefined, safeMode);
+      ui.applySettings();
+      ui.showToast(`MOBILE AIM ASSIST: ${info.shortBadge}`);
+    }
+  };
+}
+
 function buildControlPreviewData(ui, controlKey) {
   const item = CONTROL_ITEMS[controlKey] || CONTROL_ITEMS.move;
   const isEsc = controlKey === 'esc';
@@ -755,8 +1126,24 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
   const activeTab = ui.activeSettingsTab || 'display';
 
   if (activeTab === 'controls') {
+    const savedCtrl = ui.selectedSettingsPreviewByTab?.controls;
+    if (savedCtrl && typeof savedCtrl === 'object' && savedCtrl.kind === 'mobileFire') {
+      const card = document.getElementById('settings-mobile-fire-card');
+      document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      card?.classList.add('is-preview-active');
+      controller.setPreviewItem(buildMobileFirePreviewData(ui, savedCtrl.mode), { animate });
+      return;
+    }
+    if (savedCtrl && typeof savedCtrl === 'object' && savedCtrl.kind === 'mobileAssist') {
+      const card = document.getElementById('settings-mobile-assist-card');
+      document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      card?.classList.add('is-preview-active');
+      controller.setPreviewItem(buildMobileAssistPreviewData(ui, savedCtrl.mode), { animate });
+      return;
+    }
+    const controlKey = (savedCtrl && typeof savedCtrl === 'object' ? savedCtrl.key : savedCtrl) || 'move';
     const firstCard = document.querySelector('#settings-tab-controls .control-key-card');
-    const savedKey = ui.selectedSettingsPreviewByTab?.controls || firstCard?.dataset.controlKey || 'move';
+    const savedKey = controlKey || firstCard?.dataset.controlKey || 'move';
     const targetCard = document.querySelector(`#settings-tab-controls .control-key-card[data-control-key="${savedKey}"]`) || firstCard;
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     targetCard?.classList.add('is-preview-active');
@@ -770,6 +1157,21 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     scaleCard?.classList.add('is-preview-active');
     controller.setPreviewItem(buildScalePreviewData(ui, savedDisplay.scale), { animate });
+  } else if (savedDisplay?.kind === 'refresh') {
+    const refreshCard = document.getElementById('settings-refresh-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    refreshCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildRefreshRatePreviewData(ui, savedDisplay.refreshRate), { animate });
+  } else if (savedDisplay?.kind === 'shadows') {
+    const shadowsCard = document.getElementById('settings-shadows-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    shadowsCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildShadowsPreviewData(ui, savedDisplay.shadows), { animate });
+  } else if (savedDisplay?.kind === 'music') {
+    const musicCard = document.getElementById('settings-music-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    musicCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildMusicPreviewData(ui, savedDisplay.musicVolume), { animate });
   } else {
     const themeKey = savedDisplay?.themeKey || ui.storage?.data?.settings?.theme || 'light';
     const card = document.getElementById(themeKey === 'dark' ? 'theme-card-dark' : 'theme-card-light');
@@ -782,12 +1184,36 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
 export function syncSettingsView(ui) {
   const theme = ui.storage?.data?.settings?.theme || 'light';
   const scale = parseFloat(ui.storage?.data?.settings?.uiScale || 1.0);
+  const hz = normalizeRefreshRate(ui.storage?.data?.settings?.refreshRate || 240);
+  const shadowsEnabled = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
+    ? ui.storage.data.settings.shadows
+    : true;
+  const musicVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+  const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+  const mobileAimAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
   const pct = Math.round(scale * 100);
+  const musicLabel = musicVol <= 0 ? 'MUTED' : `${Math.round(musicVol * 100)}%`;
 
   const summaryEl = document.getElementById('settings-header-summary');
   if (summaryEl) {
-    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}%`;
+    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel}`;
   }
+
+  const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
+  if (mobileFireBadge) {
+    mobileFireBadge.textContent = getMobileFireModeMeta(mobileFireMode).shortBadge;
+  }
+  document.querySelectorAll('.mobile-fire-chip-btn').forEach(chip => {
+    chip.classList.toggle('active', chip.getAttribute('data-mobile-fire') === mobileFireMode);
+  });
+
+  const mobileAssistBadge = document.getElementById('current-mobile-assist-badge');
+  if (mobileAssistBadge) {
+    mobileAssistBadge.textContent = getMobileAssistMeta(mobileAimAssist).shortBadge;
+  }
+  document.querySelectorAll('.mobile-assist-chip-btn').forEach(chip => {
+    chip.classList.toggle('active', chip.getAttribute('data-mobile-assist') === mobileAimAssist);
+  });
 
   const lightCard = document.getElementById('theme-card-light');
   const darkCard = document.getElementById('theme-card-dark');
@@ -824,11 +1250,22 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildThemePreviewData(ui, controller.currentItem.themeKey), { animate: false });
     } else if (controller.currentItem.kind === 'scale') {
       controller.setPreviewItem(buildScalePreviewData(ui, controller.currentItem.scale), { animate: false });
+    } else if (controller.currentItem.kind === 'refresh') {
+      controller.setPreviewItem(buildRefreshRatePreviewData(ui, controller.currentItem.refreshRate), { animate: false });
+    } else if (controller.currentItem.kind === 'shadows') {
+      controller.setPreviewItem(buildShadowsPreviewData(ui, controller.currentItem.shadows), { animate: false });
+    } else if (controller.currentItem.kind === 'music') {
+      controller.setPreviewItem(buildMusicPreviewData(ui, controller.currentItem.musicVolume), { animate: false });
+    } else if (controller.currentItem.kind === 'mobileFire') {
+      controller.setPreviewItem(buildMobileFirePreviewData(ui, controller.currentItem.mode), { animate: false });
+    } else if (controller.currentItem.kind === 'mobileAssist') {
+      controller.setPreviewItem(buildMobileAssistPreviewData(ui, controller.currentItem.mode), { animate: false });
     }
   }
   controller.syncSlantGeometry();
   controller.syncScrollPivot();
   controller.syncSlantedScrollbar();
+  ui.legal?.syncConsentUI();
 }
 
 export function switchSettingsTab(ui, nextTab) {
@@ -991,7 +1428,7 @@ export function initSettingsUI(ui) {
     }
   });
 
-  document.querySelectorAll('.scale-chip-btn').forEach(chip => {
+  document.querySelectorAll('.scale-chip-btn[data-scale]').forEach(chip => {
     const scaleVal = parseFloat(chip.getAttribute('data-scale'));
     if (isNaN(scaleVal)) return;
 
@@ -1006,18 +1443,176 @@ export function initSettingsUI(ui) {
     });
   });
 
+  // Refresh rate card & chips dynamic hover + click
+  const refreshCard = document.getElementById('settings-refresh-card');
+  const previewRefresh = (hzVal) => {
+    const hz = normalizeRefreshRate(hzVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'refresh', refreshRate: hz };
+    setActivePreviewCard(refreshCard);
+    controller.setPreviewItem(buildRefreshRatePreviewData(ui, hz), { animate: true });
+  };
+
+  refreshCard?.addEventListener('mouseenter', () => {
+    const currentHz = normalizeRefreshRate(ui.storage?.data?.settings?.refreshRate || 240);
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'refresh') {
+      previewRefresh(currentHz);
+    }
+  });
+
+  document.querySelectorAll('.refresh-chip-btn').forEach(chip => {
+    const hzVal = parseInt(chip.getAttribute('data-refresh'), 10);
+    if (isNaN(hzVal)) return;
+    const hz = normalizeRefreshRate(hzVal);
+
+    chip.addEventListener('mouseenter', () => previewRefresh(hz));
+    chip.addEventListener('focusin', () => previewRefresh(hz));
+    chip.addEventListener('click', () => {
+      previewRefresh(hz);
+      const currentTheme = ui.storage.data.settings?.theme || 'light';
+      const currentScale = parseFloat(ui.storage.data.settings?.uiScale || 1.0);
+      ui.storage.saveSettings(currentTheme, currentScale, hz);
+      ui.applySettings();
+      ui.showToast(`REFRESH RATE SET TO ${hz}Hz`);
+    });
+  });
+
+  // Arena shadows card & chips dynamic hover + click
+  const shadowsCard = document.getElementById('settings-shadows-card');
+  const previewShadows = (shadowsVal) => {
+    const enabled = Boolean(shadowsVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'shadows', shadows: enabled };
+    setActivePreviewCard(shadowsCard);
+    controller.setPreviewItem(buildShadowsPreviewData(ui, enabled), { animate: true });
+  };
+
+  shadowsCard?.addEventListener('mouseenter', () => {
+    const currentShadows = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
+      ? ui.storage.data.settings.shadows
+      : true;
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'shadows') {
+      previewShadows(currentShadows);
+    }
+  });
+
+  document.querySelectorAll('.shadows-chip-btn').forEach(chip => {
+    const shadowsVal = chip.getAttribute('data-shadows') === 'true';
+    chip.addEventListener('mouseenter', () => previewShadows(shadowsVal));
+    chip.addEventListener('focusin', () => previewShadows(shadowsVal));
+    chip.addEventListener('click', () => {
+      previewShadows(shadowsVal);
+      const currentTheme = ui.storage.data.settings?.theme || 'light';
+      const currentScale = parseFloat(ui.storage.data.settings?.uiScale || 1.0);
+      const currentHz = normalizeRefreshRate(ui.storage.data.settings?.refreshRate || 240);
+      ui.storage.saveSettings(currentTheme, currentScale, currentHz, shadowsVal);
+      ui.applySettings();
+      ui.showToast(`ARENA SHADOWS ${shadowsVal ? 'ENABLED' : 'DISABLED'}`);
+    });
+  });
+
+  // Boss music volume card & chips dynamic hover + click
+  const musicCard = document.getElementById('settings-music-card');
+  const previewMusic = (volVal) => {
+    const safeVol = normalizeMusicVolume(volVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'music', musicVolume: safeVol };
+    setActivePreviewCard(musicCard);
+    controller.setPreviewItem(buildMusicPreviewData(ui, safeVol), { animate: true });
+  };
+
+  musicCard?.addEventListener('mouseenter', () => {
+    const currentVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'music') {
+      previewMusic(currentVol);
+    }
+  });
+
+  document.querySelectorAll('.music-chip-btn').forEach(chip => {
+    const volVal = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
+    chip.addEventListener('mouseenter', () => previewMusic(volVal));
+    chip.addEventListener('focusin', () => previewMusic(volVal));
+    chip.addEventListener('click', () => {
+      previewMusic(volVal);
+      ui.storage.saveMusicSettings(volVal);
+      ui.applySettings();
+      const pct = Math.round(volVal * 100);
+      ui.showToast(volVal <= 0 ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
+    });
+  });
+
+  // Mobile fire mode card & chips dynamic hover + click
+  const mobileFireCard = document.getElementById('settings-mobile-fire-card');
+  const previewMobileFire = (modeVal) => {
+    const safeMode = normalizeMobileFireMode(modeVal);
+    ui.selectedSettingsPreviewByTab.controls = { kind: 'mobileFire', mode: safeMode };
+    setActivePreviewCard(mobileFireCard);
+    controller.setPreviewItem(buildMobileFirePreviewData(ui, safeMode), { animate: true });
+  };
+
+  mobileFireCard?.addEventListener('mouseenter', () => {
+    const currentFire = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
+    if (ui.selectedSettingsPreviewByTab.controls?.kind !== 'mobileFire') {
+      previewMobileFire(currentFire);
+    }
+  });
+
+  document.querySelectorAll('.mobile-fire-chip-btn').forEach(chip => {
+    const modeVal = normalizeMobileFireMode(chip.getAttribute('data-mobile-fire'));
+    chip.addEventListener('mouseenter', () => previewMobileFire(modeVal));
+    chip.addEventListener('focusin', () => previewMobileFire(modeVal));
+    chip.addEventListener('click', () => {
+      previewMobileFire(modeVal);
+      ui.storage.saveMobileSettings(modeVal, undefined);
+      ui.applySettings();
+      ui.showToast(`MOBILE FIRE: ${getMobileFireModeMeta(modeVal).shortBadge}`);
+    });
+  });
+
+  // Mobile aim assist card & chips dynamic hover + click
+  const mobileAssistCard = document.getElementById('settings-mobile-assist-card');
+  const previewMobileAssist = (modeVal) => {
+    const safeMode = normalizeMobileAimAssist(modeVal);
+    ui.selectedSettingsPreviewByTab.controls = { kind: 'mobileAssist', mode: safeMode };
+    setActivePreviewCard(mobileAssistCard);
+    controller.setPreviewItem(buildMobileAssistPreviewData(ui, safeMode), { animate: true });
+  };
+
+  mobileAssistCard?.addEventListener('mouseenter', () => {
+    const currentAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
+    if (ui.selectedSettingsPreviewByTab.controls?.kind !== 'mobileAssist') {
+      previewMobileAssist(currentAssist);
+    }
+  });
+
+  document.querySelectorAll('.mobile-assist-chip-btn').forEach(chip => {
+    const modeVal = normalizeMobileAimAssist(chip.getAttribute('data-mobile-assist'));
+    chip.addEventListener('mouseenter', () => previewMobileAssist(modeVal));
+    chip.addEventListener('focusin', () => previewMobileAssist(modeVal));
+    chip.addEventListener('click', () => {
+      previewMobileAssist(modeVal);
+      ui.storage.saveMobileSettings(undefined, modeVal);
+      ui.applySettings();
+      ui.showToast(`MOBILE AIM ASSIST: ${getMobileAssistMeta(modeVal).shortBadge}`);
+    });
+  });
+
   // Control cards dynamic hover + click
   document.querySelectorAll('#settings-tab-controls .control-key-card').forEach(card => {
     const controlKey = card.dataset.controlKey;
     if (!controlKey) return;
     const previewControl = () => {
-      ui.selectedSettingsPreviewByTab.controls = controlKey;
+      ui.selectedSettingsPreviewByTab.controls = { kind: 'control', key: controlKey };
       setActivePreviewCard(card);
       controller.setPreviewItem(buildControlPreviewData(ui, controlKey), { animate: true });
     };
     card.addEventListener('mouseenter', previewControl);
     card.addEventListener('focusin', previewControl);
     card.addEventListener('click', previewControl);
+  });
+
+  document.getElementById('settings-open-tos-btn')?.addEventListener('click', () => {
+    ui.showLegal?.('tos');
+  });
+  document.getElementById('settings-open-eula-btn')?.addEventListener('click', () => {
+    ui.showLegal?.('eula');
   });
 
   selectActiveTabDefaultPreview(ui, { animate: false });

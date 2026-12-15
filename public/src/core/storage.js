@@ -1,40 +1,165 @@
 import { getSupabase, getUser } from './auth.js';
+import {
+  ACHIEVEMENTS_CONFIG,
+  ACHIEVEMENT_BY_ID,
+  ACHIEVEMENT_STAT_UPGRADE_DEFS,
+  getAchievementStatValue,
+  getMaxStatCapForChassis
+} from '../config/achievements.config.js';
+import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
+import { normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
+import { LEGAL_VERSION, writeStoredLegalConsent } from '../config/legal.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
 const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
+
+const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
+const MUSIC_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
+const MOBILE_FIRE_MODES = ['outer', 'button', 'release'];
+const MOBILE_AIM_ASSISTS = ['off', 'soft', 'lock'];
+
+export function normalizeMusicVolume(value) {
+  if (value === undefined || value === null || value === '') return 0.75;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0.75;
+  const clamped = Math.max(0, Math.min(1, num));
+  let closest = MUSIC_VOLUME_PRESETS[0];
+  let bestDiff = Math.abs(clamped - closest);
+  for (let i = 1; i < MUSIC_VOLUME_PRESETS.length; i++) {
+    const diff = Math.abs(clamped - MUSIC_VOLUME_PRESETS[i]);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = MUSIC_VOLUME_PRESETS[i];
+    }
+  }
+  return closest;
+}
+
+export function normalizeMobileFireMode(value) {
+  return MOBILE_FIRE_MODES.includes(value) ? value : 'outer';
+}
+
+export function normalizeMobileAimAssist(value) {
+  return MOBILE_AIM_ASSISTS.includes(value) ? value : 'off';
+}
+
+export function normalizeRefreshRate(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 240;
+  const clamped = Math.max(60, Math.min(240, num));
+  let closest = REFRESH_RATE_PRESETS[0];
+  let bestDiff = Math.abs(clamped - closest);
+  for (let i = 1; i < REFRESH_RATE_PRESETS.length; i++) {
+    const diff = Math.abs(clamped - REFRESH_RATE_PRESETS[i]);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = REFRESH_RATE_PRESETS[i];
+    }
+  }
+  return closest;
+}
 
 const DEFAULT_DATA = {
   playerName: 'Player',
   coins: 0,
   highScore: 0,
   maxWave: 1,
+  enemyKills: {},
+  achievementStats: {
+    enemiesDestroyed: 0,
+    shapesDestroyed: 0,
+    squaresDestroyed: 0,
+    bossesKilled: 0,
+    maxPoints: 0,
+    maxLatencyMs: 0,
+    basicMaxLevel: 0,
+    ramThingsDestroyed: 0,
+    maxStatMoveSpeed: 0,
+    maxStatReloadSpeed: 0,
+    maxStatShellDamage: 0,
+    maxStatShellPenetration: 0,
+    maxStatShellSpeed: 0,
+    maxStatBodyDamage: 0,
+    maxStatMaxHp: 0,
+    maxStatRegenRate: 0
+  },
+  unlockedAchievements: [],
   unlockedChassis: ['basic'],
   activeChassis: 'basic',
   unlockedColors: ['default'],
   unlockedColorWheel: false,
   customColor: '#00b2e1',
+  customColorConfig: {
+    mode: 'flat',
+    color: '#00b2e1',
+    gradientColors: ['#38bdf8', '#818cf8', '#c084fc'],
+    animated: true,
+    customStroke: null
+  },
   activeColor: 'default',
   settings: {
     theme: 'light',
     uiScale: 1.0,
-    _explicitTheme: false
+    refreshRate: 240,
+    shadows: true,
+    musicVolume: 0.75,
+    mobileFireMode: 'outer',
+    mobileAimAssist: 'off',
+    _explicitTheme: false,
+    _explicitRefreshRate: false
   },
   crewLevels: {
     loader: 0,
     gunner: 0,
     driver: 0,
     commander: 0
-  }
+  },
+  hiredAllies: [],
+  legalConsent: null
 };
+
+function isNetworkFetchError(err) {
+  if (!err) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String(err.message || err.details || err).toLowerCase();
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('network request failed');
+}
+
+const BACKGROUND_KILL_LOCAL_SAVE_MS = 5000;
+const BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS = 20000;
+const BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS = 3000;
+const FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS = 600;
 
 export class StorageManager {
   constructor() {
     this.currentUser = null;
     this.data = this.loadGuestData();
     this.isSyncing = false;
+    this.pendingCloudSync = false;
     this.syncDebounceTimer = null;
+    this.enemyKillsSaveTimer = null;
     this.onDataChanged = null;
+
+    this.localRevision = 0;
+    this.lastSyncedRevision = 0;
+    this.lastCloudSyncAt = 0;
+    this._queuedCloudSync = false;
+    this._queuedSyncBackground = true;
+    this._pendingSyncIsBackground = false;
+    this._hasLoggedCloudSync = false;
+    this._activeSyncPromise = null;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', () => {
+        if (this.currentUser && this.pendingCloudSync) {
+          this.syncToCloud(this.data, { quiet: true });
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        this.flushPendingLocalSave();
+      });
+    }
   }
 
   /**
@@ -73,6 +198,13 @@ export class StorageManager {
   mergeWithDefaults(data = {}) {
     const rawSettings = data.settings || {};
     const effectiveTheme = rawSettings._explicitTheme ? (rawSettings.theme || 'light') : 'light';
+    const effectiveRefresh = rawSettings._explicitRefreshRate
+      ? normalizeRefreshRate(rawSettings.refreshRate)
+      : 240;
+    const effectiveShadows = (typeof rawSettings.shadows === 'boolean') ? rawSettings.shadows : true;
+    const effectiveMusicVolume = normalizeMusicVolume(rawSettings.musicVolume);
+    const effectiveMobileFireMode = normalizeMobileFireMode(rawSettings.mobileFireMode);
+    const effectiveMobileAimAssist = normalizeMobileAimAssist(rawSettings.mobileAimAssist);
 
     const rawUnlocked = data.unlockedColors || ['default'];
     const normalizedUnlocked = Array.from(new Set(
@@ -85,19 +217,110 @@ export class StorageManager {
     const rawActive = data.activeColor || 'default';
     const activeColor = (rawActive === 'cyan' || rawActive === 'classic') ? 'default' : rawActive;
 
+    const normalizedEnemyKills = Object.fromEntries(
+      Object.entries(data.enemyKills && typeof data.enemyKills === 'object' && !Array.isArray(data.enemyKills) ? data.enemyKills : {}).filter(([key, count]) =>
+        typeof key === 'string' && Number.isFinite(Number(count)) && Number(count) > 0
+      ).map(([key, count]) => [key, Math.floor(Number(count))])
+    );
+    const totalGlossaryKills = Object.values(normalizedEnemyKills).reduce((sum, n) => sum + n, 0);
+
+    const legacyBossKills = Object.entries(normalizedEnemyKills).reduce(
+      (sum, [key, count]) => sum + (BOSS_ENEMIES_CONFIG[key]?.isBoss ? count : 0),
+      0
+    );
+    const legacyMaxPoints = Math.max(0, Math.floor(Number(data.highScore) || 0));
+
+    const hasExplicitAchStats = Boolean(data.achievementStats && typeof data.achievementStats === 'object' && !Array.isArray(data.achievementStats));
+    const rawAchStats = hasExplicitAchStats ? data.achievementStats : {};
+    const achievementStats = {
+      enemiesDestroyed: hasExplicitAchStats
+        ? Math.max(0, Math.floor(Number(rawAchStats.enemiesDestroyed) || 0))
+        : totalGlossaryKills,
+      shapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.shapesDestroyed) || 0)),
+      squaresDestroyed: Math.max(0, Math.floor(Number(rawAchStats.squaresDestroyed) || 0)),
+      bossesKilled: ('bossesKilled' in rawAchStats)
+        ? Math.max(0, Math.floor(Number(rawAchStats.bossesKilled) || 0))
+        : legacyBossKills,
+      maxPoints: ('maxPoints' in rawAchStats)
+        ? Math.max(legacyMaxPoints, Math.floor(Number(rawAchStats.maxPoints) || 0))
+        : legacyMaxPoints,
+      maxLatencyMs: Math.max(0, Math.floor(Number(rawAchStats.maxLatencyMs) || 0)),
+      basicMaxLevel: Math.max(0, Math.floor(Number(rawAchStats.basicMaxLevel) || 0)),
+      ramThingsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.ramThingsDestroyed) || 0)),
+      maxStatMoveSpeed: Math.max(0, Math.floor(Number(rawAchStats.maxStatMoveSpeed) || 0)),
+      maxStatReloadSpeed: Math.max(0, Math.floor(Number(rawAchStats.maxStatReloadSpeed) || 0)),
+      maxStatShellDamage: Math.max(0, Math.floor(Number(rawAchStats.maxStatShellDamage) || 0)),
+      maxStatShellPenetration: Math.max(0, Math.floor(Number(rawAchStats.maxStatShellPenetration) || 0)),
+      maxStatShellSpeed: Math.max(0, Math.floor(Number(rawAchStats.maxStatShellSpeed) || 0)),
+      maxStatBodyDamage: Math.max(0, Math.floor(Number(rawAchStats.maxStatBodyDamage) || 0)),
+      maxStatMaxHp: Math.max(0, Math.floor(Number(rawAchStats.maxStatMaxHp) || 0)),
+      maxStatRegenRate: Math.max(0, Math.floor(Number(rawAchStats.maxStatRegenRate) || 0))
+    };
+
+    const rawUnlockedAch = Array.isArray(data.unlockedAchievements) ? data.unlockedAchievements : [];
+    const unlockedAchSet = new Set(
+      rawUnlockedAch.filter(id => typeof id === 'string' && Boolean(ACHIEVEMENT_BY_ID[id]))
+    );
+    for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
+      const ach = ACHIEVEMENTS_CONFIG[i];
+      if (!unlockedAchSet.has(ach.id) && getAchievementStatValue(achievementStats, ach.statKey) >= ach.target) {
+        unlockedAchSet.add(ach.id);
+      }
+    }
+
     return {
       ...DEFAULT_DATA,
       ...data,
       settings: {
         ...DEFAULT_DATA.settings,
         ...rawSettings,
-        theme: effectiveTheme
+        theme: effectiveTheme,
+        refreshRate: effectiveRefresh,
+        shadows: effectiveShadows,
+        musicVolume: effectiveMusicVolume,
+        mobileFireMode: effectiveMobileFireMode,
+        mobileAimAssist: effectiveMobileAimAssist
       },
-      unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || [])])),
-      activeChassis: data.activeChassis || 'basic',
+      unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => {
+        if (k === 'quadtank') return 'hexatank';
+        if (k === 'overclock' || k === 'dualclock') return 'foreman';
+        if (k === 'clockdriver') return 'foredriver';
+        return k;
+      })])),
+      activeChassis: (() => {
+        const k = data.activeChassis;
+        if (k === 'quadtank') return 'hexatank';
+        if (k === 'overclock' || k === 'dualclock') return 'foreman';
+        if (k === 'clockdriver') return 'foredriver';
+        return k || 'basic';
+      })(),
       unlockedColors: normalizedUnlocked,
+      customColor: normalizeHexColor(data.customColor, '#00b2e1'),
+      customColorConfig: normalizeCustomColorConfig(data.customColorConfig, normalizeHexColor(data.customColor, '#00b2e1')),
       activeColor,
-      crewLevels: { ...DEFAULT_DATA.crewLevels, ...(data.crewLevels || {}) }
+      enemyKills: normalizedEnemyKills,
+      achievementStats,
+      unlockedAchievements: Array.from(unlockedAchSet),
+      crewLevels: { ...DEFAULT_DATA.crewLevels, ...(data.crewLevels || {}) },
+      hiredAllies: Array.isArray(data.hiredAllies)
+        ? data.hiredAllies.slice(0, 3).map((ally, idx) => ({
+            id: ally?.id || `ally_${idx + 1}`,
+            name: (typeof ally?.name === 'string' && ally.name.trim()) ? ally.name.trim().slice(0, 18) : `Unit ${idx + 1}`,
+            buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
+            colorIdx: typeof ally?.colorIdx === 'number' ? ally.colorIdx : idx
+          }))
+        : [],
+      legalConsent: (
+        data.legalConsent &&
+        typeof data.legalConsent === 'object' &&
+        data.legalConsent.version === LEGAL_VERSION &&
+        data.legalConsent.acceptedAt
+      )
+        ? {
+            version: String(data.legalConsent.version),
+            acceptedAt: String(data.legalConsent.acceptedAt)
+          }
+        : null
     };
   }
 
@@ -110,6 +333,11 @@ export class StorageManager {
 
     if (!this.currentUser) {
       this.data = this.loadGuestData();
+      this.localRevision = 0;
+      this.lastSyncedRevision = 0;
+      this.lastCloudSyncAt = 0;
+      this.pendingCloudSync = false;
+      this._queuedCloudSync = false;
       console.log('[STORAGE] Guest mode active: Using guest LocalStorage.');
       if (this.onDataChanged) {
         this.onDataChanged(this.data, false);
@@ -130,32 +358,62 @@ export class StorageManager {
       console.warn('[STORAGE] Failed to read user cache:', e);
     }
 
-    if (client) {
+    if (client && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
-        const { data: cloudRow, error } = await client
-          .from('player_saves')
-          .select('save_data')
-          .eq('user_id', this.currentUser.id)
-          .maybeSingle();
+        const TIMEOUT_SENTINEL = Symbol('cloud_load_timeout');
+        let timeoutId = null;
+        const cloudResult = await Promise.race([
+          client
+            .from('player_saves')
+            .select('save_data')
+            .eq('user_id', this.currentUser.id)
+            .maybeSingle(),
+          new Promise((resolve) => {
+            timeoutId = setTimeout(() => resolve(TIMEOUT_SENTINEL), 5000);
+          })
+        ]).finally(() => {
+          if (timeoutId !== null) clearTimeout(timeoutId);
+        });
 
-        if (error) {
-          console.error('[STORAGE] Error fetching cloud save:', error);
-        } else if (cloudRow && cloudRow.save_data) {
-          userSave = cloudRow.save_data;
-          console.log('[STORAGE] Cloud save loaded for authenticated user.');
+        if (cloudResult === TIMEOUT_SENTINEL) {
+          console.warn('[STORAGE] Cloud save request timed out, using local cache.');
         } else {
-          // Brand new user in cloud: create initial cloud save profile
-          console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
-          const initialUserData = userSave ? this.mergeWithDefaults(userSave) : { ...DEFAULT_DATA };
-          await this.syncToCloud(initialUserData);
-          userSave = initialUserData;
+          const { data: cloudRow, error } = cloudResult || {};
+          if (error) {
+            if (isNetworkFetchError(error)) {
+              console.warn('[STORAGE] Cloud save unreachable, using local cache.');
+            } else {
+              console.error('[STORAGE] Error fetching cloud save:', error);
+            }
+          } else if (cloudRow && cloudRow.save_data) {
+            userSave = cloudRow.save_data;
+            this.lastCloudSyncAt = Date.now();
+            console.log('[STORAGE] Cloud save loaded for authenticated user.');
+          } else {
+            // Brand new user in cloud: create initial cloud save profile without blocking boot
+            console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
+            const initialUserData = userSave ? this.mergeWithDefaults(userSave) : { ...DEFAULT_DATA };
+            this.localRevision++;
+            this.syncToCloud(initialUserData, { force: true }).catch((syncErr) => {
+              console.warn('[STORAGE] Initial cloud profile sync failed:', syncErr);
+            });
+            userSave = initialUserData;
+          }
         }
       } catch (err) {
-        console.error('[STORAGE] Cloud save synchronization exception:', err);
+        if (isNetworkFetchError(err)) {
+          console.warn('[STORAGE] Cloud save unreachable, using local cache.');
+        } else {
+          console.error('[STORAGE] Cloud save synchronization exception:', err);
+        }
       }
     }
 
     this.data = this.mergeWithDefaults(userSave || DEFAULT_DATA);
+    if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
+      writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
+    }
+    this.lastSyncedRevision = this.localRevision;
     try {
       localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
     } catch (e) {
@@ -169,18 +427,135 @@ export class StorageManager {
     return this.data;
   }
 
+  async refreshCloudSaveIfClean({ minIntervalMs = 4000 } = {}) {
+    if (!this.currentUser) return false;
+    if (this.isSyncing || this.pendingCloudSync || this.syncDebounceTimer || this.enemyKillsSaveTimer || this._queuedCloudSync) {
+      return false;
+    }
+    if (this.localRevision !== this.lastSyncedRevision) {
+      return false;
+    }
+    if (Date.now() - this.lastCloudSyncAt < minIntervalMs) {
+      return false;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
+    const client = getSupabase();
+    if (!client) return false;
+
+    const targetUserId = this.currentUser.id;
+    const startRev = this.localRevision;
+    try {
+      const { data: cloudRow, error } = await client
+        .from('player_saves')
+        .select('save_data')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+
+      if (error || !cloudRow?.save_data) return false;
+      if (!this.currentUser || this.currentUser.id !== targetUserId) return false;
+      if (this.isSyncing || this.pendingCloudSync || this.syncDebounceTimer || this.enemyKillsSaveTimer || this._queuedCloudSync) {
+        return false;
+      }
+      if (this.localRevision !== startRev) return false;
+
+      this.data = this.mergeWithDefaults(cloudRow.save_data);
+      this.lastSyncedRevision = this.localRevision;
+      this.lastCloudSyncAt = Date.now();
+      this._writeLocalCache();
+      if (this.onDataChanged) {
+        this.onDataChanged(this.data, true);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  flushPendingLocalSave() {
+    if (!this.enemyKillsSaveTimer) return false;
+    clearTimeout(this.enemyKillsSaveTimer);
+    this.enemyKillsSaveTimer = null;
+    this._writeLocalCache();
+    return true;
+  }
+
+  _writeLocalCache() {
+    if (!this.currentUser) {
+      this.saveGuestData(this.data);
+      return;
+    }
+    try {
+      localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
+    } catch (e) {
+      console.error('[STORAGE] Failed to write user cache:', e);
+    }
+  }
+
+  _scheduleCloudSync({ background = false } = {}) {
+    if (!this.currentUser) return;
+    if (this.syncDebounceTimer && !background && this._pendingSyncIsBackground) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    } else if (this.syncDebounceTimer && !background) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    } else if (this.syncDebounceTimer && background) {
+      // Existing timer already scheduled; keep it instead of resetting endlessly.
+      return;
+    }
+
+    this._pendingSyncIsBackground = Boolean(background);
+    let delayMs = FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS;
+    if (background) {
+      const elapsed = Date.now() - this.lastCloudSyncAt;
+      const cooldownRemaining = Math.max(0, BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS - elapsed);
+      delayMs = Math.max(BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS, cooldownRemaining);
+    }
+
+    this.syncDebounceTimer = setTimeout(() => {
+      const wasBackground = this._pendingSyncIsBackground;
+      this.syncDebounceTimer = null;
+      this._pendingSyncIsBackground = false;
+      this.syncToCloud(this.data, { quiet: wasBackground });
+    }, delayMs);
+  }
+
   /**
    * Handles user logout:
    * Flushes any pending cloud sync, clears currentUser, and restores guest profile immediately.
    */
   async handleLogout() {
-    if (this.currentUser && this.syncDebounceTimer) {
+    const flushedKills = this.flushPendingLocalSave();
+    if (this.enemyKillsSaveTimer) {
+      clearTimeout(this.enemyKillsSaveTimer);
+      this.enemyKillsSaveTimer = null;
+    }
+    const hadPendingDebounce = Boolean(this.syncDebounceTimer);
+    if (this.syncDebounceTimer) {
       clearTimeout(this.syncDebounceTimer);
       this.syncDebounceTimer = null;
-      await this.syncToCloud(this.data);
+    }
+    this._pendingSyncIsBackground = false;
+    this._queuedCloudSync = false;
+
+    if (this._activeSyncPromise) {
+      try {
+        await this._activeSyncPromise;
+      } catch (_) {}
+    }
+
+    if (this.currentUser && (flushedKills || hadPendingDebounce || this.localRevision > this.lastSyncedRevision)) {
+      await this.syncToCloud(this.data, { force: true });
     }
 
     this.currentUser = null;
+    this.localRevision = 0;
+    this.lastSyncedRevision = 0;
+    this.lastCloudSyncAt = 0;
+    this.pendingCloudSync = false;
+    this._hasLoggedCloudSync = false;
     this.data = this.loadGuestData();
     console.log('[STORAGE] User signed out. Restored guest profile data.');
 
@@ -193,52 +568,110 @@ export class StorageManager {
   /**
    * Saves data:
    * If in guest mode, writes exclusively to GUEST_STORAGE_KEY.
-   * If logged in, writes to user cache and debounces cloud sync.
+   * If logged in, writes to user cache and debounces/throttles cloud sync.
    */
-  save() {
-    if (!this.currentUser) {
-      this.saveGuestData(this.data);
-    } else {
-      try {
-        localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
-      } catch (e) {
-        console.error('[STORAGE] Failed to write user cache:', e);
-      }
+  save({ background = false } = {}) {
+    if (this.enemyKillsSaveTimer) {
+      clearTimeout(this.enemyKillsSaveTimer);
+      this.enemyKillsSaveTimer = null;
+    }
+    this.localRevision++;
+    this._writeLocalCache();
 
-      clearTimeout(this.syncDebounceTimer);
-      this.syncDebounceTimer = setTimeout(() => {
-        this.syncToCloud(this.data);
-      }, 500);
+    if (this.currentUser) {
+      this._scheduleCloudSync({ background });
     }
   }
 
-  async syncToCloud(payload) {
+  async syncToCloud(payload = this.data, { force = false, quiet = false } = {}) {
     if (!this.currentUser) return;
+    if (!force && this.localRevision === this.lastSyncedRevision && !this.pendingCloudSync) {
+      return;
+    }
     const client = getSupabase();
     if (!client) return;
-
-    try {
-      this.isSyncing = true;
-      const { error } = await client
-        .from('player_saves')
-        .upsert(
-          {
-            user_id: this.currentUser.id,
-            save_data: payload
-          },
-          { onConflict: 'user_id' }
-        );
-
-      if (error) {
-        console.error('[STORAGE] Cloud sync failed:', error);
-      } else {
-        console.log('[STORAGE] Cloud sync complete.');
-      }
-    } catch (err) {
-      console.error('[STORAGE] Cloud sync exception:', err);
-    } finally {
-      this.isSyncing = false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.pendingCloudSync = true;
+      return;
     }
+
+    if (this.isSyncing) {
+      if (force && this._activeSyncPromise) {
+        try {
+          await this._activeSyncPromise;
+        } catch (_) {}
+        if (!this.currentUser) return;
+      } else {
+        this._queuedCloudSync = true;
+        this._queuedSyncBackground = this._queuedSyncBackground && quiet;
+        return;
+      }
+    }
+
+    if (this.isSyncing) {
+      this._queuedCloudSync = true;
+      this._queuedSyncBackground = this._queuedSyncBackground && quiet;
+      return;
+    }
+
+    const syncRevision = this.localRevision;
+    const targetUserId = this.currentUser.id;
+    const syncPayload = payload || this.data;
+
+    const runSync = (async () => {
+      try {
+        this.isSyncing = true;
+        this.pendingCloudSync = false;
+        const { error } = await client
+          .from('player_saves')
+          .upsert(
+            {
+              user_id: targetUserId,
+              save_data: syncPayload
+            },
+            { onConflict: 'user_id' }
+          );
+
+        if (error) {
+          if (isNetworkFetchError(error)) {
+            this.pendingCloudSync = true;
+            console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
+          } else {
+            console.error('[STORAGE] Cloud sync failed:', error);
+          }
+        } else {
+          this.lastSyncedRevision = Math.max(this.lastSyncedRevision, syncRevision);
+          this.lastCloudSyncAt = Date.now();
+          if (!quiet || !this._hasLoggedCloudSync) {
+            this._hasLoggedCloudSync = true;
+            console.log('[STORAGE] Cloud sync complete.');
+          }
+        }
+      } catch (err) {
+        if (isNetworkFetchError(err)) {
+          this.pendingCloudSync = true;
+          console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
+        } else {
+          console.error('[STORAGE] Cloud sync exception:', err);
+        }
+      } finally {
+        this.isSyncing = false;
+        if (this._activeSyncPromise === runSync) {
+          this._activeSyncPromise = null;
+        }
+        if (this._queuedCloudSync) {
+          const nextBg = this._queuedSyncBackground;
+          this._queuedCloudSync = false;
+          this._queuedSyncBackground = true;
+          if (this.currentUser && this.localRevision > this.lastSyncedRevision && !this.pendingCloudSync) {
+            this._scheduleCloudSync({ background: nextBg });
+          }
+        }
+      }
+    })();
+
+    this._activeSyncPromise = runSync;
+    return runSync;
   }
 
   // --- Mutator Helpers ---
@@ -250,15 +683,235 @@ export class StorageManager {
     }
   }
 
+  setLegalConsent(record) {
+    if (!record || typeof record !== 'object' || !record.version || !record.acceptedAt) return;
+    this.data.legalConsent = {
+      version: String(record.version),
+      acceptedAt: String(record.acceptedAt)
+    };
+    this.save();
+  }
+
   addCoins(amount) {
     this.data.coins += Math.max(0, amount);
     this.save();
   }
 
   recordRun(score, wave) {
-    if (score > this.data.highScore) this.data.highScore = score;
+    const cleanScore = Math.max(0, Math.floor(Number(score) || 0));
+    if (cleanScore > this.data.highScore) this.data.highScore = cleanScore;
     if (wave > this.data.maxWave) this.data.maxWave = wave;
+    this._ensureAchievementData();
+    if (cleanScore > (this.data.achievementStats.maxPoints || 0)) {
+      this.data.achievementStats.maxPoints = cleanScore;
+      this._evaluateAchievements();
+    }
     this.save();
+  }
+
+  _scheduleBackgroundStatSave() {
+    this.localRevision++;
+    if (!this.enemyKillsSaveTimer) {
+      const profileData = this.data;
+      this.enemyKillsSaveTimer = setTimeout(() => {
+        this.enemyKillsSaveTimer = null;
+        if (this.data === profileData) {
+          this.save({ background: true });
+        }
+      }, BACKGROUND_KILL_LOCAL_SAVE_MS);
+    }
+  }
+
+  _ensureAchievementData() {
+    if (!this.data.achievementStats || typeof this.data.achievementStats !== 'object' || Array.isArray(this.data.achievementStats)) {
+      this.data.achievementStats = {
+        enemiesDestroyed: 0,
+        shapesDestroyed: 0,
+        squaresDestroyed: 0,
+        bossesKilled: 0,
+        maxPoints: 0,
+        maxLatencyMs: 0,
+        basicMaxLevel: 0,
+        ramThingsDestroyed: 0,
+        maxStatMoveSpeed: 0,
+        maxStatReloadSpeed: 0,
+        maxStatShellDamage: 0,
+        maxStatShellPenetration: 0,
+        maxStatShellSpeed: 0,
+        maxStatBodyDamage: 0,
+        maxStatMaxHp: 0,
+        maxStatRegenRate: 0
+      };
+    } else {
+      if (!Number.isFinite(Number(this.data.achievementStats.bossesKilled))) {
+        this.data.achievementStats.bossesKilled = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.maxPoints))) {
+        this.data.achievementStats.maxPoints = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.maxLatencyMs))) {
+        this.data.achievementStats.maxLatencyMs = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.basicMaxLevel))) {
+        this.data.achievementStats.basicMaxLevel = 0;
+      }
+      if (!Number.isFinite(Number(this.data.achievementStats.ramThingsDestroyed))) {
+        this.data.achievementStats.ramThingsDestroyed = 0;
+      }
+      for (let i = 0; i < ACHIEVEMENT_STAT_UPGRADE_DEFS.length; i++) {
+        const achStatKey = ACHIEVEMENT_STAT_UPGRADE_DEFS[i].achStatKey;
+        if (!Number.isFinite(Number(this.data.achievementStats[achStatKey]))) {
+          this.data.achievementStats[achStatKey] = 0;
+        }
+      }
+    }
+    if (!Array.isArray(this.data.unlockedAchievements)) {
+      this.data.unlockedAchievements = [];
+    }
+  }
+
+  _evaluateAchievements() {
+    this._ensureAchievementData();
+    const unlockedSet = new Set(this.data.unlockedAchievements);
+    const newlyUnlocked = [];
+    for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
+      const ach = ACHIEVEMENTS_CONFIG[i];
+      if (unlockedSet.has(ach.id)) continue;
+      if (getAchievementStatValue(this.data.achievementStats, ach.statKey) >= ach.target) {
+        unlockedSet.add(ach.id);
+        this.data.unlockedAchievements.push(ach.id);
+        newlyUnlocked.push(ach);
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  recordEnemyKill(enemyKey) {
+    if (typeof enemyKey !== 'string' || !enemyKey) return 0;
+    if (!this.data.enemyKills || typeof this.data.enemyKills !== 'object' || Array.isArray(this.data.enemyKills)) {
+      this.data.enemyKills = {};
+    }
+    const kills = (this.data.enemyKills[enemyKey] || 0) + 1;
+    this.data.enemyKills[enemyKey] = kills;
+    this._scheduleBackgroundStatSave();
+    return kills;
+  }
+
+  recordAchievementEnemyKill(enemyKey = '', isBoss = false, isRam = false) {
+    this._ensureAchievementData();
+    this.data.achievementStats.enemiesDestroyed = (this.data.achievementStats.enemiesDestroyed || 0) + 1;
+    if (isBoss || (typeof enemyKey === 'string' && Boolean(BOSS_ENEMIES_CONFIG[enemyKey]?.isBoss))) {
+      this.data.achievementStats.bossesKilled = (this.data.achievementStats.bossesKilled || 0) + 1;
+    }
+    if (isRam) {
+      this.data.achievementStats.ramThingsDestroyed = (this.data.achievementStats.ramThingsDestroyed || 0) + 1;
+    }
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordShapeKill(shapeType = 'square', isRam = false) {
+    this._ensureAchievementData();
+    this.data.achievementStats.shapesDestroyed = (this.data.achievementStats.shapesDestroyed || 0) + 1;
+    if (shapeType === 'square') {
+      this.data.achievementStats.squaresDestroyed = (this.data.achievementStats.squaresDestroyed || 0) + 1;
+    }
+    if (isRam) {
+      this.data.achievementStats.ramThingsDestroyed = (this.data.achievementStats.ramThingsDestroyed || 0) + 1;
+    }
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementBasicLevel(level, chassisKey = 'basic') {
+    if (chassisKey !== 'basic') return [];
+    const cleanLevel = Math.max(0, Math.floor(Number(level) || 0));
+    this._ensureAchievementData();
+    const prev = this.data.achievementStats.basicMaxLevel || 0;
+    if (cleanLevel <= prev) return [];
+    this.data.achievementStats.basicMaxLevel = cleanLevel;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementScore(score) {
+    const floored = Math.max(0, Math.floor(Number(score) || 0));
+    this._ensureAchievementData();
+    const prev = this.data.achievementStats.maxPoints || 0;
+    if (floored <= prev) return [];
+    this.data.achievementStats.maxPoints = floored;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this._lastSavedAchScore = floored;
+      this.save({ background: true });
+    } else if (floored - (this._lastSavedAchScore || 0) >= 250) {
+      this._lastSavedAchScore = floored;
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementLatency(latencyMs) {
+    const raw = Number(latencyMs);
+    if (!Number.isFinite(raw) || raw <= 0) return [];
+    const effective = raw > 1000 ? Math.round(raw) : Math.min(999, Math.floor(raw));
+    this._ensureAchievementData();
+    const prev = this.data.achievementStats.maxLatencyMs || 0;
+    if (effective <= prev) return [];
+    this.data.achievementStats.maxLatencyMs = effective;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this._lastSavedAchLatency = effective;
+      this.save({ background: true });
+    } else if (effective - (this._lastSavedAchLatency || 0) >= 50) {
+      this._lastSavedAchLatency = effective;
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementMaxStats(statsObj = {}, chassisKey = 'basic') {
+    if (!statsObj || typeof statsObj !== 'object') return [];
+    this._ensureAchievementData();
+    let changed = false;
+    for (let i = 0; i < ACHIEVEMENT_STAT_UPGRADE_DEFS.length; i++) {
+      const { statKey, achStatKey } = ACHIEVEMENT_STAT_UPGRADE_DEFS[i];
+      const maxCap = getMaxStatCapForChassis(chassisKey, statKey);
+      if (maxCap <= 0) continue;
+      const curVal = Math.max(0, Math.floor(Number(statsObj[statKey]) || 0));
+      if (curVal <= 0) continue;
+      const scaled = curVal >= maxCap
+        ? 7
+        : Math.min(6, Math.floor((curVal / Math.max(1, maxCap)) * 7));
+      const prev = Math.max(0, Math.floor(Number(this.data.achievementStats[achStatKey]) || 0));
+      if (scaled > prev) {
+        this.data.achievementStats[achStatKey] = scaled;
+        changed = true;
+      }
+    }
+    if (!changed) return [];
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
   }
 
   unlockChassis(chassisKey, cost) {
@@ -292,8 +945,12 @@ export class StorageManager {
     return false;
   }
 
-  setCustomColor(hexColor) {
-    this.data.customColor = hexColor;
+  setCustomColor(hexOrConfig) {
+    const normalizedCfg = normalizeCustomColorConfig(hexOrConfig, this.data.customColor || '#00b2e1');
+    this.data.customColorConfig = normalizedCfg;
+    this.data.customColor = normalizedCfg.mode === 'gradient'
+      ? (normalizedCfg.gradientColors[0] || normalizedCfg.color)
+      : normalizedCfg.color;
     this.data.unlockedColorWheel = true;
     this.data.activeColor = 'custom';
     this.save();
@@ -325,10 +982,47 @@ export class StorageManager {
     return false;
   }
 
-  saveSettings(theme, uiScale) {
+  saveSettings(theme, uiScale, refreshRate, shadows, mobileFireMode, mobileAimAssist) {
     this.data.settings.theme = theme;
     this.data.settings.uiScale = uiScale;
+    if (refreshRate !== undefined) {
+      this.data.settings.refreshRate = normalizeRefreshRate(refreshRate);
+      this.data.settings._explicitRefreshRate = true;
+    } else {
+      this.data.settings.refreshRate = normalizeRefreshRate(this.data.settings.refreshRate);
+    }
+    if (shadows !== undefined) {
+      this.data.settings.shadows = Boolean(shadows);
+    } else if (typeof this.data.settings.shadows !== 'boolean') {
+      this.data.settings.shadows = true;
+    }
+    if (mobileFireMode !== undefined) {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
+    } else {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(this.data.settings.mobileFireMode);
+    }
+    if (mobileAimAssist !== undefined) {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(mobileAimAssist);
+    } else {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(this.data.settings.mobileAimAssist);
+    }
+    this.data.settings.musicVolume = normalizeMusicVolume(this.data.settings.musicVolume);
     this.data.settings._explicitTheme = true;
+    this.save();
+  }
+
+  saveMusicSettings(musicVolume) {
+    this.data.settings.musicVolume = normalizeMusicVolume(musicVolume);
+    this.save();
+  }
+
+  saveMobileSettings(mobileFireMode, mobileAimAssist) {
+    if (mobileFireMode !== undefined) {
+      this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
+    }
+    if (mobileAimAssist !== undefined) {
+      this.data.settings.mobileAimAssist = normalizeMobileAimAssist(mobileAimAssist);
+    }
     this.save();
   }
 
@@ -340,6 +1034,61 @@ export class StorageManager {
       return true;
     }
     return false;
+  }
+
+  hireAlly(cost, buildPref = 'auto', callsign = null) {
+    if (!Array.isArray(this.data.hiredAllies)) this.data.hiredAllies = [];
+    if (this.data.hiredAllies.length >= 3) return false;
+    if (this.data.coins < cost) return false;
+
+    const usedNames = new Set(this.data.hiredAllies.map(a => a.name));
+    const pool = ['Vanguard', 'Specter', 'Bulwark', 'Viper', 'Aegis', 'Striker'];
+    const pickedName = callsign || pool.find(n => !usedNames.has(n)) || `Ally ${this.data.hiredAllies.length + 1}`;
+    const usedColorIdxs = new Set(this.data.hiredAllies.map(a => a.colorIdx));
+    let colorIdx = 0;
+    while (usedColorIdxs.has(colorIdx) && colorIdx < 3) colorIdx++;
+
+    this.data.coins -= cost;
+    this.data.hiredAllies.push({
+      id: `ally_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      name: pickedName,
+      buildPref: buildPref || 'auto',
+      colorIdx: colorIdx % 3
+    });
+    this.save();
+    return true;
+  }
+
+  dismissAlly(slotIndex) {
+    if (!Array.isArray(this.data.hiredAllies)) return false;
+    if (slotIndex < 0 || slotIndex >= this.data.hiredAllies.length) return false;
+    this.data.hiredAllies.splice(slotIndex, 1);
+    this.save();
+    return true;
+  }
+
+  renameAlly(slotIndex, newName) {
+    if (!Array.isArray(this.data.hiredAllies)) return null;
+    const ally = this.data.hiredAllies[slotIndex];
+    if (!ally) return null;
+    const cleaned = typeof newName === 'string'
+      ? newName.replace(/\s+/g, ' ').trim().slice(0, 18)
+      : '';
+    if (!cleaned) return null;
+    if (ally.name !== cleaned) {
+      ally.name = cleaned;
+      this.save();
+    }
+    return cleaned;
+  }
+
+  setAllyBuildPreference(slotIndex, buildPref) {
+    if (!Array.isArray(this.data.hiredAllies)) return false;
+    const ally = this.data.hiredAllies[slotIndex];
+    if (!ally) return false;
+    ally.buildPref = buildPref || 'auto';
+    this.save();
+    return true;
   }
 
   /**
@@ -382,6 +1131,23 @@ export class StorageManager {
     }
     if (updates.activeColor) {
       this.data.activeColor = updates.activeColor;
+    }
+    if (updates.customColorConfig && typeof updates.customColorConfig === 'object') {
+      const normalizedCfg = normalizeCustomColorConfig(updates.customColorConfig, updates.customColor || this.data.customColor || '#00b2e1');
+      this.data.customColorConfig = normalizedCfg;
+      this.data.customColor = normalizedCfg.mode === 'gradient'
+        ? (normalizedCfg.gradientColors[0] || normalizedCfg.color)
+        : normalizedCfg.color;
+    } else if (typeof updates.customColor === 'string') {
+      const hex = normalizeHexColor(updates.customColor, this.data.customColor || '#00b2e1');
+      this.data.customColor = hex;
+      this.data.customColorConfig = normalizeCustomColorConfig(
+        { ...(this.data.customColorConfig || {}), mode: 'flat', color: hex },
+        hex
+      );
+    }
+    if (Array.isArray(updates.hiredAllies)) {
+      this.data.hiredAllies = updates.hiredAllies.slice(0, 3);
     }
 
     this.save();

@@ -4,30 +4,244 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Falo.io</title>
+  <script>
+  (function() {
+    try {
+      var h = window.location.hash || '';
+      var s = window.location.search || '';
+      var combined = h + '&' + s;
+      var hasOAuth = /access_token=|refresh_token=|error_description=|[?&](code|error)=/.test(combined);
+      if (window.opener && hasOAuth && (window.name === 'supabase_google_oauth' || /access_token=|code=|error=/.test(combined))) {
+        window.opener.postMessage({ type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s, ts: Date.now() }, window.location.origin);
+        window.close();
+      }
+    } catch (e) {}
+  })();
+  </script>
   <meta name="description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
   <meta property="og:title" content="Falo.io" />
   <meta property="og:description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" />
-  <link rel="stylesheet" href="assets/style.css"/>
-  <link rel="icon" type="image/png" href="assets/Falo.png"/>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <link rel="stylesheet" href="/assets/style.css"/>
+  <link rel="icon" type="image/png" href="/assets/Falo.png"/>
 </head>
 <body>
+  <script>
+  (function() {
+    try {
+      var raw = localStorage.getItem('FALO_GUEST_SAVE_DATA_V1') || localStorage.getItem('FALO_SURVIVAL_SAVE_DATA_V6');
+      var useLight = true;
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        var s = parsed && parsed.settings;
+        if (s && s._explicitTheme) {
+          useLight = (s.theme || 'light') === 'light';
+        }
+      }
+      if (useLight) document.body.classList.add('theme-light');
+    } catch (e) {
+      document.body.classList.add('theme-light');
+    }
+  })();
+  </script>
+
+  <div id="site-loading-screen" class="site-loading-screen" role="status" aria-live="polite" aria-label="Loading Falo.io">
+    <div class="site-loading-card">
+      <div class="site-loading-brand">FALO.IO</div>
+
+      <div class="site-loading-bar-stage">
+        <div class="site-loading-tank-track" aria-hidden="true">
+          <div id="site-loading-tank" class="site-loading-tank">
+            <svg class="site-loading-tank-svg" viewBox="-54 -54 108 108" width="44" height="44">
+              <rect x="0" y="-10" width="48" height="20" rx="1.5" fill="#999999" stroke="#666666" stroke-width="3.5" stroke-linejoin="round" />
+              <circle cx="0" cy="0" r="25" fill="#00b2e1" stroke="#0083a8" stroke-width="3.5" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="ach-stat-bar site-loading-bar">
+          <div class="ach-stat-bar-main">
+            <div id="site-loading-bar-fill" class="ach-stat-bar-fill site-loading-bar-fill"></div>
+            <div class="ach-stat-bar-content">
+              <span id="site-loading-bar-label" class="ach-stat-bar-label">Loading assets...</span>
+              <span id="site-loading-bar-pct" class="ach-stat-bar-pct">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    var screenEl = document.getElementById('site-loading-screen');
+    var fillEl = document.getElementById('site-loading-bar-fill');
+    var tankEl = document.getElementById('site-loading-tank');
+    var labelEl = document.getElementById('site-loading-bar-label');
+    var pctEl = document.getElementById('site-loading-bar-pct');
+    if (!screenEl || !fillEl || !tankEl) return;
+
+    var curPct = 4;
+    var targetPct = 14;
+    var finishing = false;
+    var finished = false;
+    var rafId = null;
+    var lastTs = performance.now();
+
+    function applyVisual(pct) {
+      var clamped = Math.max(0, Math.min(100, pct));
+      var pctCss = clamped.toFixed(2) + '%';
+      fillEl.style.width = pctCss;
+      tankEl.style.left = pctCss;
+      if (pctEl) pctEl.textContent = Math.round(clamped) + '%';
+    }
+
+    function hideOverlay() {
+      if (finished) return;
+      finished = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      screenEl.classList.add('is-leaving');
+      setTimeout(function() {
+        screenEl.classList.add('hidden');
+      }, 440);
+    }
+
+    function tick(now) {
+      if (finished) return;
+      var dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (!finishing && targetPct < 36) {
+        targetPct = Math.min(36, targetPct + dt * 16);
+      }
+
+      var speed = finishing ? 11 : 7;
+      curPct += (targetPct - curPct) * (1 - Math.exp(-speed * dt));
+      if (Math.abs(targetPct - curPct) < 0.25) curPct = targetPct;
+
+      applyVisual(curPct);
+
+      if (finishing && curPct >= 99.75) {
+        applyVisual(100);
+        setTimeout(hideOverlay, 160);
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    }
+
+    applyVisual(curPct);
+    rafId = requestAnimationFrame(tick);
+
+    window.__faloLoadingScreen = {
+      setProgress: function(pct, label) {
+        if (finished) return;
+        var next = Math.max(0, Math.min(100, Number(pct) || 0));
+        if (next > targetPct) targetPct = next;
+        if (label && labelEl) labelEl.textContent = label;
+      },
+      finish: function() {
+        if (finished || finishing) return;
+        finishing = true;
+        targetPct = 100;
+        if (labelEl) labelEl.textContent = 'Ready';
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+      window.__faloLoadingScreen.setProgress(44, 'Loading interface...');
+    });
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() {
+        window.__faloLoadingScreen.setProgress(62, 'Loading fonts...');
+      }).catch(function() {});
+    }
+
+    setTimeout(function() {
+      if (!finished) window.__faloLoadingScreen.finish();
+    }, 10000);
+  })();
+  </script>
+
   <canvas id="gameCanvas" class="hidden"></canvas>
 
   <div id="toast-banner" class="toast-banner hidden">ALERT MESSAGE HERE</div>
+  <div id="boss-alert-banner" class="boss-alert-banner hidden" role="status" aria-live="polite">
+    <div id="boss-alert-primary" class="boss-alert-primary"></div>
+    <div id="boss-alert-secondary" class="boss-alert-secondary hidden"></div>
+  </div>
+  <div id="ares-speech-vignette" class="ares-speech-vignette hidden" aria-hidden="true"></div>
+  <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
+    <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
+    <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
+  </div>
+  <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>
 
   <div id="ui-container" class="hidden">
     <div id="top-left-hud" class="hud-panel">
       <div class="hud-row"><span class="hud-label">FPS</span><span id="fps-counter" class="hud-val">60</span></div>
+      <div id="ping-hud-row" class="hud-row hidden"><span class="hud-label">PING</span><span id="ping-display" class="hud-val">-- ms</span></div>
       <div class="hud-row"><span class="hud-label">SCORE</span><span id="score-display" class="hud-val">0</span></div>
     </div>
+
+    <div id="ally-squad-hud" class="hud-panel ally-squad-hud hidden">
+      <div class="ally-squad-header">
+        <span class="ally-squad-title">SQUAD</span>
+        <div class="ally-squad-actions">
+          <button id="ally-evo-order-btn" class="ally-stance-btn ally-evo-order-btn" type="button" title="Order AI Evolution Path [M]">EVO [M]</button>
+          <button id="ally-stance-btn" class="ally-stance-btn" type="button" title="Cycle Squad Order [G]">AUTO [G]</button>
+          <button id="ally-squad-toggle-btn" class="ally-squad-toggle-btn" type="button" title="Minimize Squad Panel [Tab]" aria-expanded="true">
+            <span class="ally-squad-toggle-key">TAB</span>
+            <span id="ally-squad-toggle-icon" class="ally-squad-toggle-icon" aria-hidden="true">▸</span>
+          </button>
+        </div>
+      </div>
+      <div id="ally-squad-list" class="ally-squad-list"></div>
+    </div>
+
+    <button id="ally-squad-corner-tab" class="ally-squad-corner-tab hidden" type="button" title="Expand Squad Panel [Tab]" aria-expanded="false">
+      <span class="ally-squad-corner-arrow" aria-hidden="true">◂</span>
+      <span class="ally-squad-corner-label">SQUAD</span>
+      <span id="ally-squad-corner-count" class="ally-squad-corner-count"></span>
+      <span class="ally-squad-corner-key">TAB</span>
+    </button>
 
     <div id="wave-banner" class="hud-panel center-top">
       <div id="wave-status" class="wave-title">WAVE 1</div>
       <div id="wave-timer-text" class="wave-timer">ENEMIES REMAINING: 4</div>
+    </div>
+
+    <div id="boss-hud-banner" class="boss-hud-stack hidden" aria-live="polite">
+      <div class="hud-panel boss-hud-banner">
+        <div class="boss-hud-header">
+          <span id="boss-hud-name" class="boss-hud-name">GUARDIAN OF THE PENTAGONS</span>
+          <span id="boss-hud-hp-text" class="boss-hud-hp-text">30,000 / 30,000</span>
+        </div>
+        <div class="boss-hp-track">
+          <div id="boss-hud-hp-fill" class="boss-hp-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="downed-status-banner" class="hud-panel downed-status-banner hidden">
+      <div id="downed-status-text" class="downed-status-text">DOWNED</div>
+      <div class="downed-progress-track">
+        <div id="downed-progress-fill" class="downed-progress-fill"></div>
+      </div>
+    </div>
+
+    <div id="spectator-hud-banner" class="hud-panel spectator-hud-banner hidden">
+      <div class="spectator-header-row">
+        <span id="spectator-status-text" class="spectator-status-text">SPECTATING</span>
+        <button id="spectator-mode-btn" class="spectator-btn" type="button">FOLLOW CAM [F]</button>
+      </div>
+      <div id="spectator-controls-row" class="spectator-controls-row">
+        <button id="spectator-prev-btn" class="spectator-btn" type="button">[Q] PREV</button>
+        <span id="spectator-target-label" class="spectator-target-label">WAITING FOR TARGET</span>
+        <button id="spectator-next-btn" class="spectator-btn" type="button">NEXT [E]</button>
+      </div>
+      <div id="spectator-free-hint" class="spectator-free-hint hidden">FREE CAM · MOVE WITH WASD / ARROWS · PRESS [F] TO FOLLOW</div>
     </div>
 
     <!-- Falo Evolution Upgrade Panel -->
@@ -62,15 +276,17 @@
       </div>
 
       <div id="weapon-hud" class="hud-panel center-hud">
-        <div id="weapon-title" class="weapon-title">READY-RACK SYSTEM</div>
-        <div id="ready-rack-container" class="rack-container"></div>
+        <div class="weapon-gauge-slot" data-slot-index="0">
+          <div id="weapon-title" class="weapon-title">READY-RACK SYSTEM</div>
+          <div id="ready-rack-container" class="rack-container"></div>
 
-        <div id="gauge-bar-wrapper" class="gauge-bar-wrapper hidden">
-          <div id="gauge-bar-fill" class="gauge-bar-fill"></div>
-          <span id="gauge-text" class="gauge-text">0%</span>
+          <div id="gauge-bar-wrapper" class="gauge-bar-wrapper hidden">
+            <div id="gauge-bar-fill" class="gauge-bar-fill"></div>
+            <span id="gauge-text" class="gauge-text">0%</span>
+          </div>
+
+          <div id="overheat-banner" class="overheat-banner hidden">OVERHEAT</div>
         </div>
-        
-        <div id="overheat-banner" class="overheat-banner hidden">OVERHEAT</div>
       </div>
     </div>
 
@@ -89,13 +305,23 @@
 
       <div class="mobile-right-cluster">
         <div class="mobile-toggles-row">
+          <button id="mobile-aimassist-btn" class="mobile-toggle-btn" type="button">ASSIST: OFF</button>
           <button id="mobile-autofire-btn" class="mobile-toggle-btn" type="button">AUTO FIRE</button>
           <button id="mobile-autospin-btn" class="mobile-toggle-btn" type="button">AUTO SPIN</button>
+          <button id="mobile-override-btn" class="mobile-toggle-btn" type="button">OVERRIDE</button>
         </div>
-        <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right" aria-label="Aiming Joystick">
-          <div class="mobile-joystick-ring"></div>
-          <div id="mobile-aim-knob" class="mobile-joystick-knob aim-knob"></div>
-          <span class="mobile-joystick-label">AIM / FIRE</span>
+        <div class="mobile-aim-controls-row">
+          <button id="mobile-dash-btn" class="mobile-dash-btn is-ready" type="button" aria-label="Dash">
+            <span class="mobile-dash-fill"></span>
+            <span class="mobile-dash-label">DASH</span>
+          </button>
+          <button id="mobile-fire-btn" class="mobile-fire-btn hidden" type="button" aria-label="Fire Cannons">FIRE</button>
+          <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right mode-outer" aria-label="Aiming Joystick">
+            <div class="mobile-joystick-fire-ring"></div>
+            <div class="mobile-joystick-ring"></div>
+            <div id="mobile-aim-knob" class="mobile-joystick-knob aim-knob"></div>
+            <span id="mobile-aim-label" class="mobile-joystick-label">AIM · EDGE FIRE</span>
+          </div>
         </div>
       </div>
     </div>
@@ -120,69 +346,121 @@
           <input type="text" id="player-name-input" class="player-name-main-input" placeholder="(This is the tale of...)" value="Tank" maxlength="20" autocomplete="off" spellcheck="false" />
         </div>
 
-        <div class="main-menu-actions">
-          <!-- Row 1: Primary Hero Tile (Deploy) -->
-          <button id="start-game-btn" class="main-menu-tile tile-deploy" type="button">
-            <span class="tile-content">
-              <span class="tile-title">DEPLOY</span>
-              <span class="tile-sub">ENTER ARENA</span>
-            </span>
-            <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-              <circle cx="32" cy="32" r="18" />
-              <line x1="32" y1="6" x2="32" y2="20" />
-              <line x1="32" y1="44" x2="32" y2="58" />
-              <line x1="6" y1="32" x2="20" y2="32" />
-              <line x1="44" y1="32" x2="58" y2="32" />
-              <circle cx="32" cy="32" r="4" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-
-          <!-- Row 2: Dual Split Tiles (Armory & Evolution Tree) -->
-          <div class="main-menu-tile-row">
-            <button id="main-menu-armory-btn" class="main-menu-tile tile-armory" type="button">
+        <div id="main-menu-actions" class="main-menu-actions">
+          <div id="main-menu-primary-actions" class="main-menu-action-layer is-primary-layer">
+            <!-- Row 1: Primary Hero Tile (Deploy) -->
+            <button id="start-game-btn" class="main-menu-tile tile-deploy" type="button">
               <span class="tile-content">
-                <span class="tile-title">ARMORY</span>
-                <span class="tile-sub">LOADOUT &amp; SKINS</span>
+                <span class="tile-title">DEPLOY</span>
+                <span class="tile-sub">ENTER ARENA</span>
               </span>
-              <svg class="tile-watermark" viewBox="0 0 64 64" aria-hidden="true">
-                <defs>
-                  <mask id="armory-tank-barrel-mask">
-                    <rect width="64" height="64" fill="white" />
-                    <circle cx="26" cy="32" r="15" fill="black" />
-                  </mask>
-                </defs>
-                <g transform="rotate(-24 28 32)">
-                  <rect x="26" y="24" width="30" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" mask="url(#armory-tank-barrel-mask)" />
-                  <circle cx="26" cy="32" r="15" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="3.5" />
-                </g>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                <circle cx="32" cy="32" r="18" />
+                <line x1="32" y1="6" x2="32" y2="20" />
+                <line x1="32" y1="44" x2="32" y2="58" />
+                <line x1="6" y1="32" x2="20" y2="32" />
+                <line x1="44" y1="32" x2="58" y2="32" />
+                <circle cx="32" cy="32" r="4" fill="currentColor" stroke="none" />
               </svg>
             </button>
 
-            <button id="main-menu-evolution-btn" class="main-menu-tile tile-evo" type="button">
+            <!-- Row 2: Dual Split Tiles (Armory & Evolution Tree) -->
+            <div class="main-menu-tile-row">
+              <button id="main-menu-armory-btn" class="main-menu-tile tile-armory" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">ARMORY</span>
+                  <span class="tile-sub">LOADOUT &amp; SKINS</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" aria-hidden="true">
+                  <defs>
+                    <mask id="armory-tank-barrel-mask">
+                      <rect width="64" height="64" fill="white" />
+                      <circle cx="26" cy="32" r="15" fill="black" />
+                    </mask>
+                  </defs>
+                  <g transform="rotate(-24 28 32)">
+                    <rect x="26" y="24" width="30" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" mask="url(#armory-tank-barrel-mask)" />
+                    <circle cx="26" cy="32" r="15" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="3.5" />
+                  </g>
+                </svg>
+              </button>
+
+              <button id="main-menu-evolution-btn" class="main-menu-tile tile-evo" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">EVOLUTION TREE</span>
+                  <span class="tile-sub">CLASS UPGRADES</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <circle cx="32" cy="14" r="6" />
+                  <circle cx="16" cy="50" r="6" />
+                  <circle cx="48" cy="50" r="6" />
+                  <path d="M32 20v12M32 32L16 44M32 32L48 44" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Row 3: Almanac & Settings -->
+            <div class="main-menu-tile-row">
+              <button id="main-menu-glossary-btn" class="main-menu-tile tile-glossary" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">ENEMY GLOSSARY</span>
+                  <span class="tile-sub">FIELD INTELLIGENCE</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <path d="M7 12h19a7 7 0 0 1 7 7v34a7 7 0 0 0-7-7H7zM57 12H38a7 7 0 0 0-5 2v39a7 7 0 0 1 5-7h19z" />
+                  <path d="M14 22h12M14 30h12M41 22h9M41 30h9" />
+                </svg>
+              </button>
+              <button id="main-menu-settings-btn" class="main-menu-tile tile-settings" type="button">
+                <span class="tile-content">
+                  <span class="tile-title">SETTINGS</span>
+                  <span class="tile-sub">DISPLAY &amp; CONTROLS</span>
+                </span>
+                <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                  <circle cx="32" cy="32" r="10" />
+                  <path d="M32 10v8M32 46v8M10 32h8M46 32h8M16.4 16.4l5.7 5.7M41.9 41.9l5.7 5.7M47.6 16.4l-5.7 5.7M22.1 41.9l-5.7 5.7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="main-menu-deploy-actions" class="main-menu-action-layer is-deploy-layer" aria-hidden="true">
+            <button id="deploy-single-btn" class="main-menu-tile tile-deploy tile-deploy-single" type="button">
               <span class="tile-content">
-                <span class="tile-title">EVOLUTION TREE</span>
-                <span class="tile-sub">CLASS UPGRADES</span>
+                <span class="tile-title">SINGLE</span>
+                <span class="tile-sub">SOLO &amp; AI SQUAD</span>
               </span>
               <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-                <circle cx="32" cy="14" r="6" />
-                <circle cx="16" cy="50" r="6" />
-                <circle cx="48" cy="50" r="6" />
-                <path d="M32 20v12M32 32L16 44M32 32L48 44" />
+                <circle cx="32" cy="32" r="16" />
+                <line x1="32" y1="8" x2="32" y2="20" />
+                <line x1="32" y1="44" x2="32" y2="56" />
+                <line x1="8" y1="32" x2="20" y2="32" />
+                <line x1="44" y1="32" x2="56" y2="32" />
+              </svg>
+            </button>
+
+            <button id="deploy-coop-btn" class="main-menu-tile tile-deploy-coop" type="button">
+              <span class="tile-content">
+                <span class="tile-title">CO-OP</span>
+                <span class="tile-sub">1–8 PLAYER SQUAD ROOMS</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                <circle cx="23" cy="24" r="9" />
+                <circle cx="43" cy="27" r="7" />
+                <path d="M9 50c2-9 8-14 14-14s12 5 14 14M35 50c1.5-7 5-11 9-11 4.5 0 8 4 9.5 11" />
+              </svg>
+            </button>
+
+            <button id="deploy-back-btn" class="main-menu-tile tile-deploy-back" type="button">
+              <span class="tile-content">
+                <span class="tile-title">BACK</span>
+                <span class="tile-sub">RETURN TO MENU</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+                <path d="M38 16L20 32l18 16M22 32h26" />
               </svg>
             </button>
           </div>
-
-          <!-- Row 3: Wide Bottom Utility Tile (Settings) -->
-          <button id="main-menu-settings-btn" class="main-menu-tile tile-settings" type="button">
-            <span class="tile-content">
-              <span class="tile-title">SETTINGS</span>
-              <span class="tile-sub">DISPLAY &amp; CONTROLS</span>
-            </span>
-            <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
-              <circle cx="32" cy="32" r="10" />
-              <path d="M32 10v8M32 46v8M10 32h8M46 32h8M16.4 16.4l5.7 5.7M41.9 41.9l5.7 5.7M47.6 16.4l-5.7 5.7M22.1 41.9l-5.7 5.7" />
-            </svg>
-          </button>
         </div>
       </div>
     </div>
@@ -207,6 +485,34 @@
       </button>
       <button id="auth-logout-btn" class="auth-action-link hidden" type="button">LOG OUT</button>
     </div>
+
+    <!-- Bottom-Center Legal Links -->
+    <nav id="main-menu-legal-links" class="menu-legal-links" aria-label="Legal Documents">
+      <svg class="menu-legal-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+      <button id="main-menu-tos-btn" class="menu-legal-link-btn" type="button">
+        <span class="menu-legal-btn-label">TERMS OF SERVICE</span>
+      </button>
+      <button id="main-menu-eula-btn" class="menu-legal-link-btn is-eula" type="button">
+        <span class="menu-legal-btn-label">EULA</span>
+      </button>
+    </nav>
+
+    <!-- Bottom-Right Achievements Button -->
+    <button id="main-menu-achievements-btn" class="menu-achievements-btn" type="button" aria-label="Achievements">
+      <svg class="menu-achievements-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+        <path d="M4 22h16" />
+        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+      </svg>
+      <span class="menu-achievements-label">ACHIEVEMENTS</span>
+      <span id="main-menu-achievements-count" class="menu-achievements-count">0/10</span>
+    </button>
   </div>
 
   <!-- Authentication & Cloud Sync Modal -->
@@ -228,15 +534,27 @@
           <input type="password" id="auth-password-input" class="setting-input" placeholder="••••••••" autocomplete="current-password" />
         </div>
 
-        <div class="modal-actions" style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px;">
+        <div class="auth-legal-consent-row">
+          <label class="auth-legal-checkbox-label" for="auth-legal-checkbox">
+            <input type="checkbox" id="auth-legal-checkbox" class="auth-legal-checkbox" />
+            <span>
+              I agree to the
+              <button id="auth-open-tos-btn" class="auth-legal-inline-btn" type="button">Terms of Service</button>
+              and
+              <button id="auth-open-eula-btn" class="auth-legal-inline-btn" type="button">End User License Agreement</button>.
+            </span>
+          </label>
+        </div>
+
+        <div class="modal-actions" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
           <div style="display: flex; gap: 8px; width: 100%;">
-            <button id="auth-signin-btn" class="menu-btn primary" style="flex: 1;">SIGN IN</button>
-            <button id="auth-signup-btn" class="menu-btn secondary" style="flex: 1;">SIGN UP</button>
+            <button id="auth-signin-btn" class="modal-btn primary" style="flex: 1;">SIGN IN</button>
+            <button id="auth-signup-btn" class="modal-btn secondary" style="flex: 1;">SIGN UP</button>
           </div>
 
           <div class="auth-divider"><span>OR</span></div>
 
-          <button id="auth-google-btn" class="menu-btn google-btn">
+          <button id="auth-google-btn" class="modal-btn google-btn" style="width: 100%;">
             <svg width="16" height="16" viewBox="0 0 24 24" style="vertical-align: middle; margin-right: 6px;">
               <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.3 9 5 12 5z"/>
               <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
@@ -246,7 +564,7 @@
             CONTINUE WITH GOOGLE
           </button>
 
-          <button id="close-auth-modal-btn" class="menu-btn secondary" style="margin-top: 4px;">PLAY AS GUEST</button>
+          <button id="close-auth-modal-btn" class="modal-btn secondary" style="margin-top: 4px; width: 100%;">PLAY AS GUEST</button>
         </div>
       </form>
     </div>
@@ -305,7 +623,7 @@
         <div class="falo-shop-header-right">
           <div class="falo-coins-chip falo-settings-status-chip">
             <span class="settings-chip-dot"></span>
-            <span id="settings-header-summary" class="chip-coins-amount">LIGHT · 100%</span>
+            <span id="settings-header-summary" class="chip-coins-amount">LIGHT · 100% · 240Hz · SHADOWS ON</span>
           </div>
           <button id="close-settings-btn" class="falo-shop-close-btn" title="Close Settings">✕</button>
         </div>
@@ -398,19 +716,194 @@
                     <option value="1.15">1.15</option>
                     <option value="1.25">1.25</option>
                   </select>
+                  <select id="refresh-rate-select" class="hidden">
+                    <option value="60">60</option>
+                    <option value="90">90</option>
+                    <option value="120">120</option>
+                    <option value="144">144</option>
+                    <option value="165">165</option>
+                    <option value="240">240</option>
+                  </select>
+                  <select id="shadows-select" class="hidden">
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                  <select id="music-volume-select" class="hidden">
+                    <option value="0">0</option>
+                    <option value="0.25">0.25</option>
+                    <option value="0.5">0.5</option>
+                    <option value="0.75">0.75</option>
+                    <option value="1">1</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Refresh Rate Section -->
+              <div class="falo-shop-section" style="--section-idx: 2;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      DISPLAY &amp; REFRESH RATE
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-refresh-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">TARGET REFRESH RATE</div>
+                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Cap maximum frame rate from 60Hz up to 240Hz (actual FPS depends on display and browser vsync).</div>
+                    </div>
+                    <div id="current-refresh-badge" class="settings-scale-chip">240Hz (Max)</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="60">60Hz (Standard)</button>
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="90">90Hz</button>
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="120">120Hz</button>
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="144">144Hz</button>
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="165">165Hz</button>
+                    <button class="scale-chip-btn refresh-chip-btn" type="button" data-refresh="240">240Hz (Max)</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Arena Shadows Section -->
+              <div class="falo-shop-section" style="--section-idx: 3;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      ARENA SHADOWS
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-shadows-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">ENTITY DROP SHADOWS</div>
+                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Render cartoony hard shadows and soft ambient blur shadows under tanks, shapes, and projectiles.</div>
+                    </div>
+                    <div id="current-shadows-badge" class="settings-scale-chip">ON (Enabled)</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
+                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Audio & Music Section -->
+              <div class="falo-shop-section" style="--section-idx: 4;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      AUDIO &amp; MUSIC
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
+                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
+                    </div>
+                    <div id="current-music-badge" class="settings-scale-chip">75%</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
+                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Legal & Agreements Section -->
+              <div class="falo-shop-section" style="--section-idx: 5;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      LEGAL &amp; AGREEMENTS
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-legal-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">TERMS OF SERVICE &amp; EULA</div>
+                      <div id="settings-legal-status-desc" class="falo-card-subdesc" style="margin: 2px 0 0 0;">Review the Terms of Service and End User License Agreement for Falo.io.</div>
+                    </div>
+                    <div id="settings-legal-status-badge" class="settings-scale-chip">PENDING ACCEPTANCE</div>
+                  </div>
+
+                  <div class="scale-chips-row">
+                    <button id="settings-open-tos-btn" class="scale-chip-btn" type="button">VIEW TERMS OF SERVICE</button>
+                    <button id="settings-open-eula-btn" class="scale-chip-btn" type="button">VIEW EULA</button>
+                  </div>
                 </div>
               </div>
             </div>
 
             <!-- Tab 2: Controls -->
             <div id="settings-tab-controls" class="settings-tab-pane hidden">
+              <!-- Mobile Aiming & Fire Comfort Settings -->
               <div class="falo-shop-section" style="--section-idx: 0;">
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      CONTROLS
+                      MOBILE TOUCH &amp; AIMING
                     </div>
                     <div id="settings-device-mode-badge" class="device-mode-badge mode-pc">DETECTED: PC (KEYBOARD &amp; MOUSE)</div>
+                  </div>
+                </div>
+
+                <div class="settings-mobile-stack">
+                  <div id="settings-mobile-fire-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MOBILE FIRE TRIGGER</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Prevent wasted shots while aiming: aim freely in the inner zone, use a separate Fire button, or shoot on thumb release.</div>
+                      </div>
+                      <div id="current-mobile-fire-badge" class="settings-scale-chip">OUTER EDGE FIRE</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="outer">Outer Edge Fire</button>
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="button">Fire Button + Aim Stick</button>
+                      <button class="scale-chip-btn mobile-fire-chip-btn" type="button" data-mobile-fire="release">Release to Shoot</button>
+                    </div>
+                  </div>
+
+                  <div id="settings-mobile-assist-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MOBILE AIM ASSIST</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Helps mobile touch shots stay on target with magnetic cone snapping or automatic enemy lock-on and velocity lead.</div>
+                      </div>
+                      <div id="current-mobile-assist-badge" class="settings-scale-chip">OFF (MANUAL)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="off">OFF (Manual)</button>
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="soft">Soft Snap (Easier Aim)</button>
+                      <button class="scale-chip-btn mobile-assist-chip-btn" type="button" data-mobile-assist="lock">Auto Lock (Smart Target)</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="falo-shop-section" style="--section-idx: 1;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      CONTROLS &amp; KEYBINDS
+                    </div>
                   </div>
                 </div>
 
@@ -427,7 +920,15 @@
                     <div class="key-badge">LEFT CLICK / SPACE</div>
                     <div class="key-info">
                       <div class="key-title">Fire &amp; Aim Cannons</div>
-                      <div class="key-desc">PC: Mouse &amp; Click / Mobile: Right Aiming Joystick</div>
+                      <div class="key-desc">PC: Mouse &amp; Click / Mobile: Aim Stick + Fire Trigger</div>
+                    </div>
+                  </div>
+
+                  <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="dash" tabindex="0">
+                    <div class="key-badge">Q / DASH BTN</div>
+                    <div class="key-info">
+                      <div class="key-title">Evasive Dash</div>
+                      <div class="key-desc">PC: Q Key / Mobile: Dash Button (Immune while dashing)</div>
                     </div>
                   </div>
 
@@ -447,6 +948,14 @@
                     </div>
                   </div>
 
+                  <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="override" tabindex="0">
+                    <div class="key-badge">R</div>
+                    <div class="key-info">
+                      <div class="key-title">Override</div>
+                      <div class="key-desc">PC: R Key / Mobile: Override Button</div>
+                    </div>
+                  </div>
+
                   <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="stats" tabindex="0">
                     <div class="key-badge">1 - 8 / NUMPAD</div>
                     <div class="key-info">
@@ -460,6 +969,14 @@
                     <div class="key-info">
                       <div class="key-title">Evolution Tree</div>
                       <div class="key-desc">PC: Y Key / Toggles translucent tree overlay in-game</div>
+                    </div>
+                  </div>
+
+                  <div class="control-key-card falo-card falo-shop-tilt-card rarity-common" data-control-key="allyevo" tabindex="0">
+                    <div class="key-badge">M</div>
+                    <div class="key-info">
+                      <div class="key-title">Ally Evolution Orders</div>
+                      <div class="key-desc">PC: M Key / View AI evolution paths and assign target tanks</div>
                     </div>
                   </div>
 
@@ -651,21 +1168,65 @@
           </div>
 
           <!-- Custom Tank Color Module -->
-          <div class="admin-module-card">
-            <div class="field-card-label" style="font-size: 13px; font-weight: 900; letter-spacing: 0.8px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div class="admin-module-card" id="adm-custom-color-card">
+            <div class="field-card-label" style="font-size: 13px; font-weight: 900; letter-spacing: 0.8px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
               <span>CUSTOM COLOR</span>
               <span id="adm-custom-color-status" class="settings-card-badge">INACTIVE</span>
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
-              <div style="display: flex; align-items: center; gap: 12px;">
-                <input type="color" id="adm-custom-color-picker" value="#00b2e1" style="width: 44px; height: 44px; border: 2px solid #cbd5e1; border-radius: 6px; cursor: pointer; background: transparent; padding: 2px;">
-                <input type="text" id="adm-custom-color-hex" maxlength="7" value="#00B2E1" class="setting-input" style="width: 110px; text-transform: uppercase; font-family: 'Ubuntu', sans-serif; font-weight: 700; text-align: center;">
-                <div id="adm-custom-color-preview-box" style="width: 32px; height: 32px; border-radius: 50%; border: 3px solid #0083a8; background: #00b2e1; box-shadow: 0 2px 5px rgba(0,0,0,0.15);" title="Current Preview"></div>
+
+            <div class="adm-custom-editor-layout">
+              <div class="adm-custom-preview-col">
+                <div class="adm-custom-preview-stage">
+                  <canvas id="adm-custom-preview-canvas" width="320" height="320"></canvas>
+                </div>
               </div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <button id="adm-equip-custom-color-btn" class="admin-btn" style="padding: 8px 18px; font-size: 11.5px;">EQUIP CUSTOM COLOR</button>
-                <button id="adm-revert-custom-color-btn" class="admin-btn btn-grey" style="padding: 8px 14px; font-size: 11px;">REVERT TO PRESET</button>
+
+              <div class="adm-custom-controls-col">
+                <div class="adm-custom-mode-row">
+                  <div class="adm-custom-mode-toggle" role="group" aria-label="Custom Color Type">
+                    <button type="button" id="adm-custom-mode-flat" class="adm-mode-btn active" data-mode="flat">FLAT COLOR</button>
+                    <button type="button" id="adm-custom-mode-gradient" class="adm-mode-btn" data-mode="gradient">GRADIENT</button>
+                  </div>
+                  <label id="adm-custom-grad-animated-wrap" class="adm-grad-animated-toggle hidden">
+                    <input type="checkbox" id="adm-custom-grad-animated" checked>
+                    <span>ANIMATED WAVE</span>
+                  </label>
+                </div>
+
+                <div id="adm-custom-flat-pane" class="adm-custom-subpanel">
+                  <div class="adm-custom-sublabel">MAIN COLOR</div>
+                  <div class="adm-color-input-row">
+                    <input type="color" id="adm-custom-color-picker" class="adm-color-swatch-input" value="#00b2e1">
+                    <input type="text" id="adm-custom-color-hex" maxlength="7" value="#00B2E1" class="setting-input adm-hex-input">
+                    <div id="adm-custom-color-preview-box" class="adm-swatch-preview-circle" title="Current Preview"></div>
+                  </div>
+                </div>
+
+                <div id="adm-custom-gradient-pane" class="adm-custom-subpanel hidden">
+                  <div class="adm-custom-sublabel-row">
+                    <span class="adm-custom-sublabel">GRADIENT STOPS (2–4)</span>
+                    <button type="button" id="adm-custom-grad-add-stop" class="adm-mini-btn">+ ADD STOP</button>
+                  </div>
+                  <div id="adm-custom-grad-stops" class="adm-grad-stops-list"></div>
+                </div>
+
+                <div id="adm-custom-stroke-section" class="adm-custom-subpanel">
+                  <div class="adm-custom-sublabel-row">
+                    <span class="adm-custom-sublabel">STROKE COLOR</span>
+                    <span id="adm-custom-stroke-mode-tag" class="adm-stroke-mode-tag">AUTO (74%)</span>
+                  </div>
+                  <div class="adm-color-input-row">
+                    <input type="color" id="adm-custom-stroke-picker" class="adm-color-swatch-input" value="#0083a8">
+                    <input type="text" id="adm-custom-stroke-hex" maxlength="7" value="#0083A8" class="setting-input adm-hex-input">
+                    <button type="button" id="adm-custom-stroke-reset-btn" class="admin-btn btn-grey adm-stroke-reset-btn">RESET</button>
+                  </div>
+                </div>
               </div>
+            </div>
+
+            <div class="adm-custom-actions-row">
+              <button id="adm-equip-custom-color-btn" class="admin-btn" style="padding: 8px 18px; font-size: 11.5px;">EQUIP CUSTOM COLOR</button>
+              <button id="adm-revert-custom-color-btn" class="admin-btn btn-grey" style="padding: 8px 14px; font-size: 11px;">REVERT TO PRESET</button>
             </div>
           </div>
 
@@ -776,14 +1337,17 @@
                 <div class="falo-section-title">
                   PLAYER MODIFICATION
                 </div>
-                <div class="falo-section-subtitle">Hot-swap tank chassis, adjust pilot levels, and grant stat points</div>
+                <div class="falo-section-subtitle">Hot-swap tank chassis, adjust pilot levels, revive, and customize stat upgrades</div>
               </div>
             </div>
 
             <div class="admin-control-with-preview" style="margin-top: 14px;">
               <div id="adm-tank-preview-cube" class="admin-preview-cube" title="Selected Tank Preview"></div>
               <div class="admin-control-rows">
-                <div style="display: flex; gap: 10px; align-items: center; width: 100%;">
+                <div style="display: flex; gap: 10px; align-items: center; width: 100%; flex-wrap: wrap;">
+                  <select id="adm-player-target" class="setting-input hidden" style="flex: 1; min-width: 150px; font-weight: 800; font-size: 13px;">
+                    <option value="self">YOU (LOCAL)</option>
+                  </select>
                   <select id="adm-chassis-select" class="setting-input" style="flex: 1; min-width: 140px; font-weight: 800; font-size: 13px;">
                     <option value="basic">BASIC TANK</option>
                   </select>
@@ -791,10 +1355,62 @@
 
                 <div class="admin-btn-row">
                   <button id="adm-lvl-10" class="admin-btn">+10 PILOT LEVELS</button>
-                  <button id="adm-lvl-max" class="admin-btn">MAX LEVEL 150</button>
-                  <button id="adm-give-level150-btn" class="admin-btn">GRANT ALL STAT POINTS</button>
+                  <button id="adm-lvl-max" class="admin-btn" type="button">MAX LEVEL 150</button>
+                  <button id="adm-player-revive-btn" class="admin-btn" type="button">REVIVE / FULL HEAL</button>
                 </div>
               </div>
+            </div>
+            <div class="admin-ally-upgrades-section" id="adm-player-upgrades-section">
+              <div class="admin-ally-upgrades-header">
+                <span class="admin-ally-upgrades-title">PLAYER UPGRADES <span id="adm-player-upgrades-points" class="admin-ally-upgrades-points">0 / 33 PTS</span></span>
+                <div class="admin-ally-upgrades-actions">
+                  <button id="adm-player-upgrades-max" class="admin-btn" type="button">MAX ALL</button>
+                  <button id="adm-player-upgrades-reset" class="admin-btn btn-grey" type="button">ZERO ALL</button>
+                </div>
+              </div>
+              <div id="adm-player-upgrades-grid" class="admin-ally-upgrades-grid"></div>
+            </div>
+          </div>
+
+          <!-- 2. Teammate Modification -->
+          <div class="admin-module-card">
+            <div class="falo-section-header">
+              <div class="falo-section-title-wrap">
+                <div class="falo-section-title">
+                  TEAMMATE MODIFICATION
+                </div>
+                <div class="falo-section-subtitle">Select a teammate to hot-swap tank chassis or revive</div>
+              </div>
+            </div>
+
+            <div class="admin-control-with-preview" style="margin-top: 14px;">
+              <div id="adm-ally-tank-preview-cube" class="admin-preview-cube" title="Selected Teammate Tank Preview"></div>
+              <div class="admin-control-rows">
+                <div style="display: flex; gap: 10px; align-items: center; width: 100%; flex-wrap: wrap;">
+                  <select id="adm-ally-select" class="setting-input" style="flex: 1; min-width: 140px; font-weight: 800; font-size: 13px;">
+                    <option value="all">ALL TEAMMATES</option>
+                  </select>
+                  <select id="adm-ally-chassis-select" class="setting-input" style="flex: 1; min-width: 140px; font-weight: 800; font-size: 13px;">
+                    <option value="basic">BASIC TANK</option>
+                  </select>
+                </div>
+
+                <div class="admin-btn-row">
+                  <button id="adm-ally-randomize-chassis" class="admin-btn" type="button">RANDOMIZE CHASSIS</button>
+                  <button id="adm-ally-revive-btn" class="admin-btn" type="button">REVIVE / FULL HEAL</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="admin-ally-upgrades-section" id="adm-ally-upgrades-section">
+              <div class="admin-ally-upgrades-header">
+                <span class="admin-ally-upgrades-title">TEAMMATE UPGRADES <span id="adm-ally-upgrades-points" class="admin-ally-upgrades-points">0 / 33 PTS</span></span>
+                <div class="admin-ally-upgrades-actions">
+                  <button id="adm-ally-upgrades-max" class="admin-btn" type="button">MAX ALL</button>
+                  <button id="adm-ally-upgrades-reset" class="admin-btn btn-grey" type="button">ZERO ALL</button>
+                </div>
+              </div>
+              <div id="adm-ally-upgrades-grid" class="admin-ally-upgrades-grid"></div>
             </div>
           </div>
 
@@ -841,6 +1457,12 @@
                 <input type="checkbox" id="adm-godmode-toggle" class="admin-toggle-hidden-input">
                 <span class="toggle-btn-label">GOD MODE</span>
                 <span class="toggle-btn-state" id="adm-godmode-state">OFF</span>
+              </label>
+
+              <label class="admin-toggle-btn" id="adm-ally-godmode-btn-label" for="adm-ally-godmode-toggle">
+                <input type="checkbox" id="adm-ally-godmode-toggle" class="admin-toggle-hidden-input">
+                <span class="toggle-btn-label">TEAMMATE GOD MODE</span>
+                <span class="toggle-btn-state" id="adm-ally-godmode-state">OFF</span>
               </label>
 
               <label class="admin-toggle-btn" id="adm-debug-btn-label" for="adm-debug-overlay">
@@ -929,6 +1551,129 @@
     </div>
   </div>
 
+  <!-- Enemy Glossary Almanac (Shop / Armory Dynamic Split Style) -->
+  <div id="enemy-glossary-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-glossary-window">
+      <!-- Top Header Navigation Bar -->
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">ENEMY GLOSSARY</div>
+          <div class="falo-shop-tabs" role="group" aria-label="Filter enemies by class">
+            <button class="falo-shop-tab active" type="button" data-enemy-filter="all" aria-pressed="true">ALL</button>
+            <button class="falo-shop-tab" type="button" data-enemy-filter="standard" aria-pressed="false">STANDARD</button>
+            <button class="falo-shop-tab" type="button" data-enemy-filter="specialized" aria-pressed="false">SPECIALIZED</button>
+            <button class="falo-shop-tab" type="button" data-enemy-filter="infantry" aria-pressed="false">INFANTRY</button>
+            <button class="falo-shop-tab" type="button" data-enemy-filter="boss" aria-pressed="false">BOSSES</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip falo-glossary-count-chip">
+            <span class="glossary-chip-dot" aria-hidden="true"></span>
+            <span id="enemy-glossary-count" class="chip-coins-amount">0 / 0</span>
+            <span id="enemy-glossary-count-label" class="chip-coin-label">LOGGED</span>
+          </div>
+          <button id="close-enemy-glossary-btn" class="falo-shop-close-btn" type="button" title="Close Glossary" aria-label="Close Glossary">✕</button>
+        </div>
+      </div>
+
+      <!-- Split Catalog & Dynamic Preview Body -->
+      <div id="glossary-body" class="falo-shop-body">
+        <section id="glossary-content-scroll" class="falo-shop-scroll-area falo-shop-catalog-pane" aria-label="Enemy catalog">
+          <div id="glossary-unified-plane" class="falo-shop-unified-plane">
+            <div class="falo-shop-section" style="--section-idx: 0;">
+              <div class="falo-section-header">
+                <div class="falo-section-title-wrap">
+                  <div class="falo-section-title">FIELD GUIDE</div>
+                  <div id="glossary-milestone-legend" class="falo-ends-in-tag">1 SIGHTED · 5 IDENTIFIED · 10–100 MASTERED</div>
+                </div>
+                <div class="falo-filter-sort-bar">
+                  <input id="enemy-glossary-search" class="enemy-glossary-search" type="search" placeholder="Search contacts..." aria-label="Search enemy glossary" autocomplete="off" spellcheck="false" />
+                  <select id="enemy-glossary-sort" class="falo-sort-select" aria-label="Sort enemies">
+                    <option value="wave">Wave Order</option>
+                    <option value="name">Alphabetical</option>
+                    <option value="kills">Most Kills</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div id="glossary-sections-wrap" class="glossary-sections-wrap"></div>
+          </div>
+        </section>
+
+        <aside id="glossary-preview-pane" class="falo-shop-preview-pane" aria-live="polite">
+          <div id="glossary-preview-backdrop" class="shop-preview-backdrop" aria-hidden="true"></div>
+          <div id="glossary-slanted-scrollbar" class="shop-slanted-scrollbar" aria-hidden="true">
+            <div id="glossary-slanted-thumb" class="shop-slanted-thumb"></div>
+          </div>
+
+          <div id="glossary-preview-stage" class="shop-preview-stage">
+            <canvas id="glossary-preview-canvas" class="shop-preview-canvas"></canvas>
+          </div>
+
+          <div id="glossary-preview-info" class="shop-preview-info glossary-preview-info">
+            <div class="shop-preview-header-block">
+              <div id="glossary-preview-name" class="shop-preview-name">Drone</div>
+              <div id="glossary-preview-meta" class="shop-preview-meta">Standard Class · Wave 1 · 0 Kills</div>
+            </div>
+            <div id="glossary-preview-scroll" class="shop-preview-scroll glossary-preview-scroll">
+              <p id="glossary-preview-desc" class="shop-preview-desc"></p>
+              <div id="glossary-preview-progress-wrap" class="glossary-preview-progress-wrap hidden">
+                <div class="enemy-glossary-large-progress"><span id="glossary-preview-progress-fill" style="width: 0%"></span></div>
+                <div id="glossary-preview-progress-label" class="glossary-preview-progress-label">0 / 1 KILL TO SIGHT</div>
+              </div>
+              <div id="glossary-preview-stats" class="enemy-glossary-stats"></div>
+              <div id="glossary-preview-perk" class="glossary-preview-perk hidden">
+                <div class="glossary-perk-header">
+                  <span id="glossary-perk-kicker" class="glossary-perk-kicker">MASTERY REWARD</span>
+                  <span id="glossary-perk-progress-text" class="glossary-perk-progress-text">0 / 50 KILLS</span>
+                </div>
+                <div id="glossary-perk-title" class="glossary-perk-title"></div>
+                <div id="glossary-perk-desc" class="glossary-perk-desc"></div>
+                <div class="enemy-glossary-large-progress glossary-perk-bar">
+                  <span id="glossary-perk-bar-fill" style="width: 0%"></span>
+                </div>
+              </div>
+            </div>
+            <div id="glossary-preview-status" class="falo-card-action-btn shop-preview-action-btn unlocked" role="status">IDENTIFIED</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievements Modal -->
+  <div id="achievements-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-achievements-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">ACHIEVEMENTS</div>
+          <div id="achievements-filter-tabs" class="falo-shop-tabs" role="group" aria-label="Filter achievements">
+            <button class="falo-shop-tab active" type="button" data-ach-filter="all" aria-pressed="true">ALL</button>
+            <button class="falo-shop-tab" type="button" data-ach-filter="unlocked" aria-pressed="false">ACHIEVED</button>
+            <button class="falo-shop-tab" type="button" data-ach-filter="locked" aria-pressed="false">UNACHIEVED</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip falo-achievements-count-chip">
+            <span class="achievements-chip-dot" aria-hidden="true"></span>
+            <span id="achievements-count-display" class="chip-coins-amount">0 / 21</span>
+            <span class="chip-coin-label">ACHIEVED</span>
+          </div>
+          <button id="close-achievements-btn" class="falo-shop-close-btn" type="button" title="Close Achievements" aria-label="Close Achievements">✕</button>
+        </div>
+      </div>
+
+      <div class="falo-achievements-body">
+        <div id="achievements-scroll-area" class="falo-shop-scroll-area falo-achievements-scroll-area">
+          <div id="achievements-unified-plane" class="falo-shop-unified-plane falo-achievements-plane">
+            <div id="achievements-summary-strip" class="ach-summary-strip"></div>
+            <div id="achievements-list" class="ach-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Armory & Shop Modal (Falo.io Style) -->
   <div id="armory-modal" class="modal-overlay hidden">
     <div class="falo-shop-window falo-armory-window">
@@ -981,7 +1726,25 @@
               <div id="shop-preview-name" class="shop-preview-name">Basic Tank</div>
               <div id="shop-preview-meta" class="shop-preview-meta">Tier 1 · Unlocks at Level 1</div>
             </div>
-            <p id="shop-preview-desc" class="shop-preview-desc">Reliable all-around starter chassis with standard cannon.</p>
+            <div id="shop-preview-scroll" class="shop-preview-scroll">
+              <p id="shop-preview-desc" class="shop-preview-desc">Commissioned by the Gestaldian Central Foundry as a modular training and patrol hull, the Basic Tank was designed for cheap repairs and universal spare parts. Intended as an all-purpose frontier defender, its single balanced cannon handles both trench sweeps and convoy escort. Its patent became the national standard after Garrison Platoon 14 held North Ridge for three days using twelve patched Basic hulls.</p>
+              <div id="shop-preview-lineage" class="shop-preview-lineage hidden" aria-label="Tank evolution links"></div>
+              <div id="shop-preview-rename-wrap" class="shop-preview-rename-wrap hidden">
+                <label for="shop-preview-rename-input" class="shop-preview-rename-label">ALLY CALLSIGN</label>
+                <div class="shop-preview-rename-row">
+                  <input
+                    id="shop-preview-rename-input"
+                    type="text"
+                    class="shop-preview-rename-input"
+                    maxlength="18"
+                    placeholder="Enter ally name..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button id="shop-preview-rename-btn" type="button" class="shop-preview-rename-btn">RENAME</button>
+                </div>
+              </div>
+            </div>
             <button id="shop-preview-action-btn" class="falo-card-action-btn shop-preview-action-btn" type="button">UNLOCKED</button>
           </div>
         </aside>
@@ -995,25 +1758,35 @@
       <div class="falo-shop-header">
         <div class="falo-shop-header-left">
           <div class="falo-shop-logo">EVOLUTION TREE</div>
-          <div class="evo-header-hint">Drag to pan · Scroll to zoom · Click a tank to inspect</div>
+          <div class="evo-header-hint">Drag to pan · Scroll to zoom · Click or use arrow keys to trace lineages</div>
         </div>
 
         <div class="falo-shop-header-right">
+          <div class="evo-search-wrap">
+            <input id="evo-search-input" type="text" class="evo-search-input" placeholder="Find tank..." autocomplete="off" spellcheck="false" aria-label="Search tanks in evolution tree" />
+            <div id="evo-search-results" class="evo-search-results hidden" role="listbox"></div>
+          </div>
+          <button id="evo-hybrid-toggle-btn" class="evo-hybrid-toggle-btn" type="button" aria-pressed="false" title="Show or hide cross-branch hybrid lines at rest">HYBRIDS: OFF</button>
           <div class="evo-zoom-controls" role="group" aria-label="Zoom Controls">
             <button id="evo-zoom-out-btn" class="evo-zoom-btn" type="button" title="Zoom Out">-</button>
             <span id="evo-zoom-label" class="evo-zoom-label">100%</span>
             <button id="evo-zoom-in-btn" class="evo-zoom-btn" type="button" title="Zoom In">+</button>
-            <button id="evo-reset-view-btn" class="evo-zoom-btn evo-reset-btn" type="button" title="Reset View">RESET</button>
+            <button id="evo-reset-view-btn" class="evo-zoom-btn evo-reset-btn" type="button" title="Fit Tree to Screen">FIT VIEW</button>
           </div>
           <button id="close-evolution-tree-btn" class="falo-shop-close-btn" title="Close Evolution Tree">✕</button>
         </div>
       </div>
 
       <div id="evo-body" class="evo-body">
+        <div class="evo-filter-dock">
+          <div id="evo-clade-bar" class="evo-clade-bar" role="tablist" aria-label="Tank Lineages"></div>
+          <div id="evo-tier-bar" class="evo-tier-bar" role="tablist" aria-label="Tank Tiers"></div>
+        </div>
         <div id="evo-tree-viewport" class="evo-tree-viewport">
+          <canvas id="evo-tree-canvas" class="evo-tree-canvas" aria-hidden="true"></canvas>
           <div id="evo-tree-stage" class="evo-tree-stage">
-            <div class="evo-tree-grid-bg" aria-hidden="true"></div>
-            <svg id="evo-tree-edges" class="evo-tree-edges"></svg>
+
+
             <div id="evo-tree-nodes" class="evo-tree-nodes"></div>
           </div>
         </div>
@@ -1032,28 +1805,304 @@
               <div id="evo-preview-meta" class="shop-preview-meta">Tier 1 · Level 1</div>
             </div>
 
-            <div class="evo-preview-specs">
-              <div class="evo-spec-row">
-                <span class="evo-spec-label">TIER</span>
-                <span id="evo-preview-tier" class="evo-spec-value">Tier 1</span>
+            <div id="evo-preview-scroll" class="shop-preview-scroll">
+              <div class="evo-preview-specs">
+                <div class="evo-spec-row">
+                  <span class="evo-spec-label">TIER</span>
+                  <span id="evo-preview-tier" class="evo-spec-value">Tier 1</span>
+                </div>
+                <div class="evo-spec-row">
+                  <span class="evo-spec-label">LEVEL</span>
+                  <span id="evo-preview-level" class="evo-spec-value">Level 1</span>
+                </div>
+                <div class="evo-spec-row evo-spec-row-from">
+                  <span class="evo-spec-label">EVOLVES FROM</span>
+                  <div id="evo-preview-from" class="evo-spec-from-list">Starter Chassis</div>
+                </div>
+                <div class="evo-spec-row evo-spec-row-from">
+                  <span class="evo-spec-label">EVOLVES INTO</span>
+                  <div id="evo-preview-into" class="evo-spec-from-list">Final Evolution</div>
+                </div>
               </div>
-              <div class="evo-spec-row">
-                <span class="evo-spec-label">LEVEL</span>
-                <span id="evo-preview-level" class="evo-spec-value">Level 1</span>
-              </div>
-              <div class="evo-spec-row evo-spec-row-from">
-                <span class="evo-spec-label">EVOLVES FROM</span>
-                <div id="evo-preview-from" class="evo-spec-from-list">Starter Chassis</div>
-              </div>
-            </div>
 
-            <p id="evo-preview-desc" class="shop-preview-desc">Reliable all-around starter chassis with standard cannon.</p>
+              <p id="evo-preview-desc" class="shop-preview-desc">Commissioned by the Gestaldian Central Foundry as a modular training and patrol hull, the Basic Tank was designed for cheap repairs and universal spare parts. Intended as an all-purpose frontier defender, its single balanced cannon handles both trench sweeps and convoy escort. Its patent became the national standard after Garrison Platoon 14 held North Ridge for three days using twelve patched Basic hulls.</p>
+            </div>
           </div>
         </aside>
       </div>
     </div>
   </div>
 
-  <script type="module" src="src/core/main.js"></script>
+  <!-- Ally Evolution Orders Modal (M Hotkey) -->
+  <div id="ally-evolution-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-ally-evo-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">ALLY EVOLUTION ORDERS</div>
+          <div class="evo-header-hint">View each AI squadmate's evolution path (default Random) and pick what they should become · M or ESC to close</div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="evo-search-wrap">
+            <input id="ally-evo-search-input" type="text" class="evo-search-input" placeholder="Find tank..." autocomplete="off" spellcheck="false" aria-label="Search target tank" />
+          </div>
+          <button id="ally-evo-show-all-btn" class="evo-hybrid-toggle-btn" type="button" aria-pressed="false" title="Show off-branch and locked tanks">ALL BRANCHES: OFF</button>
+          <button id="close-ally-evolution-btn" class="falo-shop-close-btn" title="Close Ally Evolution Orders">✕</button>
+        </div>
+      </div>
+
+      <div id="ally-evo-empty-state" class="ally-evo-empty-state hidden">
+        <div class="ally-evo-empty-title">No AI Allies Deployed</div>
+        <div class="ally-evo-empty-sub">Hire allied squadmates in the Armory before starting a run to inspect or assign their evolution paths.</div>
+      </div>
+
+      <div id="ally-evo-workspace" class="ally-evo-workspace">
+        <aside id="ally-evo-sidebar" class="ally-evo-sidebar" aria-label="AI Squadmates">
+          <div id="ally-evo-sidebar-plane" class="ally-evo-sidebar-plane">
+            <div class="ally-evo-sidebar-title">AI Squadmates</div>
+            <div id="ally-evo-ally-list" class="ally-evo-ally-list"></div>
+          </div>
+        </aside>
+
+        <section id="ally-evo-main" class="ally-evo-main">
+          <div id="ally-evo-main-scroll" class="ally-evo-main-scroll">
+            <div id="ally-evo-main-plane" class="ally-evo-main-plane">
+              <div id="ally-evo-path-banner" class="ally-evo-path-banner" aria-live="polite"></div>
+
+              <div id="ally-evo-filters" class="ally-evo-filters">
+                <div id="ally-evo-clade-bar" class="evo-clade-bar ally-evo-clade-bar" role="tablist" aria-label="Tank Lineages"></div>
+                <div id="ally-evo-tier-bar" class="evo-tier-bar ally-evo-tier-bar" role="tablist" aria-label="Tank Tiers"></div>
+              </div>
+
+              <div id="ally-evo-grid" class="ally-evo-grid" role="list" aria-label="Target Tank Selection"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Co-op Multiplayer Lobby Modal (Armory Style) -->
+  <div id="coop-lobby-modal" class="modal-overlay hidden">
+    <div class="falo-shop-window falo-coop-window coop-lobby-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">CO-OP LOBBY</div>
+          <div id="coop-conn-pill" class="falo-coins-chip falo-settings-status-chip coop-conn-pill is-connecting">
+            <span class="settings-chip-dot coop-conn-dot"></span>
+            <span id="coop-conn-label" class="chip-coins-amount">CONNECTING</span>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip coop-pilot-badge">
+            <span id="coop-pilot-swatch" class="coop-pilot-swatch"></span>
+            <span id="coop-pilot-name" class="coop-pilot-name">Pilot</span>
+          </div>
+          <button id="close-coop-lobby-btn" class="falo-shop-close-btn" type="button" title="Close Co-op Lobby">✕</button>
+        </div>
+      </div>
+
+      <div id="coop-lobby-status" class="coop-lobby-status hidden" role="status"></div>
+
+      <!-- Split Armory-Style Body -->
+      <div id="coop-lobby-body" class="falo-shop-body coop-lobby-body">
+        <div id="coop-catalog-pane" class="falo-shop-scroll-area falo-shop-catalog-pane coop-catalog-pane">
+          <div id="coop-unified-plane" class="falo-shop-unified-plane">
+            <!-- Browse Rooms Left Pane -->
+            <div id="coop-browser-view" class="coop-left-view">
+              <section class="falo-shop-section coop-panel coop-browser-pane" style="--section-idx: 0;">
+                <div class="falo-section-header coop-panel-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">PUBLIC ROOMS</div>
+                    <span class="falo-ends-in-tag">Join a staging squad or drop into an active run.</span>
+                  </div>
+                  <div class="coop-code-join-bar">
+                    <input id="coop-join-code-input" class="coop-input coop-code-input" type="text" maxlength="6" placeholder="ROOM CODE" autocomplete="off" spellcheck="false" />
+                    <button id="coop-join-code-btn" class="falo-card-action-btn coop-header-btn coop-btn-cyan" type="button">JOIN CODE</button>
+                    <button id="coop-refresh-rooms-btn" class="falo-card-action-btn coop-header-btn coop-btn-slate" type="button">REFRESH</button>
+                  </div>
+                </div>
+
+                <div id="coop-rooms-list" class="coop-rooms-list">
+                  <div class="coop-empty-state">No public rooms open yet. Create a room or enter a private code.</div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Staging Roster Left Pane -->
+            <div id="coop-staging-view" class="coop-left-view hidden">
+              <section class="falo-shop-section coop-panel coop-roster-pane" style="--section-idx: 0;">
+                <div class="falo-section-header coop-panel-header">
+                  <div>
+                    <div id="coop-staging-title" class="falo-section-title">SQUAD ROOM</div>
+                    <div id="coop-staging-meta" class="coop-panel-sub">PUBLIC · MAX 4 · AI SQUADMATES ON</div>
+                  </div>
+                  <div class="falo-coins-chip coop-room-code-box">
+                    <span class="coop-code-label">JOIN CODE</span>
+                    <span id="coop-staging-code" class="coop-code-value">-----</span>
+                    <button id="coop-copy-code-btn" class="falo-card-action-btn coop-header-btn coop-btn-slate" type="button">COPY</button>
+                  </div>
+                </div>
+
+                <div class="coop-roster-count-bar">
+                  <span>SQUAD ROSTER</span>
+                  <span id="coop-staging-count">1 / 4 PLAYERS</span>
+                </div>
+
+                <div id="coop-staging-members" class="coop-staging-members"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Slanted Parallax Command Pane -->
+        <aside id="coop-preview-pane" class="falo-shop-preview-pane coop-preview-pane" aria-live="polite">
+          <div id="coop-preview-backdrop" class="shop-preview-backdrop" aria-hidden="true"></div>
+          <div id="coop-slanted-scrollbar" class="shop-slanted-scrollbar" aria-hidden="true">
+            <div id="coop-slanted-thumb" class="shop-slanted-thumb"></div>
+          </div>
+
+          <!-- Browse Mode: Create Room -->
+          <div id="coop-create-pane" class="shop-preview-info coop-preview-info">
+            <div class="shop-preview-header-block">
+              <div class="shop-preview-name">Create Room</div>
+              <div class="shop-preview-meta">Configure squad slots, visibility, and AI squadmates</div>
+            </div>
+
+            <div class="shop-preview-scroll coop-preview-scroll">
+              <div class="coop-form-group">
+                <label class="coop-field-label" for="coop-room-name-input">ROOM NAME</label>
+                <input id="coop-room-name-input" class="coop-input" type="text" maxlength="28" placeholder="Alpha Squad" autocomplete="off" spellcheck="false" />
+              </div>
+
+              <div class="coop-form-row">
+                <div class="coop-form-group">
+                  <label class="coop-field-label" for="coop-room-capacity-select">MAX PLAYERS</label>
+                  <select id="coop-room-capacity-select" class="coop-select">
+                    <option value="1">1 Player</option>
+                    <option value="2">2 Players</option>
+                    <option value="3">3 Players</option>
+                    <option value="4" selected>4 Players</option>
+                    <option value="5">5 Players</option>
+                    <option value="6">6 Players</option>
+                    <option value="7">7 Players</option>
+                    <option value="8">8 Players</option>
+                  </select>
+                </div>
+
+                <div class="coop-form-group">
+                  <label class="coop-field-label" for="coop-room-visibility-select">VISIBILITY</label>
+                  <select id="coop-room-visibility-select" class="coop-select">
+                    <option value="public" selected>Public</option>
+                    <option value="private">Private (Code Only)</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="coop-toggle-row" for="coop-room-ai-toggle">
+                <input id="coop-room-ai-toggle" type="checkbox" checked />
+                <span>Allow AI Squadmates (uses Host AI Team &amp; Armory)</span>
+              </label>
+
+              <div class="coop-rules-summary">
+                <div>Players share a fraction of XP while keeping separate levels and upgrades.</div>
+                <div>Eliminated players spectate and respawn after 2 waves.</div>
+              </div>
+            </div>
+
+            <button id="coop-create-room-btn" class="falo-card-action-btn shop-preview-action-btn coop-create-btn" type="button">CREATE &amp; ENTER STAGING</button>
+          </div>
+
+          <!-- Staging Mode: Room Settings & Deploy -->
+          <div id="coop-staging-controls-pane" class="shop-preview-info coop-preview-info hidden">
+            <div class="shop-preview-header-block">
+              <div class="shop-preview-name">Room Settings</div>
+              <div id="coop-staging-role-note" class="shop-preview-meta">Toggle your ready state while waiting for the host to launch.</div>
+            </div>
+
+            <div class="shop-preview-scroll coop-preview-scroll">
+              <div id="coop-host-settings-box" class="coop-host-settings-box">
+                <label class="coop-toggle-row" for="coop-staging-ai-toggle">
+                  <input id="coop-staging-ai-toggle" type="checkbox" checked />
+                  <span>AI Squadmates Enabled</span>
+                </label>
+                <div class="coop-form-group" style="margin-top: 8px;">
+                  <label class="coop-field-label" for="coop-staging-visibility-select">ROOM VISIBILITY</label>
+                  <select id="coop-staging-visibility-select" class="coop-select">
+                    <option value="public">Public</option>
+                    <option value="private">Private (Code Only)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="coop-rules-summary">
+                <div>Your equipped Armory chassis, crew training, and tank theme carry into the match.</div>
+                <div>Mid-game joiners enter as spectators until Intermission or deploy straight in during breaks.</div>
+              </div>
+            </div>
+
+            <div class="coop-staging-actions">
+              <button id="coop-ready-btn" class="falo-card-action-btn shop-preview-action-btn secondary" type="button">MARK READY</button>
+              <button id="coop-launch-btn" class="falo-card-action-btn shop-preview-action-btn primary" type="button">DEPLOY SQUAD</button>
+              <button id="coop-leave-room-btn" class="falo-card-action-btn shop-preview-action-btn danger" type="button">LEAVE ROOM</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal Documents (Terms of Service & EULA) Modal -->
+  <div id="legal-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="legal-doc-title">
+    <div class="falo-shop-window falo-legal-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div class="falo-shop-logo">LEGAL</div>
+          <div class="falo-shop-tabs" role="tablist" aria-label="Legal Documents">
+            <button id="tab-legal-tos-btn" class="falo-shop-tab active" type="button" role="tab" aria-pressed="true">Terms of Service</button>
+            <button id="tab-legal-eula-btn" class="falo-shop-tab" type="button" role="tab" aria-pressed="false">EULA</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <div class="falo-coins-chip falo-legal-meta-chip">
+            <span class="legal-chip-dot" aria-hidden="true"></span>
+            <span id="legal-meta-chip" class="chip-coins-amount">VER 2026-12-12</span>
+          </div>
+          <button id="close-legal-btn" class="falo-shop-close-btn" type="button" title="Close Legal Notice" aria-label="Close Legal Notice">✕</button>
+        </div>
+      </div>
+
+      <div id="legal-consent-banner" class="legal-consent-banner hidden">
+        Please review the Terms of Service and End User License Agreement below. Clicking "I Agree &amp; Continue" confirms your acceptance of both agreements.
+      </div>
+
+      <div class="falo-legal-body">
+        <div id="legal-scroll-area" class="falo-shop-scroll-area falo-legal-scroll-area">
+          <div id="legal-unified-plane" class="falo-shop-unified-plane falo-legal-plane">
+            <div class="falo-legal-document">
+              <div class="legal-doc-header">
+                <h2 id="legal-doc-title" class="legal-doc-title">Terms of Service</h2>
+                <p id="legal-doc-subtitle" class="legal-doc-subtitle"></p>
+              </div>
+              <div id="legal-doc-sections" class="legal-doc-sections"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="falo-legal-footer">
+        <div id="legal-footer-status" class="legal-footer-status">Effective December 12, 2026</div>
+        <div class="legal-footer-actions">
+          <button id="legal-decline-btn" class="falo-legal-footer-btn secondary" type="button">
+            <span id="legal-decline-btn-label" class="legal-footer-btn-label">CLOSE</span>
+          </button>
+          <button id="legal-accept-btn" class="falo-legal-footer-btn primary" type="button">
+            <span id="legal-accept-btn-label" class="legal-footer-btn-label">I AGREE &amp; ACCEPT</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/core/main.js"></script>
 </body>
 </html>

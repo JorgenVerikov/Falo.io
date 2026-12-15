@@ -1,8 +1,9 @@
 /**
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
-import { CONFIG, getTotalXPForLevel, computeStrokeColor } from '../core/config.js';
-import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange, getUser } from '../core/auth.js';
+import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
+import { normalizeRefreshRate, normalizeMusicVolume } from '../core/storage.js';
+import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
   drawPreviewPolygon,
@@ -37,7 +38,11 @@ import {
   setupAdminDataActions
 } from './uiAdmin.js';
 import { EvolutionTreeController } from './uiEvolutionTree.js';
+import { AllyEvolutionController } from './uiAllyEvolution.js';
 import { MainMenuController } from './uiMainMenu.js';
+import { EnemyGlossaryController } from './uiGlossary.js';
+import { AchievementsController } from './uiAchievements.js';
+import { LegalController } from './uiLegal.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -68,6 +73,9 @@ export class UIManager {
     this.mouseInStatZone = false;
     this.isDeploying = false;
     this.deployTimeout = null;
+    this._aresVignetteMode = 'none';
+    this._bossFightDarkness = false;
+    this._activeScreenVignetteMode = 'none';
 
     this.initElements();
     this.initAuthUI();
@@ -89,6 +97,13 @@ export class UIManager {
     this.uiContainer = document.getElementById('ui-container');
     this.mainMenuModal = document.getElementById('main-menu-overlay');
     this.toastEl = document.getElementById('toast-banner');
+    this.bossAlertEl = document.getElementById('boss-alert-banner');
+    this.bossAlertPrimary = document.getElementById('boss-alert-primary');
+    this.bossAlertSecondary = document.getElementById('boss-alert-secondary');
+    this.aresVignetteEl = document.getElementById('ares-speech-vignette');
+    this.aresSubtitleEl = document.getElementById('ares-subtitle-overlay');
+    this.aresSubtitleSpeakerEl = document.getElementById('ares-subtitle-speaker');
+    this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
 
     this.levelDisplay = document.getElementById('player-level-display');
     this.xpFill = document.getElementById('xp-bar-fill');
@@ -110,13 +125,20 @@ export class UIManager {
     this.coinsEarnedEl = document.getElementById('coins-earned');
 
     this.armoryModal = document.getElementById('armory-modal');
+    this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
+    this.achievementsModal = document.getElementById('achievements-modal');
+    this.legalModal = document.getElementById('legal-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
+    this.allyEvolutionModal = document.getElementById('ally-evolution-modal');
     this.settingsModal = document.getElementById('settings-modal');
     this.adminModal = document.getElementById('admin-panel-modal');
     this.adminPassModal = document.getElementById('admin-pass-modal');
     this.adminUserDataModal = document.getElementById('admin-user-data-modal');
 
     this.playerNameInput = document.getElementById('player-name-input');
+    this.mainMenuActionsEl = document.getElementById('main-menu-actions');
+    this.primaryActionsLayer = document.getElementById('main-menu-primary-actions');
+    this.deployActionsLayer = document.getElementById('main-menu-deploy-actions');
 
     this.shopFilter = 'all';
     this.shopTankTierFilter = 'all';
@@ -125,7 +147,12 @@ export class UIManager {
     this.bindEvents();
     this.initAdminMenuUI();
     this.evolutionTree = new EvolutionTreeController(this);
+    this.allyEvolution = new AllyEvolutionController(this);
+    this.enemyGlossary = new EnemyGlossaryController(this);
+    this.achievements = new AchievementsController(this);
+    this.legal = new LegalController(this);
     this.mainMenu = new MainMenuController(this);
+    this.updateAchievementsButtonCount();
   }
 
   initAuthUI() {
@@ -137,16 +164,62 @@ export class UIManager {
     this.authOpenBtn = document.getElementById('auth-modal-open-btn');
     this.authLogoutBtn = document.getElementById('auth-logout-btn');
 
+    this.authTargetNx = 0;
+    this.authTargetNy = 0;
+    this.authCurNx = 0;
+    this.authCurNy = 0;
+    this.authRafId = null;
+
+    if (this.authModal) {
+      this.authModal.addEventListener('pointermove', (e) => {
+        if (!this.authModal.classList.contains('active')) return;
+        const rect = this.authModal.getBoundingClientRect();
+        const w = rect.width || window.innerWidth || 1;
+        const h = rect.height || window.innerHeight || 1;
+        this.authTargetNx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / w - 0.5) * 2));
+        this.authTargetNy = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / h - 0.5) * 2));
+      }, { passive: true });
+
+      this.authModal.addEventListener('mouseleave', () => {
+        this.authTargetNx = 0;
+        this.authTargetNy = 0;
+      });
+    }
+
     this.authOpenBtn?.addEventListener('click', () => this.showAuthModal());
     document.getElementById('close-auth-modal-btn')?.addEventListener('click', () => this.hideAuthModal());
+    document.getElementById('auth-open-tos-btn')?.addEventListener('click', () => this.showLegal('tos'));
+    document.getElementById('auth-open-eula-btn')?.addEventListener('click', () => this.showLegal('eula'));
     document.getElementById('auth-signin-btn')?.addEventListener('click', async () => this.handleEmailAuth(false));
     document.getElementById('auth-signup-btn')?.addEventListener('click', async () => this.handleEmailAuth(true));
 
     document.getElementById('auth-google-btn')?.addEventListener('click', async () => {
+      const legalCheckbox = document.getElementById('auth-legal-checkbox');
+      if (legalCheckbox && !legalCheckbox.checked) {
+        this.showAuthError('Please agree to the Terms of Service and EULA before continuing.');
+        legalCheckbox.focus();
+        return;
+      }
       try {
-        await signInWithGoogle();
+        this.authErrorMsg?.classList.add('hidden');
+        const result = await signInWithGoogle();
+        const email = result?.user?.email;
+        if (email) {
+          this.updateAuthStatusDisplay(email);
+          await this.storage.loadSaveData();
+          if (legalCheckbox?.checked) {
+            this.legal?.recordAcceptance();
+          }
+          if (!this.storage.onDataChanged) {
+            this.refreshAllUIFromStorage();
+          }
+          this.showToast(`WELCOME, ${email.split('@')[0].toUpperCase()}!`);
+          this.hideAuthModal();
+        }
       } catch (err) {
-        this.showAuthError(err.message);
+        if (err?.message && !err.message.toLowerCase().includes('cancelled')) {
+          this.showAuthError(err.message);
+        }
       }
     });
 
@@ -161,37 +234,95 @@ export class UIManager {
       }
     });
 
+    this.updateAuthStatusDisplay(this.storage.currentUser?.email || null);
+
     onAuthStateChange(async (event, session) => {
       console.log(`[AUTH EVENT] ${event}`);
-      if (session?.user) {
-        this.updateAuthStatusDisplay(session.user.email);
-        await this.storage.loadSaveData();
-        this.refreshAllUIFromStorage();
-      } else {
-        await this.storage.handleLogout();
-        this.refreshAllUIFromStorage();
-      }
-    });
+      const sessionUser = session?.user || null;
+      const currentUserId = this.storage.currentUser?.id || null;
 
-    getUser().then(async user => {
-      if (user) {
-        this.updateAuthStatusDisplay(user.email);
+      if (sessionUser) {
+        this.updateAuthStatusDisplay(sessionUser.email);
+        // Token refreshes and same-user focus/initial events should not reload cloud data or override active state.
+        if (event === 'TOKEN_REFRESHED' || currentUserId === sessionUser.id) {
+          return;
+        }
         await this.storage.loadSaveData();
-        this.refreshAllUIFromStorage();
+        if (!this.storage.onDataChanged) {
+          this.refreshAllUIFromStorage();
+        }
       } else {
+        this.updateAuthStatusDisplay(null);
+        if (!currentUserId && event !== 'SIGNED_OUT') {
+          return;
+        }
         await this.storage.handleLogout();
-        this.refreshAllUIFromStorage();
+        if (!this.storage.onDataChanged) {
+          this.refreshAllUIFromStorage();
+        }
       }
     });
+  }
+
+  startAuthLoop() {
+    if (this.authRafId) return;
+    let lastTime = performance.now();
+    const loop = (now) => {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!this.authModal || !this.authModal.classList.contains('active')) {
+        this.authRafId = null;
+        return;
+      }
+
+      const lerp = 1 - Math.exp(-12 * dt);
+      this.authCurNx += (this.authTargetNx - this.authCurNx) * lerp;
+      this.authCurNy += (this.authTargetNy - this.authCurNy) * lerp;
+
+      const modalBox = this.authModal.querySelector('.modal-box');
+      if (modalBox) {
+        const rx = -this.authCurNy * 7;
+        const ry = this.authCurNx * 9;
+        const tx = this.authCurNx * 10;
+        const ty = this.authCurNy * 10;
+        modalBox.style.transform = `perspective(900px) translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)`;
+      }
+
+      this.authRafId = requestAnimationFrame(loop);
+    };
+    this.authRafId = requestAnimationFrame(loop);
+  }
+
+  stopAuthLoop() {
+    if (this.authRafId) {
+      cancelAnimationFrame(this.authRafId);
+      this.authRafId = null;
+    }
+    this.authTargetNx = 0;
+    this.authTargetNy = 0;
+    this.authCurNx = 0;
+    this.authCurNy = 0;
+    const modalBox = this.authModal?.querySelector('.modal-box');
+    if (modalBox) {
+      modalBox.style.transform = '';
+    }
   }
 
   showAuthModal() {
     this.authErrorMsg.classList.add('hidden');
-    this.authModal.classList.remove('hidden');
+    const legalCheckbox = document.getElementById('auth-legal-checkbox');
+    if (legalCheckbox) {
+      legalCheckbox.checked = Boolean(this.legal?.hasAcceptedCurrent());
+    }
+    this.openModal(this.authModal);
+    this.startAuthLoop();
   }
 
   hideAuthModal() {
-    this.authModal.classList.add('hidden');
+    this.closeModal(this.authModal, () => {
+      this.stopAuthLoop();
+    });
   }
 
   showAuthError(msg) {
@@ -202,9 +333,16 @@ export class UIManager {
   async handleEmailAuth(isSignUp) {
     const email = this.authEmailInput.value.trim();
     const password = this.authPassInput.value;
+    const legalCheckbox = document.getElementById('auth-legal-checkbox');
 
     if (!email || !password) {
       this.showAuthError('Please enter both email and password.');
+      return;
+    }
+
+    if (isSignUp && legalCheckbox && !legalCheckbox.checked) {
+      this.showAuthError('Please agree to the Terms of Service and EULA before creating an account.');
+      legalCheckbox.focus();
       return;
     }
 
@@ -212,9 +350,15 @@ export class UIManager {
       this.authErrorMsg.classList.add('hidden');
       if (isSignUp) {
         await signUpEmail(email, password);
+        if (legalCheckbox?.checked) {
+          this.legal?.recordAcceptance();
+        }
         this.showToast('SIGN UP SUCCESS! PLEASE CHECK YOUR INBOX IF VERIFICATION IS ACTIVE.');
       } else {
         await signInEmail(email, password);
+        if (legalCheckbox?.checked) {
+          this.legal?.recordAcceptance();
+        }
         this.showToast(`WELCOME BACK, ${email.split('@')[0].toUpperCase()}!`);
       }
       this.hideAuthModal();
@@ -251,15 +395,26 @@ export class UIManager {
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
+    this.updateAchievementsButtonCount();
+    if (this.achievementsModal && !this.achievementsModal.classList.contains('hidden')) {
+      this.achievements?.render();
+    }
     const userEmail = this.storage.currentUser ? this.storage.currentUser.email : null;
     this.updateAuthStatusDisplay(userEmail);
-    if (this.onChassisSelect && this.storage.data.activeChassis) {
+    const isInMainMenu = Boolean(this.mainMenuModal && !this.mainMenuModal.classList.contains('hidden'));
+    if (isInMainMenu && !this.isGameActive() && this.onChassisSelect && this.storage.data.activeChassis) {
       this.onChassisSelect(this.storage.data.activeChassis);
     }
     if (this.onColorChangeCallback) {
       this.onColorChangeCallback();
     }
-    this.mainMenu?.onShow({ randomize: false });
+    if (this.onCoopProfileSync) {
+      this.onCoopProfileSync();
+    }
+    this.legal?.syncConsentUI();
+    if (isInMainMenu) {
+      this.mainMenu?.onShow({ randomize: false });
+    }
   }
 
   setupEdgeHoverTriggers() {
@@ -331,14 +486,15 @@ export class UIManager {
 
     const appendLog = (msg, clr = '#a0a0c0') => {
       if (!this.logConsole) return;
+      while (this.logConsole.children.length >= 30) {
+        this.logConsole.removeChild(this.logConsole.firstChild);
+      }
       const line = document.createElement('div');
       line.style.color = clr;
       line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
       this.logConsole.appendChild(line);
-      this.logConsole.scrollTop = this.logConsole.scrollHeight;
-
-      while (this.logConsole.children.length > 30) {
-        this.logConsole.removeChild(this.logConsole.firstChild);
+      if (!this.adminModal || !this.adminModal.classList.contains('hidden')) {
+        this.logConsole.scrollTop = this.logConsole.scrollHeight;
       }
     };
 
@@ -368,11 +524,41 @@ export class UIManager {
       });
     }
 
-    document.getElementById('start-game-btn').addEventListener('click', () => {
+    document.getElementById('start-game-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
-      if (this.onBeforeDeploy) this.onBeforeDeploy();
-      this.hideMainMenuAnimated();
-      if (this.onStartRun) this.onStartRun();
+      this.setDeploySubmenuOpen(true);
+    });
+
+    document.getElementById('deploy-back-btn')?.addEventListener('click', () => {
+      this.setDeploySubmenuOpen(false);
+    });
+
+    document.getElementById('deploy-single-btn')?.addEventListener('click', () => {
+      if (this.isDeploying) return;
+      const proceed = () => {
+        if (this.isDeploying) return;
+        if (this.onBeforeDeploy) this.onBeforeDeploy();
+        this.hideMainMenuAnimated();
+        if (this.onStartRun) this.onStartRun();
+      };
+      if (this.legal) {
+        this.legal.requireConsent(proceed, 'tos');
+      } else {
+        proceed();
+      }
+    });
+
+    document.getElementById('deploy-coop-btn')?.addEventListener('click', () => {
+      if (this.isDeploying) return;
+      const proceed = () => {
+        if (this.isDeploying) return;
+        if (this.onOpenCoopLobby) this.onOpenCoopLobby();
+      };
+      if (this.legal) {
+        this.legal.requireConsent(proceed, 'tos');
+      } else {
+        proceed();
+      }
     });
 
     document.getElementById('main-menu-armory-btn').addEventListener('click', () => {
@@ -381,6 +567,12 @@ export class UIManager {
     });
 
     document.getElementById('main-menu-settings-btn').addEventListener('click', () => this.showSettings());
+    document.getElementById('main-menu-glossary-btn')?.addEventListener('click', () => this.showEnemyGlossary());
+    document.getElementById('close-enemy-glossary-btn')?.addEventListener('click', () => this.hideEnemyGlossary());
+    document.getElementById('main-menu-achievements-btn')?.addEventListener('click', () => this.showAchievements());
+    document.getElementById('close-achievements-btn')?.addEventListener('click', () => this.hideAchievements());
+    document.getElementById('main-menu-tos-btn')?.addEventListener('click', () => this.showLegal('tos'));
+    document.getElementById('main-menu-eula-btn')?.addEventListener('click', () => this.showLegal('eula'));
 
     document.getElementById('restart-btn').addEventListener('click', () => {
       this.hideGameOver();
@@ -429,7 +621,12 @@ export class UIManager {
       this.playerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          document.getElementById('start-game-btn')?.click();
+          const isSubmenu = this.mainMenuActionsEl?.classList.contains('is-deploy-submenu');
+          if (isSubmenu) {
+            document.getElementById('deploy-single-btn')?.click();
+          } else {
+            document.getElementById('start-game-btn')?.click();
+          }
         }
       });
     }
@@ -444,6 +641,30 @@ export class UIManager {
       this.applySettings();
     });
 
+    document.getElementById('refresh-rate-select')?.addEventListener('change', (e) => {
+      this.storage.saveSettings(
+        document.getElementById('theme-select')?.value || 'light',
+        parseFloat(document.getElementById('ui-scale-select')?.value || 1.0),
+        parseInt(e.target.value, 10)
+      );
+      this.applySettings();
+    });
+
+    document.getElementById('shadows-select')?.addEventListener('change', (e) => {
+      this.storage.saveSettings(
+        document.getElementById('theme-select')?.value || 'light',
+        parseFloat(document.getElementById('ui-scale-select')?.value || 1.0),
+        normalizeRefreshRate(document.getElementById('refresh-rate-select')?.value || 240),
+        e.target.value === 'true'
+      );
+      this.applySettings();
+    });
+
+    document.getElementById('music-volume-select')?.addEventListener('change', (e) => {
+      this.storage.saveMusicSettings(parseFloat(e.target.value));
+      this.applySettings();
+    });
+
     document.getElementById('close-admin-btn').addEventListener('click', () => this.hideAdminPanel());
 
     document.getElementById('falo-ignore-btn').addEventListener('click', () => {
@@ -453,7 +674,14 @@ export class UIManager {
       if (this.onIgnoreEvolutionCallback) this.onIgnoreEvolutionCallback();
     });
 
-    [this.statPanel, this.statCornerTab, this.faloPanel].forEach(panel => {
+    [
+      this.statPanel,
+      this.statCornerTab,
+      this.faloPanel,
+      document.getElementById('ally-squad-hud'),
+      document.getElementById('ally-squad-corner-tab'),
+      document.getElementById('spectator-hud-banner')
+    ].forEach(panel => {
       if (!panel) return;
       panel.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -481,9 +709,12 @@ export class UIManager {
     const s = this.storage.data.settings;
     const theme = s.theme || 'light';
     const scale = parseFloat(s.uiScale) || 1.0;
+    const refreshRate = normalizeRefreshRate(s.refreshRate || 240);
+    const shadowsEnabled = (typeof s.shadows === 'boolean') ? s.shadows : true;
     this.userUiScale = scale;
 
     this.canvasMgr.setTheme(theme);
+    this.canvasMgr.setShadowsEnabled(shadowsEnabled);
     this.applyResponsiveUiScale();
 
     if (this.playerNameInput) {
@@ -500,9 +731,41 @@ export class UIManager {
       scaleBadge.textContent = `${Math.round(scale * 100)}% (${scale === 1.0 ? 'Default' : scale < 1.0 ? 'Compact' : 'Large'})`;
     }
 
-    document.querySelectorAll('.scale-chip-btn').forEach(chip => {
+    document.querySelectorAll('.scale-chip-btn[data-scale]').forEach(chip => {
       const chipVal = parseFloat(chip.getAttribute('data-scale'));
       chip.classList.toggle('active', Math.abs(chipVal - scale) < 0.05);
+    });
+
+    const refreshBadge = document.getElementById('current-refresh-badge');
+    if (refreshBadge) {
+      const suffix = refreshRate === 60 ? 'Standard' : (refreshRate >= 240 ? 'Max' : 'High');
+      refreshBadge.textContent = `${refreshRate}Hz (${suffix})`;
+    }
+
+    document.querySelectorAll('.refresh-chip-btn').forEach(chip => {
+      const chipHz = parseInt(chip.getAttribute('data-refresh'), 10);
+      chip.classList.toggle('active', chipHz === refreshRate);
+    });
+
+    const shadowsBadge = document.getElementById('current-shadows-badge');
+    if (shadowsBadge) {
+      shadowsBadge.textContent = shadowsEnabled ? 'ON (Enabled)' : 'OFF (Disabled)';
+    }
+
+    document.querySelectorAll('.shadows-chip-btn').forEach(chip => {
+      const chipShadows = chip.getAttribute('data-shadows') === 'true';
+      chip.classList.toggle('active', chipShadows === shadowsEnabled);
+    });
+
+    const musicVolume = normalizeMusicVolume(s.musicVolume);
+    const musicBadge = document.getElementById('current-music-badge');
+    if (musicBadge) {
+      musicBadge.textContent = musicVolume <= 0 ? '0% (Muted)' : `${Math.round(musicVolume * 100)}%`;
+    }
+
+    document.querySelectorAll('.music-chip-btn').forEach(chip => {
+      const chipVol = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
+      chip.classList.toggle('active', Math.abs(chipVol - musicVolume) < 0.01);
     });
 
     const themeSelect = document.getElementById('theme-select');
@@ -520,6 +783,26 @@ export class UIManager {
       }
       if (!matched) scaleSelect.value = scale.toFixed(1);
     }
+
+    const refreshSelect = document.getElementById('refresh-rate-select');
+    if (refreshSelect) {
+      refreshSelect.value = String(refreshRate);
+    }
+
+    const shadowsSelect = document.getElementById('shadows-select');
+    if (shadowsSelect) {
+      shadowsSelect.value = shadowsEnabled ? 'true' : 'false';
+    }
+
+    const musicSelect = document.getElementById('music-volume-select');
+    if (musicSelect) {
+      musicSelect.value = String(musicVolume);
+    }
+
+    if (typeof this.onSettingsApplied === 'function') {
+      this.onSettingsApplied(s);
+    }
+    window.dispatchEvent(new CustomEvent('falo:settingsapplied', { detail: s }));
   }
 
   toggleEvolutionPanel() {
@@ -561,15 +844,52 @@ export class UIManager {
   }
 
   hideInGameHUD() {
-    if (this.uiContainer) this.uiContainer.classList.add('hidden');
+    if (this.uiContainer) {
+      this.uiContainer.classList.add('hidden');
+      this.uiContainer.classList.remove('has-active-boss');
+      this.uiContainer.style.removeProperty('--boss-hud-count');
+    }
     if (this.faloPanel) this.faloPanel.classList.add('hidden');
     if (this.statPanel) this.statPanel.classList.add('hidden');
     if (this.statCornerTab) this.statCornerTab.classList.add('hidden');
+    const squadHud = document.getElementById('ally-squad-hud');
+    if (squadHud) squadHud.classList.add('hidden');
+    const squadCornerTab = document.getElementById('ally-squad-corner-tab');
+    if (squadCornerTab) squadCornerTab.classList.add('hidden');
+    const downedBanner = document.getElementById('downed-status-banner');
+    if (downedBanner) downedBanner.classList.add('hidden');
+    const spectatorBanner = document.getElementById('spectator-hud-banner');
+    if (spectatorBanner) spectatorBanner.classList.add('hidden');
+    const bossHud = document.getElementById('boss-hud-banner');
+    if (bossHud) bossHud.classList.add('hidden');
+    const pingRow = document.getElementById('ping-hud-row');
+    if (pingRow) pingRow.classList.add('hidden');
+    if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
+    clearTimeout(this.bossAlertTimeout);
+    this._bossFightDarkness = false;
+    this._aresVignetteMode = 'none';
+    this._syncScreenVignette();
+    if (this.allyEvolution?.isOpen()) this.allyEvolution.close();
+    this.setAresSubtitle('');
+  }
+
+  setDeploySubmenuOpen(open) {
+    const isOpen = Boolean(open);
+    if (this.mainMenuActionsEl) {
+      this.mainMenuActionsEl.classList.toggle('is-deploy-submenu', isOpen);
+    }
+    if (this.primaryActionsLayer) {
+      this.primaryActionsLayer.setAttribute('aria-hidden', isOpen ? 'true' : 'false');
+    }
+    if (this.deployActionsLayer) {
+      this.deployActionsLayer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+    }
   }
 
   showMainMenu({ animateEntrance = false } = {}) {
     this.hideInGameHUD();
     this.hideGameOver();
+    this.setDeploySubmenuOpen(false);
     if (this.adminModal) {
       this.adminModal.classList.remove('active');
       this.adminModal.classList.add('hidden');
@@ -580,6 +900,10 @@ export class UIManager {
     if (this.evolutionTreeModal) {
       this.evolutionTreeModal.classList.remove('active', 'ingame-translucent');
       this.evolutionTreeModal.classList.add('hidden');
+    }
+    if (this.allyEvolutionModal) {
+      this.allyEvolutionModal.classList.remove('active', 'ingame-translucent');
+      this.allyEvolutionModal.classList.add('hidden');
     }
     clearTimeout(this.deployTimeout);
     this.isDeploying = false;
@@ -603,6 +927,7 @@ export class UIManager {
   hideMainMenu() {
     clearTimeout(this.deployTimeout);
     this.isDeploying = false;
+    this.setDeploySubmenuOpen(false);
     this.mainMenuModal.classList.remove('is-deploying', 'is-entering');
     this.mainMenuModal.classList.add('hidden');
   }
@@ -700,6 +1025,7 @@ export class UIManager {
     if (!isIngame && battlePane) battlePane.classList.add('hidden');
     if (!isIngame) this.populateAdminUserDataForm();
 
+    this.onAdminPanelOpened?.();
     this.updateAllAdminPreviews();
     this.switchAdminTab(targetTab);
     this.openModal(this.adminModal);
@@ -746,6 +1072,94 @@ export class UIManager {
     }, 2800);
   }
 
+  showBossNotification(primaryText, secondaryText = '') {
+    if (!this.bossAlertEl || !this.bossAlertPrimary) return;
+    this.bossAlertPrimary.textContent = primaryText || '';
+    if (this.bossAlertSecondary) {
+      if (secondaryText) {
+        this.bossAlertSecondary.textContent = secondaryText;
+        this.bossAlertSecondary.classList.remove('hidden');
+      } else {
+        this.bossAlertSecondary.textContent = '';
+        this.bossAlertSecondary.classList.add('hidden');
+      }
+    }
+    this.bossAlertEl.classList.remove('hidden');
+    clearTimeout(this.bossAlertTimeout);
+    this.bossAlertTimeout = setTimeout(() => {
+      this.bossAlertEl.classList.add('hidden');
+    }, 4200);
+  }
+
+  setAresSpeechVignette(mode = 'none') {
+    const safeMode = (mode === 'strong' || mode === 'soft' || mode === 'mirage') ? mode : 'none';
+    if (this._aresVignetteMode === safeMode) return;
+    this._aresVignetteMode = safeMode;
+    this._syncScreenVignette();
+  }
+
+  setBossFightDarkness(activeOrMode = false) {
+    const next = activeOrMode === 'mirage'
+      ? 'mirage'
+      : ((activeOrMode === 'boss' || activeOrMode === true) ? 'boss' : 'none');
+    if (this._bossFightDarkness === next) return;
+    this._bossFightDarkness = next;
+    this._syncScreenVignette();
+  }
+
+  _syncScreenVignette() {
+    if (!this.aresVignetteEl) return;
+    const bossMode = this._bossFightDarkness === 'mirage'
+      ? 'mirage'
+      : ((this._bossFightDarkness === 'boss' || this._bossFightDarkness === true) ? 'boss' : 'none');
+    const effectiveMode = (this._aresVignetteMode === 'strong' || this._aresVignetteMode === 'soft' || this._aresVignetteMode === 'mirage')
+      ? this._aresVignetteMode
+      : bossMode;
+
+    if (effectiveMode === this._activeScreenVignetteMode) return;
+    const wasHidden = this._activeScreenVignetteMode === 'none' || !this._activeScreenVignetteMode;
+    this._activeScreenVignetteMode = effectiveMode;
+
+    this.aresVignetteEl.classList.remove('is-strong', 'is-soft', 'is-boss', 'is-mirage');
+    if (effectiveMode !== 'none') {
+      if (wasHidden) {
+        this.aresVignetteEl.classList.remove('hidden');
+        void this.aresVignetteEl.offsetWidth;
+      } else {
+        this.aresVignetteEl.classList.remove('hidden');
+      }
+      if (effectiveMode === 'strong') {
+        this.aresVignetteEl.classList.add('is-strong');
+      } else if (effectiveMode === 'soft') {
+        this.aresVignetteEl.classList.add('is-soft');
+      } else if (effectiveMode === 'mirage') {
+        this.aresVignetteEl.classList.add('is-mirage');
+      } else if (effectiveMode === 'boss') {
+        this.aresVignetteEl.classList.add('is-boss');
+      }
+    } else {
+      this.aresVignetteEl.classList.add('hidden');
+    }
+  }
+
+  setAresSubtitleSpeaker(speaker = 'ARES') {
+    if (!this.aresSubtitleSpeakerEl) return;
+    this.aresSubtitleSpeakerEl.textContent = speaker || 'ARES';
+  }
+
+  setAresSubtitle(text = '', speaker = null) {
+    if (speaker) {
+      this.setAresSubtitleSpeaker(speaker);
+    }
+    if (!this.aresSubtitleEl || !this.aresSubtitleTextEl) return;
+    if (text) {
+      this.aresSubtitleTextEl.textContent = text;
+      this.aresSubtitleEl.classList.remove('hidden');
+    } else {
+      this.aresSubtitleEl.classList.add('hidden');
+    }
+  }
+
   updatePreviewSpin(dt, playerFillColor, playerStrokeColor) {
     if (playerFillColor) this.playerFillColor = playerFillColor;
     if (playerStrokeColor) this.playerStrokeColor = playerStrokeColor;
@@ -760,15 +1174,30 @@ export class UIManager {
     this.onIgnoreEvolutionCallback = onIgnore;
 
     const grid = document.getElementById('upgrade-grid');
-    grid.innerHTML = '';
-    this.previewCanvases = [];
+    if (!grid) return;
 
     if (!availableChassisKeys || availableChassisKeys.length === 0) {
+      grid.innerHTML = '';
+      this.previewCanvases = [];
+      this._renderedFaloSig = '';
       this.hasEvolutionsAvailable = false;
       this.evolutionPanelVisible = false;
       this.updatePanelVisibilities();
       return;
     }
+
+    const nextFaloSig = availableChassisKeys
+      .map(key => `${key}:${this.storage.data.unlockedChassis.includes(key) ? 1 : 0}`)
+      .join('|');
+    if (this._renderedFaloSig === nextFaloSig && grid.children.length > 0) {
+      this.hasEvolutionsAvailable = true;
+      this.updatePanelVisibilities();
+      return;
+    }
+    this._renderedFaloSig = nextFaloSig;
+
+    grid.innerHTML = '';
+    this.previewCanvases = [];
 
     const headerEl = this.faloPanel?.querySelector('.falo-panel-header');
     if (headerEl) headerEl.textContent = 'Upgrades';
@@ -795,13 +1224,13 @@ export class UIManager {
       }
 
       card.addEventListener('click', () => {
-        if (!isShopUnlocked) {
+        if (!this.storage.data.unlockedChassis.includes(key)) {
           this.showToast(`BUY ${chassis.name.toUpperCase()} IN THE SHOP FIRST TO EVOLVE!`);
         } else {
           this.hasEvolutionsAvailable = false;
           this.evolutionPanelVisible = false;
           this.updatePanelVisibilities();
-          if (onEvolve) onEvolve(key);
+          if (this.onEvolutionSelectCallback) this.onEvolutionSelectCallback(key);
         }
       });
 
@@ -820,7 +1249,7 @@ export class UIManager {
     } else {
       rows = count >= 5 ? 3 : (count === 4 ? 2 : Math.min(3, count));
     }
-    grid.style.gridTemplateRows = `repeat(${rows}, calc(82px * var(--ui-scale)))`;
+    grid.style.gridTemplateRows = `repeat(${rows}, calc(94px * var(--ui-scale)))`;
 
     this.hasEvolutionsAvailable = true;
     this.evolutionPanelVisible = true;
@@ -875,9 +1304,13 @@ export class UIManager {
     }
   }
 
-  updateXPBar(level, xp, xpToNext, statPoints) {
+  updateXPBar(level, xp, xpToNext, statPoints, activeChassis = this.activeChassis || 'basic') {
+    this.activeChassis = activeChassis;
     const isMax = (level >= CONFIG.PLAYER.maxLevel);
-    this.levelDisplay.textContent = isMax ? `LVL ${level} (MAX)` : `LVL ${level}`;
+    const chassisName = CONFIG.CHASSIS[activeChassis]?.name || 'Basic Tank';
+    this.levelDisplay.textContent = isMax
+      ? `Lvl ${level} ${chassisName} (MAX)`
+      : `Lvl ${level} ${chassisName}`;
     const pct = isMax ? 100 : Math.min(100, (xp / Math.max(1, xpToNext)) * 100);
     this.xpFill.style.width = `${pct}%`;
     this.statPointsAvailable = statPoints;
@@ -885,60 +1318,108 @@ export class UIManager {
   }
 
   renderStatUpgrades(stats, statPoints, onUpgrade, activeChassis = 'basic') {
-    this.statList.innerHTML = '';
+    this.onStatUpgradeCallback = onUpgrade;
     this.statPointsAvailable = statPoints;
 
-    const isSmasher = (activeChassis === 'smasher');
     const smasherCfg = CONFIG.PLAYER.smasherRules;
     const chassisCfg = CONFIG.CHASSIS[activeChassis] || {};
+    const statRules = chassisCfg.statRules || null;
+    const blockBullets = statRules ? Boolean(statRules.blockBulletStats) : (activeChassis === 'smasher');
+    const maxCap = statRules?.maxStatLevel
+      ? statRules.maxStatLevel
+      : ((activeChassis === 'smasher') ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel);
     const labelOverrides = chassisCfg.statLabelOverrides || {};
     let statDefs = CONFIG.PLAYER.statDefinitions;
-    if (isSmasher) {
+    if (blockBullets) {
       statDefs = statDefs.filter(s => smasherCfg.allowedStats.includes(s.key));
     }
 
+    const defSignature = statDefs.map(s => s.key).join('|');
+    if (this._renderedStatSignature !== defSignature || !this._statRowViews) {
+      this.statList.innerHTML = '';
+      this._statRowViews = new Map();
+      this._renderedStatSignature = defSignature;
+
+      statDefs.forEach(s => {
+        const pill = document.createElement('div');
+        pill.className = 'stat-bar-pill';
+        pill.setAttribute('data-stat-key', s.key);
+        if (s.description) pill.title = s.description;
+
+        const barMain = document.createElement('div');
+        barMain.className = 'stat-bar-main';
+
+        const fillEl = document.createElement('div');
+        fillEl.className = 'stat-bar-fill-level';
+
+        const contentEl = document.createElement('div');
+        contentEl.className = 'stat-bar-content';
+
+        const labelEl = document.createElement('span');
+        labelEl.className = 'stat-bar-label';
+
+        const hotkeyEl = document.createElement('span');
+        hotkeyEl.className = 'stat-bar-hotkey';
+
+        contentEl.appendChild(labelEl);
+        contentEl.appendChild(hotkeyEl);
+        barMain.appendChild(fillEl);
+        barMain.appendChild(contentEl);
+
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.className = 'stat-btn-plus';
+        const plusSymbol = document.createElement('span');
+        plusSymbol.className = 'stat-plus-symbol';
+        plusSymbol.textContent = '+';
+        plusBtn.appendChild(plusSymbol);
+
+        plusBtn.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+        });
+        plusBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          plusBtn.blur();
+          if (!plusBtn.disabled && this.onStatUpgradeCallback) {
+            this.onStatUpgradeCallback(s.key);
+          }
+        });
+
+        pill.appendChild(barMain);
+        pill.appendChild(plusBtn);
+        this.statList.appendChild(pill);
+
+        this._statRowViews.set(s.key, {
+          pill,
+          fillEl,
+          labelEl,
+          hotkeyEl,
+          plusBtn
+        });
+      });
+    }
+
     statDefs.forEach(s => {
+      const view = this._statRowViews.get(s.key);
+      if (!view) return;
       const level = stats[s.key] || 0;
-      const maxCap = isSmasher ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel;
-
-      const pill = document.createElement('div');
-      pill.className = 'stat-bar-pill';
-      if (s.description) pill.title = s.description;
-
       const fillWidthPct = Math.min(100, (level / maxCap) * 100);
       const canUpgrade = statPoints > 0 && level < maxCap;
       const label = labelOverrides[s.key] || s.label || s.name.replace(/\[\d+\]\s*/, '');
       const hotkey = s.keyNum || '1';
+      const fillBg = s.gradient || s.color;
 
-      pill.innerHTML = `
-        <div class="stat-bar-main">
-          <div class="stat-bar-fill-level" style="width: ${fillWidthPct}%; background-color: ${s.color};"></div>
-          <div class="stat-bar-content">
-            <span class="stat-bar-label">${label}</span>
-            <span class="stat-bar-hotkey">[${hotkey}]</span>
-          </div>
-        </div>
-        ${statPoints > 0 ? `
-          <button class="stat-btn-plus" style="background-color: ${s.color};" ${canUpgrade ? '' : 'disabled style="opacity: 0.35; cursor: default;"'}>
-            <span class="stat-plus-symbol">+</span>
-          </button>
-        ` : ''}
-      `;
+      if (s.description) view.pill.title = s.description;
+      view.fillEl.style.width = `${fillWidthPct}%`;
+      view.fillEl.style.background = fillBg;
+      view.labelEl.textContent = label;
+      view.hotkeyEl.textContent = `[${hotkey}]`;
 
-      const plusBtn = pill.querySelector('.stat-btn-plus');
-      if (plusBtn) {
-        plusBtn.addEventListener('mousedown', (e) => {
-          e.stopPropagation();
-        });
-        if (canUpgrade) {
-          plusBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            onUpgrade(s.key);
-          });
-        }
-      }
-
-      this.statList.appendChild(pill);
+      view.plusBtn.style.display = statPoints > 0 ? '' : 'none';
+      view.plusBtn.style.background = fillBg;
+      view.plusBtn.style.opacity = canUpgrade ? '' : '0.35';
+      view.plusBtn.style.cursor = canUpgrade ? 'pointer' : 'default';
+      view.plusBtn.disabled = !canUpgrade;
     });
 
     this.updatePanelVisibilities();
@@ -979,8 +1460,59 @@ export class UIManager {
     if (this.evolutionTree) this.evolutionTree.close();
   }
 
+  showEnemyGlossary() {
+    this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
+    this.enemyGlossary?.open();
+  }
+
+  hideEnemyGlossary() {
+    this.enemyGlossary?.close();
+  }
+
+  showAchievements() {
+    this.achievementsModal = document.getElementById('achievements-modal');
+    this.achievements?.open();
+  }
+
+  hideAchievements() {
+    this.achievements?.close();
+  }
+
+  showLegal(docKey = 'tos', opts = {}) {
+    this.legalModal = document.getElementById('legal-modal');
+    this.legal?.open(docKey, opts);
+  }
+
+  hideLegal() {
+    this.legal?.close();
+  }
+
+  showAchievementUnlocks(unlockedList) {
+    this.achievements?.showUnlockNotifications(unlockedList);
+  }
+
+  updateAchievementsButtonCount() {
+    this.achievements?.updateMenuButtonBadge();
+  }
+
   toggleEvolutionTree(inGame = false) {
     if (this.evolutionTree) this.evolutionTree.toggle(inGame);
+  }
+
+  showAllyEvolution(inGame = true) {
+    if (this.allyEvolution) this.allyEvolution.open(inGame);
+  }
+
+  hideAllyEvolution() {
+    if (this.allyEvolution) this.allyEvolution.close();
+  }
+
+  toggleAllyEvolution(inGame = true) {
+    if (this.allyEvolution) this.allyEvolution.toggle(inGame);
+  }
+
+  refreshAllyEvolutionIfOpen() {
+    if (this.allyEvolution) this.allyEvolution.refreshIfOpen();
   }
 
   renderShopContent() {
@@ -1015,19 +1547,47 @@ export class UIManager {
     return createColorCard(this, theme, coins, unlockedColors, activeColor, isFeatured);
   }
 
-  updateAdminTankPreview(chassisKey) {
+  _triggerAdminPreviewPop(cube) {
+    if (!cube) return;
+    cube.classList.remove('is-popping');
+    void cube.offsetWidth;
+    cube.classList.add('is-popping');
+  }
+
+  updateAdminTankPreview(chassisKey, fillOverride = null, strokeOverride = null) {
     const cube = document.getElementById('adm-tank-preview-cube');
     const key = chassisKey || document.getElementById('adm-chassis-select')?.value || 'basic';
 
     if (!cube) return;
     const activeColorKey = this.storage?.data?.activeColor || 'default';
-    const color = (activeColorKey === 'custom')
-      ? (this.storage?.data?.customColor || '#00b2e1')
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.color || '#00b2e1');
-    const stroke = (activeColorKey === 'custom')
-      ? computeStrokeColor(color)
-      : (CONFIG.COLOR_THEMES[activeColorKey]?.stroke || '#0083a8');
+    const { fillColor: defaultColor, strokeColor: defaultStroke } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
+    const color = fillOverride || defaultColor;
+    const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
     cube.innerHTML = generateTankSvg(key, color, stroke, 72);
+    this._triggerAdminPreviewPop(cube);
+  }
+
+  updateAdminAllyPreview(chassisKey, fillOverride = null, strokeOverride = null) {
+    const cube = document.getElementById('adm-ally-tank-preview-cube');
+    const key = chassisKey || document.getElementById('adm-ally-chassis-select')?.value || 'basic';
+
+    if (!cube) return;
+    const activeColorKey = this.storage?.data?.activeColor || 'default';
+    const { fillColor: defaultColor, strokeColor: defaultStroke } = resolveThemeFillAndStroke(
+      activeColorKey,
+      getCustomColorInput(this.storage?.data),
+      '#00b2e1',
+      '#0083a8'
+    );
+    const color = fillOverride || defaultColor;
+    const stroke = strokeOverride || (fillOverride ? computeStrokeColor(fillOverride) : defaultStroke);
+    cube.innerHTML = generateTankSvg(key, color, stroke, 72);
+    this._triggerAdminPreviewPop(cube);
   }
 
   updateAdminShapePreview(shapeKey) {
@@ -1035,6 +1595,7 @@ export class UIManager {
     if (!cube) return;
     const key = shapeKey || document.getElementById('adm-shape-select')?.value || 'egg';
     cube.innerHTML = generateShapeSvg(key, 72);
+    this._triggerAdminPreviewPop(cube);
   }
 
   updateAdminEnemyPreview(enemyKey) {
@@ -1042,10 +1603,20 @@ export class UIManager {
     if (!cube) return;
     const key = enemyKey || document.getElementById('adm-enemy-select')?.value || 'chaser';
     cube.innerHTML = generateEnemySvg(key, 72);
+    this._triggerAdminPreviewPop(cube);
   }
 
   updateAllAdminPreviews() {
-    this.updateAdminTankPreview();
+    if (this.refreshAdminPlayerControls) {
+      this.refreshAdminPlayerControls();
+    } else {
+      this.updateAdminTankPreview();
+    }
+    if (this.refreshAdminAllyControls) {
+      this.refreshAdminAllyControls();
+    } else {
+      this.updateAdminAllyPreview();
+    }
     this.updateAdminShapePreview();
     this.updateAdminEnemyPreview();
     const waveInput = document.getElementById('adm-wave-input');

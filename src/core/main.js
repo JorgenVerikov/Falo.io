@@ -258,6 +258,8 @@ let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
 let coopDashQueued = false;
 let audioUnlockBound = false;
+let coopBossIntroHandoffUntil = 0;
+let coopBossIntroHandoffMode = 'none';
 
 function hasLivingAresInSession() {
   if (!state.isPlaying || state.isGameOver || state.inMenu) return false;
@@ -325,7 +327,10 @@ function getBossMusicTrackPriority(trackKey) {
 
 function getDesiredBossMusicTrack() {
   if (!state.isPlaying || state.isGameOver || state.inMenu) return null;
-  if (aresSpeechMgr.isPlaying && !aresSpeechMgr._entranceCompleteFired && !hasLivingAresInSession()) return null;
+  if (aresSpeechMgr.isPlaying && !aresSpeechMgr._entranceCompleteFired) {
+    if (aresSpeechMgr.activeProfile === 'mirage' && !hasLivingMirageInSession()) return null;
+    if (aresSpeechMgr.activeProfile !== 'mirage' && !hasLivingAresInSession()) return null;
+  }
   let bestTrack = null;
   let bestPriority = 0;
   if (state.isCoopMode) {
@@ -406,9 +411,21 @@ function getLivingArenaEnemyCount() {
 
 function syncBossMusicState() {
   const hasBoss = hasActiveBossInSession();
+  if (hasBoss) {
+    coopBossIntroHandoffUntil = 0;
+    coopBossIntroHandoffMode = 'none';
+  }
+  const hasHandoff = Boolean(
+    state.isCoopMode &&
+    state.isPlaying &&
+    !state.isGameOver &&
+    !state.inMenu &&
+    coopBossIntroHandoffMode !== 'none' &&
+    performance.now() < coopBossIntroHandoffUntil
+  );
   const darknessMode = hasLivingMirageInSession()
     ? 'mirage'
-    : (hasBoss ? 'boss' : 'none');
+    : (hasBoss ? 'boss' : (hasHandoff ? coopBossIntroHandoffMode : 'none'));
   uiMgr?.setBossFightDarkness?.(darknessMode);
   const desiredTrack = getDesiredBossMusicTrack();
   if (desiredTrack) {
@@ -441,9 +458,13 @@ function syncBossMusicState() {
   });
 }
 
-function startAresEntranceSpeech({ onEntranceComplete = null } = {}) {
+function startAresEntranceSpeech({ profile = 'ares', onEntranceComplete = null } = {}) {
+  coopBossIntroHandoffUntil = 0;
+  coopBossIntroHandoffMode = 'none';
   aresSpeechMgr.startEntranceSpeech({
+    profile,
     onVignetteChange: (mode) => uiMgr?.setAresSpeechVignette?.(mode),
+    onSpeakerChange: (speaker) => uiMgr?.setAresSubtitleSpeaker?.(speaker),
     onSubtitleChange: (text) => uiMgr?.setAresSubtitle?.(text),
     onDuckChange: (duck) => bossMusicMgr.setSpeechDucking(duck),
     onEntranceComplete
@@ -451,13 +472,27 @@ function startAresEntranceSpeech({ onEntranceComplete = null } = {}) {
 }
 
 function stopAresEntranceSpeech() {
+  coopBossIntroHandoffUntil = 0;
+  coopBossIntroHandoffMode = 'none';
   aresSpeechMgr.stop();
 }
 
 async function initGame() {
   window.__faloLoadingScreen?.setProgress(68, 'Loading profile...');
   try {
-    await storageMgr.loadSaveData();
+    const initialLoadPromise = storageMgr.loadSaveData().catch((err) => {
+      console.warn('[BOOT] Initial save load failed, continuing with local data:', err);
+      return storageMgr.data;
+    });
+    let bootLoadTimer = null;
+    await Promise.race([
+      initialLoadPromise,
+      new Promise((resolve) => {
+        bootLoadTimer = setTimeout(resolve, 1500);
+      })
+    ]).finally(() => {
+      if (bootLoadTimer !== null) clearTimeout(bootLoadTimer);
+    });
     window.__faloLoadingScreen?.setProgress(86, 'Preparing interface...');
 
     unloadGame();
@@ -512,11 +547,12 @@ async function initGame() {
     window.addEventListener('touchstart', handlePreUnlock, { passive: true, capture: true });
   }
 
-  waveMgr.onAresEntranceStart = () => {
+  waveMgr.onAresEntranceStart = (_archetype, profile = 'ares') => {
     if (bossMusicMgr.shouldPlay) {
       bossMusicMgr.stopBossMusic();
     }
     startAresEntranceSpeech({
+      profile,
       onEntranceComplete: () => {
         if (!state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
           waveMgr.completeAresEntrance();
@@ -532,8 +568,10 @@ async function initGame() {
   };
 
   waveMgr.onBossSpawned = (boss) => {
+    const isMirage = isMirageBossEntity(boss);
+    uiMgr?.setBossFightDarkness?.(isMirage ? 'mirage' : 'boss');
     const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
-    uiMgr?.showBossNotification(`The ${fullName} has spawned!`);
+    uiMgr?.showBossNotification(`${fullName} has spawned!`);
     const track = getBossMusicTrackForEntity(boss);
     const activePriority = bossMusicMgr.shouldPlay ? getBossMusicTrackPriority(bossMusicMgr.activeTrackKey) : 0;
     if (track && getBossMusicTrackPriority(track) >= activePriority) {
@@ -549,7 +587,10 @@ async function initGame() {
     if (getBossMusicTrackForEntity(boss)) {
       syncBossMusicState();
     }
-    if (isAresBossEntity(boss) && getDesiredBossMusicTrack() !== 'ares') {
+    if (
+      (isAresBossEntity(boss) && aresSpeechMgr.activeProfile === 'ares' && getDesiredBossMusicTrack() !== 'ares') ||
+      (isMirageBossEntity(boss) && aresSpeechMgr.activeProfile === 'mirage' && getDesiredBossMusicTrack() !== 'mirage')
+    ) {
       stopAresEntranceSpeech();
     }
   };
@@ -718,23 +759,24 @@ async function initGame() {
     }
   };
 
-  storageMgr.onDataChanged = (newData) => {
-    applyCrewAndStatModifiers();
-    const vol = normalizeMusicVolume(newData?.settings?.musicVolume);
-    bossMusicMgr.setMusicVolume(vol);
-    combatMusicMgr.setMusicVolume(vol);
-    menuMusicMgr.setMusicVolume(vol);
-    if (state.inMenu && newData && newData.activeChassis) {
-      setActiveChassis(newData.activeChassis);
-    }
-    if (uiMgr) {
-      uiMgr.refreshAllUIFromStorage();
-    }
-    coopLobbyUI?.refreshPilotHeader();
-    if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
-      coopClient.updateProfile(coopLobbyUI.getLocalProfile());
-    }
-  };
+    storageMgr.onDataChanged = (newData) => {
+      applyCrewAndStatModifiers();
+      const vol = normalizeMusicVolume(newData?.settings?.musicVolume);
+      bossMusicMgr.setMusicVolume(vol);
+      combatMusicMgr.setMusicVolume(vol);
+      menuMusicMgr.setMusicVolume(vol);
+      if (state.inMenu && newData && newData.activeChassis) {
+        setActiveChassis(newData.activeChassis);
+      }
+      if (uiMgr) {
+        uiMgr.updateAuthStatusDisplay?.(storageMgr.currentUser?.email || null);
+        uiMgr.refreshAllUIFromStorage();
+      }
+      coopLobbyUI?.refreshPilotHeader();
+      if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
+        coopClient.updateProfile(coopLobbyUI.getLocalProfile());
+      }
+    };
 
     uiMgr.showMainMenu();
     menuMusicMgr.startMenuMusic({ restart: true });
@@ -1224,14 +1266,36 @@ function handleCoopSnapshot(msg) {
       if (bossMusicMgr.shouldPlay) {
         bossMusicMgr.stopBossMusic();
       }
-      startAresEntranceSpeech();
+      const introProfile = ev.profile || 'ares';
+      startAresEntranceSpeech({
+        profile: introProfile,
+        onEntranceComplete: () => {
+          if (state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
+            const handoffMode = introProfile === 'mirage' ? 'mirage' : 'boss';
+            coopBossIntroHandoffMode = handoffMode;
+            coopBossIntroHandoffUntil = performance.now() + 2500;
+            uiMgr?.setBossFightDarkness?.(handoffMode);
+          }
+        }
+      });
     } else if (ev.kind === 'ares_intro_cancel') {
       stopAresEntranceSpeech();
     } else if (ev.kind === 'boss_spawn') {
-      if ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && aresSpeechMgr.isPlaying && !aresSpeechMgr._entranceCompleteFired) {
+      const spawnedIsMirage = isMirageBossConfig(ev.archetypeKey) || isMirageBossConfig(ev.fullName);
+      coopBossIntroHandoffUntil = 0;
+      coopBossIntroHandoffMode = 'none';
+      uiMgr?.setBossFightDarkness?.(spawnedIsMirage ? 'mirage' : 'boss');
+      if (
+        aresSpeechMgr.isPlaying &&
+        !aresSpeechMgr._entranceCompleteFired &&
+        (
+          ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && aresSpeechMgr.activeProfile === 'ares') ||
+          (spawnedIsMirage && aresSpeechMgr.activeProfile === 'mirage')
+        )
+      ) {
         aresSpeechMgr.completeEntranceNow();
       }
-      uiMgr?.showBossNotification(`The ${ev.fullName} has spawned!`);
+      uiMgr?.showBossNotification(`${ev.fullName} has spawned!`);
       const track = getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName);
       const activePriority = bossMusicMgr.shouldPlay ? getBossMusicTrackPriority(bossMusicMgr.activeTrackKey) : 0;
       if (track && getBossMusicTrackPriority(track) >= activePriority) {
@@ -1243,7 +1307,10 @@ function handleCoopSnapshot(msg) {
       if (getBossMusicTrackForConfig(ev.archetypeKey) || getBossMusicTrackForConfig(ev.fullName)) {
         syncBossMusicState();
       }
-      if ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && getDesiredBossMusicTrack() !== 'ares') {
+      if (
+        ((isAresBossConfig(ev.archetypeKey) || isAresBossConfig(ev.fullName)) && aresSpeechMgr.activeProfile === 'ares' && getDesiredBossMusicTrack() !== 'ares') ||
+        ((isMirageBossConfig(ev.archetypeKey) || isMirageBossConfig(ev.fullName)) && aresSpeechMgr.activeProfile === 'mirage' && getDesiredBossMusicTrack() !== 'mirage')
+      ) {
         stopAresEntranceSpeech();
       }
     } else if (ev.kind === 'toast' && ev.text) {

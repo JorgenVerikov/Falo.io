@@ -4262,10 +4262,10 @@ export class WeaponSystem {
           if (turret.bulletCenterProp) {
             baseProjOpts.centerProp = turret.bulletCenterProp;
           }
-          if (turret.trapAutoTurret) {
-            baseProjOpts.autoTurret = turret.trapAutoTurret;
-            baseProjOpts.autoTurretStats = turret.trapAutoTurretStats || null;
-          }
+        }
+        if (turret.trapAutoTurret) {
+          baseProjOpts.autoTurret = turret.trapAutoTurret;
+          baseProjOpts.autoTurretStats = turret.trapAutoTurretStats || null;
         }
         if (turret.detonationProfile) {
           baseProjOpts.detonation = turret.detonationProfile;

@@ -86,32 +86,32 @@ const DRONE_CHASSIS_SET = new Set([
   'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'honcho', 'directordrive',
   'foreman', 'foredriver', 'tyrant', 'autooverlord', 'overczar', 'general', 'spectre', 'headsman',
   'kingpin', 'despot', 'conveyor', 'warship', 'battleship', 'factory', 'autofactory', 'overtrapper',
-  'overgunner', 'banshee', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser',
+  'overgunner', 'overdoubletwin', 'coalesce', 'banshee', 'pixie', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser',
   'whirlwind', 'tornado', 'hurricane', 'megatornado', 'tempest', 'thunderbolt', 'typhoon', 'blizzard'
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
-  'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator'
+  'sniper', 'marksman', 'rifle', 'autorifle', 'ransacker', 'thunderclap', 'crossbow', 'armsman', 'musket', 'doublemusket', 'flintlock', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun'
 ]);
 const SNIPER_CHASSIS_SET = new Set([
-  'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver', 'nimrod', 'fork',
-  'bushwhacker', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'deadeye', 'ranger', 'stalker', 'hunter',
-  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'heat', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster'
+  'sniper', 'marksman', 'rifle', 'autorifle', 'ransacker', 'thunderclap', 'crossbow', 'armsman', 'musket', 'doublemusket', 'flintlock', 'revolver', 'nimrod', 'fork',
+  'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'assassin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'deadeye', 'ranger', 'stalker', 'hunter',
+  'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'dual', 'doubledual', 'threefold', 'heat', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster', 'zipper', 'widget'
 ]);
 const HEAVY_CHASSIS_SET = new Set([
-  'pounder', 'artillery', 'autoartillery', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
+  'pounder', 'artillery', 'autoartillery', 'queller', 'force', 'foctillery', 'discharger', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
-  'glider', 'firework', 'gustav', 'munition', 'vortex'
+  'glider', 'firework', 'gustav', 'munition', 'vortex', 'subverter'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
-  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'machinetrapper', 'automachinetrapper', 'gunnertrapper', 'equalizer',
+  'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'hutch', 'cog', 'expeller', 'coalesce', 'autotwintrapper', 'megatwintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper', 'equalizer',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
-  'autobuilder', 'architect', 'constructor', 'engineer', 'boomer', 'assembler', 'whirlguard'
+  'autobuilder', 'architect', 'constructor', 'engineer', 'forger', 'boomer', 'assembler', 'whirlguard', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'pinwheel'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
   'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'condor', 'defect', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
+  'surfer', 'eagle', 'condor', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'avian', 'raven', 'shoebill', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];

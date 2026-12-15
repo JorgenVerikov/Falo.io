@@ -7,13 +7,16 @@ export const ENEMY_CHAT_CALLOUTS = {
     "Man down! Keep firing!",
     "They got one of ours!",
     "Avenge them!",
-    "Stay focused! One down!"
+    "Stay focused! One down!",
+    "Damn it! They got one of us!",
+    "Keep moving! Don't let your guard down!"
   ],
   ALLY_DOWN_LOW: [
     "Another one down?! Pull back!",
     "They got another one! Back up!",
     "We're losing people! Fall back!",
-    "Our line is breaking!"
+    "Our line is breaking!",
+    "We're dropping like flies! Move back! Get out of here!"
   ],
   ORDER_BACK_UP: [
     "Fall back! Regroup!",
@@ -32,7 +35,10 @@ export const ENEMY_CHAT_CALLOUTS = {
     "Watch your spacing! Move!",
     "We're taking too much fire!",
     "They're tearing right through us!",
-    "You're getting too close, idiot!"
+    "You're getting too close, idiot!",
+    "What the hell are they made out of?!",
+    "I didn't sign up for this!",
+    "They're dangerous!"
   ],
   CHEER: [
     "Direct hit! They're cracking!",
@@ -40,7 +46,8 @@ export const ENEMY_CHAT_CALLOUTS = {
     "We got this! Push forward!",
     "Outstanding hit! Keep firing!",
     "Target hull compromised!",
-    "Yes! Break their hull!"
+    "Yes! Break their hull!",
+    "Go go go! Keep going!"
   ],
   TAUNT: [
     "They can't stop all of us!",
@@ -64,7 +71,8 @@ export const ENEMY_CHAT_CALLOUTS = {
     "I don't wanna die here!",
     "Run for your lives!",
     "Stay away from me!",
-    "We never stood a chance!"
+    "We never stood a chance!",
+    "No, Please! Have mercy!"
   ],
   LAST_STAND: [
     "I'm taking you down with me!",
@@ -73,7 +81,7 @@ export const ENEMY_CHAT_CALLOUTS = {
     "To the bitter end!",
     "You won't leave here alive either!",
     "Last stand! All power to weapons!",
-    "Come and get me!"
+    "Come and get me, damn it!",
   ],
   FLANK: [
     "Flank them!",
@@ -157,6 +165,12 @@ export const ENEMY_CHAT_CALLOUTS = {
     "Taking cover behind armor!",
     "Stack behind the tank!",
     "Using friendly armor as cover!"
+  ],
+  BARRICADE_DEPLOY: [
+    "Laying down barricades!",
+    "Fortifying the line!",
+    "Deploying trap cover!",
+    "Get behind the traps!"
   ]
 };
 
@@ -165,7 +179,7 @@ export class EnemyCommunicationSystem {
   static teamCalloutCooldown = 1.1;
 
   static canSpeak(unit) {
-    if (!unit || unit.dead || unit.isDying) return false;
+    if (!unit || unit.dead || unit.isDying || unit.isBoss || unit.config?.isBoss || unit.isBossDrone || typeof unit.speak !== 'function' || unit.config?.noSpeech) return false;
     const sCfg = unit.config && unit.config.stealth;
     if (sCfg && sCfg.silentWhileCloaked) {
       const thresh = sCfg.speakAlphaThreshold ?? 0.85;
@@ -198,7 +212,7 @@ export class EnemyCommunicationSystem {
 
     for (let i = 0; i < allEnemies.length; i++) {
       const ally = allEnemies[i];
-      if (ally.dead || ally.isDying) continue;
+      if (ally.dead || ally.isDying || ally.isBoss || ally.config?.isBoss || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
       const boost = (ally === directDealer) ? (isRam ? 14 : 10) : 6;
       ally.addMorale(boost);
     }
@@ -218,7 +232,7 @@ export class EnemyCommunicationSystem {
   }
 
   static onAllyDown(deadUnit, allEnemies) {
-    if (!allEnemies || allEnemies.length === 0) return;
+    if (!allEnemies || allEnemies.length === 0 || deadUnit?.isBoss || deadUnit?.config?.isBoss || deadUnit?.isBossDrone) return;
 
     const isHeavy = deadUnit.archetypeKey === 'heavy';
     const moraleHit = isHeavy ? 8 : 4;
@@ -229,7 +243,7 @@ export class EnemyCommunicationSystem {
 
     for (let i = 0; i < allEnemies.length; i++) {
       const ally = allEnemies[i];
-      if (ally === deadUnit || ally.dead || ally.isDying) continue;
+      if (ally === deadUnit || ally.dead || ally.isDying || ally.isBoss || ally.config?.isBoss || ally.isBossDrone || typeof ally.addMorale !== 'function') continue;
       livingCount++;
       ally.addMorale(-moraleHit);
 

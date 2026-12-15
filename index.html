@@ -21,7 +21,7 @@
   <meta name="description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
   <meta property="og:title" content="Falo.io" />
   <meta property="og:description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <link rel="stylesheet" href="/assets/style.css"/>
   <link rel="icon" type="image/png" href="/assets/Falo.png"/>
 </head>
@@ -173,7 +173,7 @@
   </div>
   <div id="ares-speech-vignette" class="ares-speech-vignette hidden" aria-hidden="true"></div>
   <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
-    <span class="ares-subtitle-speaker">ARES</span>
+    <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
     <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
   <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>

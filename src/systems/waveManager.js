@@ -62,6 +62,7 @@ export class WaveManager {
     this.pendingBossQueue = [];
     this.aresIntroState = null;
     this.aresIntroMaxWaitSec = 34.0;
+    this.mirageIntroMaxWaitSec = 8.0;
     this.spawnTimer = 0;
 
     this.shapes = [];
@@ -1177,6 +1178,13 @@ export class WaveManager {
     return Boolean(cfg && (cfg.name === 'Ares' || cfg.fullName === 'Ares'));
   }
 
+  isMirageArchetype(archetype) {
+    if (!archetype) return false;
+    if (archetype === 'mirage') return true;
+    const cfg = CONFIG.ENEMIES?.[archetype];
+    return Boolean(cfg && (cfg.key === 'mirage' || cfg.name === 'Mirage' || cfg.fullName === 'Mirage'));
+  }
+
   hasLivingAres() {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
@@ -1193,13 +1201,32 @@ export class WaveManager {
     return false;
   }
 
+  hasLivingMirage() {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e || e.dead || e.destroyed || e.isDying) continue;
+      if (
+        e.archetypeKey === 'mirage' ||
+        e.config?.key === 'mirage' ||
+        e.config?.name === 'Mirage' ||
+        e.config?.fullName === 'Mirage'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getBossIntroProfile(archetype) {
+    if (this.isAresArchetype(archetype) && !this.hasLivingAres()) return 'ares';
+    if (this.isMirageArchetype(archetype) && !this.hasLivingMirage()) return 'mirage';
+    return null;
+  }
+
   completeAresEntrance(fromTimeout = false) {
     if (!this.aresIntroState) return null;
     const intro = this.aresIntroState;
     this.aresIntroState = null;
-    if (fromTimeout) {
-      this.onAresEntranceTimeout?.();
-    }
     const anchor = intro.anchor || this._lastPlayer;
     const primary = this.spawnSingleEnemy(
       anchor,
@@ -1220,24 +1247,32 @@ export class WaveManager {
         );
       }
     }
+    if (fromTimeout) {
+      this.onAresEntranceTimeout?.();
+    }
     return primary;
   }
 
   spawnSingleEnemy(player, archetype, xOverride = null, yOverride = null, opts = {}) {
-    if (this.isAresArchetype(archetype) && !opts.skipAresIntro && !this.hasLivingAres()) {
+    const introProfile = !opts.skipAresIntro ? this.getBossIntroProfile(archetype) : null;
+    if (introProfile) {
       const anchor = player || this._lastPlayer || null;
       if (!this.aresIntroState) {
+        const defaultWait = introProfile === 'mirage'
+          ? (this.mirageIntroMaxWaitSec ?? 8.0)
+          : (this.aresIntroMaxWaitSec ?? 34.0);
         this.aresIntroState = {
           archetype,
+          profile: introProfile,
           anchor,
           xOverride,
           yOverride,
           opts: { ...opts, skipAresIntro: true },
           extraSpawns: [],
           elapsed: 0,
-          maxWaitSec: opts.aresMaxWaitSec ?? this.aresIntroMaxWaitSec ?? 34.0
+          maxWaitSec: opts.aresMaxWaitSec ?? defaultWait
         };
-        this.onAresEntranceStart?.(archetype);
+        this.onAresEntranceStart?.(archetype, introProfile);
       } else {
         this.aresIntroState.extraSpawns.push({
           archetype,

@@ -1,16 +1,30 @@
-import { CONFIG, computeStrokeColor } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, applyCanvasFill, applyCanvasStroke, serializeFillKey, isReducedMotionActive, getAnimatedSvgGradientStops, getStaticSvgGradientStops } from '../core/config.js';
 
-export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3) {
+let nextTankSvgGradId = 1;
+
+export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(angle);
+  const rot = angle || 0;
   ctx.beginPath();
 
   if (sides === 0) {
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  } else if (innerRadius > 0) {
+    const totalPoints = sides * 2;
+    const step = (2 * Math.PI) / totalPoints;
+    for (let i = 0; i < totalPoints; i++) {
+      const a = rot + i * step;
+      const r = i % 2 === 0 ? radius : innerRadius;
+      const px = r * Math.cos(a);
+      const py = r * Math.sin(a);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
   } else {
     for (let i = 0; i < sides; i++) {
-      const a = (i * 2 * Math.PI) / sides;
+      const a = rot + (i * 2 * Math.PI) / sides;
       const px = radius * Math.cos(a);
       const py = radius * Math.sin(a);
       if (i === 0) ctx.moveTo(px, py);
@@ -19,14 +33,201 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
     ctx.closePath();
   }
 
-  ctx.fillStyle = fillColor;
+  ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, radius);
   ctx.fill();
   ctx.lineWidth = strokeWidth;
-  ctx.strokeStyle = strokeColor;
+  ctx.strokeStyle = applyCanvasStroke(ctx, fillColor, strokeColor, 0, 0, radius);
   ctx.lineJoin = 'round';
   ctx.stroke();
 
   ctx.restore();
+}
+
+export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWidth = 2.8, spinTime = 0, parentColors = null) {
+  if (!emblem) return;
+  const baseFill = parentColors?.color ?? emblem.color ?? '#999999';
+  const baseStroke = parentColors?.stroke ?? emblem.stroke ?? '#727272';
+  if (Array.isArray(emblem.layers)) {
+    const inherited = { color: baseFill, stroke: baseStroke };
+    for (let i = 0; i < emblem.layers.length; i++) {
+      drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem.layers[i], strokeWidth, spinTime, inherited);
+    }
+    return;
+  }
+  const emblemAngleRad = ((emblem.angleOffset || 0) * Math.PI) / 180;
+  const resolvedAngle = emblem.spinSpeed
+    ? (emblemAngleRad + spinTime * emblem.spinSpeed)
+    : (angle + emblemAngleRad);
+  if (emblem.type === 'diamond') {
+    const major = radius * (emblem.sizeRatio ?? 0.82);
+    const minor = radius * (emblem.widthRatio ?? 0.40);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(resolvedAngle);
+    ctx.beginPath();
+    ctx.moveTo(major, 0);
+    ctx.lineTo(0, minor);
+    ctx.lineTo(-major, 0);
+    ctx.lineTo(0, -minor);
+    ctx.closePath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = baseStroke;
+    ctx.lineJoin = emblem.lineJoin || 'round';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (emblem.type === 'polygon' || emblem.type === 'square') {
+    const outer = radius * (emblem.sizeRatio ?? 0.60);
+    const sides = emblem.type === 'square' ? 4 : Math.max(3, Math.round(emblem.sides ?? 4));
+    const inner = emblem.innerRadiusRatio ? outer * emblem.innerRadiusRatio : 0;
+    drawPreviewPolygon(
+      ctx,
+      x,
+      y,
+      outer,
+      sides,
+      resolvedAngle,
+      baseFill,
+      baseStroke,
+      strokeWidth,
+      inner
+    );
+    return;
+  }
+  if (emblem.type !== 'cross') return;
+  const outer = radius * (emblem.sizeRatio ?? 0.62);
+  const halfArm = outer * (emblem.armWidthRatio ?? 0.36);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(resolvedAngle);
+
+  ctx.beginPath();
+  ctx.moveTo(outer, -halfArm);
+  ctx.lineTo(outer, halfArm);
+  ctx.lineTo(halfArm, halfArm);
+  ctx.lineTo(halfArm, outer);
+  ctx.lineTo(-halfArm, outer);
+  ctx.lineTo(-halfArm, halfArm);
+  ctx.lineTo(-outer, halfArm);
+  ctx.lineTo(-outer, -halfArm);
+  ctx.lineTo(-halfArm, -halfArm);
+  ctx.lineTo(-halfArm, -outer);
+  ctx.lineTo(halfArm, -outer);
+  ctx.lineTo(halfArm, -halfArm);
+  ctx.closePath();
+
+  ctx.fillStyle = parentColors?.color ?? emblem.color ?? '#f14e54';
+  ctx.fill();
+  ctx.lineWidth = strokeWidth;
+  ctx.strokeStyle = parentColors?.stroke ?? emblem.stroke ?? '#8f3134';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function buildBodyEmblemSvg(emb, center, bodyRadius, baseAngle, embStrokeW, parentColors = null) {
+  if (!emb) return '';
+  if (Array.isArray(emb.layers)) {
+    const inherited = {
+      color: parentColors?.color ?? emb.color,
+      stroke: parentColors?.stroke ?? emb.stroke
+    };
+    return emb.layers.map(layer => buildBodyEmblemSvg(layer, center, bodyRadius, baseAngle, embStrokeW, inherited)).join('');
+  }
+  const embAngle = baseAngle + (emb.angleOffset || 0);
+  if (emb.type === 'cross') {
+    const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
+    const halfArm = outer * (emb.armWidthRatio ?? 0.36);
+    const crossPts = [
+      `${outer},${-halfArm}`,
+      `${outer},${halfArm}`,
+      `${halfArm},${halfArm}`,
+      `${halfArm},${outer}`,
+      `${-halfArm},${outer}`,
+      `${-halfArm},${halfArm}`,
+      `${-outer},${halfArm}`,
+      `${-outer},${-halfArm}`,
+      `${-halfArm},${-halfArm}`,
+      `${-halfArm},${-outer}`,
+      `${halfArm},${-outer}`,
+      `${halfArm},${-halfArm}`
+    ].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#f14e54';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#8f3134';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${crossPts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="round"/></g>`;
+  }
+  if (emb.type === 'diamond') {
+    const major = bodyRadius * (emb.sizeRatio ?? 0.82);
+    const minor = bodyRadius * (emb.widthRatio ?? 0.40);
+    const pts = [`${major},0`, `0,${minor}`, `${-major},0`, `0,${-minor}`].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
+  if (emb.type === 'polygon' || emb.type === 'square') {
+    const outer = bodyRadius * (emb.sizeRatio ?? 0.60);
+    const embSides = emb.type === 'square' ? 4 : Math.max(3, Math.round(emb.sides ?? 4));
+    const inner = emb.innerRadiusRatio ? outer * emb.innerRadiusRatio : 0;
+    const pts = [];
+    if (inner > 0) {
+      const totalPoints = embSides * 2;
+      const step = (2 * Math.PI) / totalPoints;
+      for (let i = 0; i < totalPoints; i++) {
+        const a = i * step;
+        const r = i % 2 === 0 ? outer : inner;
+        pts.push(`${r * Math.cos(a)},${r * Math.sin(a)}`);
+      }
+    } else {
+      for (let i = 0; i < embSides; i++) {
+        const a = (i * 2 * Math.PI) / embSides;
+        pts.push(`${outer * Math.cos(a)},${outer * Math.sin(a)}`);
+      }
+    }
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts.join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
+  return '';
+}
+
+export function drawPreviewOrbitShieldRing(ctx, bodyRadius, shield) {
+  if (!shield) return;
+  const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+  const ringThickness = Math.max(2, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = shield.ringColor || '#343444';
+  ctx.lineWidth = ringThickness;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawPreviewOrbitShieldNodes(ctx, bodyRadius, orbitAngleOffset, shield, strokeWidth = 2.8) {
+  if (!shield) return;
+  const nodes = getOrbitShieldNodes(
+    { orbitShield: { ...shield, initialAngle: (shield.initialAngle ?? -Math.PI * 0.75) + orbitAngleOffset } },
+    0,
+    0,
+    bodyRadius,
+    0
+  );
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    drawPreviewPolygon(
+      ctx, n.x, n.y, n.radius,
+      n.sides ?? 6,
+      n.angle || 0,
+      n.color || '#5c5c64',
+      n.stroke || '#343444',
+      strokeWidth
+    );
+  }
 }
 
 export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#00b2e1', playerStrokeColor = '#0083a8') {
@@ -37,63 +238,128 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   const height = ctx.canvas.height;
   ctx.clearRect(0, 0, width, height);
 
+  const previewScale = 18 / (CONFIG.PLAYER.radius || 25);
+  const bodyMult = chassis.radiusMultiplier || 1.0;
+  const radius = 18 * bodyMult;
+  const turretScale = previewScale * bodyMult;
+  const armorLayers = getOuterArmorLayers(chassis);
+  let maxUnitExtent = radius;
+  for (let i = 0; i < armorLayers.length; i++) {
+    maxUnitExtent = Math.max(maxUnitExtent, radius * (armorLayers[i].radiusMultiplier || 1.55));
+  }
+  if (chassis.orbitShield) {
+    const s = chassis.orbitShield;
+    maxUnitExtent = Math.max(maxUnitExtent, radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  if (chassis.turrets && chassis.turrets.length > 0) {
+    for (let i = 0; i < chassis.turrets.length; i++) {
+      const t = chassis.turrets[i];
+      const bx = (t.xOffset || 0) * turretScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
+      const tY = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
+      maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(bx + tLen, tY + halfW));
+    }
+  }
+  const halfBox = Math.min(width, height) * 0.5 - 4;
+  const fitScale = (maxUnitExtent * 0.75 > halfBox) ? (halfBox / maxUnitExtent) : 0.75;
+
   ctx.save();
   ctx.translate(width / 2, height / 2);
-  ctx.scale(0.75, 0.75);
-  ctx.rotate(spinAngle);
+  ctx.scale(fitScale, fitScale);
 
-  if (chassis.outerArmor) {
-    const outerRadius = 18 * chassis.outerArmor.radiusMultiplier;
-    drawPreviewPolygon(ctx, 0, 0, outerRadius, chassis.outerArmor.sides, spinAngle * 0.5, chassis.outerArmor.color, chassis.outerArmor.stroke, 3);
+  if (chassis.orbitShield) {
+    drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
   }
 
-  if (chassis.turrets) {
-    const previewScale = 18 / (CONFIG.PLAYER.radius || 25);
-    chassis.turrets.forEach(turret => {
-      ctx.save();
-      ctx.rotate(turret.angleOffset || 0);
-
-      const bx = turret.isAutoTurret ? 18 : (turret.xOffset || 0) * previewScale;
-      const backWidth = turret.width * previewScale;
-      const frontWidth = (turret.frontWidth || turret.width) * previewScale;
-      const halfBack = backWidth / 2;
-      const halfFront = frontWidth / 2;
-      const tLen = turret.length * previewScale;
-      const tY = (turret.yOffset || 0) * previewScale;
-
-      ctx.fillStyle = '#999999';
-      ctx.strokeStyle = '#727272';
-      ctx.lineWidth = 2.5;
-
-      ctx.beginPath();
-      ctx.moveTo(bx, tY - halfBack);
-      ctx.lineTo(bx + tLen, tY - halfFront);
-      ctx.lineTo(bx + tLen, tY + halfFront);
-      ctx.lineTo(bx, tY + halfBack);
-      ctx.closePath();
-
-      ctx.fill();
-      ctx.lineJoin = 'miter';
-      ctx.stroke();
-
-      if (turret.isAutoTurret) {
-        const mountR = (turret.mountRadius || 11) * previewScale;
-        ctx.beginPath();
-        ctx.arc(bx, 0, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = '#999999';
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#727272';
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    });
+  for (let i = 0; i < armorLayers.length; i++) {
+    const layer = armorLayers[i];
+    const outerRadius = radius * (layer.radiusMultiplier || 1.55);
+    const innerRadius = layer.innerRadiusMultiplier ? radius * layer.innerRadiusMultiplier : 0;
+    const layerAngle = (layer.initialAngle || 0) + spinAngle + spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
+    drawPreviewPolygon(
+      ctx, 0, 0, outerRadius,
+      layer.sides || 6,
+      layerAngle,
+      layer.color || '#343444',
+      layer.stroke || '#20202c',
+      3,
+      innerRadius
+    );
   }
 
-  const radius = 18 * (chassis.radiusMultiplier || 1.0);
   const sides = chassis.sides || 0;
-  drawPreviewPolygon(ctx, 0, 0, radius, sides, 0, playerFillColor, playerStrokeColor, 3.5);
+  const drawTurret = (turret) => {
+    ctx.save();
+    ctx.rotate(spinAngle + (turret.angleOffset || 0));
+
+    const bx = (turret.xOffset || 0) * turretScale;
+    const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * turretScale;
+    const backWidth = turret.width * turretScale;
+    const frontWidth = (turret.frontWidth || turret.width) * turretScale;
+    const halfBack = backWidth / 2;
+    const halfFront = frontWidth / 2;
+    const tLen = turret.length * turretScale;
+    const tY = (turret.yOffset || 0) * turretScale;
+    const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * turretScale;
+
+    const tFill = turret.fillColor || '#999999';
+    const tStroke = turret.strokeColor || '#727272';
+    const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.6, turret.strokeWidth * turretScale) : 2.5;
+    ctx.fillStyle = tFill;
+    ctx.strokeStyle = tStroke;
+    ctx.lineWidth = tStrokeW;
+
+    ctx.beginPath();
+    if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+      for (let i = 0; i < turret.vertices.length; i++) {
+        const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
+        const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+    } else {
+      ctx.moveTo(bX, bY - halfBack);
+      ctx.lineTo(bX + tLen, bY - halfFront);
+      ctx.lineTo(bX + tLen, bY + halfFront);
+      ctx.lineTo(bX, bY + halfBack);
+    }
+    ctx.closePath();
+
+    ctx.fill();
+    ctx.lineJoin = turret.lineJoin || 'round';
+    ctx.stroke();
+
+    if (turret.isAutoTurret && !turret.hideMount) {
+      const mountR = (turret.mountRadius || 11) * turretScale;
+      ctx.beginPath();
+      ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
+      ctx.fillStyle = tFill;
+      ctx.fill();
+      ctx.lineWidth = tStrokeW;
+      ctx.strokeStyle = tStroke;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  };
+
+  getTankRenderParts(chassis).forEach(part => {
+    if (part.type === 'body') {
+      drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), playerFillColor, playerStrokeColor, 3.5);
+      if (chassis.bodyEmblem) {
+        drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0, spinAngle);
+      }
+    } else {
+      drawTurret(part.turret);
+    }
+  });
+
+  if (chassis.orbitShield) {
+    const nodeOffset = spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
+    drawPreviewOrbitShieldNodes(ctx, radius, nodeOffset, chassis.orbitShield, 2.8);
+  }
 
   ctx.restore();
 }
@@ -105,11 +371,16 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
 
   let strokeColor = stroke;
   if (!strokeColor) {
-    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === color.toLowerCase());
-    strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
+    if (color && typeof color === 'object' && color.isGradient) {
+      strokeColor = color.stroke || computeStrokeColor(color);
+    } else {
+      const lower = typeof color === 'string' ? color.toLowerCase() : '';
+      const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === lower);
+      strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
+    }
   }
 
-  const cacheKey = `${chassisKey}|${color}|${strokeColor}|${size}`;
+  const cacheKey = `${chassisKey}|${serializeFillKey(color)}|${strokeColor}|${size}`;
   const cached = tankPreviewUrlCache.get(cacheKey);
   if (cached) return cached;
 
@@ -123,23 +394,36 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   if (!ctx) return '';
 
   const baseScale = (76 / 100) * 0.85 * dpr;
-  const bodyRadius = 20 * (cfg.radiusMultiplier || 1.0) * baseScale;
-  const armorRadius = cfg.outerArmor ? bodyRadius * (cfg.outerArmor.radiusMultiplier || 1.6) : 0;
+  const bodyMult = cfg.radiusMultiplier || 1.0;
+  const bodyRadius = 20 * bodyMult * baseScale;
+  const turretScale = 0.80 * baseScale * bodyMult;
+  const armorLayers = getOuterArmorLayers(cfg);
+  let armorRadius = 0;
+  for (let i = 0; i < armorLayers.length; i++) {
+    armorRadius = Math.max(armorRadius, bodyRadius * (armorLayers[i].radiusMultiplier || 1.6));
+  }
 
   let maxTurretExtent = 0;
   if (cfg.turrets && cfg.turrets.length > 0) {
     for (let i = 0; i < cfg.turrets.length; i++) {
       const t = cfg.turrets[i];
-      const xOff = t.isAutoTurret ? bodyRadius : ((t.xOffset || 0) * 0.82 * baseScale);
-      const tLen = (t.length || 48) * 0.82 * baseScale;
-      const yOff = (t.yOffset || 0) * 0.82 * baseScale;
-      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20) * 0.41 * baseScale;
-      const extent = Math.hypot(xOff + tLen, Math.abs(yOff) + halfW);
+      if (t?.hidden) continue;
+      const xOff = (t.xOffset || 0) * turretScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
+      const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
+      const extent = Math.hypot(xOff + tLen, yOff + halfW);
       if (extent > maxTurretExtent) maxTurretExtent = extent;
     }
   }
 
-  const maxExtent = Math.max(bodyRadius, armorRadius, maxTurretExtent) + 5 * dpr;
+  const maxExtent = Math.max(
+    bodyRadius,
+    armorRadius,
+    maxTurretExtent,
+    cfg.orbitShield ? bodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50)) : 0
+  ) + 5 * dpr;
   const fitScale = maxExtent > (center - 2) ? (center - 2) / maxExtent : 1;
 
   ctx.save();
@@ -147,70 +431,109 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   ctx.scale(fitScale, fitScale);
   ctx.rotate(-Math.PI / 2);
 
-  if (cfg.outerArmor) {
-    const sides = cfg.outerArmor.sides || 6;
-    const r = bodyRadius * (cfg.outerArmor.radiusMultiplier || 1.6);
+  if (cfg.orbitShield) {
+    drawPreviewOrbitShieldRing(ctx, bodyRadius, cfg.orbitShield);
+  }
+
+  for (let i = 0; i < armorLayers.length; i++) {
+    const layer = armorLayers[i];
+    const sides = layer.sides || 6;
+    const r = bodyRadius * (layer.radiusMultiplier || 1.6);
+    const innerR = layer.innerRadiusMultiplier ? bodyRadius * layer.innerRadiusMultiplier : 0;
     drawPreviewPolygon(
       ctx,
       0,
       0,
       r,
       sides,
-      0,
-      cfg.outerArmor.color || '#343444',
-      cfg.outerArmor.stroke || '#20202c',
-      3.5 * dpr
+      layer.initialAngle || 0,
+      layer.color || '#343444',
+      layer.stroke || '#20202c',
+      3.5 * dpr,
+      innerR
     );
   }
 
-  if (cfg.turrets && cfg.turrets.length > 0) {
-    for (let i = 0; i < cfg.turrets.length; i++) {
-      const t = cfg.turrets[i];
-      const angle = t.angleOffset || 0;
-      const tLen = (t.length || 48) * 0.82 * baseScale;
-      const tWidth = (t.width || 20) * 0.82 * baseScale;
-      const tFront = (t.frontWidth || t.width || 20) * 0.82 * baseScale;
-      const xOff = t.isAutoTurret ? bodyRadius : ((t.xOffset || 0) * 0.82 * baseScale);
-      const yOff = (t.yOffset || 0) * 0.82 * baseScale;
+  const drawPreviewTurret = (t) => {
+    const angle = t.angleOffset || 0;
+    const tLen = (t.length || 48) * turretScale;
+    const tWidth = (t.width || 20) * turretScale;
+    const tFront = (t.frontWidth || t.width || 20) * turretScale;
+    const xOff = (t.xOffset || 0) * turretScale;
+    const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
+    const yOff = (t.yOffset || 0) * turretScale;
+    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
 
-      ctx.save();
-      ctx.rotate(angle);
-      ctx.fillStyle = '#999999';
-      ctx.strokeStyle = '#555555';
-      ctx.lineWidth = 2.5 * dpr;
-      ctx.lineJoin = 'miter';
+    const tFill = t.fillColor || '#999999';
+    const tStroke = t.strokeColor || '#555555';
+    const tStrokeW = (t.strokeWidth !== undefined ? 2.5 * (t.strokeWidth / 3.5) : 2.5) * dpr;
 
-      ctx.beginPath();
-      ctx.moveTo(xOff, yOff - tWidth / 2);
-      ctx.lineTo(xOff + tLen, yOff - tFront / 2);
-      ctx.lineTo(xOff + tLen, yOff + tFront / 2);
-      ctx.lineTo(xOff, yOff + tWidth / 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = tFill;
+    ctx.strokeStyle = tStroke;
+    ctx.lineWidth = tStrokeW;
+    ctx.lineJoin = t.lineJoin || 'round';
 
-      if (t.isAutoTurret) {
-        const mountR = (t.mountRadius || 11) * 0.82 * baseScale;
-        ctx.beginPath();
-        ctx.arc(xOff, 0, mountR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+    ctx.beginPath();
+    if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
+      for (let i = 0; i < t.vertices.length; i++) {
+        const vx = bX + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
+        const vy = bY + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
       }
-      ctx.restore();
+    } else {
+      ctx.moveTo(bX, bY - tWidth / 2);
+      ctx.lineTo(bX + tLen, bY - tFront / 2);
+      ctx.lineTo(bX + tLen, bY + tFront / 2);
+      ctx.lineTo(bX, bY + tWidth / 2);
     }
-  }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  drawPreviewPolygon(
-    ctx,
-    0,
-    0,
-    bodyRadius,
-    cfg.sides || 0,
-    0,
-    color,
-    strokeColor,
-    3 * dpr
-  );
+    if (t.isAutoTurret && !t.hideMount) {
+      const mountR = (t.mountRadius || 11) * turretScale;
+      ctx.beginPath();
+      ctx.arc(xOff, yOff, mountR, 0, Math.PI * 2);
+      ctx.fillStyle = tFill;
+      ctx.fill();
+      ctx.lineWidth = tStrokeW;
+      ctx.strokeStyle = tStroke;
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  const staticBodyFill = (color && typeof color === 'object' && color.isGradient)
+    ? { ...color, animated: false }
+    : color;
+
+  getTankRenderParts(cfg).forEach(part => {
+    if (part.type === 'body') {
+      drawPreviewPolygon(
+        ctx,
+        0,
+        0,
+        bodyRadius,
+        cfg.sides || 0,
+        cfg.bodyAngleOffset || 0,
+        staticBodyFill,
+        strokeColor,
+        3 * dpr
+      );
+      if (cfg.bodyEmblem) {
+        drawPreviewBodyEmblem(ctx, 0, 0, bodyRadius, 0, cfg.bodyEmblem, 2.6 * dpr);
+      }
+    } else {
+      drawPreviewTurret(part.turret);
+    }
+  });
+
+  if (cfg.orbitShield) {
+    drawPreviewOrbitShieldNodes(ctx, bodyRadius, Math.PI / 2, cfg.orbitShield, 2.8 * dpr);
+  }
 
   ctx.restore();
 
@@ -222,65 +545,226 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
 export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, size = 110) {
   const cfg = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
   const center = size / 2;
-  const scale = (size / 100) * 0.85;
-  const bodyRadius = 20 * (cfg.radiusMultiplier || 1.0) * scale;
+  const baseScale = (size / 100) * 0.85;
+  const bodyMult = cfg.radiusMultiplier || 1.0;
+  const rawBodyRadius = 20 * bodyMult * baseScale;
+  const rawTurretScale = 0.80 * baseScale * bodyMult;
+  const armorLayers = getOuterArmorLayers(cfg);
+  let maxExtent = rawBodyRadius;
+  for (let i = 0; i < armorLayers.length; i++) {
+    maxExtent = Math.max(maxExtent, rawBodyRadius * (armorLayers[i].radiusMultiplier || 1.6));
+  }
+  if (cfg.orbitShield) {
+    const s = cfg.orbitShield;
+    maxExtent = Math.max(maxExtent, rawBodyRadius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  if (cfg.turrets && cfg.turrets.length > 0) {
+    for (let i = 0; i < cfg.turrets.length; i++) {
+      const t = cfg.turrets[i];
+      if (t?.hidden) continue;
+      const xOff = (t.xOffset || 0) * rawTurretScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+      const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * rawTurretScale;
+      const yOff = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * rawTurretScale;
+      const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * rawTurretScale;
+      maxExtent = Math.max(maxExtent, Math.hypot(xOff + tLen, yOff + halfW));
+    }
+  }
+  const maxAllowed = Math.max(16, center - 4);
+  const fitScale = (maxExtent + 2 > maxAllowed) ? (maxAllowed / (maxExtent + 2)) : 1.0;
+  const scale = baseScale * fitScale;
+  const bodyRadius = 20 * bodyMult * scale;
+  const turretScale = 0.80 * scale * bodyMult;
+  const svgStroke = Math.max(1.4, Math.round(3 * fitScale * 10) / 10);
+  const turretStroke = Math.max(1.2, Math.round(2.5 * fitScale * 10) / 10);
   const baseAngle = -90;
 
+  const isGrad = Boolean(color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors.length > 0);
+  let fillColorAttr = color || '#00b2e1';
   let strokeColor = stroke;
+  let strokeColorAttr = stroke;
+  let gradDef = '';
+  if (isGrad) {
+    const uid = nextTankSvgGradId++;
+    const gradId = `tankGrad_${uid}`;
+    const strokeGradId = `tankGradStroke_${uid}`;
+    const cols = color.colors;
+    const stops = Array.isArray(color.stops) && color.stops.length === cols.length
+      ? color.stops
+      : cols.map((_, i) => i / Math.max(1, cols.length - 1));
+    fillColorAttr = `url(#${gradId})`;
+    if (!strokeColor && color.stroke) strokeColor = color.stroke;
+    const useCustomSolidStroke = Boolean(color.hasCustomStroke && strokeColor);
+    const shouldAnimateGrad = cols.length > 1 && color.animated !== false && !isReducedMotionActive();
+    const animatedStops = shouldAnimateGrad ? getAnimatedSvgGradientStops(cols) : null;
+    const gradSpan = Math.max(4, bodyRadius * 1.12);
+    const diag = gradSpan * Math.SQRT1_2;
+    const gx1 = (center - diag).toFixed(2);
+    const gy1 = (center - diag).toFixed(2);
+    const gx2 = (center + diag).toFixed(2);
+    const gy2 = (center + diag).toFixed(2);
+    if (animatedStops) {
+      const swayAngles = [0, 0.18, 0.26, 0.18, 0, -0.18, -0.26, -0.18, 0];
+      const x1Vals = [];
+      const y1Vals = [];
+      const x2Vals = [];
+      const y2Vals = [];
+      for (let k = 0; k < swayAngles.length; k++) {
+        const theta = Math.PI * 0.25 + swayAngles[k];
+        const dx = gradSpan * Math.cos(theta);
+        const dy = gradSpan * Math.sin(theta);
+        x1Vals.push((center - dx).toFixed(2));
+        y1Vals.push((center - dy).toFixed(2));
+        x2Vals.push((center + dx).toFixed(2));
+        y2Vals.push((center + dy).toFixed(2));
+      }
+      const axisAnim = [
+        `<animate attributeName="x1" values="${x1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="y1" values="${y1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="x2" values="${x2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+        `<animate attributeName="y2" values="${y2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`
+      ].join('');
+      const fillStopsMarkup = animatedStops.map(s =>
+        `<stop offset="${s.offsetPct}%" stop-color="${s.initialFill}"><animate attributeName="stop-color" values="${s.fillValues}" dur="9s" repeatCount="indefinite"/></stop>`
+      ).join('');
+      if (useCustomSolidStroke) {
+        strokeColorAttr = strokeColor;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${fillStopsMarkup}</linearGradient></defs>`;
+      } else {
+        const strokeStopsMarkup = animatedStops.map(s =>
+          `<stop offset="${s.offsetPct}%" stop-color="${s.initialStroke}"><animate attributeName="stop-color" values="${s.strokeValues}" dur="9s" repeatCount="indefinite"/></stop>`
+        ).join('');
+        strokeColorAttr = `url(#${strokeGradId})`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${strokeStopsMarkup}</linearGradient></defs>`;
+      }
+    } else {
+      const staticStops = getStaticSvgGradientStops(cols, stops);
+      const fillStopsMarkup = staticStops
+        ? staticStops.map(s => `<stop offset="${s.offsetPct}%" stop-color="${s.fillHex}"/>`).join('')
+        : cols.map((c, i) => `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${c}"/>`).join('');
+      if (cols.length > 1 && !useCustomSolidStroke) {
+        const strokeStopsMarkup = staticStops
+          ? staticStops.map(s => `<stop offset="${s.offsetPct}%" stop-color="${s.strokeHex}"/>`).join('')
+          : cols.map((c, i) => `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${computeStrokeColor(c)}"/>`).join('');
+        strokeColorAttr = `url(#${strokeGradId})`;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${fillStopsMarkup}</linearGradient><linearGradient id="${strokeGradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${strokeStopsMarkup}</linearGradient></defs>`;
+      } else {
+        if (useCustomSolidStroke) strokeColorAttr = strokeColor;
+        gradDef = `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${fillStopsMarkup}</linearGradient></defs>`;
+      }
+    }
+  }
   if (!strokeColor) {
-    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === color.toLowerCase());
+    const lower = typeof color === 'string' ? color.toLowerCase() : '';
+    const foundTheme = Object.values(CONFIG.COLOR_THEMES).find(t => t.color && t.color.toLowerCase() === lower);
     strokeColor = (foundTheme && foundTheme.stroke) ? foundTheme.stroke : computeStrokeColor(color);
   }
-
-  let turretsSvg = '';
-  if (cfg.turrets && cfg.turrets.length > 0) {
-    cfg.turrets.forEach(t => {
-      const angle = baseAngle + (((t.angleOffset || 0) * 180) / Math.PI);
-      const tLen = (t.length || 48) * 0.82 * scale;
-      const tWidth = (t.width || 20) * 0.82 * scale;
-      const tFront = (t.frontWidth || t.width || 20) * 0.82 * scale;
-      const xOff = t.isAutoTurret ? bodyRadius : ((t.xOffset || 0) * 0.82 * scale);
-      const yOff = (t.yOffset || 0) * 0.82 * scale;
-
-      const p1 = `${xOff},${yOff - tWidth / 2}`;
-      const p2 = `${xOff + tLen},${yOff - tFront / 2}`;
-      const p3 = `${xOff + tLen},${yOff + tFront / 2}`;
-      const p4 = `${xOff},${yOff + tWidth / 2}`;
-      const mountSvg = t.isAutoTurret
-        ? `<circle cx="${xOff}" cy="0" r="${(t.mountRadius || 11) * 0.82 * scale}" fill="#999999" stroke="#555555" stroke-width="2.5"/>`
-        : '';
-      turretsSvg += `<g transform="translate(${center}, ${center}) rotate(${angle})">
-        <polygon points="${p1} ${p2} ${p3} ${p4}" fill="#999999" stroke="#555555" stroke-width="2.5" stroke-linejoin="miter"/>
-        ${mountSvg}
-      </g>`;
-    });
+  if (!strokeColorAttr) {
+    strokeColorAttr = strokeColor;
   }
-
-  let armorSvg = '';
-  if (cfg.outerArmor) {
-    const sides = cfg.outerArmor.sides || 6;
-    const r = bodyRadius * (cfg.outerArmor.radiusMultiplier || 1.6);
+  const armorSvg = armorLayers.map(layer => {
+    const sides = layer.sides || 6;
+    const r = bodyRadius * (layer.radiusMultiplier || 1.6);
+    const innerR = layer.innerRadiusMultiplier ? bodyRadius * layer.innerRadiusMultiplier : 0;
+    const initA = layer.initialAngle || 0;
     const pts = [];
-    for (let i = 0; i < sides; i++) {
-      const a = (i * 2 * Math.PI) / sides;
-      pts.push(`${center + r * Math.cos(a)},${center + r * Math.sin(a)}`);
+    if (innerR > 0) {
+      const totalPoints = sides * 2;
+      const step = (2 * Math.PI) / totalPoints;
+      for (let i = 0; i < totalPoints; i++) {
+        const a = initA + i * step;
+        const rad = i % 2 === 0 ? r : innerR;
+        pts.push(`${center + rad * Math.cos(a)},${center + rad * Math.sin(a)}`);
+      }
+    } else {
+      for (let i = 0; i < sides; i++) {
+        const a = initA + (i * 2 * Math.PI) / sides;
+        pts.push(`${center + r * Math.cos(a)},${center + r * Math.sin(a)}`);
+      }
     }
-    armorSvg = `<polygon points="${pts.join(' ')}" fill="${cfg.outerArmor.color || '#343444'}" stroke="${cfg.outerArmor.stroke || '#20202c'}" stroke-width="3.5" stroke-linejoin="miter"/>`;
-  }
+    const poly = `<polygon points="${pts.join(' ')}" fill="${layer.color || '#343444'}" stroke="${layer.stroke || '#20202c'}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
+    if (layer.spinSpeed && layer.spinSpeed < 0) {
+      return `<g><animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="-540 ${center} ${center}" dur="14s" repeatCount="indefinite"/>${poly}</g>`;
+    }
+    return poly;
+  }).join('');
 
   let bodySvg = '';
   if (cfg.sides && cfg.sides > 0) {
     const pts = [];
     for (let i = 0; i < cfg.sides; i++) {
-      const a = (baseAngle * (Math.PI / 180)) + ((i * 2 * Math.PI) / cfg.sides);
+      const a = (baseAngle * (Math.PI / 180)) + (cfg.bodyAngleOffset || 0) + ((i * 2 * Math.PI) / cfg.sides);
       pts.push(`${center + bodyRadius * Math.cos(a)},${center + bodyRadius * Math.sin(a)}`);
     }
-    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${strokeColor}" stroke-width="3" stroke-linejoin="miter"/>`;
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
   } else {
-    bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${strokeColor}" stroke-width="3"/>`;
+    bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}"/>`;
+  }
+
+  if (cfg.bodyEmblem) {
+    bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, Math.max(1.2, svgStroke * 0.85));
+  }
+
+  const orderedSvg = getTankRenderParts(cfg).map(part => {
+    if (part.type === 'body') return bodySvg;
+    const t = part.turret;
+    const angle = baseAngle + (((t.angleOffset || 0) * 180) / Math.PI);
+    const tLen = (t.length || 48) * turretScale;
+    const tWidth = (t.width || 20) * turretScale;
+    const tFront = (t.frontWidth || t.width || 20) * turretScale;
+    const xOff = (t.xOffset || 0) * turretScale;
+    const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
+    const yOff = (t.yOffset || 0) * turretScale;
+    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+
+    const polyPts = Array.isArray(t.vertices) && t.vertices.length >= 3
+      ? t.vertices.map(v => `${bX + (v[0] ?? v.x ?? 0) * turretScale},${bY + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
+      : [
+          `${bX},${bY - tWidth / 2}`,
+          `${bX + tLen},${bY - tFront / 2}`,
+          `${bX + tLen},${bY + tFront / 2}`,
+          `${bX},${bY + tWidth / 2}`
+        ].join(' ');
+    const tFill = t.fillColor || '#999999';
+    const tStroke = t.strokeColor || '#555555';
+    const tStrokeW = t.strokeWidth !== undefined ? Math.max(1.2, Math.round(t.strokeWidth * turretScale * 10) / 10) : turretStroke;
+    const mountSvg = (t.isAutoTurret && !t.hideMount)
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}"/>`
+      : '';
+    return `<g transform="translate(${center}, ${center}) rotate(${angle})">
+      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      ${mountSvg}
+    </g>`;
+  }).join('');
+
+  let orbitRingSvg = '';
+  let orbitNodesSvg = '';
+  if (cfg.orbitShield) {
+    const shield = cfg.orbitShield;
+    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${shield.ringColor || '#343444'}" stroke-width="${ringThickness}"/>`;
+
+    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+    const nodePolys = nodes.map(n => {
+      const nSides = n.sides ?? 6;
+      const nPts = [];
+      for (let i = 0; i < nSides; i++) {
+        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+      }
+      return `<polygon points="${nPts.join(' ')}" fill="${n.color || '#5c5c64'}" stroke="${n.stroke || '#343444'}" stroke-width="${Math.max(1.2, svgStroke * 0.9)}" stroke-linejoin="round"/>`;
+    }).join('');
+    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+    orbitNodesSvg = `<g>
+      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+      ${nodePolys}
+    </g>`;
   }
 
   return `<svg class="falo-preview-tank-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 3px 5px rgba(0,0,0,0.3)); display: block; margin: auto; overflow: visible;">
+    ${gradDef}
+    ${orbitRingSvg}
     <g class="falo-tank-spin-slow">
       <animateTransform
         attributeName="transform"
@@ -291,9 +775,9 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
         repeatCount="indefinite"
       />
       ${armorSvg}
-      ${turretsSvg}
-      ${bodySvg}
+      ${orderedSvg}
     </g>
+    ${orbitNodesSvg}
   </svg>`;
 }
 
@@ -343,7 +827,8 @@ export function generateShapeSvg(shapeKey, size = 72) {
   </svg>`;
 }
 
-export function generateEnemySvg(enemyKey, size = 72) {
+export function generateEnemySvg(enemyKey, size = 72, options = {}) {
+  const { silhouette = false } = options;
   const cfg = (CONFIG.ENEMIES && CONFIG.ENEMIES[enemyKey]) || {
     name: 'Drone',
     sides: 3,
@@ -355,23 +840,32 @@ export function generateEnemySvg(enemyKey, size = 72) {
   const baseRadiusWorld = 25 * sizeScale;
 
   const bodyExtent = Math.max(25, baseRadiusWorld);
-  const armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
+  let armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
+  if (cfg.orbitShield) {
+    const shieldExtent = baseRadiusWorld * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50));
+    armorExtent = Math.max(armorExtent, shieldExtent);
+  }
   let turretExtent = 0;
   if (cfg.turrets && cfg.turrets.length > 0) {
     cfg.turrets.forEach(t => {
-      const reach = (Math.abs(t.xOffset || 0) + (t.length || 48)) * sizeScale;
-      const halfW = (Math.abs(t.yOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20) / 2) * sizeScale;
+      const mountR = t.isAutoTurret ? (t.mountRadius || 4) : 0;
+      const reach = (Math.abs(t.xOffset || 0) + Math.max(t.length || 48, mountR)) * sizeScale;
+      const halfW = (Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max((t.width || 20) / 2, (t.frontWidth || t.width || 20) / 2, mountR)) * sizeScale;
       turretExtent = Math.max(turretExtent, Math.hypot(reach, halfW * 0.5));
     });
   }
 
   const bodyScale = (size * 0.25) / bodyExtent;
-  const armorScale = armorExtent > 0 ? (size * 0.30) / armorExtent : Infinity;
+  const armorScale = armorExtent > 0 ? (size * (cfg.orbitShield ? 0.36 : 0.30)) / armorExtent : Infinity;
   const turretScale = turretExtent > 0 ? (size * 0.36) / turretExtent : Infinity;
   const scale = Math.min(bodyScale, armorScale, turretScale);
   const bodyRadius = baseRadiusWorld * scale;
-  const color = cfg.color || '#f14e54';
-  const stroke = cfg.stroke || '#b82a30';
+  const color = silhouette ? '#252a34' : (cfg.color || '#f14e54');
+  const stroke = silhouette ? '#10141b' : (cfg.stroke || '#b82a30');
+  const armorFill = silhouette ? '#181c24' : (cfg.outerArmor?.color || '#2b1e24');
+  const armorStroke = silhouette ? '#0d1016' : (cfg.outerArmor?.stroke || '#150a0e');
+  const turretFill = silhouette ? '#1d222b' : '#999999';
+  const turretStroke = silhouette ? '#0e1118' : '#555555';
 
   let armorSvg = '';
   if (cfg.outerArmor) {
@@ -382,34 +876,13 @@ export function generateEnemySvg(enemyKey, size = 72) {
       const a = (i * 2 * Math.PI) / sides;
       pts.push(`${center + r * Math.cos(a)},${center + r * Math.sin(a)}`);
     }
-    armorSvg = `<polygon points="${pts.join(' ')}" fill="${cfg.outerArmor.color || '#2b1e24'}" stroke="${cfg.outerArmor.stroke || '#150a0e'}" stroke-width="3" stroke-linejoin="round"/>`;
-  }
-
-  let turretsSvg = '';
-  if (cfg.turrets && cfg.turrets.length > 0) {
-    const baseAngle = -90;
-    cfg.turrets.forEach(t => {
-      const angle = baseAngle + (((t.angleOffset || 0) * 180) / Math.PI);
-      const tLen = (t.length || 48) * sizeScale * scale;
-      const tWidth = (t.width || 20) * sizeScale * scale;
-      const tFront = (t.frontWidth || t.width || 20) * sizeScale * scale;
-      const xOff = (t.xOffset || 0) * sizeScale * scale;
-      const yOff = (t.yOffset || 0) * sizeScale * scale;
-
-      const p1 = `${xOff},${yOff - tWidth / 2}`;
-      const p2 = `${xOff + tLen},${yOff - tFront / 2}`;
-      const p3 = `${xOff + tLen},${yOff + tFront / 2}`;
-      const p4 = `${xOff},${yOff + tWidth / 2}`;
-      turretsSvg += `<g transform="translate(${center}, ${center}) rotate(${angle})">
-        <polygon points="${p1} ${p2} ${p3} ${p4}" fill="#999999" stroke="#555555" stroke-width="2.4" stroke-linejoin="miter"/>
-      </g>`;
-    });
+    armorSvg = `<polygon points="${pts.join(' ')}" fill="${armorFill}" stroke="${armorStroke}" stroke-width="3" stroke-linejoin="round"/>`;
   }
 
   let bodySvg = '';
   if (cfg.sides && cfg.sides > 0) {
     const pts = [];
-    const baseAngle = -Math.PI / 2;
+    const baseAngle = -Math.PI / 2 + (cfg.bodyAngleOffset || 0);
     for (let i = 0; i < cfg.sides; i++) {
       const a = baseAngle + (i * 2 * Math.PI) / cfg.sides;
       pts.push(`${center + bodyRadius * Math.cos(a)},${center + bodyRadius * Math.sin(a)}`);
@@ -419,7 +892,90 @@ export function generateEnemySvg(enemyKey, size = 72) {
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${stroke}" stroke-width="3"/>`;
   }
 
+  const baseAngle = -90;
+
+  if (cfg.bodyEmblem && !silhouette) {
+    bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, 2.5);
+  }
+
+  const orderedSvg = getTankRenderParts(cfg, cfg.turrets).map(part => {
+    if (part.type === 'body') return bodySvg;
+    const t = part.turret;
+    const angle = baseAngle + (((t.angleOffset || 0) * 180) / Math.PI);
+    const tLen = (t.length || 48) * sizeScale * scale;
+    const tWidth = (t.width || 20) * sizeScale * scale;
+    const tFront = (t.frontWidth || t.width || 20) * sizeScale * scale;
+    const xOff = (t.xOffset || 0) * sizeScale * scale;
+    const yOff = (t.yOffset || 0) * sizeScale * scale;
+    const barrelXOff = (t.barrelXOffset || 0) * sizeScale * scale;
+    const bX = t.isAutoTurret ? (xOff + barrelXOff) : xOff;
+    const barrelYOff = yOff + (t.barrelYOffset || 0) * sizeScale * scale;
+    const tFill = silhouette ? turretFill : (t.fillColor || turretFill);
+    const tStroke = silhouette ? turretStroke : (t.strokeColor || turretStroke);
+
+    const polyPts = [
+      `${bX},${barrelYOff - tWidth / 2}`,
+      `${bX + tLen},${barrelYOff - tFront / 2}`,
+      `${bX + tLen},${barrelYOff + tFront / 2}`,
+      `${bX},${barrelYOff + tWidth / 2}`
+    ].join(' ');
+
+    const mountSvg = (t.isAutoTurret && !t.hideMount)
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4"/>`
+      : '';
+
+    return `<g transform="translate(${center}, ${center}) rotate(${angle})">
+      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      ${mountSvg}
+    </g>`;
+  }).join('');
+
+  let orbitRingSvg = '';
+  let orbitNodesSvg = '';
+  if (cfg.orbitShield) {
+    const shield = cfg.orbitShield;
+    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+    const ringColor = silhouette ? '#181c24' : (shield.ringColor || '#343444');
+    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${ringColor}" stroke-width="${ringThickness}"/>`;
+
+    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+    const nodePolys = nodes.map(n => {
+      const nSides = n.sides ?? 6;
+      const nPts = [];
+      for (let i = 0; i < nSides; i++) {
+        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+      }
+      const nFill = silhouette ? '#1f242e' : (n.color || '#5c5c64');
+      const nStroke = silhouette ? '#0d1016' : (n.stroke || '#343444');
+      let nodeSvg = `<polygon points="${nPts.join(' ')}" fill="${nFill}" stroke="${nStroke}" stroke-width="2.2" stroke-linejoin="round"/>`;
+      if (shield.turret) {
+        const st = shield.turret;
+        const stAngleDeg = ((n.orbitAngle || 0) * 180) / Math.PI;
+        const stLen = (st.length || 12) * sizeScale * scale;
+        const stW = (st.width || 5.5) * sizeScale * scale;
+        const stF = (st.frontWidth || st.width || 5.5) * sizeScale * scale;
+        const stMountR = (st.mountRadius || 5.5) * sizeScale * scale;
+        const stFill = silhouette ? turretFill : (st.fillColor || turretFill);
+        const stStroke = silhouette ? turretStroke : (st.strokeColor || turretStroke);
+        const stPts = `0,${-stW / 2} ${stLen},${-stF / 2} ${stLen},${stF / 2} 0,${stW / 2}`;
+        nodeSvg += `<g transform="translate(${n.x}, ${n.y}) rotate(${stAngleDeg})">
+          <polygon points="${stPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8" stroke-linejoin="round"/>
+          <circle cx="0" cy="0" r="${stMountR}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8"/>
+        </g>`;
+      }
+      return nodeSvg;
+    }).join('');
+    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+    orbitNodesSvg = `<g>
+      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+      ${nodePolys}
+    </g>`;
+  }
+
   return `<svg class="falo-preview-enemy-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 2.5px 4px rgba(0,0,0,0.22)); display: block; margin: auto; overflow: visible;">
+    ${orbitRingSvg}
     <g>
       <animateTransform
         attributeName="transform"
@@ -430,9 +986,9 @@ export function generateEnemySvg(enemyKey, size = 72) {
         repeatCount="indefinite"
       />
       ${armorSvg}
-      ${turretsSvg}
-      ${bodySvg}
+      ${orderedSvg}
     </g>
+    ${orbitNodesSvg}
   </svg>`;
 }
 

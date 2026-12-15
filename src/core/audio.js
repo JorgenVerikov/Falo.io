@@ -11,7 +11,7 @@ export const HIVEMIND_BOSS_MUSIC_URL =
   '/assets/audio/library_of_ruina_inspired_sketch_0f6799e9.mp3';
 
 export const MIRAGE_BOSS_MUSIC_URL =
-  '/assets/audio/Karl_Heisenberg_Boss_Theme_Music_Resident_Evil_8_Village_Soundtrack_OST_d93d1032.mp3';
+  '/assets/aistudio/Liquid_Smooth_Luma_ddc21918.mp3';
 
 export const FALLEN_OVERLORD_BOSS_MUSIC_URL =
   '/assets/audio/Limbus_Company_-_Canto_I_Battle_Theme_B2_b5cb906a.mp3';
@@ -59,9 +59,9 @@ export const BOSS_MUSIC_LOOP_CONFIG = {
     crossfadeSec: 1.2
   },
   mirage: {
-    initialStartSec: 1.75,
-    loopStartSec: 104.5,
-    loopEndSec: 507.6,
+    initialStartSec: 0.48,
+    loopStartSec: 0.5,
+    loopEndSec: 273.2,
     crossfadeSec: 1.4
   },
   hivemind: {
@@ -131,6 +131,37 @@ export const ARES_SPEECH_CUES = [
   { start: 17.34, end: 21.18, text: "And I won't waste another man's life trying to convince you." },
   { start: 21.38, end: 24.20, text: 'This ends now.' }
 ];
+
+export const MIRAGE_SPEECH_AUDIO_URL = '/assets/aistudio/Springtrap__I_See_You__869eacf0.mp3';
+
+export const MIRAGE_ENTRANCE_LEAD_IN_MS = 700;
+export const MIRAGE_ENTRANCE_SPEECH_END_SEC = 5.95;
+export const MIRAGE_ENTRANCE_TOTAL_DURATION_SEC = (MIRAGE_ENTRANCE_LEAD_IN_MS / 1000) + MIRAGE_ENTRANCE_SPEECH_END_SEC;
+
+export const MIRAGE_SPEECH_CUES = [
+  { start: 2.15, end: 4.25, text: 'I see you.' }
+];
+
+const BOSS_SPEECH_PROFILES = {
+  ares: {
+    audioUrl: ARES_SPEECH_AUDIO_URL,
+    leadInMs: ARES_ENTRANCE_LEAD_IN_MS,
+    endSec: ARES_ENTRANCE_SPEECH_END_SEC,
+    cues: ARES_SPEECH_CUES,
+    speaker: 'ARES',
+    vignetteMode: 'strong',
+    volume: 0.95
+  },
+  mirage: {
+    audioUrl: MIRAGE_SPEECH_AUDIO_URL,
+    leadInMs: MIRAGE_ENTRANCE_LEAD_IN_MS,
+    endSec: MIRAGE_ENTRANCE_SPEECH_END_SEC,
+    cues: MIRAGE_SPEECH_CUES,
+    speaker: 'MIRAGE',
+    vignetteMode: 'mirage',
+    volume: 0.95
+  }
+};
 
 export function getBossMusicTrackForConfig(cfgOrKey) {
   if (!cfgOrKey) return null;
@@ -912,7 +943,9 @@ export class BossMusicManager {
 
 export class AresSpeechManager {
   constructor() {
+    this.audios = { ares: null, mirage: null };
     this.audio = null;
+    this._activeProfileKey = 'ares';
     this.isPlaying = false;
     this._startDelayTimer = null;
     this._rafId = null;
@@ -923,7 +956,8 @@ export class AresSpeechManager {
     this._callbacks = null;
     this._pendingUnlock = false;
     this._audioUnlocked = false;
-    this._primingPromise = null;
+    this._unlockedProfiles = { ares: false, mirage: false };
+    this._primingPromises = { ares: null, mirage: null };
     this._autoplayBlocked = false;
     this._speechStartedAtMs = 0;
     this._lastKnownTimeSec = 0;
@@ -932,32 +966,50 @@ export class AresSpeechManager {
     };
   }
 
-  ensureAudio() {
-    if (this.audio) return this.audio;
+  get activeProfile() {
+    return this._activeProfileKey;
+  }
+
+  _getProfile(profileKey = this._activeProfileKey) {
+    return BOSS_SPEECH_PROFILES[profileKey] || BOSS_SPEECH_PROFILES.ares;
+  }
+
+  ensureAudio(profileKey = this._activeProfileKey) {
+    const safeKey = BOSS_SPEECH_PROFILES[profileKey] ? profileKey : 'ares';
+    if (this.audios[safeKey]) {
+      if (safeKey === this._activeProfileKey) {
+        this.audio = this.audios[safeKey];
+      }
+      return this.audios[safeKey];
+    }
     if (typeof Audio === 'undefined') return null;
-    const audio = new Audio(ARES_SPEECH_AUDIO_URL);
+    const profile = this._getProfile(safeKey);
+    const audio = new Audio(profile.audioUrl);
     audio.preload = 'auto';
-    audio.volume = 0.95;
+    audio.volume = profile.volume ?? 0.95;
     audio.addEventListener('ended', () => {
-      if (!this.isPlaying) return;
+      if (!this.isPlaying || this._activeProfileKey !== safeKey) return;
       this._fireEntranceComplete();
       this.stop();
     });
     audio.addEventListener('error', () => {
-      if (this.isPlaying) {
+      if (this.isPlaying && this._activeProfileKey === safeKey) {
         this._autoplayBlocked = true;
       }
     });
-    this.audio = audio;
+    this.audios[safeKey] = audio;
+    if (safeKey === this._activeProfileKey) {
+      this.audio = audio;
+    }
     return audio;
   }
 
-  unlock() {
-    if (this._audioUnlocked) return;
-    const audio = this.ensureAudio();
-    if (!audio || this._primingPromise) return;
-    if (this.isPlaying && !audio.paused) {
-      this._audioUnlocked = true;
+  _unlockProfile(profileKey) {
+    if (this._unlockedProfiles[profileKey]) return;
+    const audio = this.ensureAudio(profileKey);
+    if (!audio || this._primingPromises[profileKey]) return;
+    if (this.isPlaying && this._activeProfileKey === profileKey && !audio.paused) {
+      this._unlockedProfiles[profileKey] = true;
       return;
     }
     try {
@@ -965,38 +1017,46 @@ export class AresSpeechManager {
       audio.muted = true;
       const p = audio.play();
       if (p && typeof p.then === 'function') {
-        this._primingPromise = p.then(() => {
-          this._primingPromise = null;
-          this._audioUnlocked = true;
-          if (!this.isPlaying || this._startDelayTimer) {
+        this._primingPromises[profileKey] = p.then(() => {
+          this._primingPromises[profileKey] = null;
+          this._unlockedProfiles[profileKey] = true;
+          this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
+          if (!this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
             if (!audio.paused) audio.pause();
             try { audio.currentTime = 0; } catch (_) {}
           }
           audio.muted = wasMuted;
         }).catch(() => {
-          this._primingPromise = null;
+          this._primingPromises[profileKey] = null;
           audio.muted = wasMuted;
         });
       } else {
-        this._audioUnlocked = true;
-        if (!this.isPlaying || this._startDelayTimer) {
+        this._unlockedProfiles[profileKey] = true;
+        this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
+        if (!this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
           if (!audio.paused) audio.pause();
           try { audio.currentTime = 0; } catch (_) {}
         }
         audio.muted = wasMuted;
       }
     } catch (_) {
-      this._primingPromise = null;
+      this._primingPromises[profileKey] = null;
     }
+  }
+
+  unlock() {
+    this._unlockProfile('ares');
+    this._unlockProfile('mirage');
+    this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
   }
 
   _fireEntranceComplete() {
     if (this._entranceCompleteFired) return;
     this._entranceCompleteFired = true;
     this._setSubtitle('');
-    this._setVignette('none');
     this._setDuck(false);
     this._callbacks?.onEntranceComplete?.();
+    this._setVignette('none');
   }
 
   completeEntranceNow() {
@@ -1011,6 +1071,9 @@ export class AresSpeechManager {
 
   startEntranceSpeech(callbacks = {}) {
     this.stop({ silent: true });
+    const profileKey = BOSS_SPEECH_PROFILES[callbacks.profile] ? callbacks.profile : 'ares';
+    const profile = this._getProfile(profileKey);
+    this._activeProfileKey = profileKey;
     this._callbacks = callbacks;
     this.isPlaying = true;
     this._entranceCompleteFired = false;
@@ -1019,10 +1082,12 @@ export class AresSpeechManager {
     this._speechStartedAtMs = 0;
     this._lastKnownTimeSec = 0;
 
-    this._setVignette('strong');
+    this._callbacks?.onSpeakerChange?.(profile.speaker);
+    this._setVignette(profile.vignetteMode || 'strong');
     this._setDuck(true);
 
-    const audio = this.ensureAudio();
+    const audio = this.ensureAudio(profileKey);
+    this.audio = audio;
     if (!audio) {
       this._startDelayTimer = setTimeout(() => {
         this._startDelayTimer = null;
@@ -1030,7 +1095,7 @@ export class AresSpeechManager {
         this._speechStartedAtMs = performance.now();
         this._autoplayBlocked = true;
         this._startSyncLoop();
-      }, ARES_ENTRANCE_LEAD_IN_MS);
+      }, profile.leadInMs);
       return;
     }
 
@@ -1038,8 +1103,8 @@ export class AresSpeechManager {
       audio.muted = false;
       audio.currentTime = 0;
     } catch (_) {}
-    if (!this._audioUnlocked) {
-      this.unlock();
+    if (!this._unlockedProfiles[profileKey]) {
+      this._unlockProfile(profileKey);
     }
 
     this._startDelayTimer = setTimeout(() => {
@@ -1048,7 +1113,7 @@ export class AresSpeechManager {
       this._speechStartedAtMs = performance.now();
       this._attemptPlay();
       this._startSyncLoop();
-    }, ARES_ENTRANCE_LEAD_IN_MS);
+    }, profile.leadInMs);
   }
 
   stop({ silent = false } = {}) {
@@ -1068,13 +1133,16 @@ export class AresSpeechManager {
     }
     this._removeUnlockListeners();
 
-    if (this.audio) {
-      if (!this.audio.paused) {
-        this.audio.pause();
+    const keys = Object.keys(this.audios);
+    for (let i = 0; i < keys.length; i++) {
+      const a = this.audios[keys[i]];
+      if (!a) continue;
+      if (!a.paused) {
+        a.pause();
       }
-      this.audio.muted = false;
+      a.muted = false;
       try {
-        this.audio.currentTime = 0;
+        a.currentTime = 0;
       } catch (_) {}
     }
 
@@ -1133,10 +1201,12 @@ export class AresSpeechManager {
       this._rafId = null;
       if (!this.isPlaying) return;
 
+      const profile = this._getProfile(this._activeProfileKey);
+      const cues = profile.cues || [];
       const t = this._getCurrentSpeechTimeSec();
       let activeText = '';
-      for (let i = 0; i < ARES_SPEECH_CUES.length; i++) {
-        const cue = ARES_SPEECH_CUES[i];
+      for (let i = 0; i < cues.length; i++) {
+        const cue = cues[i];
         if (t >= cue.start && t <= cue.end) {
           activeText = cue.text;
           break;
@@ -1144,8 +1214,8 @@ export class AresSpeechManager {
       }
       this._setSubtitle(activeText);
 
-      if (t < ARES_ENTRANCE_SPEECH_END_SEC) {
-        this._setVignette('strong');
+      if (t < profile.endSec) {
+        this._setVignette(profile.vignetteMode || 'strong');
         this._setDuck(true);
       } else {
         if (!this._entranceCompleteFired) {
@@ -1169,10 +1239,11 @@ export class AresSpeechManager {
 
   _attemptPlay({ syncFromElapsed = false } = {}) {
     if (!this.audio || !this.isPlaying) return;
+    const profile = this._getProfile(this._activeProfileKey);
     try {
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
-        const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : ARES_ENTRANCE_SPEECH_END_SEC;
+        const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : profile.endSec;
         if (this._lastKnownTimeSec < Math.max(0.5, dur - 0.35)) {
           try {
             this.audio.currentTime = this._lastKnownTimeSec;
@@ -1182,7 +1253,8 @@ export class AresSpeechManager {
       const playPromise = this.audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(() => {
-          this._audioUnlocked = true;
+          this._unlockedProfiles[this._activeProfileKey] = true;
+          this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
           this._autoplayBlocked = false;
           this._removeUnlockListeners();
         }).catch(() => {

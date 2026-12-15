@@ -1,5 +1,5 @@
-import { CONFIG, computeStrokeColor } from '../core/config.js';
-import { drawPreviewPolygon } from './uiPreviews.js';
+import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
@@ -11,6 +11,8 @@ export class MainMenuController {
     this.tankCanvas = document.getElementById('menu-hero-tank-canvas');
     this.authContainer = document.getElementById('auth-status-container');
     this.fullscreenBtn = document.getElementById('main-menu-fullscreen-btn');
+    this.legalLinks = document.getElementById('main-menu-legal-links');
+    this.achievementsBtn = document.getElementById('main-menu-achievements-btn');
     this.ctx = this.tankCanvas ? this.tankCanvas.getContext('2d') : null;
 
     this.targetNx = 0;
@@ -130,7 +132,7 @@ export class MainMenuController {
   getTankVisualConfig() {
     const chassis = CONFIG.CHASSIS[this.randomChassisKey] || CONFIG.CHASSIS.basic;
     const theme = CONFIG.COLOR_THEMES[this.randomColorKey] || CONFIG.COLOR_THEMES.default;
-    const fillColor = theme?.color || '#00b2e1';
+    const fillColor = getThemeFill(theme);
     const strokeColor = theme?.stroke || computeStrokeColor(fillColor);
 
     return { chassis, fillColor, strokeColor };
@@ -142,18 +144,25 @@ export class MainMenuController {
     const cy = isPortraitNarrow ? h * 0.52 : h * 0.48;
 
     const playerR = CONFIG.PLAYER.radius || 25;
-    let maxUnitExtent = chassis.radiusMultiplier || 1.0;
+    const bodyMult = chassis.radiusMultiplier || 1.0;
+    let maxUnitExtent = bodyMult;
 
-    if (chassis.outerArmor) {
-      maxUnitExtent = Math.max(maxUnitExtent, chassis.outerArmor.radiusMultiplier || 1.4);
+    const armorLayers = getOuterArmorLayers(chassis);
+    for (let i = 0; i < armorLayers.length; i++) {
+      maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
+    }
+    if (chassis.orbitShield) {
+      const s = chassis.orbitShield;
+      maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
     }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
       chassis.turrets.forEach(turret => {
-        const bxUnit = turret.isAutoTurret ? 1.0 : ((turret.xOffset || 0) / playerR);
-        const lenUnit = (turret.length || 48) / playerR;
-        const yUnit = Math.abs(turret.yOffset || 0) / playerR;
-        const halfWidthUnit = Math.max(turret.width || 20, turret.frontWidth || turret.width || 20) / (2 * playerR);
+        const bxUnit = ((turret.xOffset || 0) / playerR) * bodyMult;
+        const mountRUnit = turret.isAutoTurret ? (((turret.mountRadius || 11) / playerR) * bodyMult) : 0;
+        const lenUnit = Math.max((((turret.barrelXOffset || 0) + (turret.length || 48)) / playerR) * bodyMult, mountRUnit);
+        const yUnit = (Math.abs((turret.yOffset || 0) + (turret.barrelYOffset || 0)) / playerR) * bodyMult;
+        const halfWidthUnit = (Math.max(turret.width || 20, turret.frontWidth || turret.width || 20, turret.isAutoTurret ? (turret.mountRadius || 11) * 2 : 0) / (2 * playerR)) * bodyMult;
         const reach = Math.hypot(bxUnit + lenUnit, yUnit + halfWidthUnit);
         maxUnitExtent = Math.max(maxUnitExtent, reach);
       });
@@ -186,75 +195,112 @@ export class MainMenuController {
 
     const { chassis, fillColor, strokeColor } = this.getTankVisualConfig();
     const { cx, cy, baseRadius, playerR } = this.computeTankLayout(w, h, chassis);
-    const radius = baseRadius * (chassis.radiusMultiplier || 1.0);
-    const scale = baseRadius / playerR;
-    const strokeWidth = Math.max(3.5, Math.round(baseRadius * 0.085));
+    const bodyMult = chassis.radiusMultiplier || 1.0;
+    const radius = baseRadius * bodyMult;
+    const scale = (baseRadius / playerR) * bodyMult;
+    const strokeWidth = Math.max(3.5, Math.round(radius * 0.085));
 
     ctx.translate(cx, cy);
 
-    if (chassis.outerArmor) {
-      const outerRadius = baseRadius * chassis.outerArmor.radiusMultiplier;
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    }
+
+    const armorLayers = getOuterArmorLayers(chassis);
+    for (let i = 0; i < armorLayers.length; i++) {
+      const layer = armorLayers[i];
+      const outerRadius = radius * (layer.radiusMultiplier || 1.55);
+      const innerRadius = layer.innerRadiusMultiplier ? radius * layer.innerRadiusMultiplier : 0;
+      const layerAngle = (layer.initialAngle || 0) + this.spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
       drawPreviewPolygon(
         ctx, 0, 0, outerRadius,
-        chassis.outerArmor.sides,
-        this.spinAngle * 0.5,
-        chassis.outerArmor.color,
-        chassis.outerArmor.stroke,
-        strokeWidth
+        layer.sides || 6,
+        layerAngle,
+        layer.color || '#343444',
+        layer.stroke || '#20202c',
+        strokeWidth,
+        innerRadius
       );
     }
 
-    if (chassis.turrets && chassis.turrets.length > 0) {
-      chassis.turrets.forEach(turret => {
-        ctx.save();
-        ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
+    const drawTurret = (turret) => {
+      ctx.save();
+      ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
 
-        const bx = turret.isAutoTurret ? baseRadius : (turret.xOffset || 0) * scale;
-        const backWidth = turret.width * scale;
-        const frontWidth = (turret.frontWidth || turret.width) * scale;
-        const halfBack = backWidth / 2;
-        const halfFront = frontWidth / 2;
-        const tLen = turret.length * scale;
-        const tY = (turret.yOffset || 0) * scale;
+      const bx = (turret.xOffset || 0) * scale;
+      const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * scale;
+      const backWidth = turret.width * scale;
+      const frontWidth = (turret.frontWidth || turret.width) * scale;
+      const halfBack = backWidth / 2;
+      const halfFront = frontWidth / 2;
+      const tLen = turret.length * scale;
+      const tY = (turret.yOffset || 0) * scale;
+      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
 
-        ctx.fillStyle = '#999999';
-        ctx.strokeStyle = '#666666';
-        ctx.lineWidth = strokeWidth * 0.9;
+      const tFill = turret.fillColor || '#999999';
+      const tStroke = turret.strokeColor || '#666666';
+      const tStrokeW = turret.strokeWidth !== undefined ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5) : strokeWidth * 0.9;
 
-        ctx.beginPath();
-        ctx.moveTo(bx, tY - halfBack);
-        ctx.lineTo(bx + tLen, tY - halfFront);
-        ctx.lineTo(bx + tLen, tY + halfFront);
-        ctx.lineTo(bx, tY + halfBack);
-        ctx.closePath();
+      ctx.fillStyle = tFill;
+      ctx.strokeStyle = tStroke;
+      ctx.lineWidth = tStrokeW;
 
-        ctx.fill();
-        ctx.lineJoin = 'miter';
-        ctx.stroke();
-
-        if (turret.isAutoTurret) {
-          const mountR = (turret.mountRadius || 11) * scale;
-          ctx.beginPath();
-          ctx.arc(bx, 0, mountR, 0, Math.PI * 2);
-          ctx.fillStyle = '#999999';
-          ctx.fill();
-          ctx.lineWidth = strokeWidth * 0.85;
-          ctx.strokeStyle = '#666666';
-          ctx.stroke();
+      ctx.beginPath();
+      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+        for (let i = 0; i < turret.vertices.length; i++) {
+          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
         }
+      } else {
+        ctx.moveTo(bX, bY - halfBack);
+        ctx.lineTo(bX + tLen, bY - halfFront);
+        ctx.lineTo(bX + tLen, bY + halfFront);
+        ctx.lineTo(bX, bY + halfBack);
+      }
+      ctx.closePath();
 
-        ctx.restore();
-      });
+      ctx.fill();
+      ctx.lineJoin = turret.lineJoin || 'round';
+      ctx.stroke();
+
+      if (turret.isAutoTurret && !turret.hideMount) {
+        const mountR = (turret.mountRadius || 11) * scale;
+        ctx.beginPath();
+        ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
+        ctx.fillStyle = tFill;
+        ctx.fill();
+        ctx.lineWidth = tStrokeW * 0.94;
+        ctx.strokeStyle = tStroke;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+
+    getTankRenderParts(chassis).forEach(part => {
+      if (part.type === 'body') {
+        drawPreviewPolygon(
+          ctx, 0, 0, radius,
+          chassis.sides || 0,
+          this.tankAngle + (chassis.bodyAngleOffset || 0),
+          fillColor,
+          strokeColor,
+          strokeWidth
+        );
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
+        }
+      } else {
+        drawTurret(part.turret);
+      }
+    });
+
+    if (chassis.orbitShield) {
+      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
     }
-
-    drawPreviewPolygon(
-      ctx, 0, 0, radius,
-      chassis.sides || 0,
-      this.tankAngle,
-      fillColor,
-      strokeColor,
-      strokeWidth
-    );
 
     ctx.restore();
   }
@@ -266,7 +312,7 @@ export class MainMenuController {
       this.resizeCanvas();
     }
 
-    const lerp = 1 - Math.exp(-9 * dt);
+    const lerp = 1 - Math.exp(-10 * dt);
     this.curNx += (this.targetNx - this.curNx) * lerp;
     this.curNy += (this.targetNy - this.curNy) * lerp;
     this.spinAngle += dt * 0.8;
@@ -289,63 +335,72 @@ export class MainMenuController {
     this.swayTime += dt;
 
     if (!this.reducedMotion) {
-      const swayNx = Math.sin(this.swayTime * 0.58) * 0.16 + Math.sin(this.swayTime * 1.13) * 0.05;
-      const swayNy = Math.cos(this.swayTime * 0.44) * 0.14 + Math.cos(this.swayTime * 0.91) * 0.04;
-      const swayRoll = Math.sin(this.swayTime * 0.5) * 0.45;
+      const swayCfg = CONFIG.CAMERA?.menuSway || {};
+      const swayNx = Math.sin(this.swayTime * (swayCfg.speedX ?? 0.72)) * (swayCfg.amplitudeX ?? 0.28);
+      const swayNy = Math.cos(this.swayTime * (swayCfg.speedY ?? 0.56)) * (swayCfg.amplitudeY ?? 0.22);
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
+      const isPortraitNarrow = window.innerWidth <= 820 && window.innerHeight > 460;
 
       if (this.rightPanel) {
-        const isCompact = window.innerWidth <= 960;
-        const baseRotY = isCompact ? -6 : -18;
-        const baseRotX = isCompact ? 1 : 2.5;
-        const baseRotZ = isCompact ? -0.8 : -1.6;
-        const panelRotY = baseRotY + effNx * 5.0;
-        const panelRotX = baseRotX - effNy * 3.8;
-        const panelRotZ = baseRotZ + swayRoll;
-        const shiftX = effNx * 10;
-        const shiftY = effNy * 7;
-        this.rightPanel.style.transform =
-          `perspective(880px) translate3d(${shiftX.toFixed(2)}px, ${shiftY.toFixed(2)}px, 0) rotateY(${panelRotY.toFixed(2)}deg) rotateX(${panelRotX.toFixed(2)}deg) rotateZ(${panelRotZ.toFixed(2)}deg)`;
-      }
-
-      if (this.tankWrap) {
-        const tx = effNx * 15;
-        const ty = effNy * 11 + Math.sin(this.swayTime * 0.85) * 4.5;
-        const tankRotY = effNx * 4;
-        const tankRotX = -effNy * 3;
-        this.tankWrap.style.transform =
-          `perspective(1200px) translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotateY(${tankRotY.toFixed(2)}deg) rotateX(${tankRotX.toFixed(2)}deg)`;
+        if (isPortraitNarrow) {
+          if (this.rightPanel.style.transform) this.rightPanel.style.transform = '';
+        } else {
+          const rpTx = -effNx * 7;
+          const rpTy = -effNy * 5;
+          const rpRy = -11 + effNx * 2.2;
+          const rpRx = 0.6 - effNy * 1.8;
+          const rpRz = -0.5 + effNx * 0.35;
+          this.rightPanel.style.transform =
+            `perspective(900px) translate3d(${rpTx.toFixed(2)}px, ${rpTy.toFixed(2)}px, 0) rotateY(${rpRy.toFixed(2)}deg) rotateX(${rpRx.toFixed(2)}deg) rotateZ(${rpRz.toFixed(2)}deg)`;
+        }
       }
 
       if (this.authContainer) {
-        const authTx = effNx * 10;
-        const authTy = effNy * 8;
-        const baseAuthRotY = window.innerWidth <= 960 ? 3 : 8;
-        const authRy = baseAuthRotY + effNx * 4.5;
-        const authRx = -effNy * 3.6;
-        this.authContainer.style.setProperty('--auth-tx', `${authTx.toFixed(2)}px`);
-        this.authContainer.style.setProperty('--auth-ty', `${authTy.toFixed(2)}px`);
-        this.authContainer.style.setProperty('--auth-rx', `${authRx.toFixed(2)}deg`);
-        this.authContainer.style.setProperty('--auth-ry', `${authRy.toFixed(2)}deg`);
+        this.authContainer.style.setProperty('--auth-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.authContainer.style.setProperty('--auth-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.authContainer.style.setProperty('--auth-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.authContainer.style.setProperty('--auth-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
       if (this.fullscreenBtn) {
-        const fsTx = effNx * 9;
-        const fsTy = effNy * 7;
-        const baseFsRotY = window.innerWidth <= 960 ? 3 : 8;
-        const fsRy = baseFsRotY + effNx * 4.5;
-        const fsRx = -effNy * 3.6;
-        this.fullscreenBtn.style.setProperty('--fs-tx', `${fsTx.toFixed(2)}px`);
-        this.fullscreenBtn.style.setProperty('--fs-ty', `${fsTy.toFixed(2)}px`);
-        this.fullscreenBtn.style.setProperty('--fs-rx', `${fsRx.toFixed(2)}deg`);
-        this.fullscreenBtn.style.setProperty('--fs-ry', `${fsRy.toFixed(2)}deg`);
+        this.fullscreenBtn.style.setProperty('--fs-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.fullscreenBtn.style.setProperty('--fs-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.fullscreenBtn.style.setProperty('--fs-rx', `${(-5 - effNy * 1.5).toFixed(2)}deg`);
+        this.fullscreenBtn.style.setProperty('--fs-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.legalLinks) {
+        this.legalLinks.style.setProperty('--legal-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.legalLinks.style.setProperty('--legal-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.legalLinks.style.setProperty('--legal-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.legalLinks.style.setProperty('--legal-ry', `${(effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.achievementsBtn) {
+        this.achievementsBtn.style.setProperty('--ach-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.achievementsBtn.style.setProperty('--ach-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.achievementsBtn.style.setProperty('--ach-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.achievementsBtn.style.setProperty('--ach-ry', `${(-14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.tankWrap) {
+        const tankTx = -effNx * 22;
+        const tankTy = -effNy * 14 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
+        const tankTz = isPortraitNarrow ? 0 : (-effNx * 10);
+        const tankRy = isPortraitNarrow ? (-effNx * 2.0) : (3.5 - effNx * 2.5);
+        const tankRx = effNy * 2.8;
+        const tankRz = -effNx * 0.7;
+        this.tankWrap.style.transform =
+          `perspective(900px) translate3d(${tankTx.toFixed(2)}px, ${tankTy.toFixed(2)}px, ${tankTz.toFixed(2)}px) rotateY(${tankRy.toFixed(2)}deg) rotateX(${tankRx.toFixed(2)}deg) rotateZ(${tankRz.toFixed(2)}deg)`;
       }
 
       if (this.overlay) {
-        const bgX = -effNx * 18;
-        const bgY = -effNy * 14;
-        this.overlay.style.backgroundPosition = `0 0, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px`;
+        const bgX = -effNx * 14;
+        const bgY = -effNy * 11;
+        const glowX = -effNx * 7;
+        const glowY = -effNy * 5;
+        this.overlay.style.backgroundPosition = `${glowX.toFixed(1)}px ${glowY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px`;
       }
     }
 

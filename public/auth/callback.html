@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Completing Sign-In... | Falo.io</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #181b21;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 24px;
+      text-align: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: rgba(30, 35, 44, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 12px;
+      padding: 24px 26px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+    }
+    .status {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .status.is-error {
+      color: #f87171;
+    }
+    .sub {
+      margin: 10px 0 0;
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.5;
+      display: none;
+    }
+    .actions {
+      display: none;
+      margin-top: 18px;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-block;
+      padding: 9px 16px;
+      border-radius: 6px;
+      background: #00b2e1;
+      color: #0b1117;
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+    }
+    .btn.secondary {
+      background: rgba(148, 163, 184, 0.18);
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <p id="status" class="status">Completing sign-in...</p>
+    <p id="sub" class="sub">You can close this window and return to the game.</p>
+    <div id="actions" class="actions">
+      <button id="close-btn" class="btn" type="button" style="display:none;">Close Window</button>
+      <a id="return-link" class="btn secondary" href="/">Return to Falo.io</a>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var PAYLOAD_KEY = 'falo_oauth_callback_payload';
+    var PENDING_KEY = 'falo_oauth_popup_pending';
+    var CHANNEL_NAME = 'falo_oauth_callback';
+
+    var hash = window.location.hash || '';
+    var search = window.location.search || '';
+    var safeSearch = search.charAt(0) === '?' ? search : '';
+    var safeHash = hash.charAt(0) === '#' ? hash : '';
+
+    var hashParams = new URLSearchParams(safeHash.replace(/^#/, ''));
+    var searchParams = new URLSearchParams(safeSearch.replace(/^\?/, ''));
+
+    var errorText =
+      hashParams.get('error_description') ||
+      searchParams.get('error_description') ||
+      hashParams.get('error') ||
+      searchParams.get('error') ||
+      '';
+
+    var hasOAuthParams = Boolean(
+      hashParams.get('access_token') ||
+      hashParams.get('refresh_token') ||
+      searchParams.get('code') ||
+      errorText
+    );
+
+    var statusEl = document.getElementById('status');
+    var subEl = document.getElementById('sub');
+    var actionsEl = document.getElementById('actions');
+    var closeBtn = document.getElementById('close-btn');
+    var returnLink = document.getElementById('return-link');
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        try { window.close(); } catch (_) {}
+      });
+    }
+
+    function showUI(message, opts) {
+      opts = opts || {};
+      if (statusEl) {
+        statusEl.textContent = message;
+        if (opts.isError) statusEl.classList.add('is-error');
+        else statusEl.classList.remove('is-error');
+      }
+      if (subEl) {
+        if (opts.sub) subEl.textContent = opts.sub;
+        subEl.style.display = 'block';
+      }
+      if (actionsEl) {
+        actionsEl.style.display = 'flex';
+      }
+      if (closeBtn) {
+        closeBtn.style.display = opts.showClose ? 'inline-block' : 'none';
+      }
+      if (returnLink) {
+        returnLink.className = opts.showClose ? 'btn secondary' : 'btn';
+      }
+    }
+
+    if (!hasOAuthParams) {
+      showUI('Ready to return to the game.', {
+        sub: 'No active sign-in response was found on this page.',
+        showClose: Boolean(window.opener && !window.opener.closed)
+      });
+      return;
+    }
+
+    var payload = {
+      type: 'SUPABASE_OAUTH_CALLBACK',
+      hash: safeHash,
+      search: safeSearch,
+      ts: Date.now()
+    };
+
+    var acked = false;
+    var bc = null;
+
+    function cleanupChannel() {
+      if (bc) {
+        try { bc.close(); } catch (_) {}
+        bc = null;
+      }
+    }
+
+    function finishPopup() {
+      cleanupChannel();
+      try { window.close(); } catch (_) {}
+      setTimeout(function () {
+        if (errorText) {
+          showUI('Sign-in could not be completed: ' + errorText, {
+            sub: 'You can close this window and try again in the game.',
+            isError: true,
+            showClose: true
+          });
+        } else {
+          showUI('Sign-in completed.', {
+            sub: 'You can close this window and return to the game.',
+            showClose: true
+          });
+        }
+      }, 350);
+    }
+
+    function markAcked() {
+      if (acked) return;
+      acked = true;
+      finishPopup();
+    }
+
+    window.addEventListener('message', function (event) {
+      if (event.origin !== window.location.origin) return;
+      if (event.data && event.data.type === 'SUPABASE_OAUTH_CALLBACK_ACK') {
+        markAcked();
+      }
+    });
+
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(CHANNEL_NAME);
+        bc.onmessage = function (event) {
+          if (event.data && event.data.type === 'SUPABASE_OAUTH_CALLBACK_ACK') {
+            markAcked();
+          }
+        };
+        bc.postMessage(payload);
+      }
+    } catch (_) {}
+
+    var wroteStorage = false;
+    try {
+      localStorage.setItem(PAYLOAD_KEY, JSON.stringify(payload));
+      wroteStorage = true;
+    } catch (_) {}
+
+    var hasOpener = false;
+    try {
+      hasOpener = Boolean(window.opener && !window.opener.closed);
+    } catch (_) {
+      hasOpener = false;
+    }
+
+    if (hasOpener) {
+      try {
+        window.opener.postMessage(payload, window.location.origin);
+      } catch (_) {}
+
+      setTimeout(function () {
+        if (!acked) finishPopup();
+      }, 180);
+      return;
+    }
+
+    var isKnownPopup = window.name === 'supabase_google_oauth';
+    try {
+      var pendingTs = Number(localStorage.getItem(PENDING_KEY) || 0);
+      if (pendingTs && (Date.now() - pendingTs) < 300000) {
+        isKnownPopup = true;
+      }
+    } catch (_) {}
+
+    var waited = 0;
+    var maxWait = isKnownPopup ? 550 : 280;
+    var checkTimer = setInterval(function () {
+      if (acked) {
+        clearInterval(checkTimer);
+        return;
+      }
+
+      var consumedByOpener = false;
+      if (wroteStorage) {
+        try {
+          consumedByOpener = !localStorage.getItem(PAYLOAD_KEY);
+        } catch (_) {}
+      }
+
+      if (consumedByOpener) {
+        clearInterval(checkTimer);
+        markAcked();
+        return;
+      }
+
+      waited += 60;
+      if (waited < maxWait) return;
+
+      clearInterval(checkTimer);
+      cleanupChannel();
+
+      if (isKnownPopup) {
+        finishPopup();
+        return;
+      }
+
+      try { localStorage.removeItem(PAYLOAD_KEY); } catch (_) {}
+
+      if (errorText) {
+        showUI('Sign-in failed: ' + errorText, {
+          sub: 'Return to Falo.io to try signing in again.',
+          isError: true,
+          showClose: false
+        });
+        return;
+      }
+
+      window.location.replace(window.location.origin + '/' + safeSearch + safeHash);
+    }, 60);
+  })();
+  </script>
+</body>
+</html>

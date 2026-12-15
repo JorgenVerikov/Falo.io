@@ -360,29 +360,45 @@ export class StorageManager {
 
     if (client && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
-        const { data: cloudRow, error } = await client
-          .from('player_saves')
-          .select('save_data')
-          .eq('user_id', this.currentUser.id)
-          .maybeSingle();
+        const TIMEOUT_SENTINEL = Symbol('cloud_load_timeout');
+        let timeoutId = null;
+        const cloudResult = await Promise.race([
+          client
+            .from('player_saves')
+            .select('save_data')
+            .eq('user_id', this.currentUser.id)
+            .maybeSingle(),
+          new Promise((resolve) => {
+            timeoutId = setTimeout(() => resolve(TIMEOUT_SENTINEL), 5000);
+          })
+        ]).finally(() => {
+          if (timeoutId !== null) clearTimeout(timeoutId);
+        });
 
-        if (error) {
-          if (isNetworkFetchError(error)) {
-            console.warn('[STORAGE] Cloud save unreachable, using local cache.');
-          } else {
-            console.error('[STORAGE] Error fetching cloud save:', error);
-          }
-        } else if (cloudRow && cloudRow.save_data) {
-          userSave = cloudRow.save_data;
-          this.lastCloudSyncAt = Date.now();
-          console.log('[STORAGE] Cloud save loaded for authenticated user.');
+        if (cloudResult === TIMEOUT_SENTINEL) {
+          console.warn('[STORAGE] Cloud save request timed out, using local cache.');
         } else {
-          // Brand new user in cloud: create initial cloud save profile
-          console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
-          const initialUserData = userSave ? this.mergeWithDefaults(userSave) : { ...DEFAULT_DATA };
-          this.localRevision++;
-          await this.syncToCloud(initialUserData, { force: true });
-          userSave = initialUserData;
+          const { data: cloudRow, error } = cloudResult || {};
+          if (error) {
+            if (isNetworkFetchError(error)) {
+              console.warn('[STORAGE] Cloud save unreachable, using local cache.');
+            } else {
+              console.error('[STORAGE] Error fetching cloud save:', error);
+            }
+          } else if (cloudRow && cloudRow.save_data) {
+            userSave = cloudRow.save_data;
+            this.lastCloudSyncAt = Date.now();
+            console.log('[STORAGE] Cloud save loaded for authenticated user.');
+          } else {
+            // Brand new user in cloud: create initial cloud save profile without blocking boot
+            console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
+            const initialUserData = userSave ? this.mergeWithDefaults(userSave) : { ...DEFAULT_DATA };
+            this.localRevision++;
+            this.syncToCloud(initialUserData, { force: true }).catch((syncErr) => {
+              console.warn('[STORAGE] Initial cloud profile sync failed:', syncErr);
+            });
+            userSave = initialUserData;
+          }
         }
       } catch (err) {
         if (isNetworkFetchError(err)) {

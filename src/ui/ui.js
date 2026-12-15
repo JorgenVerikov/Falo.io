@@ -102,6 +102,7 @@ export class UIManager {
     this.bossAlertSecondary = document.getElementById('boss-alert-secondary');
     this.aresVignetteEl = document.getElementById('ares-speech-vignette');
     this.aresSubtitleEl = document.getElementById('ares-subtitle-overlay');
+    this.aresSubtitleSpeakerEl = document.getElementById('ares-subtitle-speaker');
     this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
 
     this.levelDisplay = document.getElementById('player-level-display');
@@ -1091,7 +1092,7 @@ export class UIManager {
   }
 
   setAresSpeechVignette(mode = 'none') {
-    const safeMode = (mode === 'strong' || mode === 'soft') ? mode : 'none';
+    const safeMode = (mode === 'strong' || mode === 'soft' || mode === 'mirage') ? mode : 'none';
     if (this._aresVignetteMode === safeMode) return;
     this._aresVignetteMode = safeMode;
     this._syncScreenVignette();
@@ -1111,7 +1112,7 @@ export class UIManager {
     const bossMode = this._bossFightDarkness === 'mirage'
       ? 'mirage'
       : ((this._bossFightDarkness === 'boss' || this._bossFightDarkness === true) ? 'boss' : 'none');
-    const effectiveMode = (this._aresVignetteMode === 'strong' || this._aresVignetteMode === 'soft')
+    const effectiveMode = (this._aresVignetteMode === 'strong' || this._aresVignetteMode === 'soft' || this._aresVignetteMode === 'mirage')
       ? this._aresVignetteMode
       : bossMode;
 
@@ -1141,7 +1142,15 @@ export class UIManager {
     }
   }
 
-  setAresSubtitle(text = '') {
+  setAresSubtitleSpeaker(speaker = 'ARES') {
+    if (!this.aresSubtitleSpeakerEl) return;
+    this.aresSubtitleSpeakerEl.textContent = speaker || 'ARES';
+  }
+
+  setAresSubtitle(text = '', speaker = null) {
+    if (speaker) {
+      this.setAresSubtitleSpeaker(speaker);
+    }
     if (!this.aresSubtitleEl || !this.aresSubtitleTextEl) return;
     if (text) {
       this.aresSubtitleTextEl.textContent = text;
