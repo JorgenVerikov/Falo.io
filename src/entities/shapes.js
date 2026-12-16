@@ -140,9 +140,15 @@ export class ResourceShape {
     }
   }
 
-  kill() {
-    if (this.dead) return;
+  kill(instant = false) {
+    if (this.dead && !instant) return;
     this.dead = true;
+    if (instant) {
+      this.isDying = false;
+      this.destroyed = true;
+      this.deathTimer = this.deathDuration;
+      return;
+    }
     this.isDying = true;
     this.deathTimer = 0;
   }
@@ -232,6 +238,7 @@ export class ResourceShape {
   }
 
   draw(canvasMgr, showOverlays = true) {
+    if (this.destroyed) return;
     const ctx = canvasMgr.ctx;
     ctx.save();
     if (this.isDying) {
@@ -254,7 +261,7 @@ export class ResourceShape {
   }
 
   drawOverlays(ctx) {
-    if (!this.isDying && this.hp < this.maxHp) {
+    if (!this.destroyed && !this.isDying && this.hp < this.maxHp) {
       this.drawHealthBar(ctx);
     }
   }

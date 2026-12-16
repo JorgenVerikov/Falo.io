@@ -122,6 +122,13 @@ export const TREE_ASSIGNMENTS = [
   ['executor', 'flank', 'bushwhacker'],
   ['bulwark', 'flank', 'trapguard'],
   ['gunnertrapper', 'flank', 'trapguard'],
+  ['peashooter', 'flank', 'trapguard'],
+  ['incarcerator', 'flank', 'trapguard'],
+  ['mechguard', 'flank', 'trapguard'],
+  ['tritrapguard', 'flank', 'trapguard'],
+  ['garrison', 'flank', 'trapguard'],
+  ['overtrapguard', 'flank', 'trapguard'],
+  ['custodian', 'flank', 'trapguard'],
   ['hexatank', 'flank', 'flank'],
   ['octotank', 'flank', 'hexatank'],
   ['auto5', 'flank', 'hexatank'],
@@ -132,6 +139,7 @@ export const TREE_ASSIGNMENTS = [
   ['cyclone', 'flank', 'hexatank'],
   ['tripleflanktwin', 'flank', 'hexatank'],
   ['canvasser', 'flank', 'hexatank'],
+  ['tension', 'flank', 'flank'],
 
   // Director clade (Left Wing)
   ['director', 'director', 'basic'],
@@ -145,19 +153,51 @@ export const TREE_ASSIGNMENTS = [
   ['general', 'director', 'commander'],
   ['underseer', 'director', 'director'],
   ['necromancer', 'director', 'underseer'],
+  ['conjurer', 'director', 'necromancer'],
   ['maleficitor', 'director', 'underseer'],
+  ['autounderseer', 'director', 'underseer'],
+  ['underdrive', 'director', 'underseer'],
   ['infestor', 'director', 'underseer'],
+  ['pentaseer', 'director', 'underseer'],
   ['manager', 'director', 'director'],
+  ['leader', 'director', 'manager'],
+  ['inspector', 'director', 'manager'],
+  ['superintendent', 'director', 'manager'],
+  ['conductor', 'director', 'manager'],
+  ['handler', 'director', 'manager'],
+  ['minister', 'director', 'manager'],
+  ['managerdrive', 'director', 'manager'],
+  ['automanager', 'director', 'manager'],
+  ['controller', 'director', 'manager'],
   ['honcho', 'director', 'director'],
   ['foreman', 'director', 'honcho'],
   ['headsman', 'director', 'foreman'],
   ['directordrive', 'director', 'director'],
+  ['guster', 'director', 'directordrive'],
   ['overdrive', 'director', 'directordrive'],
   ['tyrant', 'director', 'overdrive'],
   ['foredriver', 'director', 'overdrive'],
+  ['doper', 'director', 'director'],
+  ['brisker', 'director', 'doper'],
+  ['dopeseer', 'director', 'doper'],
+  ['mosey', 'director', 'doper'],
+  ['issuer', 'director', 'doper'],
+  ['junkie', 'director', 'doper'],
+  ['overdose', 'director', 'doper'],
+  ['doperdrive', 'director', 'doper'],
+  ['autodoper', 'director', 'doper'],
   ['spawner', 'director', 'director'],
   ['factory', 'director', 'spawner'],
   ['autofactory', 'director', 'spawner'],
+  ['megaspawner', 'director', 'spawner'],
+  ['spawnerdrive', 'director', 'spawner'],
+  ['captain', 'director', 'spawner'],
+  ['hangar', 'director', 'spawner'],
+  ['laborer', 'director', 'spawner'],
+  ['foundry', 'director', 'spawner'],
+  ['productionist', 'director', 'cruiser'],
+  ['baltimore', 'director', 'cruiser'],
+  ['cruiserdrive', 'director', 'cruiser'],
   ['overseer', 'director', 'director'],
   ['overlord', 'director', 'overseer'],
   ['autooverlord', 'director', 'overlord'],
@@ -169,6 +209,7 @@ export const TREE_ASSIGNMENTS = [
   ['kingpin', 'director', 'overtrapper'],
   ['overgunner', 'director', 'overseer'],
   ['despot', 'director', 'overgunner'],
+  ['coordinator', 'director', 'director'],
 
   // Trapper clade (Left Wing)
   ['trapper', 'trapper', 'basic'],
@@ -176,6 +217,11 @@ export const TREE_ASSIGNMENTS = [
   ['hexatrapper', 'trapper', 'tritrapper'],
   ['fortress', 'trapper', 'tritrapper'],
   ['septatrapper', 'trapper', 'tritrapper'],
+  ['tripen', 'trapper', 'tritrapper'],
+  ['trimech', 'trapper', 'tritrapper'],
+  ['prodigy', 'trapper', 'tritrapper'],
+  ['trimegatrapper', 'trapper', 'tritrapper'],
+  ['tripletwintrapper', 'trapper', 'tritrapper'],
   ['twintrapper', 'trapper', 'trapper'],
   ['twintrapperflank', 'trapper', 'twintrapper'],
   ['waarrk', 'trapper', 'twintrapper'],
@@ -194,6 +240,9 @@ export const TREE_ASSIGNMENTS = [
   ['boomer', 'trapper', 'builder'],
   ['assembler', 'trapper', 'builder'],
   ['engineer', 'trapper', 'builder'],
+  ['stall', 'trapper', 'builder'],
+  ['fashioner', 'trapper', 'builder'],
+  ['charger', 'trapper', 'builder'],
   ['machinetrapper', 'trapper', 'trapper'],
   ['automachinetrapper', 'trapper', 'machinetrapper'],
   ['scout', 'trapper', 'machinetrapper'],
@@ -201,6 +250,7 @@ export const TREE_ASSIGNMENTS = [
   ['machinemech', 'trapper', 'machinetrapper'],
   ['trimachine', 'trapper', 'machinetrapper'],
   ['deviation', 'trapper', 'machinetrapper'],
+  ['machinemegatrapper', 'trapper', 'machinetrapper'],
 
   // Desmos clade (Left Wing)
   ['desmos', 'desmos', 'basic'],
@@ -286,8 +336,13 @@ export const TREE_ASSIGNMENTS = [
   ['force', 'machinegun', 'artillery'],
   ['foctillery', 'machinegun', 'artillery'],
   ['discharger', 'machinegun', 'artillery'],
+  ['blare', 'machinegun', 'artillery'],
+  ['erne', 'machinegun', 'artillery'],
+  ['outrider', 'machinegun', 'artillery'],
+  ['unity', 'machinegun', 'artillery'],
   ['sprayer', 'machinegun', 'machinegun'],
   ['diesel', 'machinegun', 'machinegun'],
+  ['gadgetgun', 'machinegun', 'machinegun'],
   ['redistributor', 'machinegun', 'sprayer'],
   ['atomizer', 'machinegun', 'sprayer'],
   ['focal', 'machinegun', 'sprayer'],
@@ -328,7 +383,15 @@ export const TREE_ASSIGNMENTS = [
   ['hybrid', 'pounder', 'destroyer'],
   ['conqueror', 'pounder', 'destroyer'],
   ['annihilator', 'pounder', 'destroyer'],
-  ['gustav', 'pounder', 'annihilator'],
+  ['decimator', 'pounder', 'annihilator'],
+  ['gustav', 'pounder', 'decimator'],
+  ['autodestroyer', 'pounder', 'destroyer'],
+  ['hurler', 'pounder', 'destroyer'],
+  ['slinker', 'pounder', 'destroyer'],
+  ['harrier', 'pounder', 'destroyer'],
+  ['toppler', 'pounder', 'destroyer'],
+  ['orbitalstrike', 'pounder', 'destroyer'],
+  ['boomstick', 'pounder', 'destroyer'],
   ['shotgun', 'pounder', 'pounder'],
   ['pelletshot', 'pounder', 'shotgun'],
   ['bruiser', 'pounder', 'shotgun'],
@@ -2262,7 +2325,23 @@ export class EvolutionTreeController {
     }
 
     if (this.previewDesc) {
-      this.previewDesc.textContent = cfg.desc || 'Combat tank chassis.';
+      const dossier = cfg.dossier;
+      if (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse)) {
+        this.previewDesc.textContent = '';
+        const paragraphs = [
+          dossier.creation,
+          dossier.howItWorks,
+          dossier.fieldUse
+        ].filter(Boolean);
+        paragraphs.forEach((text) => {
+          const block = document.createElement('span');
+          block.className = 'tank-dossier-block';
+          block.textContent = text;
+          this.previewDesc.appendChild(block);
+        });
+      } else {
+        this.previewDesc.textContent = cfg.desc || 'Combat tank chassis.';
+      }
     }
     if (isNewSelection && this.previewScroll) {
       this.previewScroll.scrollTop = 0;

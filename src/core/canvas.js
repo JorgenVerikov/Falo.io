@@ -217,6 +217,31 @@ export class CanvasManager {
     const resolvedAngle = emblem.spinSpeed
       ? (emblemAngleRad + spinTime * emblem.spinSpeed)
       : (angle + emblemAngleRad);
+    if (emblem.type === 'barrel' || emblem.type === 'trapezoid') {
+      const ctx = this.ctx;
+      const xOff = radius * (emblem.xOffsetRatio ?? 0);
+      const yOff = radius * (emblem.yOffsetRatio ?? 0);
+      const len = radius * (emblem.lengthRatio ?? 0.58);
+      const halfBack = (radius * (emblem.widthRatio ?? 0.36)) / 2;
+      const halfFront = (radius * (emblem.frontWidthRatio ?? emblem.widthRatio ?? 0.24)) / 2;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(resolvedAngle);
+      ctx.beginPath();
+      ctx.moveTo(xOff, yOff - halfBack);
+      ctx.lineTo(xOff + len, yOff - halfFront);
+      ctx.lineTo(xOff + len, yOff + halfFront);
+      ctx.lineTo(xOff, yOff + halfBack);
+      ctx.closePath();
+      ctx.fillStyle = baseFill;
+      ctx.fill();
+      ctx.lineWidth = strokeWidth;
+      ctx.strokeStyle = baseStroke;
+      ctx.lineJoin = emblem.lineJoin || 'round';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     if (emblem.type === 'diamond') {
       const ctx = this.ctx;
       const major = radius * (emblem.sizeRatio ?? 0.82);

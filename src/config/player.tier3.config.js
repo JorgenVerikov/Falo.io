@@ -7,7 +7,7 @@ import { createBarrelTurret } from './weapons.config.js';
 export const TIER3_CHASSIS_CONFIG = {
   smasher: {
     name: 'Smasher',
-    desc: 'Heavy ramming chassis with spinning hexagonal armor.',
+    desc: 'Removes external cannons in favor of a spinning hexagonal armor frame with higher health, body damage, and speed stat caps, plus a Kinetic Surge Dash for ramming.',
     reqLevel: 30,
     tier: 2,
     upgradesFrom: ['basic'],
@@ -661,7 +661,7 @@ export const TIER3_CHASSIS_CONFIG = {
         {
           width: 20,
           length: 35,
-          frontWidth: 35,
+          frontWidth: 37,
           angleOffset: 90,
           xOffset: 0,
           yOffset: 0
@@ -692,7 +692,7 @@ export const TIER3_CHASSIS_CONFIG = {
         {
           width: 20,
           length: 35,
-          frontWidth: 35,
+          frontWidth: 37,
           angleOffset: -90,
           xOffset: 0,
           yOffset: 0
@@ -2595,7 +2595,7 @@ export const TIER3_CHASSIS_CONFIG = {
       sizeMultiplier: 1.0,
       speedMultiplier: 1.0,
       damage: 1.68,
-      penetration: 2.0,
+      penetration: 1.45,
       bulletSpeed: 0.76,
       radius: 15
     },
@@ -2620,7 +2620,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.68,
-          penetration: 2.0,
+          penetration: 1.45,
           bulletSpeed: 0.76,
           bulletSize: 1.2,
           reload: 1.0,
@@ -2648,7 +2648,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.68,
-          penetration: 2.0,
+          penetration: 1.45,
           bulletSpeed: 0.76,
           bulletSize: 1.2,
           reload: 1.0,
@@ -2957,13 +2957,13 @@ export const TIER3_CHASSIS_CONFIG = {
       shape: 'circle',
       sides: 0,
       angleOffset: 0,
-      sizeMultiplier: 0.96,
-      speedMultiplier: 0.98,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.4,
       turret: {
-        sizeMultiplier: 0.96,
-        widthScale: 0.72,
-        frontWidthScale: 0.72,
-        lengthScale: 1.85,
+        sizeMultiplier: 1.0,
+        widthScale: 0.82,
+        frontWidthScale: 0.82,
+        lengthScale: 1.75,
         angleOffset: 0,
         turnSpeed: 10.5
       }
@@ -2975,29 +2975,29 @@ export const TIER3_CHASSIS_CONFIG = {
       spinSpeed: 0,
       damage: 0.34,
       penetration: 0.34,
-      bulletSpeed: 0.78,
+      bulletSpeed: 1.18,
       fireRateTicks: 80,
-      radius: 4.6,
+      radius: 5.8,
       lifetime: 1.30
     },
     turrets: [
       // Recessed middle neck (Minion Spawner)
       createBarrelTurret(
         {
-          width: 28,
-          length: 38,
-          frontWidth: 28,
+          width: 31,
+          length: 41.5,
+          frontWidth: 31,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
           layer: -2,
-          bulletRadius: 9.5
+          bulletRadius: 12.0
         },
 
         {
           damage: 0.55,
           penetration: 3.0,
-          bulletSpeed: 0.54,
+          bulletSpeed: 0.66,
           bulletSize: 1.0,
           reload: 5.0,
           spread: 0,
@@ -3014,12 +3014,12 @@ export const TIER3_CHASSIS_CONFIG = {
           maxDrones: 4
         }
       ),
-      // Wide base collar emerging from chassis circle
+      // Wide base collar emerging cleanly past chassis circle
       createBarrelTurret(
         {
-          width: 36,
-          length: 28,
-          frontWidth: 36,
+          width: 38,
+          length: 31.5,
+          frontWidth: 38,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
@@ -3027,14 +3027,14 @@ export const TIER3_CHASSIS_CONFIG = {
           layer: -1
         }
       ),
-      // Smaller outer muzzle collar at the tip (narrower than base collar)
+      // Thin outer muzzle collar at the tip
       createBarrelTurret(
         {
-          width: 36,
+          width: 38,
           length: 5,
-          frontWidth: 36,
+          frontWidth: 38,
           angleOffset: 0,
-          xOffset: 33,
+          xOffset: 36.5,
           yOffset: 0,
           shootsBullet: false,
           layer: -1
@@ -4381,7 +4381,7 @@ export const TIER3_CHASSIS_CONFIG = {
       sizeMultiplier: 1.0,
       speedMultiplier: 1.0,
       damage: 1.55,
-      penetration: 1.85,
+      penetration: 1.35,
       bulletSpeed: 0.76,
       radius: 15
     },
@@ -4406,7 +4406,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.55,
-          penetration: 1.85,
+          penetration: 1.35,
           bulletSpeed: 0.76,
           bulletSize: 1.2,
           reload: 1.0,
@@ -4434,7 +4434,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.55,
-          penetration: 1.85,
+          penetration: 1.35,
           bulletSpeed: 0.76,
           bulletSize: 1.2,
           reload: 1.0,
@@ -4776,8 +4776,8 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 32,
-          frontWidth: 32,
+          length: 35,
+          frontWidth: 37,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0
@@ -4804,9 +4804,69 @@ export const TIER3_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  doper: {
+    name: 'Doper',
+    desc: 'Director evolution fitting a tapered center accelerator needle down its front spawner to launch up to 6 noticeably faster controllable drones.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['director'],
+    shopCost: 1000,
+    cameraZoom: 0.81,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.93,
+    isDroneClass: true,
+    maxDrones: 6,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 35,
+          frontWidth: 37,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2
+        },
+        {
+          damage: 0.62,
+          penetration: 1.65,
+          bulletSpeed: 1.08,
+          bulletSize: 1.2,
+          reload: 2.8,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 24,
+          length: 39,
+          frontWidth: 7,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          layer: -1
+        }
+      )
+    ]
   }
 };
-
-
-
-

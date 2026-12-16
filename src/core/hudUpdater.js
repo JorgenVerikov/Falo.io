@@ -1158,20 +1158,23 @@ export class HUDUpdater {
     if (isDroneSystem) {
       const activeCount = weaponSys.activeDroneCount || 0;
       if (weaponSys.infectSquares) {
-        const swarmActive = weaponSys.isSatelliteClass
-          ? (weaponSys.activeNonSatelliteDroneCount ?? activeCount)
-          : activeCount;
+        const swarmActive = weaponSys._hasNonSatDroneSpawners
+          ? (weaponSys.activeNecroDroneCount ?? activeCount)
+          : (weaponSys.isSatelliteClass ? (weaponSys.activeNonSatelliteDroneCount ?? activeCount) : activeCount);
         const maxCount = weaponSys.maxDrones || 22;
         const pct = Math.min(100, (swarmActive / Math.max(1, maxCount)) * 100);
         const isEggSwarm = weaponSys.infectShapeType === 'egg';
+        const isPentagonSwarm = weaponSys.infectShapeType === 'pentagon';
         gauges.push({
           kind: 'bar',
           mode: 'necromancer-swarm',
-          title: isEggSwarm ? 'EGG SWARM' : 'SQUARE SWARM',
+          title: isEggSwarm ? 'EGG SWARM' : (isPentagonSwarm ? 'PENTAGON SWARM' : 'SQUARE SWARM'),
           pctStr: `${pct.toFixed(1)}%`,
           cls: 'gauge-bar-fill ready',
           bg: resolveCssFill(fillColor, '#00e5ff'),
-          txt: isEggSwarm ? `ACTIVE EGGS: ${swarmActive} / ${maxCount}` : `ACTIVE SQUARES: ${swarmActive} / ${maxCount}`,
+          txt: isEggSwarm
+            ? `ACTIVE EGGS: ${swarmActive} / ${maxCount}`
+            : (isPentagonSwarm ? `ACTIVE PENTAGONS: ${swarmActive} / ${maxCount}` : `ACTIVE SQUARES: ${swarmActive} / ${maxCount}`),
           hideOverheat: true
         });
         if (weaponSys.isSatelliteClass) {

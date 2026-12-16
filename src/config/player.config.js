@@ -124,11 +124,61 @@ const RAW_CHASSIS_CONFIG = {
   ...TIER6_CHASSIS_CONFIG
 };
 
+function buildTankDossier(rawDesc, loreText) {
+  const mechanics = (rawDesc || '').trim();
+  const lore = (loreText || '').trim();
+  if (!lore) {
+    return {
+      dossier: {
+        creation: '',
+        howItWorks: mechanics,
+        fieldUse: ''
+      },
+      shortDesc: mechanics,
+      desc: mechanics
+    };
+  }
+
+  const paragraphs = lore.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  let creation = '';
+  let howItWorks = '';
+  let fieldUse = '';
+
+  if (paragraphs.length >= 3) {
+    creation = paragraphs[0];
+    howItWorks = paragraphs[1];
+    fieldUse = paragraphs.slice(2).join(' ');
+  } else {
+    const sentences = lore.split(/(?<=[.!?])\s+/).filter(Boolean);
+    creation = sentences[0] || '';
+    howItWorks = mechanics || sentences[1] || '';
+    fieldUse = sentences.length >= 3
+      ? sentences.slice(2).join(' ')
+      : (sentences[1] || '');
+  }
+
+  const parts = [creation, howItWorks, fieldUse].filter(Boolean);
+
+  return {
+    dossier: { creation, howItWorks, fieldUse },
+    shortDesc: mechanics || howItWorks || creation,
+    desc: parts.join(' ')
+  };
+}
+
 export const CHASSIS_CONFIG = Object.fromEntries(
-  Object.entries(RAW_CHASSIS_CONFIG).map(([key, chassis]) => [
-    key,
-    PLAYER_TANK_LORE[key] ? { ...chassis, desc: PLAYER_TANK_LORE[key] } : chassis
-  ])
+  Object.entries(RAW_CHASSIS_CONFIG).map(([key, chassis]) => {
+    const built = buildTankDossier(chassis.desc, PLAYER_TANK_LORE[key]);
+    return [
+      key,
+      {
+        ...chassis,
+        shortDesc: built.shortDesc,
+        dossier: built.dossier,
+        desc: built.desc
+      }
+    ];
+  })
 );
 
 // Official Falo.io leveling formula:

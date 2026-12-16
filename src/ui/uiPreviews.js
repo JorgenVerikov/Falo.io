@@ -58,6 +58,30 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
   const resolvedAngle = emblem.spinSpeed
     ? (emblemAngleRad + spinTime * emblem.spinSpeed)
     : (angle + emblemAngleRad);
+  if (emblem.type === 'barrel' || emblem.type === 'trapezoid') {
+    const xOff = radius * (emblem.xOffsetRatio ?? 0);
+    const yOff = radius * (emblem.yOffsetRatio ?? 0);
+    const len = radius * (emblem.lengthRatio ?? 0.58);
+    const halfBack = (radius * (emblem.widthRatio ?? 0.36)) / 2;
+    const halfFront = (radius * (emblem.frontWidthRatio ?? emblem.widthRatio ?? 0.24)) / 2;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(resolvedAngle);
+    ctx.beginPath();
+    ctx.moveTo(xOff, yOff - halfBack);
+    ctx.lineTo(xOff + len, yOff - halfFront);
+    ctx.lineTo(xOff + len, yOff + halfFront);
+    ctx.lineTo(xOff, yOff + halfBack);
+    ctx.closePath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = baseStroke;
+    ctx.lineJoin = emblem.lineJoin || 'round';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (emblem.type === 'diamond') {
     const major = radius * (emblem.sizeRatio ?? 0.82);
     const minor = radius * (emblem.widthRatio ?? 0.40);
@@ -140,6 +164,22 @@ function buildBodyEmblemSvg(emb, center, bodyRadius, baseAngle, embStrokeW, pare
     return emb.layers.map(layer => buildBodyEmblemSvg(layer, center, bodyRadius, baseAngle, embStrokeW, inherited)).join('');
   }
   const embAngle = baseAngle + (emb.angleOffset || 0);
+  if (emb.type === 'barrel' || emb.type === 'trapezoid') {
+    const xOff = bodyRadius * (emb.xOffsetRatio ?? 0);
+    const yOff = bodyRadius * (emb.yOffsetRatio ?? 0);
+    const len = bodyRadius * (emb.lengthRatio ?? 0.58);
+    const halfBack = (bodyRadius * (emb.widthRatio ?? 0.36)) / 2;
+    const halfFront = (bodyRadius * (emb.frontWidthRatio ?? emb.widthRatio ?? 0.24)) / 2;
+    const pts = [
+      `${xOff},${yOff - halfBack}`,
+      `${xOff + len},${yOff - halfFront}`,
+      `${xOff + len},${yOff + halfFront}`,
+      `${xOff},${yOff + halfBack}`
+    ].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
   if (emb.type === 'cross') {
     const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
     const halfArm = outer * (emb.armWidthRatio ?? 0.36);

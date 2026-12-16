@@ -81,12 +81,12 @@ const ROLE_STAT_PROFILES = {
 const HEALER_CHASSIS_SET = new Set(['healer', 'medic', 'ambulance', 'paramedic']);
 const SMASHER_ONLY_SET = new Set(['smasher', 'landmine', 'spike', 'pion']);
 const ALL_SMASHER_SET = new Set(['smasher', 'landmine', 'autosmasher', 'spike', 'pion', 'revolutioner']);
-const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor', 'prophet']);
+const NECRO_CHASSIS_SET = new Set(['underseer', 'necromancer', 'maleficitor', 'infestor', 'prophet', 'prodigy', 'conjurer']);
 const DRONE_CHASSIS_SET = new Set([
-  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'honcho', 'directordrive',
+  'director', 'spawner', 'cruiser', 'overseer', 'overlord', 'manager', 'inspector', 'superintendent', 'honcho', 'directordrive',
   'foreman', 'foredriver', 'tyrant', 'autooverlord', 'overczar', 'general', 'spectre', 'headsman',
-  'kingpin', 'despot', 'conveyor', 'warship', 'battleship', 'factory', 'autofactory', 'overtrapper',
-  'overgunner', 'overdoubletwin', 'coalesce', 'banshee', 'pixie', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser',
+  'kingpin', 'despot', 'conveyor', 'warship', 'battleship', 'factory', 'autofactory', 'captain', 'productionist', 'baltimore', 'hangar', 'cruiserdrive', 'overtrapper',
+  'overgunner', 'overdoubletwin', 'overtrapguard', 'coalesce', 'banshee', 'pixie', 'autooverseer', 'overdrive', 'commander', 'carrier', 'autocruiser',
   'whirlwind', 'tornado', 'hurricane', 'megatornado', 'tempest', 'thunderbolt', 'typhoon', 'blizzard'
 ]);
 const LONG_SNIPER_CHASSIS_SET = new Set([
@@ -100,18 +100,18 @@ const SNIPER_CHASSIS_SET = new Set([
   'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'dual', 'doubledual', 'threefold', 'heat', 'minigun', 'autominigun', 'bentminigun', 'streamliner', 'cropduster', 'zipper', 'widget'
 ]);
 const HEAVY_CHASSIS_SET = new Set([
-  'pounder', 'artillery', 'autoartillery', 'queller', 'force', 'foctillery', 'discharger', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
+  'pounder', 'artillery', 'autoartillery', 'queller', 'force', 'foctillery', 'discharger', 'blare', 'outrider', 'unity', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
   'glider', 'firework', 'gustav', 'munition', 'vortex', 'subverter'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
   'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'hutch', 'cog', 'expeller', 'coalesce', 'autotwintrapper', 'megatwintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper', 'equalizer',
   'autotrapper', 'hexatrapper', 'fortress', 'septatrapper', 'barricade', 'builder',
-  'autobuilder', 'architect', 'constructor', 'engineer', 'forger', 'boomer', 'assembler', 'whirlguard', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'pinwheel'
+  'autobuilder', 'architect', 'constructor', 'engineer', 'forger', 'boomer', 'assembler', 'whirlguard', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'pinwheel', 'outrider', 'machinemegatrapper', 'peashooter', 'incarcerator', 'mechguard', 'tritrapguard', 'garrison', 'overtrapguard', 'custodian', 'tripen', 'trimech', 'prodigy', 'trimegatrapper', 'tripletwintrapper'
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
   'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'condor', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'avian', 'raven', 'shoebill', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
+  'surfer', 'eagle', 'condor', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'avian', 'raven', 'shoebill', 'erne', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
 ]);
 
 const _evadeThreatsPool = [];

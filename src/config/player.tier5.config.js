@@ -1926,43 +1926,119 @@ export const TIER5_CHASSIS_CONFIG = {
 
   condor: {
     name: 'Condor',
-    desc: 'Eagle Tier 5 evolution upgrading the front right-click cannon to a heavy Destroyer bore while replacing the center rear thruster with a Pounder cannon flanked by two angled propulsion thrusters on left-click or Autofire (E).',
+    desc: 'Eagle and Surfer Tier 5 evolution pairing a right-click front Pounder cannon and three normal rear propulsion thrusters (left-click or Autofire) with two side Swarm Spawners at 90 degrees.',
     reqLevel: 60,
     tier: 4,
-    upgradesFrom: ['eagle'],
+    upgradesFrom: ['eagle', 'surfer'],
     shopCost: 2000,
     cameraZoom: 0.80,
     sides: 0,
     radiusMultiplier: 1.0,
-    speedMultiplier: 1.07,
+    speedMultiplier: 1.08,
+    isDroneClass: true,
+    unlimitedDrones: true,
+    maxDrones: 24,
     firingMode: 'alternating',
     secondaryAutoFire: false,
+    droneOptions: {
+      passiveForwardDrift: true,
+      guardRange: 940,
+      leashRange: 1120
+    },
     turrets: [
-      // Front Destroyer Cannon (Right-Click)
+      // Left Side Swarm Spawner (+90 deg, Autonomous)
       createBarrelTurret(
         {
-          width: 38,
-          length: 46,
-          frontWidth: 38,
-          angleOffset: 0,
+          width: 23,
+          length: 34,
+          frontWidth: 14,
+          angleOffset: 90,
           xOffset: 0,
           yOffset: 0,
-          barrelRecoilAmount: 12,
-          barrelRecoilDecay: 14
+          isAutoDrone: true
         },
 
         {
-          damage: 3.0,
-          penetration: 2.0,
-          bulletSpeed: 0.72,
-          bulletSize: 1.05,
-          reload: 1.5,
-          spread: 0.2,
-          recoil: 4.5,
-          knockback: 2.0,
+          damage: 0.17,
+          penetration: 1.0,
+          bulletSpeed: 1.3,
+          bulletSize: 0.65,
+          reload: 0.60,
+          spread: 0.25,
+          recoil: 0,
+          knockback: 0.5,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 4.0,
+          lifetime: 4.3,
+          fireDelay: 0
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 24,
+          isAutoDrone: true
+        }
+      ),
+
+      // Right Side Swarm Spawner (-90 deg, Autonomous)
+      createBarrelTurret(
+        {
+          width: 23,
+          length: 34,
+          frontWidth: 14,
+          angleOffset: -90,
+          xOffset: 0,
+          yOffset: 0,
+          isAutoDrone: true
+        },
+
+        {
+          damage: 0.17,
+          penetration: 1.0,
+          bulletSpeed: 1.3,
+          bulletSize: 0.65,
+          reload: 0.60,
+          spread: 0.25,
+          recoil: 0,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.3,
+          fireDelay: 0.5
+        },
+
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 24,
+          isAutoDrone: true
+        }
+      ),
+
+      // Front Pounder Main Cannon (Right-Click)
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 45,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 2.0,
+          penetration: 1.55,
+          bulletSpeed: 0.86,
+          bulletSize: 1.0,
+          reload: 1.28,
+          spread: 0.28,
+          recoil: 2.9,
+          knockback: 1.55,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.6,
           fireDelay: 0,
           bulletShape: 'circle',
           bulletSides: 0,
@@ -1974,7 +2050,7 @@ export const TIER5_CHASSIS_CONFIG = {
         {
           type: 'READY_RACK',
           maxRack: 2,
-          refillSpeed: 1.25,
+          refillSpeed: 1.35,
           fireTrigger: 'secondary'
         }
       ),
@@ -2059,31 +2135,29 @@ export const TIER5_CHASSIS_CONFIG = {
         }
       ),
 
-      // Rear Center Pounder Propulsion Cannon (180 deg, Left-Click / Autofire)
+      // Rear Center Thruster (180 deg, Left-Click / Autofire)
       createBarrelTurret(
         {
-          width: 29,
-          length: 45,
-          frontWidth: 29,
+          width: 20,
+          length: 43,
+          frontWidth: 20,
           angleOffset: 180,
           xOffset: 0,
-          yOffset: 0,
-          barrelRecoilAmount: 10,
-          barrelRecoilDecay: 16
+          yOffset: 0
         },
 
         {
-          damage: 2.0,
-          penetration: 1.5,
-          bulletSpeed: 0.82,
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
           bulletSize: 1.0,
-          reload: 1.25,
-          spread: 0.3,
-          recoil: 2.4,
-          knockback: 1.5,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 0.72,
+          knockback: 0.5,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 3.5,
+          lifetime: 1.5,
           fireDelay: 0.5,
           bulletShape: 'circle',
           bulletSides: 0,
@@ -2094,7 +2168,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
         {
           type: 'THERMAL',
-          heatPerShot: 1.15,
+          heatPerShot: 0.75,
           coolRate: 16,
           overheatLockoutTime: 2.0,
           fireTrigger: 'primary'
@@ -2353,7 +2427,7 @@ export const TIER5_CHASSIS_CONFIG = {
         {
           width: 20,
           length: 35,
-          frontWidth: 35,
+          frontWidth: 37,
           angleOffset,
           xOffset: 0,
           yOffset: 0
@@ -2403,7 +2477,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0
@@ -2493,7 +2567,7 @@ export const TIER5_CHASSIS_CONFIG = {
         {
           width: 20,
           length: 35,
-          frontWidth: 38,
+          frontWidth: 37,
           angleOffset,
           xOffset: 0,
           yOffset: 0
@@ -2584,7 +2658,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0,
@@ -2688,7 +2762,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0,
@@ -2977,7 +3051,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0,
@@ -3119,7 +3193,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0,
@@ -3766,7 +3840,7 @@ export const TIER5_CHASSIS_CONFIG = {
           {
             width: 20,
             length: 35,
-            frontWidth: 35,
+            frontWidth: 37,
             angleOffset,
             xOffset: 0,
             yOffset: 0,
@@ -5716,8 +5790,2853 @@ export const TIER5_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  blare: {
+    name: 'Blare',
+    desc: 'Artillery and Shotgun Tier 5 evolution pairing a wide trapezoid-collared central Shotgun cannon firing a dense multi-pellet spread blast with two flanking angled rapid-fire Artillery cheek cannons.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['artillery', 'shotgun'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 40,
+          frontWidth: 12,
+          angleOffset: -6,
+          xOffset: 0,
+          yOffset: -13.5,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 40,
+          frontWidth: 12,
+          angleOffset: 6,
+          xOffset: 0,
+          yOffset: 13.5,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 31,
+          length: 49,
+          frontWidth: 31,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 0.56,
+          penetration: 0.70,
+          bulletSpeed: 1.12,
+          bulletSize: 0.60,
+          reload: 1.35,
+          spread: 9.0,
+          recoil: 1.5,
+          knockback: 1.0,
+          launchSpeed: 1,
+          bulletsPerShot: 5,
+          lifetime: 2.6,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.3
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 31,
+          length: 48,
+          frontWidth: 31,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 0.50,
+          penetration: 0.65,
+          bulletSpeed: 0.94,
+          bulletSize: 0.46,
+          reload: 1.35,
+          spread: 16.0,
+          recoil: 1.2,
+          knockback: 0.9,
+          launchSpeed: 1,
+          bulletsPerShot: 5,
+          lifetime: 2.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.3
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 46,
+          length: 24,
+          frontWidth: 31,
+          angleOffset: 0,
+          xOffset: 8,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  erne: {
+    name: 'Erne',
+    desc: 'Artillery and Tri-Angle Tier 5 evolution pairing a front Pounder cannon and twin angled rapid-fire cheek guns on right-click against three rear propulsion thrusters fired by left-click or Autofire (E).',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['artillery', 'triangle', 'eagle'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 1.08,
+    firingMode: 'alternating',
+    secondaryAutoFire: false,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 37,
+          frontWidth: 12,
+          angleOffset: -5,
+          xOffset: 0,
+          yOffset: -12,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'secondary'
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 37,
+          frontWidth: 12,
+          angleOffset: 5,
+          xOffset: 0,
+          yOffset: 12,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'secondary'
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 43,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 2.0,
+          penetration: 1.6,
+          bulletSpeed: 0.82,
+          bulletSize: 1.0,
+          reload: 1.4,
+          spread: 0.3,
+          recoil: 2.2,
+          knockback: 1.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.28,
+          fireTrigger: 'secondary'
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 37,
+          frontWidth: 20,
+          angleOffset: 155,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 0.72,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 37,
+          frontWidth: 20,
+          angleOffset: -155,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 0.72,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 43,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 0.2,
+          penetration: 0.2,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 1.0,
+          spread: 1.0,
+          recoil: 0.72,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      )
+    ]
+  },
+
+  outrider: {
+    name: 'Outrider',
+    desc: 'Artillery and Trap Guard Tier 5 evolution pairing a front Pounder main cannon and twin angled rapid-fire cheek guns with a rear defensive Trap launcher.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['artillery', 'trapguard'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 37,
+          frontWidth: 12,
+          angleOffset: -5,
+          xOffset: 0,
+          yOffset: -12,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 37,
+          frontWidth: 12,
+          angleOffset: 5,
+          xOffset: 0,
+          yOffset: 12,
+          layer: -1,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+
+        {
+          damage: 0.48,
+          penetration: 0.90,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.70,
+          spread: 2.2,
+          recoil: 0.25,
+          knockback: 0.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 43,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+
+        {
+          damage: 2.0,
+          penetration: 1.6,
+          bulletSpeed: 0.82,
+          bulletSize: 1.0,
+          reload: 1.4,
+          spread: 0.3,
+          recoil: 2.0,
+          knockback: 1.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.28
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 30,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.75,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 14,
+          frontWidth: 38,
+          angleOffset: 180,
+          xOffset: 30,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1.5,
+          penetration: 4.8,
+          bulletSpeed: 2.25,
+          bulletSize: 1.45,
+          reload: 0.75,
+          spread: 1.5,
+          recoil: 0.45,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 1.05,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  unity: {
+    name: 'Unity',
+    desc: 'Artillery and Mingler Tier 5 evolution mounting six equidistant Pounder cannons around the hull with six smaller rapid Artillery cannons tucked between them, cycling alternating three-way volleys with nullified recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['artillery', 'mingler', 'hexatank'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      ...[
+        { angles: [30, 150, -90], fireDelay: 0.25 },
+        { angles: [90, -150, -30], fireDelay: 0.75 }
+      ].flatMap(group =>
+        group.angles.map(angleOffset =>
+          createBarrelTurret(
+            {
+              width: 12,
+              length: 38,
+              frontWidth: 12,
+              angleOffset,
+              xOffset: 0,
+              yOffset: 0,
+              layer: -1,
+              barrelRecoilAmount: 5,
+              barrelRecoilDecay: 20
+            },
+
+            {
+              damage: 0.42,
+              penetration: 0.82,
+              bulletSpeed: 1.08,
+              bulletSize: 0.85,
+              reload: 0.85,
+              spread: 1.8,
+              recoil: 0,
+              knockback: 0.7,
+              launchSpeed: 1,
+              bulletsPerShot: 1,
+              lifetime: 2.9,
+              fireDelay: group.fireDelay,
+              bulletShape: 'circle',
+              bulletSides: 0,
+              bulletInnerRadius: 0.45,
+              bulletAngleOffset: 0,
+              bulletSpinSpeed: 0
+            },
+
+            {
+              type: 'THERMAL',
+              heatPerShot: 1.15,
+              coolRate: 16,
+              overheatLockoutTime: 2.0
+            }
+          )
+        )
+      ),
+
+      ...[0, 60, 120, 180, -120, -60].map((angleOffset, idx) =>
+        createBarrelTurret(
+          {
+            width: 26,
+            length: 44,
+            frontWidth: 26,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            layer: 0,
+            barrelRecoilAmount: 8,
+            barrelRecoilDecay: 16
+          },
+
+          {
+            damage: 1.25,
+            penetration: 1.35,
+            bulletSpeed: 0.85,
+            bulletSize: 0.96,
+            reload: 1.45,
+            spread: 0.4,
+            recoil: 0,
+            knockback: 1.2,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.3,
+            fireDelay: (idx % 2) * 0.5,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+
+          {
+            type: 'THERMAL',
+            heatPerShot: 2.1,
+            coolRate: 16,
+            overheatLockoutTime: 2.0
+          }
+        )
+      )
+    ]
+  },
+
+  machinemegatrapper: {
+    name: 'Machine Mega Trapper',
+    desc: 'Machine Trapper and Mega Trapper Tier 5 evolution scaling the flared spray chute to Mega caliber to scatter massive, highly durable Mega Traps rapidly across a wide cone.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['machinetrapper', 'megatrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 34,
+          frontWidth: 40,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.78,
+          spread: 5.5,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 40,
+          length: 16,
+          frontWidth: 64,
+          angleOffset: 0,
+          xOffset: 34,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 2.05,
+          penetration: 5.8,
+          bulletSpeed: 2.55,
+          bulletSize: 1.50,
+          reload: 0.78,
+          spread: 5.5,
+          recoil: 0.95,
+          knockback: 0.95,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 4.0,
+          coolRate: 16,
+          overheatLockoutTime: 2.2,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  gadgetgun: {
+    name: 'Gadget Gun',
+    desc: 'Machine Gun and Single Tier 5 evolution pairing a Single trapezoid breech collar with a flared Machine Gun muzzle, firing faster, harder-hitting, higher-penetration rapid scatter streams.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['machinegun', 'single'],
+    shopCost: 2000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 46,
+          length: 28,
+          frontWidth: 24,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 24,
+          length: 19,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 28,
+          yOffset: 0,
+          layer: 0,
+          barrelRecoilAmount: 5.5
+        },
+
+        {
+          damage: 0.84,
+          penetration: 1.24,
+          bulletSpeed: 1.18,
+          bulletSize: 0.92,
+          reload: 0.42,
+          spread: 4.2,
+          recoil: 0.65,
+          knockback: 1.05,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.4,
+          coolRate: 16,
+          overheatLockoutTime: 2.1
+        }
+      )
+    ]
+  },
+
+  garrison: {
+    name: 'Garrison',
+    desc: 'Trap Guard and Mega Trapper Tier 5 evolution pairing a reinforced front Basic cannon with an enlarged rear Mega Trapper launcher firing massive, highly durable Mega Traps.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['trapguard', 'megatrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+
+        {
+          damage: 1.15,
+          penetration: 1.18,
+          bulletSpeed: 1.12,
+          bulletSize: 1.0,
+          reload: 0.88,
+          spread: 0.9,
+          recoil: 0.95,
+          knockback: 1.05,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 4,
+          refillSpeed: 1.5
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 30,
+          frontWidth: 34,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1.3,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 15,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 18,
+          frontWidth: 58,
+          angleOffset: 180,
+          xOffset: 30,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 2.5,
+          penetration: 6.8,
+          bulletSpeed: 2.55,
+          bulletSize: 1.55,
+          reload: 1.3,
+          spread: 1.2,
+          recoil: 1.2,
+          knockback: 0.95,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 15,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 3,
+          refillSpeed: 0.9,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  overtrapguard: {
+    name: 'Overtrap Guard',
+    desc: 'Trap Guard and Overseer Tier 5 evolution pairing a forward Basic cannon and rear Trap launcher with two side-mounted Overseer Drone Spawners maintaining up to 8 controllable drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['trapguard', 'overseer', 'overtrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 8,
+    statLabelOverrides: {
+      shellSpeed: 'Weapon Speed',
+      shellPenetration: 'Weapon Penetration',
+      shellDamage: 'Weapon Damage',
+      reloadSpeed: 'Weapon Reload'
+    },
+    turrets: [
+      ...[90, -90].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 35,
+            frontWidth: 37,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            layer: -1,
+            isAutoDrone: false
+          },
+          {
+            damage: 0.72,
+            penetration: 2.1,
+            bulletSpeed: 0.88,
+            bulletSize: 1.2,
+            reload: 2.4,
+            spread: 0,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 9999,
+            fireDelay: 0
+          },
+          {
+            type: 'DRONE_SPAWNER',
+            maxDrones: 8,
+            isAutoDrone: false
+          }
+        )
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0
+        },
+
+        {
+          damage: 1.05,
+          penetration: 1.1,
+          bulletSpeed: 1.08,
+          bulletSize: 1.0,
+          reload: 0.92,
+          spread: 1.0,
+          recoil: 0.85,
+          knockback: 1.0,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 3,
+          refillSpeed: 1.4
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 30,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.75,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 14,
+          frontWidth: 38,
+          angleOffset: 180,
+          xOffset: 30,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1.45,
+          penetration: 4.8,
+          bulletSpeed: 2.25,
+          bulletSize: 1.45,
+          reload: 0.75,
+          spread: 1.5,
+          recoil: 0.45,
+          knockback: 1.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 1.05,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  custodian: {
+    name: 'Custodian',
+    desc: 'Trap Guard and Single Tier 5 evolution upgrading the forward barrel into a collared rapid-cycling Single cannon while keeping a reinforced rear Trap launcher.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['trapguard', 'single'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 45,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          barrelRecoilAmount: 6.5
+        },
+
+        {
+          damage: 1.0,
+          penetration: 1.28,
+          bulletSpeed: 1.22,
+          bulletSize: 1.0,
+          reload: 0.66,
+          spread: 0.45,
+          recoil: 0.95,
+          knockback: 1.08,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 4,
+          refillSpeed: 1.75,
+          minRefillSec: 0.42
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 48,
+          length: 30,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 30,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.70,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 14,
+          frontWidth: 38,
+          angleOffset: 180,
+          xOffset: 30,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1.55,
+          penetration: 5.0,
+          bulletSpeed: 2.3,
+          bulletSize: 1.48,
+          reload: 0.70,
+          spread: 1.4,
+          recoil: 0.45,
+          knockback: 1.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 22,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 1.1,
+          isTrap: true
+        }
+      )
+    ]
+  },
+
+  trimegatrapper: {
+    name: 'Tri-Mega Trapper',
+    desc: 'Tri-Trapper and Mega Trapper Tier 5 evolution mounting three oversized Mega Trapper launchers spaced 120 degrees apart to project heavy, high-durability Mega Trap walls in every direction with nullified recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['tritrapper', 'megatrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [0, 120, -120].flatMap(angleOffset => [
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 30,
+          frontWidth: 34,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true
+        },
+
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 1.25,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 12,
+          fireDelay: 0
+        }
+      ),
+
+      createBarrelTurret(
+        {
+          width: 34,
+          length: 18,
+          frontWidth: 58,
+          angleOffset,
+          xOffset: 30,
+          yOffset: 0,
+          shootsBullet: true,
+          playsRecoil: true
+        },
+
+        {
+          damage: 2.15,
+          penetration: 6.2,
+          bulletSpeed: 2.5,
+          bulletSize: 1.52,
+          reload: 1.25,
+          spread: 1.2,
+          recoil: 0,
+          knockback: 0.95,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 12,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.1,
+          coolRate: 16,
+          overheatLockoutTime: 2.1,
+          isTrap: true
+        }
+      )
+    ])
+  },
+
+  tripletwintrapper: {
+    name: 'Triple Twin Trapper',
+    desc: 'Tri-Trapper and Twin Trapper Tier 5 evolution mounting three splayed Twin Trapper pairs spaced 120 degrees apart to weave alternating six-lane trap barriers with nullified recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['tritrapper', 'twintrapper'],
+    shopCost: 2000,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [0, 120, -120].flatMap(baseAngle => [
+      { angleOffset: baseAngle - 2.5, yOffset: -13, fireDelay: 0 },
+      { angleOffset: baseAngle + 2.5, yOffset: 13, fireDelay: 0.5 }
+    ]).flatMap(({ angleOffset, yOffset, fireDelay }) => [
+      createBarrelTurret(
+        {
+          width: 23,
+          length: 30,
+          frontWidth: 23,
+          angleOffset,
+          xOffset: 0,
+          yOffset,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.85,
+          spread: 1,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 23,
+          length: 13,
+          frontWidth: 31,
+          angleOffset,
+          xOffset: 30,
+          yOffset,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 0.95,
+          penetration: 3.8,
+          bulletSpeed: 2.15,
+          bulletSize: 1.32,
+          reload: 0.85,
+          spread: 1.4,
+          recoil: 0,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 14,
+          fireDelay,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.5,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          isTrap: true
+        }
+      )
+    ])
+  },
+
+  tension: {
+    name: 'Tension',
+    desc: 'Flank Guard and Single Tier 5 evolution mounting three collared, rapid-cycling Single cannons spaced 120 degrees apart for balanced omnidirectional firepower with nullified recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['flank', 'single'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 1.08,
+    firingMode: 'simultaneous',
+    turrets: [
+      ...[0, 120, -120].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 20,
+            length: 45,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            barrelRecoilAmount: 6.5
+          },
+          {
+            damage: 0.96,
+            penetration: 1.25,
+            bulletSpeed: 1.20,
+            bulletSize: 1.0,
+            reload: 0.68,
+            spread: 0.45,
+            recoil: 0,
+            knockback: 1.06,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.1,
+            fireDelay: 0,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'READY_RACK',
+            maxRack: 4,
+            refillSpeed: 1.72,
+            minRefillSec: 0.42
+          }
+        )
+      ),
+      ...[0, 120, -120].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 48,
+            length: 30,
+            frontWidth: 20,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            shootsBullet: false,
+            playsRecoil: false
+          }
+        )
+      )
+    ]
+  },
+
+  inspector: {
+    name: 'Inspector',
+    desc: 'Manager and Overseer Tier 5 evolution pairing two opposing compact stealth spawners with up to 10 controllable drones and faster replenishment; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'overseer'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 10,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [90, -90].map(angleOffset =>
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 30,
+          frontWidth: 37,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.72,
+          penetration: 2.1,
+          bulletSpeed: 0.85,
+          bulletSize: 1.2,
+          reload: 1.6,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 10
+        }
+      )
+    )
+  },
+
+  conjurer: {
+    name: 'Conjurer',
+    desc: 'Necromancer and Cruiser Tier 5 evolution uniting a hexagonal hull with three Square-converting bays and three interleaved Cruiser chutes that stream rapid Swarm Drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['necromancer', 'cruiser'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 6,
+    bodyAngleOffset: Math.PI / 6,
+    radiusMultiplier: 1.15,
+    isDroneClass: true,
+    infectSquares: true,
+    clearDronesOnUpgrade: true,
+    sequentialDroneSpawn: true,
+    starterDroneCap: 4,
+    maxDronesByReloadPoint: [18, 21, 24, 26, 28, 30, 32, 34, 36, 38],
+    dronesPerReloadPoint: 1,
+    maxDrones: 18,
+    droneProfile: {
+      shape: 'polygon',
+      sides: 4,
+      angleOffset: Math.PI / 4,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      damage: 1.60,
+      penetration: 1.42,
+      bulletSpeed: 0.78,
+      radius: 15
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage',
+      reloadSpeed: 'Max Drone Count'
+    },
+    turrets: [
+      ...[0, 120, -120].map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 15,
+            length: 33,
+            frontWidth: 25,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            shootsBullet: false,
+            playsRecoil: false,
+            isNecroSpawner: true
+          },
+          {
+            damage: 1.60,
+            penetration: 1.42,
+            bulletSpeed: 0.78,
+            bulletSize: 1.2,
+            reload: 1.65,
+            spread: 0,
+            recoil: 0,
+            knockback: 1,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 9999,
+            fireDelay: 0
+          }
+        )
+      ),
+      ...[60, 180, -60].map((angleOffset, idx) =>
+        createBarrelTurret(
+          {
+            width: 21,
+            length: 30,
+            frontWidth: 13,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            isAutoDrone: false
+          },
+          {
+            damage: 0.18,
+            penetration: 0.88,
+            bulletSpeed: 1.45,
+            bulletSize: 0.62,
+            reload: 0.45,
+            spread: 0.24,
+            recoil: 0,
+            knockback: 0.5,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 1.5,
+            fireDelay: idx / 3
+          },
+          {
+            type: 'DRONE_SPAWNER',
+            maxDrones: 64,
+            maxDronesForType: 36,
+            droneGroup: 'swarm',
+            isAutoDrone: false,
+            manualDroneSpawn: true,
+            droneLifetimePenScale: 0.16,
+            droneOptions: {
+              isNecromancerDrone: false,
+              shape: 'polygon',
+              sides: 3,
+              angleOffset: 0,
+              radius: null,
+              passiveForwardDrift: true
+            }
+          }
+        )
+      )
+    ]
+  },
+
+  superintendent: {
+    name: 'Superintendent',
+    desc: 'Manager and Cruiser Tier 5 evolution pairing twin slightly shorter parallel front Swarm Spawners with a 2-second stationary cloak that stays concealed while streaming rapid Swarm Drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'cruiser'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    unlimitedDrones: true,
+    manualDroneSpawn: true,
+    maxDrones: 84,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    droneOptions: {
+      passiveForwardDrift: true
+    },
+    turrets: [-11, 11].map((yOffset, idx) =>
+      createBarrelTurret(
+        {
+          width: 21,
+          length: 33,
+          frontWidth: 13,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset,
+          isAutoDrone: false
+        },
+        {
+          damage: 0.21,
+          penetration: 0.98,
+          bulletSpeed: 1.50,
+          bulletSize: 0.64,
+          reload: 0.38,
+          spread: 0.24,
+          recoil: 0,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.65,
+          fireDelay: idx * 0.5
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 84,
+          isAutoDrone: false,
+          manualDroneSpawn: true,
+          droneLifetimePenScale: 0.16
+        }
+      )
+    )
+  },
+
+  conductor: {
+    name: 'Conductor',
+    desc: 'Manager and Underseer Tier 5 evolution pairing two opposing stealth Square spawners with a 2-second stationary cloak that stays concealed while converting neutral Squares or deploying starter Square Drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'underseer'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 4,
+    bodyAngleOffset: Math.PI / 4,
+    radiusMultiplier: 1.25,
+    isDroneClass: true,
+    infectSquares: true,
+    clearDronesOnUpgrade: true,
+    sequentialDroneSpawn: true,
+    starterDroneCap: 4,
+    maxDronesByReloadPoint: [22, 26, 29, 31, 34, 36, 38, 40, 42, 44],
+    dronesPerReloadPoint: 1,
+    maxDrones: 22,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    droneProfile: {
+      shape: 'polygon',
+      sides: 4,
+      angleOffset: Math.PI / 4,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      damage: 1.72,
+      penetration: 1.55,
+      bulletSpeed: 0.80,
+      radius: 15
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage',
+      reloadSpeed: 'Max Drone Count'
+    },
+    turrets: [90, -90].map(angleOffset =>
+      createBarrelTurret(
+        {
+          width: 18,
+          length: 23.5,
+          frontWidth: 29,
+          angleOffset,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        },
+        {
+          damage: 1.72,
+          penetration: 1.55,
+          bulletSpeed: 0.80,
+          bulletSize: 1.2,
+          reload: 1.5,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        }
+      )
+    )
+  },
+
+  handler: {
+    name: 'Handler',
+    desc: 'Manager and Spawner Tier 5 evolution pairing a 2-second stationary cloak with an inward-tapered stealth shroud spawner; stays concealed while deploying up to 6 visible armed Minions.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'spawner'],
+    shopCost: 2000,
+    cameraZoom: 0.75,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.96,
+    isDroneClass: true,
+    isFactoryClass: true,
+    maxDrones: 6,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    droneProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.4,
+      turret: {
+        sizeMultiplier: 1.0,
+        widthScale: 0.82,
+        frontWidthScale: 0.82,
+        lengthScale: 1.75,
+        angleOffset: 0,
+        turnSpeed: 10.5
+      }
+    },
+    minionBulletProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      spinSpeed: 0,
+      damage: 0.42,
+      penetration: 0.42,
+      bulletSpeed: 1.26,
+      fireRateTicks: 72,
+      radius: 6.2,
+      lifetime: 1.42
+    },
+    turrets: [
+      // Recessed middle neck (Minion Spawner)
+      createBarrelTurret(
+        {
+          width: 31,
+          length: 42.5,
+          frontWidth: 31,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          bulletRadius: 12.5
+        },
+        {
+          damage: 0.74,
+          penetration: 4.3,
+          bulletSpeed: 0.72,
+          bulletSize: 1.0,
+          reload: 1.15,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6
+        }
+      ),
+      // Wide straight base collar clearing chassis circle
+      createBarrelTurret(
+        {
+          width: 38,
+          length: 31.5,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          layer: -1
+        }
+      ),
+      // Wide-back inward-tapering muzzle shroud lip
+      createBarrelTurret(
+        {
+          width: 48,
+          length: 6,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 36.5,
+          yOffset: 0,
+          shootsBullet: false,
+          layer: -1
+        }
+      )
+    ]
+  },
+
+  controller: {
+    name: 'Controller',
+    desc: 'Manager and Doper Tier 5 evolution pairing a 2-second stationary cloak with a slightly longer needle-fitted spawner; stays concealed while launching up to 8 high-speed controllable drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'doper'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.94,
+    isDroneClass: true,
+    maxDrones: 8,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    droneProfile: {
+      shape: 'polygon',
+      sides: 3,
+      angleOffset: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      drag: 9.2,
+      turnSpeed: 5.8
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 38.5,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2
+        },
+        {
+          damage: 0.72,
+          penetration: 2.05,
+          bulletSpeed: 1.24,
+          bulletSize: 1.2,
+          reload: 1.15,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 8
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 24,
+          length: 42.5,
+          frontWidth: 7,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          layer: -1
+        }
+      )
+    ]
+  },
+
+  leader: {
+    name: 'Leader',
+    desc: 'Manager Tier 5 evolution with an extended front spawner, faster single-bay reload, and up to 12 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 12,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 38.5,
+          frontWidth: 40,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.72,
+          penetration: 2.05,
+          bulletSpeed: 0.84,
+          bulletSize: 1.2,
+          reload: 0.90,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 12
+        }
+      )
+    ]
+  },
+
+  minister: {
+    name: 'Minister',
+    desc: 'Manager and Honcho Tier 5 evolution pairing a 2-second stationary cloak with a massively enlarged front spawner that stays concealed while deploying up to 4 giant, high-durability super-drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'honcho'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.92,
+    isDroneClass: true,
+    maxDrones: 4,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 42,
+          length: 39,
+          frontWidth: 56,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          bulletRadius: 30
+        },
+        {
+          damage: 3.7,
+          penetration: 14.5,
+          bulletSpeed: 0.58,
+          bulletSize: 1.0,
+          reload: 3.2,
+          spread: 0,
+          recoil: 0,
+          knockback: 2.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 4
+        }
+      )
+    ]
+  },
+
+  managerdrive: {
+    name: 'Managerdrive',
+    desc: 'Manager and Directordrive Tier 5 evolution pairing a 2-second stationary cloak and centered Drive square emblem with a stealth spawner whose 8 controllable drones each mount an uncontrolled Sentry Auto Turret.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager', 'directordrive'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.94,
+    isDroneClass: true,
+    maxDrones: 8,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    bodyEmblem: {
+      type: 'polygon',
+      sides: 4,
+      sizeRatio: 0.60,
+      angleOffset: 45,
+      color: '#999999',
+      stroke: '#727272'
+    },
+    droneProfile: {
+      shape: 'polygon',
+      sides: 3,
+      angleOffset: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      turret: {
+        isAutoTurret: true,
+        uncontrolled: true,
+        hideMount: false,
+        layer: 1,
+        mountRadiusScale: 0.42,
+        widthScale: 0.48,
+        frontWidthScale: 0.48,
+        lengthScale: 0.96,
+        angleOffset: 0,
+        recoilDistance: 3,
+        maxRecoilRatio: 0.22,
+        shotKick: 3,
+        turnSpeed: 9.5,
+        autoRange: 490,
+        autoFov: 360,
+        strokeWidth: 2.3
+      }
+    },
+    minionBulletProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      spinSpeed: 0,
+      damage: 0.32,
+      penetration: 0.38,
+      bulletSpeed: 0.92,
+      fireRateTicks: 76,
+      radius: 4.5,
+      lifetime: 1.3
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 34,
+          frontWidth: 37,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.70,
+          penetration: 2.0,
+          bulletSpeed: 0.84,
+          bulletSize: 1.2,
+          reload: 1.35,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 8
+        }
+      )
+    ]
+  },
+
+  automanager: {
+    name: 'Auto-Manager',
+    desc: 'Manager Tier 5 evolution crowned with an uncontrolled, free-rotating top Auto Turret that clears nearby threats while the stealth bay stays cloaked deploying up to 8 controllable drones.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['manager'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 8,
+    stealth: {
+      fadeInTime: 2.0,
+      fadeOutTime: 0.35,
+      minAlpha: 0.05,
+      shotRevealBump: 0.22,
+      damageRevealBump: 0.85,
+      requireStationary: true,
+      revealOnDroneSummon: false
+    },
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 32,
+          frontWidth: 37,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.72,
+          penetration: 2.05,
+          bulletSpeed: 0.84,
+          bulletSize: 1.2,
+          reload: 1.15,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 8
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 15,
+          length: 26,
+          frontWidth: 15,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountRadius: 12
+        },
+        {
+          damage: 0.40,
+          penetration: 0.95,
+          bulletSpeed: 1.22,
+          bulletSize: 0.95,
+          reload: 0.80,
+          spread: 0.5,
+          recoil: 0.06,
+          knockback: 0.85,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 1.2,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          autoFov: 360,
+          autoRange: 860
+        }
+      )
+    ]
+  },
+
+  coordinator: {
+    name: 'Coordinator',
+    desc: 'Director and Single Tier 5 evolution pairing a Single trapezoid breech collar with a flared front drone spawner, launching up to 8 controllable drones with noticeably higher Drone Health and Drone Damage.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['director', 'single'],
+    shopCost: 2000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isDroneClass: true,
+    maxDrones: 8,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Drone Damage'
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 30,
+          length: 7.5,
+          frontWidth: 42,
+          angleOffset: 0,
+          xOffset: 30.5,
+          yOffset: 0,
+          layer: -2,
+          barrelRecoilAmount: 3.5
+        },
+        {
+          damage: 0.95,
+          penetration: 2.85,
+          bulletSpeed: 0.86,
+          bulletSize: 1.25,
+          reload: 1.45,
+          spread: 0,
+          recoil: 0,
+          knockback: 1.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 8
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 50,
+          length: 31,
+          frontWidth: 30,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  decimator: {
+    name: 'Decimator',
+    desc: 'Annihilator Tier 5 evolution mounting an ultra-wide bore supported by a flush beveled rear cradle, firing colossal shells with higher damage, penetration, and extreme recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['annihilator'],
+    shopCost: 2000,
+    cameraZoom: 0.74,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.94,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 60,
+          length: 16,
+          frontWidth: 24,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 60,
+          length: 50,
+          frontWidth: 60,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 12
+        },
+        {
+          damage: 3.95,
+          penetration: 3.0,
+          bulletSpeed: 0.68,
+          bulletSize: 1.08,
+          reload: 1.75,
+          spread: 0.15,
+          recoil: 7.5,
+          knockback: 2.8,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.20
+        }
+      )
+    ]
+  },
+
+  harrier: {
+    name: 'Harrier',
+    desc: 'Destroyer and Eagle Tier 5 evolution pairing a massive front Destroyer cannon fired with right-click against three high-recoil rear Triple-Shot propulsion thrusters fired by left-click or Autofire (E).',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['destroyer', 'eagle'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 1.05,
+    firingMode: 'alternating',
+    secondaryAutoFire: false,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 38,
+          length: 47,
+          frontWidth: 38,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          barrelRecoilAmount: 12,
+          barrelRecoilDecay: 14
+        },
+        {
+          damage: 3.05,
+          penetration: 2.1,
+          bulletSpeed: 0.72,
+          bulletSize: 1.05,
+          reload: 1.55,
+          spread: 0.2,
+          recoil: 4.5,
+          knockback: 2.0,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.25,
+          fireTrigger: 'secondary'
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 37,
+          frontWidth: 20,
+          angleOffset: 155,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.22,
+          penetration: 0.25,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 0.98,
+          spread: 1.0,
+          recoil: 0.78,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 37,
+          frontWidth: 20,
+          angleOffset: -155,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.22,
+          penetration: 0.25,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 0.98,
+          spread: 1.0,
+          recoil: 0.78,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 43,
+          frontWidth: 20,
+          angleOffset: 180,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.22,
+          penetration: 0.25,
+          bulletSpeed: 1.0,
+          bulletSize: 1.0,
+          reload: 0.98,
+          spread: 1.0,
+          recoil: 0.78,
+          knockback: 0.5,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.5,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 0.75,
+          coolRate: 16,
+          overheatLockoutTime: 2.0,
+          fireTrigger: 'primary'
+        }
+      )
+    ]
+  },
+
+  toppler: {
+    name: 'Toppler',
+    desc: 'Destroyer and Minigun Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with strong recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['destroyer', 'minigun'],
+    shopCost: 2000,
+    cameraZoom: 0.76,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    turrets: [
+      { length: 50, layer: -3, fireDelay: 0, recoilAmt: 11 },
+      { length: 46.5, layer: -2, fireDelay: 0.08, recoilAmt: 11.5 },
+      { length: 43, layer: -1, fireDelay: 0.16, recoilAmt: 12 }
+    ].map(spec =>
+      createBarrelTurret(
+        {
+          width: 42,
+          length: spec.length,
+          frontWidth: 42,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: spec.layer,
+          barrelRecoilAmount: spec.recoilAmt,
+          barrelRecoilDecay: 14
+        },
+        {
+          damage: 1.55,
+          penetration: 1.65,
+          bulletSpeed: 0.78,
+          bulletSize: 0.90,
+          reload: 2.3,
+          spread: 0.25,
+          recoil: 2.0,
+          knockback: 1.65,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.0,
+          fireDelay: spec.fireDelay,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.15
+        }
+      )
+    )
+  },
+
+  orbitalstrike: {
+    name: 'Orbital Strike',
+    desc: 'Destroyer and Hexa Tank Tier 5 evolution mounting six full-size Destroyer cannons spaced 60 degrees apart in a Hexa Tank ring, firing alternating 3-way heavy salvos in every direction with nullified recoil.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['destroyer', 'hexatank'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.96,
+    firingMode: 'alternating',
+    turrets: [
+      { angles: [60, 180, -60], fireDelay: 0.5 },
+      { angles: [0, 120, -120], fireDelay: 0 }
+    ].flatMap(group =>
+      group.angles.map(angleOffset =>
+        createBarrelTurret(
+          {
+            width: 38,
+            length: 46,
+            frontWidth: 38,
+            angleOffset,
+            xOffset: 0,
+            yOffset: 0,
+            barrelRecoilAmount: 10,
+            barrelRecoilDecay: 14
+          },
+          {
+            damage: 2.6,
+            penetration: 1.9,
+            bulletSpeed: 0.72,
+            bulletSize: 1.05,
+            reload: 1.75,
+            spread: 0.2,
+            recoil: 0,
+            knockback: 1.9,
+            launchSpeed: 1,
+            bulletsPerShot: 1,
+            lifetime: 3.9,
+            fireDelay: group.fireDelay,
+            bulletShape: 'circle',
+            bulletSides: 0,
+            bulletInnerRadius: 0.45,
+            bulletAngleOffset: 0,
+            bulletSpinSpeed: 0
+          },
+          {
+            type: 'READY_RACK',
+            maxRack: 2,
+            refillSpeed: 1.25
+          }
+        )
+      )
+    )
+  },
+
+  boomstick: {
+    name: 'Boomstick',
+    desc: 'Destroyer and Single Tier 5 evolution pairing a reinforced Single trapezoid breech collar with an enlarged Destroyer bore for faster reload, brisker shell velocity, and higher heavy-shell damage and penetration.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['destroyer', 'single'],
+    shopCost: 2000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 36,
+          length: 46.5,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          barrelRecoilAmount: 11,
+          barrelRecoilDecay: 14
+        },
+        {
+          damage: 3.45,
+          penetration: 2.55,
+          bulletSpeed: 0.84,
+          bulletSize: 1.12,
+          reload: 1.18,
+          spread: 0.12,
+          recoil: 5.0,
+          knockback: 2.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 4.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.50
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 43,
+          length: 28,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
   }
 };
-
-
-

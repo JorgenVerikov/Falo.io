@@ -9644,6 +9644,41 @@ body.theme-light .shop-preview-desc {
   color: #334155;
 }
 
+.tank-dossier-block {
+  display: block;
+  margin-bottom: calc(8px * var(--ui-scale));
+}
+
+.tank-dossier-block:last-child {
+  margin-bottom: 0;
+}
+
+.tank-dossier-label {
+  display: block;
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 800;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  margin-bottom: calc(2px * var(--ui-scale));
+}
+
+.tank-dossier-text {
+  display: block;
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+body.theme-light .tank-dossier-label {
+  color: #0284c7;
+}
+
+body.theme-light .tank-dossier-text {
+  color: #334155;
+}
+
 .shop-preview-lineage {
   display: flex;
   flex-direction: column;

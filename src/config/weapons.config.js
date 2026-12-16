@@ -99,6 +99,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const hideMount = Boolean(geom.hideMount ?? weaponExtra.hideMount ?? multipliers.hideMount);
   const hidden = Boolean(geom.hidden ?? weaponExtra.hidden ?? multipliers.hidden);
   const isSatellite = Boolean(geom.isSatellite ?? weaponExtra.isSatellite ?? multipliers.isSatellite);
+  const isNecroSpawner = Boolean(geom.isNecroSpawner ?? weaponExtra.isNecroSpawner ?? multipliers.isNecroSpawner);
   const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
   const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
   const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
@@ -210,6 +211,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     uncontrolled,
     isAutoDrone,
     ...(isSatellite ? { isSatellite } : {}),
+    ...(isNecroSpawner ? { isNecroSpawner } : {}),
     ...(trapDrag !== undefined ? { trapDrag } : {}),
     ...(autoRange !== undefined ? { autoRange } : {}),
     ...(autoFov !== undefined ? { autoFov } : {}),
@@ -240,6 +242,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(hideMount ? { hideMount } : {}),
     ...(hidden ? { hidden } : {}),
     ...(isSatellite ? { isSatellite } : {}),
+    ...(isNecroSpawner ? { isNecroSpawner } : {}),
     ...(autoGroup !== undefined ? { autoGroup } : {}),
     ...(manualAutoAim ? { manualAutoAim } : {}),
     ...(setTrapCursorAnchor ? { setTrapCursorAnchor } : {}),

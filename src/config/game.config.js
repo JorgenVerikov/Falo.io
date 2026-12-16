@@ -595,7 +595,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/0/7',
     desc: 'Commands high-speed drones for offensive strikes and ally defense.',
     targetPath: ['director', 'overseer', 'overlord'],
-    fallbackTargets: ['manager', 'foreman', 'factory', 'autofactory', 'banshee', 'pixie', 'overdoubletwin', 'coalesce', 'commander', 'carrier', 'autocruiser', 'autooverseer', 'overdrive', 'fortress', 'spawner', 'overseer'],
+    fallbackTargets: ['coordinator', 'leader', 'minister', 'managerdrive', 'automanager', 'controller', 'conductor', 'superintendent', 'inspector', 'manager', 'captain', 'productionist', 'baltimore', 'hangar', 'cruiserdrive', 'guster', 'brisker', 'dopeseer', 'mosey', 'issuer', 'junkie', 'overdose', 'doperdrive', 'autodoper', 'megaspawner', 'spawnerdrive', 'laborer', 'foundry', 'handler', 'foreman', 'factory', 'autofactory', 'banshee', 'pixie', 'overdoubletwin', 'overtrapguard', 'peashooter', 'coalesce', 'commander', 'carrier', 'autocruiser', 'autooverseer', 'overdrive', 'fortress', 'spawner', 'doper', 'overseer'],
     stats: [0, 2, 3, 7, 7, 7, 0, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'moveSpeed', 'bodyDamage', 'maxHp']
   },
@@ -606,7 +606,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'gunner'],
+    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'blare', 'outrider', 'unity', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -617,7 +617,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Heavy frontal or wide-arc suppressive bullet wall build.',
     targetPath: ['twin', 'tripleshot', 'pentashot'],
-    fallbackTargets: ['doubletriplet', 'benttriple', 'tripleflanktwin', 'canvasser', 'doubledual', 'threefold', 'flintlock', 'triplet', 'spreadshot', 'benthybrid', 'autotripleshot', 'autohexatank', 'mingler', 'combo', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'foamer', 'shower', 'autosprayer', 'frother', 'jalopy', 'polluter', 'autodiesel', 'sprayer', 'diesel', 'tripleshot'],
+    fallbackTargets: ['doubletriplet', 'benttriple', 'tripleflanktwin', 'canvasser', 'tension', 'doubledual', 'threefold', 'flintlock', 'triplet', 'spreadshot', 'benthybrid', 'autotripleshot', 'autohexatank', 'mingler', 'combo', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'foamer', 'shower', 'autosprayer', 'frother', 'jalopy', 'polluter', 'autodiesel', 'gadgetgun', 'sprayer', 'diesel', 'tripleshot'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -639,7 +639,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/7/0',
     desc: 'Massive high-damage heavy shells or airburst firework rockets.',
     targetPath: ['pounder', 'destroyer', 'annihilator'],
-    fallbackTargets: ['hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'rocketeer', 'destroyer'],
+    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'rocketeer', 'destroyer'],
     stats: [0, 2, 3, 7, 7, 7, 7, 0],
     statPriority: ['shellPenetration', 'shellDamage', 'shellSpeed', 'reloadSpeed', 'bodyDamage', 'maxHp']
   },
@@ -672,7 +672,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'hutch', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'ransacker', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'peashooter', 'incarcerator', 'mechguard', 'tritrapguard', 'garrison', 'overtrapguard', 'custodian', 'tripen', 'trimech', 'prodigy', 'trimegatrapper', 'tripletwintrapper', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'machinemegatrapper', 'hutch', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'ransacker', 'outrider', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'stall', 'fashioner', 'charger', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },
@@ -683,7 +683,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/6/6',
     desc: 'Prioritizes resource squares to build a massive protective drone fleet.',
     targetPath: ['director', 'underseer', 'necromancer'],
-    fallbackTargets: ['maleficitor', 'infestor', 'overlord', 'battleship', 'underseer', 'overseer'],
+    fallbackTargets: ['conductor', 'conjurer', 'pentaseer', 'underdrive', 'autounderseer', 'maleficitor', 'infestor', 'prodigy', 'overlord', 'battleship', 'underseer', 'overseer'],
     stats: [0, 0, 0, 7, 7, 7, 6, 6],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -694,7 +694,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/0/7/7/7/7',
     desc: 'High-agility strafing tri-angle fighter with strong side cannons.',
     targetPath: ['flank', 'triangle', 'fighter'],
-    fallbackTargets: ['drifter', 'sidewinder', 'skyfinder', 'interceptor', 'autobooster', 'condor', 'avian', 'raven', 'shoebill', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
+    fallbackTargets: ['drifter', 'sidewinder', 'skyfinder', 'interceptor', 'autobooster', 'condor', 'avian', 'raven', 'shoebill', 'erne', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
     stats: [0, 2, 3, 0, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed', 'bodyDamage', 'maxHp']
   },

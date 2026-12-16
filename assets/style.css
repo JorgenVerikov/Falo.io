@@ -9644,6 +9644,15 @@ body.theme-light .shop-preview-desc {
   color: #334155;
 }
 
+.tank-dossier-block {
+  display: block;
+  margin-bottom: calc(8px * var(--ui-scale));
+}
+
+.tank-dossier-block:last-child {
+  margin-bottom: 0;
+}
+
 .shop-preview-lineage {
   display: flex;
   flex-direction: column;
@@ -9867,6 +9876,18 @@ body.theme-light .shop-lineage-chip:hover {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+
+  .shop-preview-desc:has(.tank-dossier-block) {
+    display: block;
+    -webkit-line-clamp: unset;
+    max-height: 115px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .tank-dossier-block {
+    margin-bottom: 6px;
   }
 
   .shop-preview-scroll {

@@ -7,7 +7,7 @@ import { createBarrelTurret } from './weapons.config.js';
 export const TIER1_CHASSIS_CONFIG = {
   basic: {
     name: 'Basic Tank',
-    desc: 'Reliable all-around starter chassis with standard cannon.',
+    desc: 'Balanced starter chassis mounting a single forward cannon with steady reload, moderate recoil, and a 3-round Ready-Rack for consistent all-around combat.',
     reqLevel: 1,
     tier: 0,
     upgradesFrom: [],

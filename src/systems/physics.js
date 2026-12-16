@@ -886,18 +886,20 @@ export class PhysicsSystem {
 
           const infectOnBody = hp.canNecromancerInfect &&
             shape.type === hp.infectShapeType &&
-            hWeapon.getLivingDroneCount() < (hWeapon.maxDrones || 22);
+            hWeapon.getLivingNecromancerDroneCount() < (hWeapon.maxDrones || 22);
 
           if (infectOnBody) {
             if (shape.ramDamage > 0) {
               hUnit.takeDamage(shape.ramDamage, hChassisKey, shape);
             }
-            shape.kill();
-            hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle);
-            waveMgr.spawnShatterParticles(shape.x, shape.y, hUnit.fillColor || shape.color, 5);
+            const infected = hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius);
+            shape.kill(Boolean(infected));
+            if (!infected) {
+              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+            }
             this.recordShapeKill(waveMgr, shape, hp.entry, true);
             if (waveMgr.onHumanKilledShape) {
-              waveMgr.onHumanKilledShape(hp.entry, shape, true, true);
+              waveMgr.onHumanKilledShape(hp.entry, shape, Boolean(infected), true);
             }
             continue;
           }
@@ -1331,11 +1333,13 @@ export class PhysicsSystem {
             const nx = dx / dist;
             const ny = dy / dist;
 
-            if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingDroneCount() < (ally.weaponSys.maxDrones || 22)) {
+            if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingNecromancerDroneCount() < (ally.weaponSys.maxDrones || 22)) {
               if (shape.ramDamage > 0) ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
-              shape.kill();
-              ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle);
-              waveMgr.spawnShatterParticles(shape.x, shape.y, ally.fillColor, 5);
+              const infected = ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle, null, 0, shape.radius);
+              shape.kill(Boolean(infected));
+              if (!infected) {
+                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+              }
               continue;
             }
 
@@ -1592,8 +1596,13 @@ export class PhysicsSystem {
           if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
           if (dx * dx + dy * dy < minDist * minDist) {
-            const isNecroInfectHit = canNecromancerInfect && proj.isNecromancerDrone && shape.type === infectShapeType;
-            shape.takeDamage(proj.damage);
+            const isNecroInfectHit = canNecromancerInfect && (proj.isNecromancerDrone || proj.infectsShapes) && shape.type === infectShapeType;
+            const canBulletInfectConvert = Boolean(
+              isNecroInfectHit &&
+              proj.infectsShapes &&
+              weaponSys.getLivingNecromancerDroneCount() < (weaponSys.maxDrones || 22)
+            );
+            shape.takeDamage(canBulletInfectConvert ? Math.max(proj.damage, shape.hp) : proj.damage);
 
             const noDrain = Boolean(shape.config && shape.config.noBulletDrain);
             const drain = noDrain ? 0 : (isNecroInfectHit ? 1.0 : shapePenDrain);
@@ -1604,22 +1613,20 @@ export class PhysicsSystem {
               proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
             }
 
-            if (isHuman && Math.random() < 0.35) {
-              const impact = getProjectileShapeImpactPoint(shape, proj);
-              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
-            }
-
             const shapeWeight = shape.config.weight || 1.0;
             const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
             shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
             shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
 
+            let wasInfected = false;
             if (shape.dead) {
               if (isHuman) this.recordShapeKill(waveMgr, shape, humanEntry);
-              const infected = isNecroInfectHit &&
-                weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle);
-              if (infected) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, ownerUnit.fillColor || shape.color, 5);
+              wasInfected = Boolean(
+                isNecroInfectHit &&
+                weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius)
+              );
+              if (wasInfected) {
+                shape.kill(true);
                 if (isHuman) {
                   waveMgr.onHumanKilledShape?.(humanEntry, shape, true);
                 } else {
@@ -1635,6 +1642,11 @@ export class PhysicsSystem {
                 }
                 waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
               }
+            }
+
+            if (!wasInfected && isHuman && Math.random() < 0.35) {
+              const impact = getProjectileShapeImpactPoint(shape, proj);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
             }
 
             if (bouncedThisFrame) break;
