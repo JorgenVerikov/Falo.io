@@ -1,12 +1,12 @@
 import { Particle } from '../entities/shapes.js';
 import { CONFIG, resolveThemeFillAndStroke, computeStrokeColor } from '../core/config.js';
 
-const MIN_INTERP_DELAY_MS = 38;
-const MAX_INTERP_DELAY_MS = 140;
-const MAX_EXTRAPOLATION_MS = 250;
-const MAX_SNAPSHOT_BUFFER = 20;
+const MIN_INTERP_DELAY_MS = 46;
+const MAX_INTERP_DELAY_MS = 125;
+const MAX_EXTRAPOLATION_MS = 75;
+const MAX_SNAPSHOT_BUFFER = 24;
 const MAX_LOCAL_PARTICLES = 360;
-const MAX_PENDING_INPUTS = 180;
+const MAX_PENDING_INPUTS = 90;
 const DEFAULT_RENDER_COOP_WS_URL = 'wss://falo-io.onrender.com/ws';
 
 function lerp(a, b, t) {
@@ -37,7 +37,8 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
     const next = nextList[i];
     const prev = _prevByIdMap.get(next.id);
     if (!prev) {
-      if (backSec > 0 && (next.vx || next.vy)) {
+      // Do not back-project newly spawned projectiles/drones behind their shooter's barrel.
+      if (!opts.noBackProjectNew && backSec > 0 && (next.vx || next.vy)) {
         out[i] = {
           ...next,
           x: next.x - (next.vx || 0) * backSec,
@@ -56,6 +57,37 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
       r: lerp(prev.r, next.r, t)
     };
 
+    if (prev.hp != null && next.hp != null && Number.isFinite(prev.hp) && Number.isFinite(next.hp)) {
+      item.hp = lerp(prev.hp, next.hp, t);
+    }
+    if (prev.ca != null && next.ca != null) {
+      item.ca = lerp(prev.ca, next.ca, t);
+    }
+    if (prev.ft != null && next.ft != null) {
+      item.ft = lerp(prev.ft, next.ft, t);
+    }
+    if (prev.dt != null && next.dt != null && (prev.dt > 0 || next.dt > 0)) {
+      item.dt = lerp(prev.dt, next.dt, t);
+    }
+    if (prev.rvp != null && next.rvp != null && (prev.rvp > 0 || next.rvp > 0)) {
+      item.rvp = lerp(prev.rvp, next.rvp, t);
+    }
+    if (prev.dnt != null && next.dnt != null && (prev.dnt > 0 || next.dnt > 0)) {
+      item.dnt = lerp(prev.dnt, next.dnt, t);
+    }
+    if (prev.sps != null && next.sps != null && (prev.spw || next.spw)) {
+      item.sps = lerp(prev.sps, next.sps, t);
+      item.spa = lerp(prev.spa ?? 1, next.spa ?? 1, t);
+    }
+    if (prev.dy && next.dy) {
+      if (prev.dys != null && next.dys != null) item.dys = lerp(prev.dys, next.dys, t);
+      if (prev.dya != null && next.dya != null) item.dya = lerp(prev.dya, next.dya, t);
+      if (prev.da != null && next.da != null) item.da = lerp(prev.da, next.da, t);
+    }
+    if (prev.wh != null && next.wh != null) {
+      item.wh = lerp(prev.wh, next.wh, t);
+    }
+
     if (opts.lerpA && prev.a != null && next.a != null) {
       item.a = lerpAngle(prev.a, next.a, t);
     }
@@ -67,6 +99,9 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
     }
     if (opts.lerpOat && prev.oat != null && next.oat != null) {
       item.oat = lerp(prev.oat, next.oat, t);
+    }
+    if (prev.ct && next.ct && prev.ct === next.ct && prev.ctm != null && next.ctm != null) {
+      item.ctm = Math.max(0, lerp(prev.ctm, next.ctm, t));
     }
     if (opts.lerpDrone) {
       if (prev.aa != null && next.aa != null) item.aa = lerpAngle(prev.aa, next.aa, t);
@@ -95,7 +130,7 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
         item.ts = tsOut;
       }
     }
-    if (opts.lerpTurretPairs && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
+    if (opts.lerpTurretPairs && prev.ch === next.ch && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
       const tsLen = next.ts.length;
       const tsOut = new Array(tsLen);
       for (let j = 0; j < tsLen; j++) {
@@ -152,6 +187,8 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
 
 function extrapolatePositionList(list, dtSec, opts = {}) {
   if (!Array.isArray(list) || list.length === 0) return list || [];
+  const damping = opts.damped ? Math.exp(-3.2 * dtSec) : 1.0;
+  const effDt = dtSec * damping;
   const out = new Array(list.length);
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
@@ -165,14 +202,15 @@ function extrapolatePositionList(list, dtSec, opts = {}) {
     const hasPosVel = vx !== 0 || vy !== 0;
     const hasAngVel = va !== 0;
     const hasOat = Boolean(opts.extrapOat && e.oat > 0);
-    if (!hasPosVel && !hasAngVel && !hasOat) {
+    const hasChatTimer = Boolean(e.ct && e.ctm > 0);
+    if (!hasPosVel && !hasAngVel && !hasOat && !hasChatTimer) {
       out[i] = e;
       continue;
     }
     const item = {
       ...e,
-      x: e.x + vx * dtSec,
-      y: e.y + vy * dtSec
+      x: e.x + vx * effDt,
+      y: e.y + vy * effDt
     };
     if (hasAngVel) {
       if (opts.angField === 'ra') {
@@ -184,6 +222,9 @@ function extrapolatePositionList(list, dtSec, opts = {}) {
     if (hasOat) {
       item.oat = e.oat + dtSec;
     }
+    if (hasChatTimer) {
+      item.ctm = Math.max(0, e.ctm - dtSec);
+    }
     out[i] = item;
   }
   return out;
@@ -192,13 +233,13 @@ function extrapolatePositionList(list, dtSec, opts = {}) {
 function extrapolateWorld(world, dtSec) {
   return {
     ...world,
-    players: extrapolatePositionList(world.players, dtSec, { extrapOat: true }),
-    allies: extrapolatePositionList(world.allies, dtSec, { extrapOat: true }),
+    players: extrapolatePositionList(world.players, dtSec, { extrapOat: true, damped: true }),
+    allies: extrapolatePositionList(world.allies, dtSec, { extrapOat: true, damped: true }),
     shapes: extrapolatePositionList(world.shapes, dtSec, { angField: 'a' }),
-    enemies: extrapolatePositionList(world.enemies, dtSec, { extrapOat: true }),
+    enemies: extrapolatePositionList(world.enemies, dtSec, { extrapOat: true, damped: true }),
     enemyBullets: extrapolatePositionList(world.enemyBullets, dtSec, { angField: 'ra' }),
     projectiles: extrapolatePositionList(world.projectiles, dtSec, { angField: 'ra' }),
-    drones: extrapolatePositionList(world.drones, dtSec, { angField: 'a' })
+    drones: extrapolatePositionList(world.drones, dtSec, { angField: 'a', damped: true })
   };
 }
 
@@ -986,6 +1027,58 @@ export class CoopClient {
     return this._inputSeq;
   }
 
+  _resolveSolidWallCollision(x, y, vx, vy, radius, shapes) {
+    if (!Array.isArray(shapes) || shapes.length === 0) {
+      return { x, y, vx, vy };
+    }
+    const shapeTypes = CONFIG.SHAPES?.types;
+    let nx = x;
+    let ny = y;
+    let nvx = vx;
+    let nvy = vy;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (!s || s.dy) continue;
+      const cfg = shapeTypes?.[s.t];
+      if (!cfg || !cfg.isSolidWall) continue;
+      const minDist = radius + (s.r || cfg.radius || 42);
+      const dx = nx - s.x;
+      const dy = ny - s.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq >= minDist * minDist) continue;
+      const dist = Math.sqrt(distSq) || 0.001;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const overlap = minDist - dist;
+      nx += ux * overlap;
+      ny += uy * overlap;
+      const vn = nvx * ux + nvy * uy;
+      if (vn < 0) {
+        nvx -= vn * ux;
+        nvy -= vn * uy;
+      }
+    }
+    return { x: nx, y: ny, vx: nvx, vy: nvy };
+  }
+
+  handleVisibilityResume() {
+    this._pendingInputs = [];
+    this._lastVisualFrameAt = performance.now();
+    if (this._snapshotBuffer.length > 0) {
+      const newest = this._snapshotBuffer[this._snapshotBuffer.length - 1];
+      const interpDelay = Math.max(
+        MIN_INTERP_DELAY_MS,
+        Math.min(MAX_INTERP_DELAY_MS, 50 + this._jitterMs * 1.35)
+      );
+      this._renderSimMs = newest.simMs - interpDelay * 0.5;
+    }
+    if (this._predSelf) {
+      this._predSelf.errX = 0;
+      this._predSelf.errY = 0;
+    }
+    this._worldVersion++;
+  }
+
   stepLocalPrediction(dt, moveInput, selfState, chassisConfig) {
     const safeDt = Math.min(0.05, Math.max(0.0005, dt || 0.016));
     if (!selfState || selfState.isSpectating) {
@@ -1025,11 +1118,11 @@ export class CoopClient {
     }
 
     const p = this._predSelf;
-    const errDecay = Math.exp(-14 * safeDt);
+    const errDecay = Math.exp(-16 * safeDt);
     p.errX *= errDecay;
     p.errY *= errDecay;
-    if (Math.abs(p.errX) < 0.04) p.errX = 0;
-    if (Math.abs(p.errY) < 0.04) p.errY = 0;
+    if (Math.abs(p.errX) < 0.05) p.errX = 0;
+    if (Math.abs(p.errY) < 0.05) p.errY = 0;
 
     const accel = selfState.acc || CONFIG.PLAYER.acceleration;
     const drag = CONFIG.PLAYER.drag;
@@ -1044,6 +1137,19 @@ export class CoopClient {
     p.vx *= dragKeep;
     p.vy *= dragKeep;
 
+    const wallRes = this._resolveSolidWallCollision(
+      p.x,
+      p.y,
+      p.vx,
+      p.vy,
+      selfEntity.r || CONFIG.PLAYER.radius || 25,
+      this.latestWorld?.shapes
+    );
+    p.x = wallRes.x;
+    p.y = wallRes.y;
+    p.vx = wallRes.vx;
+    p.vy = wallRes.vy;
+
     const hasArmorSpin = Boolean(
       chassisConfig?.outerArmor ||
       chassisConfig?.outerArmorLayers ||
@@ -1054,13 +1160,24 @@ export class CoopClient {
       p.outerArmorTime += safeDt;
     }
 
-    this._pendingInputs.push({
-      seq: moveInput?.seq ?? this._inputSeq,
-      dt: safeDt,
-      moveX,
-      moveY,
-      accel
-    });
+    const seq = moveInput?.seq ?? this._inputSeq;
+    const prevPending = this._pendingInputs.length > 0
+      ? this._pendingInputs[this._pendingInputs.length - 1]
+      : null;
+    if (prevPending && prevPending.seq === seq) {
+      prevPending.dt = Math.min(0.08, prevPending.dt + safeDt);
+      prevPending.moveX = moveX;
+      prevPending.moveY = moveY;
+      prevPending.accel = accel;
+    } else {
+      this._pendingInputs.push({
+        seq,
+        dt: safeDt,
+        moveX,
+        moveY,
+        accel
+      });
+    }
     if (this._pendingInputs.length > MAX_PENDING_INPUTS) {
       this._pendingInputs.splice(0, this._pendingInputs.length - MAX_PENDING_INPUTS);
     }
@@ -1186,32 +1303,47 @@ export class CoopClient {
     }
 
     const drag = CONFIG.PLAYER.drag;
+    const playerRadius = selfEntity.r || CONFIG.PLAYER.radius || 25;
     let simX = selfEntity.x;
     let simY = selfEntity.y;
     let simVx = selfEntity.vx || 0;
     let simVy = selfEntity.vy || 0;
 
+    // Limit replay window to prevent runaway prediction if packets stalled
+    let totalReplaySec = 0;
+    const maxReplaySec = 0.22;
     for (let i = 0; i < this._pendingInputs.length; i++) {
       const st = this._pendingInputs[i];
-      const dragKeep = Math.max(0, 1 - drag * st.dt);
-      simVx += st.moveX * st.accel * st.dt;
-      simVy += st.moveY * st.accel * st.dt;
-      simX += simVx * st.dt;
-      simY += simVy * st.dt;
+      const stepDt = Math.min(st.dt, Math.max(0, maxReplaySec - totalReplaySec));
+      if (stepDt <= 0.0001) break;
+      totalReplaySec += stepDt;
+      const dragKeep = Math.max(0, 1 - drag * stepDt);
+      simVx += st.moveX * st.accel * stepDt;
+      simVy += st.moveY * st.accel * stepDt;
+      simX += simVx * stepDt;
+      simY += simVy * stepDt;
       simVx *= dragKeep;
       simVy *= dragKeep;
+      const wallRes = this._resolveSolidWallCollision(simX, simY, simVx, simVy, playerRadius, world.shapes);
+      simX = wallRes.x;
+      simY = wallRes.y;
+      simVx = wallRes.vx;
+      simVy = wallRes.vy;
     }
 
     const visX = this._predSelf.x + this._predSelf.errX;
     const visY = this._predSelf.y + this._predSelf.errY;
     const errDist = Math.hypot(visX - simX, visY - simY);
 
-    if (errDist > 260) {
+    if (errDist > 220) {
       this._predSelf.errX = 0;
       this._predSelf.errY = 0;
-    } else {
+    } else if (errDist > 0.35) {
       this._predSelf.errX = visX - simX;
       this._predSelf.errY = visY - simY;
+    } else {
+      this._predSelf.errX = 0;
+      this._predSelf.errY = 0;
     }
 
     this._predSelf.x = simX;
@@ -1239,17 +1371,21 @@ export class CoopClient {
     const sampleOffset = simMs - now;
     if (this._clockOffsetMs === null) {
       this._clockOffsetMs = sampleOffset;
-      this._jitterMs = 12;
+      this._jitterMs = 10;
     } else {
       const dRecv = now - this._lastPacketRecvAt;
       const dSim = simMs - this._lastPacketSimMs;
       if (dRecv > 0 && dSim > 0 && dRecv < 1000) {
         const arrivalJitter = Math.abs(dRecv - dSim);
-        this._jitterMs = this._jitterMs * 0.85 + Math.min(120, arrivalJitter) * 0.15;
+        this._jitterMs = this._jitterMs * 0.86 + Math.min(90, arrivalJitter) * 0.14;
       }
       const diff = sampleOffset - this._clockOffsetMs;
-      const alpha = diff > 0 ? 0.25 : 0.05;
-      this._clockOffsetMs += diff * alpha;
+      if (Math.abs(diff) > 600) {
+        this._clockOffsetMs = sampleOffset;
+      } else {
+        const alpha = Math.abs(diff) > 100 ? 0.22 : 0.10;
+        this._clockOffsetMs += diff * alpha;
+      }
     }
 
     this._lastPacketRecvAt = now;
@@ -1311,7 +1447,7 @@ export class CoopClient {
 
     const interpDelay = Math.max(
       MIN_INTERP_DELAY_MS,
-      Math.min(MAX_INTERP_DELAY_MS, 40 + this._jitterMs * 1.5)
+      Math.min(MAX_INTERP_DELAY_MS, 48 + this._jitterMs * 1.35)
     );
     const newest = this._snapshotBuffer[len - 1];
     const oldest = this._snapshotBuffer[0];
@@ -1319,20 +1455,23 @@ export class CoopClient {
     const targetRenderSimMs = now + offset - interpDelay;
 
     if (this._renderSimMs === null) {
-      // Start at newest.simMs so initial 1-snapshot frames extrapolate forward cleanly
-      // and transition directly into the first [oldest, next] interpolation interval.
-      this._renderSimMs = newest.simMs;
+      this._renderSimMs = len >= 2 ? Math.max(oldest.simMs, newest.simMs - interpDelay) : newest.simMs;
       this._lastVisualFrameAt = now;
     } else {
-      const frameDtMs = Math.min(100, Math.max(0, now - this._lastVisualFrameAt));
+      const rawDtMs = Math.max(0, now - this._lastVisualFrameAt);
       this._lastVisualFrameAt = now;
-      if (frameDtMs > 0) {
-        const drift = targetRenderSimMs - this._renderSimMs;
-        if (Math.abs(drift) > 450) {
-          this._renderSimMs = targetRenderSimMs;
-        } else {
-          const rate = Math.max(0.72, Math.min(1.38, 1.0 + drift / 180));
-          this._renderSimMs += frameDtMs * rate;
+      if (rawDtMs > 350) {
+        this._renderSimMs = Math.max(oldest.simMs, targetRenderSimMs);
+      } else {
+        const frameDtMs = Math.min(80, rawDtMs);
+        if (frameDtMs > 0) {
+          const drift = targetRenderSimMs - this._renderSimMs;
+          if (Math.abs(drift) > 350) {
+            this._renderSimMs = targetRenderSimMs;
+          } else {
+            const rate = Math.max(0.84, Math.min(1.22, 1.0 + drift / 220));
+            this._renderSimMs += frameDtMs * rate;
+          }
         }
       }
     }
@@ -1372,12 +1511,14 @@ export class CoopClient {
         players: interpolatePositionList(pw.players, nw.players, t, {
           spanSec,
           lerpA: true,
+          lerpOaa: true,
           lerpOat: true,
           lerpTurretPairs: true
         }),
         allies: interpolatePositionList(pw.allies, nw.allies, t, {
           spanSec,
           lerpA: true,
+          lerpOaa: true,
           lerpOat: true,
           lerpTurretPairs: true
         }),
@@ -1394,16 +1535,19 @@ export class CoopClient {
         }),
         enemyBullets: interpolatePositionList(pw.enemyBullets, nw.enemyBullets, t, {
           spanSec,
+          noBackProjectNew: true,
           lerpRa: true,
           lerpProjectile: true
         }),
         projectiles: interpolatePositionList(pw.projectiles, nw.projectiles, t, {
           spanSec,
+          noBackProjectNew: true,
           lerpRa: true,
           lerpProjectile: true
         }),
         drones: interpolatePositionList(pw.drones, nw.drones, t, {
           spanSec,
+          noBackProjectNew: true,
           lerpA: true,
           lerpDrone: true,
           lerpProjectile: true
@@ -1423,11 +1567,24 @@ export class CoopClient {
         const base = out.players[idx];
         if (!base.spec && !base.dy && !base.dn) {
           const ps = this._predSelf;
+          // Keep visual lead tightly bounded relative to the interpolated world so
+          // self-position stays aligned with bullets, teammates, enemies, and obstacles.
+          let px = ps.x + ps.errX;
+          let py = ps.y + ps.errY;
+          const leadDx = px - base.x;
+          const leadDy = py - base.y;
+          const leadDist = Math.hypot(leadDx, leadDy);
+          const maxVisualLead = Math.max(48, Math.min(110, (Math.hypot(base.vx || 0, base.vy || 0) * 0.14) + 28));
+          if (leadDist > maxVisualLead && leadDist > 0.001) {
+            const scale = maxVisualLead / leadDist;
+            px = base.x + leadDx * scale;
+            py = base.y + leadDy * scale;
+          }
           out.players = out.players.slice();
           out.players[idx] = {
             ...base,
-            x: ps.x + ps.errX,
-            y: ps.y + ps.errY,
+            x: px,
+            y: py,
             vx: ps.vx,
             vy: ps.vy,
             a: ps.angle,
@@ -1619,6 +1776,18 @@ export class CoopClient {
 
   skipOverwatch() {
     this._send({ type: 'skip_overwatch' });
+  }
+
+  completeBriefing() {
+    this._send({ type: 'complete_briefing' });
+  }
+
+  completeBossIntro(profile = 'ares') {
+    this._send({ type: 'complete_boss_intro', profile });
+  }
+
+  sendChat(text) {
+    return this._send({ type: 'chat', text });
   }
 
   sendAdminAction(action, payload = {}) {

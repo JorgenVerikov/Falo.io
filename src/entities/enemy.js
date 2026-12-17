@@ -9,6 +9,7 @@ import { updateSpecializedEnemyBehavior } from './enemySpecializedAI.js';
 import { updateInfantryEnemyBehavior } from './enemyInfantryAI.js';
 import { updateBossBehavior, updateBossSpawner, updateBossWeapons, selectBossAdaptiveTarget, isSmasherClassUnit, BOSS_SMASHER_IGNORE_PENALTY } from './enemyBoss.js';
 import { getRetreatChanceMultiplier } from './enemyRetreat.js';
+import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
 
 export { Particle, ResourceShape, ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem };
 
@@ -1311,9 +1312,19 @@ export class EnemyUnit {
       }
     }
 
-    // 7. Integrate Physics
-    const accel = this.accel || ((CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500);
-    const drag = this.config.drag || 4.0;
+    // 7. Integrate Physics (bosses and flying drones glide unhindered across rivers; ground tanks slow down)
+    const isRiverExempt = Boolean(
+      this.isBoss ||
+      this.isBossDrone ||
+      this.config?.isDrone ||
+      this.archetypeKey === 'chaser' ||
+      this.archetypeKey === 'phantom'
+    );
+    const riverSpeedMult = isRiverExempt ? 1.0 : getRiverSpeedMultiplier(this.x, this.y, this.terrainSeed);
+    const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+    const baseAccel = this.accel || ((CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500);
+    const accel = baseAccel * riverSpeedMult * waterDragMult;
+    const drag = (this.config.drag || 4.0) * waterDragMult;
 
     this.vx += dirX * accel * dt;
     this.vy += dirY * accel * dt;

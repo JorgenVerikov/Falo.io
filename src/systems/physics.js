@@ -839,7 +839,7 @@ export class PhysicsSystem {
     _shapeGrid.beginFrame();
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
-      if (!s || s.dead) continue;
+      if (!s || s.dead || s.isPassable || s.config?.isPassable) continue;
       s._physIdx = i;
       _shapeGrid.insert(s, s.x, s.y, s.radius || 25, false);
     }
@@ -871,7 +871,7 @@ export class PhysicsSystem {
       const nearbyShapes = _shapeGrid.query(hUnit.x, hUnit.y, hUnit.radius, _queryBufShapes);
       for (let i = 0; i < nearbyShapes.length; i++) {
         const shape = nearbyShapes[i];
-        if (shape.dead) continue;
+        if (shape.dead || shape.isPassable || shape.config?.isPassable) continue;
 
         const dx = shape.x - hUnit.x;
         const dy = shape.y - hUnit.y;
@@ -1069,7 +1069,24 @@ export class PhysicsSystem {
       const nearbyShapes = _shapeGrid.query(enemy.x, enemy.y, enemy.radius || 25, _queryBufShapes);
       for (let j = 0; j < nearbyShapes.length; j++) {
         const shape = nearbyShapes[j];
-        if (shape.dead) continue;
+        if (shape.dead || shape.isPassable || shape.config?.isPassable) continue;
+        if (
+          enemy.isBoss &&
+          !enemy.isDying &&
+          (shape.isTree || shape.config?.isTree) &&
+          !(shape.isIndestructible || shape.config?.isIndestructible)
+        ) {
+          if (this.testEntityCollision(enemy, shape, _colOut)) {
+            shape.takeDamage(Math.max(shape.hp + 10, 1000));
+            if (shape.dead) {
+              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+              if (shape.config?.leafParticleColor) {
+                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+              }
+            }
+          }
+          continue;
+        }
         if (shape.isSolidWall || shape.config?.isSolidWall) {
           const col = this.resolveCircleOverlap(enemy, shape, 1.0, 0.0);
           if (col.collided) {
@@ -1103,7 +1120,7 @@ export class PhysicsSystem {
     // 4b. SHAPE vs SHAPE
     for (let i = 0; i < shapes.length; i++) {
       const shapeA = shapes[i];
-      if (!shapeA || shapeA.dead) continue;
+      if (!shapeA || shapeA.dead || shapeA.isPassable || shapeA.config?.isPassable) continue;
       const wallA = Boolean(shapeA.isSolidWall || shapeA.config?.isSolidWall);
       const weightA = shapeA.config.weight || 1.0;
       const idxA = shapeA._physIdx;
@@ -1111,7 +1128,7 @@ export class PhysicsSystem {
 
       for (let j = 0; j < nearbyShapes.length; j++) {
         const shapeB = nearbyShapes[j];
-        if (!shapeB || shapeB.dead || shapeB._physIdx <= idxA) continue;
+        if (!shapeB || shapeB.dead || shapeB._physIdx <= idxA || shapeB.isPassable || shapeB.config?.isPassable) continue;
         const wallB = Boolean(shapeB.isSolidWall || shapeB.config?.isSolidWall);
         if (wallA && wallB) continue;
 
@@ -1309,7 +1326,7 @@ export class PhysicsSystem {
       const nearbyShapesEB = _shapeGrid.query(bullet.x, bullet.y, bullet.radius || 10, _queryBufShapes);
       for (let j = 0; j < nearbyShapesEB.length; j++) {
         const shape = nearbyShapesEB[j];
-        if (shape.dead || bullet.dead) continue;
+        if (shape.dead || bullet.dead || shape.isPassable || shape.config?.isPassable) continue;
 
         const dx = bullet.x - shape.x;
         const dy = bullet.y - shape.y;
@@ -1389,7 +1406,7 @@ export class PhysicsSystem {
         const nearbyShapes = _shapeGrid.query(ally.x, ally.y, ally.radius || 25, _queryBufShapes);
         for (let i = 0; i < nearbyShapes.length; i++) {
           const shape = nearbyShapes[i];
-          if (shape.dead) continue;
+          if (shape.dead || shape.isPassable || shape.config?.isPassable) continue;
           const dx = shape.x - ally.x;
           const dy = shape.y - ally.y;
           const minDist = ally.radius + shape.radius;
@@ -1666,7 +1683,7 @@ export class PhysicsSystem {
         const nearbyShapes = _shapeGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufShapes);
         for (let j = 0; j < nearbyShapes.length; j++) {
           const shape = nearbyShapes[j];
-          if (shape.dead || proj.dead) continue;
+          if (shape.dead || proj.dead || shape.isPassable || shape.config?.isPassable) continue;
           if (proj.isChainBounce && (proj._lastChainTarget === shape || (proj._chainHitSet && proj._chainHitSet.has(shape) && proj.chainTarget !== shape))) continue;
 
           const dx = proj.x - shape.x;

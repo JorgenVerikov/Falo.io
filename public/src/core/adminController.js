@@ -67,6 +67,93 @@ export function populateAdminAllyChassisSelect(uiMgr) {
   if (uiMgr) uiMgr.updateAdminAllyPreview(selected);
 }
 
+const pendingPlayerChassisSwap = { targetId: null, chassisKey: null, until: 0 };
+const pendingAllyChassisSwap = { targetId: null, chassisKey: null, until: 0 };
+
+function syncSelectOptionsInPlace(select, optionSpecs, fallbackValue) {
+  if (!select) return;
+  const prevValue = select.value || fallbackValue;
+  const existing = Array.from(select.options);
+  const sameShape = existing.length === optionSpecs.length &&
+    existing.every((opt, idx) => opt.value === optionSpecs[idx].value);
+
+  if (sameShape) {
+    for (let i = 0; i < optionSpecs.length; i++) {
+      if (existing[i].textContent !== optionSpecs[i].label) {
+        existing[i].textContent = optionSpecs[i].label;
+      }
+    }
+    return;
+  }
+
+  // Avoid tearing down an actively open dropdown unless it currently has no valid options
+  if (document.activeElement === select && existing.length > 0) {
+    return;
+  }
+
+  select.innerHTML = '';
+  for (let i = 0; i < optionSpecs.length; i++) {
+    const opt = document.createElement('option');
+    opt.value = optionSpecs[i].value;
+    opt.textContent = optionSpecs[i].label;
+    select.appendChild(opt);
+  }
+  const hasPrev = optionSpecs.some(spec => spec.value === prevValue);
+  select.value = hasPrev ? prevValue : fallbackValue;
+}
+
+function clearMixedChassisPlaceholder(chassisSelect) {
+  if (!chassisSelect) return;
+  const existing = chassisSelect.querySelector('option[data-mixed-placeholder="1"]');
+  if (existing) existing.remove();
+}
+
+function syncChassisSelectValue(chassisSelect, targets, { allowOverwrite = true, targetId = 'all', pendingSwap = null } = {}) {
+  if (!chassisSelect || !allowOverwrite || !Array.isArray(targets) || targets.length === 0) return;
+
+  const validKeys = targets
+    .map(t => t?.activeChassis)
+    .filter(k => Boolean(k && CONFIG.CHASSIS[k]));
+  const uniqueKeys = new Set(validKeys);
+
+  if (pendingSwap && pendingSwap.until > Date.now() && pendingSwap.chassisKey) {
+    const allMatched = validKeys.length === targets.length &&
+      uniqueKeys.size === 1 &&
+      uniqueKeys.has(pendingSwap.chassisKey);
+    if (allMatched) {
+      pendingSwap.until = 0;
+      pendingSwap.chassisKey = null;
+      pendingSwap.targetId = null;
+    } else if (!pendingSwap.targetId || pendingSwap.targetId === targetId) {
+      return;
+    }
+  }
+
+  if (document.activeElement === chassisSelect) {
+    return;
+  }
+
+  if (targets.length > 1 && uniqueKeys.size > 1) {
+    let placeholder = chassisSelect.querySelector('option[data-mixed-placeholder="1"]');
+    if (!placeholder) {
+      placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = true;
+      placeholder.dataset.mixedPlaceholder = '1';
+      placeholder.textContent = 'MIXED CHASSIS — SELECT TO SWAP ALL';
+      chassisSelect.insertBefore(placeholder, chassisSelect.firstChild);
+    }
+    chassisSelect.value = '';
+    return;
+  }
+
+  clearMixedChassisPlaceholder(chassisSelect);
+  const singleKey = validKeys[0];
+  if (singleKey && CONFIG.CHASSIS[singleKey]) {
+    chassisSelect.value = singleKey;
+  }
+}
+
 function sendCoopAdmin(coopClient, uiMgr, action, payload = {}) {
   const sent = coopClient?.sendAdminAction?.(action, payload);
   if (!sent) {
@@ -180,14 +267,11 @@ export function populateAdminPlayerSelect(deps, syncChassisDropdown = true) {
   }
 
   select.classList.remove('hidden');
-  const prevValue = select.value || 'self';
   const humans = getAdminHumanPlayers(state, coopClient, storageMgr);
-  select.innerHTML = '';
+  const optionSpecs = [];
 
   const selfEntry = humans.find(h => h.isSelf) || humans[0];
   if (selfEntry) {
-    const opt = document.createElement('option');
-    opt.value = 'self';
     const acctTag = selfEntry.isGuest ? 'GUEST' : 'LOGGED IN';
     const chName = CONFIG.CHASSIS[selfEntry.activeChassis]?.name || selfEntry.activeChassis || 'Basic Tank';
     const statusTag = selfEntry.isSpectating
@@ -195,14 +279,14 @@ export function populateAdminPlayerSelect(deps, syncChassisDropdown = true) {
       : (selfEntry.dead || selfEntry.isDying)
         ? ' [DEAD]'
         : (selfEntry.isDowned ? ' [DOWN]' : '');
-    opt.textContent = `YOU (${String(selfEntry.name).toUpperCase()} · ${acctTag}) · LVL ${selfEntry.level} · ${chName.toUpperCase()}${statusTag}`;
-    select.appendChild(opt);
+    optionSpecs.push({
+      value: 'self',
+      label: `YOU (${String(selfEntry.name).toUpperCase()} · ${acctTag}) · LVL ${selfEntry.level} · ${chName.toUpperCase()}${statusTag}`
+    });
   }
 
   humans.forEach((p) => {
     if (p.isSelf) return;
-    const opt = document.createElement('option');
-    opt.value = String(p.id);
     const acctTag = p.isGuest ? 'GUEST' : 'LOGGED IN';
     const chName = CONFIG.CHASSIS[p.activeChassis]?.name || p.activeChassis || 'Basic Tank';
     const statusTag = p.isSpectating
@@ -210,28 +294,33 @@ export function populateAdminPlayerSelect(deps, syncChassisDropdown = true) {
       : (p.dead || p.isDying)
         ? ' [DEAD]'
         : (p.isDowned ? ' [DOWN]' : '');
-    opt.textContent = `${String(p.name).toUpperCase()} [${acctTag}] · LVL ${p.level} · ${chName.toUpperCase()}${statusTag}`;
-    select.appendChild(opt);
+    optionSpecs.push({
+      value: String(p.id),
+      label: `${String(p.name).toUpperCase()} [${acctTag}] · LVL ${p.level} · ${chName.toUpperCase()}${statusTag}`
+    });
   });
 
   if (humans.length > 1) {
-    const allOpt = document.createElement('option');
-    allOpt.value = 'all';
-    allOpt.textContent = `ALL PLAYERS (${humans.length})`;
-    select.appendChild(allOpt);
+    optionSpecs.push({
+      value: 'all',
+      label: `ALL PLAYERS (${humans.length})`
+    });
   }
 
-  const hasPrev = Array.from(select.options).some(o => o.value === prevValue);
-  select.value = hasPrev ? prevValue : 'self';
+  syncSelectOptionsInPlace(select, optionSpecs, 'self');
 
   const targets = getSelectedPlayerTargets(deps);
   const refPlayer = targets[0] || selfEntry;
-  if (syncChassisDropdown && chassisSelect && refPlayer && CONFIG.CHASSIS[refPlayer.activeChassis]) {
-    chassisSelect.value = refPlayer.activeChassis;
-  }
+  syncChassisSelectValue(chassisSelect, targets, {
+    allowOverwrite: syncChassisDropdown,
+    targetId: select.value || 'self',
+    pendingSwap: pendingPlayerChassisSwap
+  });
 
   const cube = document.getElementById('adm-tank-preview-cube');
-  const nextCh = refPlayer?.activeChassis || state?.activeChassis || 'basic';
+  const nextCh = (chassisSelect?.value && CONFIG.CHASSIS[chassisSelect.value])
+    ? chassisSelect.value
+    : (refPlayer?.activeChassis || state?.activeChassis || 'basic');
   const colorSig = serializeFillKey(refPlayer?.fillColor);
   if (uiMgr && (!cube || cube.dataset.chassisKey !== nextCh || cube.dataset.colorKey !== colorSig || !cube.innerHTML)) {
     if (cube) {
@@ -312,6 +401,8 @@ export function populateAdminAllySelect(waveMgr, uiMgr, syncChassisDropdown = tr
   const select = document.getElementById('adm-ally-select');
   const chassisSelect = document.getElementById('adm-ally-chassis-select');
   const allyButtons = [
+    document.getElementById('adm-ally-lvl-10'),
+    document.getElementById('adm-ally-lvl-max'),
     document.getElementById('adm-ally-randomize-chassis'),
     document.getElementById('adm-ally-revive-btn'),
     document.getElementById('adm-ally-upgrades-max'),
@@ -319,20 +410,15 @@ export function populateAdminAllySelect(waveMgr, uiMgr, syncChassisDropdown = tr
   ];
   if (!select) return;
 
-  const prevValue = select.value || 'all';
   const allies = getAdminAlliesList(waveMgr, state, coopClient);
-  select.innerHTML = '';
 
   if (allies.length === 0) {
-    const emptyOpt = document.createElement('option');
-    emptyOpt.value = '';
-    emptyOpt.textContent = 'NO ACTIVE TEAMMATES';
-    select.appendChild(emptyOpt);
+    syncSelectOptionsInPlace(select, [{ value: '', label: 'NO ACTIVE TEAMMATES' }], '');
     select.disabled = true;
     if (chassisSelect) chassisSelect.disabled = true;
     allyButtons.forEach(btn => { if (btn) btn.disabled = true; });
     const allyCube = document.getElementById('adm-ally-tank-preview-cube');
-    const previewKey = chassisSelect?.value || 'basic';
+    const previewKey = (chassisSelect?.value && CONFIG.CHASSIS[chassisSelect.value]) ? chassisSelect.value : 'basic';
     if (uiMgr && (!allyCube || allyCube.dataset.chassisKey !== previewKey || !allyCube.innerHTML)) {
       if (allyCube) {
         allyCube.dataset.chassisKey = previewKey;
@@ -348,14 +434,11 @@ export function populateAdminAllySelect(waveMgr, uiMgr, syncChassisDropdown = tr
   if (chassisSelect) chassisSelect.disabled = false;
   allyButtons.forEach(btn => { if (btn) btn.disabled = false; });
 
-  const allOpt = document.createElement('option');
-  allOpt.value = 'all';
-  allOpt.textContent = `ALL TEAMMATES (${allies.length})`;
-  select.appendChild(allOpt);
+  const optionSpecs = [
+    { value: 'all', label: `ALL TEAMMATES (${allies.length})` }
+  ];
 
   allies.forEach((ally, idx) => {
-    const opt = document.createElement('option');
-    opt.value = ally.selectKey || String(idx);
     const chassisName = CONFIG.CHASSIS[ally.activeChassis]?.name || ally.activeChassis || 'Basic Tank';
     const roleTag = state?.isCoopMode
       ? (ally.isHumanPlayer ? (ally.isGuest ? ' [GUEST]' : ' [LOGGED IN]') : ' [AI]')
@@ -365,21 +448,26 @@ export function populateAdminAllySelect(waveMgr, uiMgr, syncChassisDropdown = tr
       : (ally.dead || ally.destroyed || ally.isDying)
         ? ' [DEAD]'
         : (ally.isDowned ? ' [DOWN]' : '');
-    opt.textContent = `${String(ally.name || `Ally ${idx + 1}`).toUpperCase()}${roleTag} · LVL ${ally.level || 1} · ${chassisName.toUpperCase()}${statusTag}`;
-    select.appendChild(opt);
+    optionSpecs.push({
+      value: ally.selectKey || String(idx),
+      label: `${String(ally.name || `Ally ${idx + 1}`).toUpperCase()}${roleTag} · LVL ${ally.level || 1} · ${chassisName.toUpperCase()}${statusTag}`
+    });
   });
 
-  const hasPrev = prevValue === 'all' || Array.from(select.options).some(o => o.value === prevValue);
-  select.value = hasPrev ? prevValue : 'all';
+  syncSelectOptionsInPlace(select, optionSpecs, 'all');
 
   const selectedTargets = getSelectedAdminAllies(waveMgr, state, coopClient);
   const refAlly = selectedTargets[0] || allies[0];
-  if (syncChassisDropdown && chassisSelect && refAlly && CONFIG.CHASSIS[refAlly.activeChassis]) {
-    chassisSelect.value = refAlly.activeChassis;
-  }
+  syncChassisSelectValue(chassisSelect, selectedTargets, {
+    allowOverwrite: syncChassisDropdown,
+    targetId: select.value || 'all',
+    pendingSwap: pendingAllyChassisSwap
+  });
 
   const allyCube = document.getElementById('adm-ally-tank-preview-cube');
-  const previewKey = chassisSelect?.value || refAlly?.activeChassis || 'basic';
+  const previewKey = (chassisSelect?.value && CONFIG.CHASSIS[chassisSelect.value])
+    ? chassisSelect.value
+    : (refAlly?.activeChassis || 'basic');
   const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || null) : null;
   const refColorSig = serializeFillKey(refColor);
   const refStroke = selectedTargets.length === 1 ? (refAlly?.strokeColor || null) : null;
@@ -984,11 +1072,15 @@ export function setupAdminPanelListeners(deps) {
     const targets = getSelectedPlayerTargets(deps);
     const refPlayer = targets[0];
     const chassisSelect = document.getElementById('adm-chassis-select');
-    if (refPlayer && chassisSelect && CONFIG.CHASSIS[refPlayer.activeChassis]) {
-      chassisSelect.value = refPlayer.activeChassis;
-    }
+    pendingPlayerChassisSwap.until = 0;
+    syncChassisSelectValue(chassisSelect, targets, {
+      allowOverwrite: true,
+      targetId: getSelectedPlayerTargetId(state)
+    });
     const cube = document.getElementById('adm-tank-preview-cube');
-    const nextCh = refPlayer?.activeChassis || chassisSelect?.value || state?.activeChassis || 'basic';
+    const nextCh = (chassisSelect?.value && CONFIG.CHASSIS[chassisSelect.value])
+      ? chassisSelect.value
+      : (refPlayer?.activeChassis || state?.activeChassis || 'basic');
     if (cube) {
       cube.dataset.chassisKey = nextCh;
       cube.dataset.colorKey = serializeFillKey(refPlayer?.fillColor);
@@ -1004,11 +1096,15 @@ export function setupAdminPanelListeners(deps) {
       uiMgr.showToast('ADMIN: NO ACTIVE TEAMMATES IN RUN');
       return;
     }
-    if (!CONFIG.CHASSIS[chassisKey]) return;
+    if (!chassisKey || !CONFIG.CHASSIS[chassisKey]) return;
 
     if (state.isCoopMode && coopClient) {
+      const targetId = getSelectedAllyTargetId();
+      pendingAllyChassisSwap.targetId = targetId;
+      pendingAllyChassisSwap.chassisKey = chassisKey;
+      pendingAllyChassisSwap.until = Date.now() + 1000;
       sendCoopAdmin(coopClient, uiMgr, 'ally_set_chassis', {
-        targetId: getSelectedAllyTargetId(),
+        targetId,
         chassisKey
       });
       return;
@@ -1016,9 +1112,8 @@ export function setupAdminPanelListeners(deps) {
 
     const { unlocked, crew } = getAllySyncContext();
     targets.forEach((ally) => {
-      if (ally.dead || ally.destroyed || ally.isDying) {
-        ally.adminLockedChassis = chassisKey;
-      } else {
+      ally.adminLockedChassis = chassisKey;
+      if (!ally.dead && !ally.destroyed && !ally.isDying) {
         ally.setAdminChassis(
           chassisKey,
           unlocked,
@@ -1044,9 +1139,15 @@ export function setupAdminPanelListeners(deps) {
 
   document.getElementById('adm-chassis-select')?.addEventListener('change', (e) => {
     const nextKey = e.target.value;
+    if (!nextKey || !CONFIG.CHASSIS[nextKey]) return;
+    clearMixedChassisPlaceholder(e.target);
     if (state.isCoopMode && coopClient) {
+      const targetId = getSelectedPlayerTargetId(state);
+      pendingPlayerChassisSwap.targetId = targetId;
+      pendingPlayerChassisSwap.chassisKey = nextKey;
+      pendingPlayerChassisSwap.until = Date.now() + 1000;
       sendCoopAdmin(coopClient, uiMgr, 'set_chassis', {
-        targetId: getSelectedPlayerTargetId(state),
+        targetId,
         chassisKey: nextKey
       });
       return;
@@ -1135,19 +1236,24 @@ export function setupAdminPanelListeners(deps) {
     const selectedTargets = getSelectedAdminAllies(waveMgr, state, coopClient);
     const allies = getAdminAlliesList(waveMgr, state, coopClient);
     const chassisSelect = document.getElementById('adm-ally-chassis-select');
+    pendingAllyChassisSwap.until = 0;
     if (chassisSelect && allies.length > 0) {
       const refAlly = selectedTargets[0] || allies[0];
-      if (refAlly && CONFIG.CHASSIS[refAlly.activeChassis]) {
-        chassisSelect.value = refAlly.activeChassis;
-      }
+      syncChassisSelectValue(chassisSelect, selectedTargets, {
+        allowOverwrite: true,
+        targetId: getSelectedAllyTargetId()
+      });
       const allyCube = document.getElementById('adm-ally-tank-preview-cube');
+      const previewKey = (chassisSelect.value && CONFIG.CHASSIS[chassisSelect.value])
+        ? chassisSelect.value
+        : (refAlly?.activeChassis || 'basic');
       const refColor = selectedTargets.length === 1 ? (refAlly?.fillColor || null) : null;
       const refStroke = selectedTargets.length === 1 ? (refAlly?.strokeColor || null) : null;
       if (allyCube) {
-        allyCube.dataset.chassisKey = chassisSelect.value;
+        allyCube.dataset.chassisKey = previewKey;
         allyCube.dataset.colorKey = serializeFillKey(refColor);
       }
-      if (uiMgr) uiMgr.updateAdminAllyPreview(chassisSelect.value, refColor, refStroke);
+      if (uiMgr) uiMgr.updateAdminAllyPreview(previewKey, refColor, refStroke);
     }
     renderAdminAllyUpgrades(waveMgr, uiMgr, state, coopClient);
   });
@@ -1202,15 +1308,98 @@ export function setupAdminPanelListeners(deps) {
   });
 
   document.getElementById('adm-ally-chassis-select')?.addEventListener('change', (e) => {
+    const nextKey = e.target.value;
+    if (!nextKey || !CONFIG.CHASSIS[nextKey]) return;
+    clearMixedChassisPlaceholder(e.target);
     const selectedTargets = getSelectedAdminAllies(waveMgr, state, coopClient);
     const refAlly = selectedTargets.length === 1 ? selectedTargets[0] : null;
     const allyCube = document.getElementById('adm-ally-tank-preview-cube');
     if (allyCube) {
-      allyCube.dataset.chassisKey = e.target.value;
+      allyCube.dataset.chassisKey = nextKey;
       allyCube.dataset.colorKey = serializeFillKey(refAlly?.fillColor);
     }
-    if (uiMgr) uiMgr.updateAdminAllyPreview(e.target.value, refAlly?.fillColor || null, refAlly?.strokeColor || null);
-    applyAllyChassisModification(e.target.value);
+    if (uiMgr) uiMgr.updateAdminAllyPreview(nextKey, refAlly?.fillColor || null, refAlly?.strokeColor || null);
+    applyAllyChassisModification(nextKey);
+  });
+
+  document.getElementById('adm-ally-lvl-10')?.addEventListener('click', () => {
+    const targets = getSelectedAdminAllies(waveMgr, state, coopClient);
+    if (targets.length === 0) {
+      uiMgr.showToast('ADMIN: NO ACTIVE TEAMMATES IN RUN');
+      return;
+    }
+    if (state.isCoopMode && coopClient) {
+      sendCoopAdmin(coopClient, uiMgr, 'ally_grant_levels', {
+        targetId: getSelectedAllyTargetId(),
+        levelsToAdd: 10
+      });
+      return;
+    }
+    const maxLvl = CONFIG.PLAYER.maxLevel || 150;
+    if (targets.length === 1 && (targets[0].level || 1) >= maxLvl) {
+      const who = String(targets[0].name || 'TEAMMATE').toUpperCase();
+      uiMgr.showToast(`ADMIN: ${who} ALREADY AT MAX LEVEL ${maxLvl}`);
+      return;
+    }
+    const { unlocked, crew } = getAllySyncContext();
+    let singleGained = 0;
+    let singleNewLvl = 1;
+    targets.forEach((ally) => {
+      const startLvl = ally.level || 1;
+      const targetLvl = Math.min(maxLvl, startLvl + 10);
+      const nextLvl = ally.setAdminLevel(
+        targetLvl,
+        unlocked,
+        crew,
+        Boolean(state.allyGodMode || ally.godMode),
+        state.activeChassis,
+        waveMgr.allies,
+        waveMgr.waveNumber
+      );
+      singleGained = Math.max(0, nextLvl - startLvl);
+      singleNewLvl = nextLvl;
+    });
+    populateAdminAllySelect(waveMgr, uiMgr, true, state, coopClient);
+    if (targets.length > 1) {
+      uiMgr.showToast('ADMIN: +10 LEVELS GRANTED TO ALL TEAMMATES');
+    } else {
+      const who = String(targets[0].name || 'TEAMMATE').toUpperCase();
+      uiMgr.showToast(`ADMIN: ${who} +${singleGained} LEVELS (NOW LVL ${singleNewLvl})`);
+    }
+  });
+
+  document.getElementById('adm-ally-lvl-max')?.addEventListener('click', () => {
+    const targets = getSelectedAdminAllies(waveMgr, state, coopClient);
+    if (targets.length === 0) {
+      uiMgr.showToast('ADMIN: NO ACTIVE TEAMMATES IN RUN');
+      return;
+    }
+    if (state.isCoopMode && coopClient) {
+      sendCoopAdmin(coopClient, uiMgr, 'ally_grant_max_level', {
+        targetId: getSelectedAllyTargetId()
+      });
+      return;
+    }
+    const maxLvl = CONFIG.PLAYER.maxLevel || 150;
+    const { unlocked, crew } = getAllySyncContext();
+    targets.forEach((ally) => {
+      ally.setAdminLevel(
+        maxLvl,
+        unlocked,
+        crew,
+        Boolean(state.allyGodMode || ally.godMode),
+        state.activeChassis,
+        waveMgr.allies,
+        waveMgr.waveNumber
+      );
+    });
+    populateAdminAllySelect(waveMgr, uiMgr, true, state, coopClient);
+    if (targets.length > 1) {
+      uiMgr.showToast(`ADMIN: MAX LEVEL ${maxLvl} GRANTED TO ALL TEAMMATES`);
+    } else {
+      const who = String(targets[0].name || 'TEAMMATE').toUpperCase();
+      uiMgr.showToast(`ADMIN: ${who} SET TO MAX LEVEL ${maxLvl}`);
+    }
   });
 
   document.getElementById('adm-ally-randomize-chassis')?.addEventListener('click', () => {
@@ -1220,6 +1409,7 @@ export function setupAdminPanelListeners(deps) {
       return;
     }
     if (state.isCoopMode && coopClient) {
+      pendingAllyChassisSwap.until = 0;
       sendCoopAdmin(coopClient, uiMgr, 'ally_randomize_chassis', {
         targetId: getSelectedAllyTargetId()
       });

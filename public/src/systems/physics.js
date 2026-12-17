@@ -383,6 +383,7 @@ export class PhysicsSystem {
 
   static recordShapeKill(waveMgr, shape, killerEntry = null, isRam = false) {
     if (!shape || shape.achievementKillRecorded) return;
+    if (shape.isSolidWall || shape.config?.isSolidWall) return;
     shape.achievementKillRecorded = true;
     const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam));
     if (unlocked?.length) {
@@ -884,6 +885,17 @@ export class PhysicsSystem {
           const nx = dx / dist;
           const ny = dy / dist;
 
+          if (shape.isSolidWall || shape.config?.isSolidWall) {
+            hUnit.x -= nx * overlap;
+            hUnit.y -= ny * overlap;
+            const inwardVel = (hUnit.vx || 0) * nx + (hUnit.vy || 0) * ny;
+            if (inwardVel > 0) {
+              hUnit.vx -= nx * inwardVel;
+              hUnit.vy -= ny * inwardVel;
+            }
+            continue;
+          }
+
           const infectOnBody = hp.canNecromancerInfect &&
             shape.type === hp.infectShapeType &&
             hWeapon.getLivingNecromancerDroneCount() < (hWeapon.maxDrones || 22);
@@ -1058,7 +1070,16 @@ export class PhysicsSystem {
       for (let j = 0; j < nearbyShapes.length; j++) {
         const shape = nearbyShapes[j];
         if (shape.dead) continue;
-        if (enemy.isBoss) {
+        if (shape.isSolidWall || shape.config?.isSolidWall) {
+          const col = this.resolveCircleOverlap(enemy, shape, 1.0, 0.0);
+          if (col.collided) {
+            const inwardVel = (enemy.vx || 0) * col.nx + (enemy.vy || 0) * col.ny;
+            if (inwardVel > 0) {
+              enemy.vx -= col.nx * inwardVel;
+              enemy.vy -= col.ny * inwardVel;
+            }
+          }
+        } else if (enemy.isBoss) {
           const col = this.resolveCircleOverlap(enemy, shape, 0.0, 1.0);
           if (col.collided) {
             const shapeWeight = Math.max(0.8, shape.config?.weight || 1.0);
@@ -1083,6 +1104,7 @@ export class PhysicsSystem {
     for (let i = 0; i < shapes.length; i++) {
       const shapeA = shapes[i];
       if (!shapeA || shapeA.dead) continue;
+      const wallA = Boolean(shapeA.isSolidWall || shapeA.config?.isSolidWall);
       const weightA = shapeA.config.weight || 1.0;
       const idxA = shapeA._physIdx;
       const nearbyShapes = _shapeGrid.query(shapeA.x, shapeA.y, shapeA.radius || 25, _queryBufShapes);
@@ -1090,14 +1112,25 @@ export class PhysicsSystem {
       for (let j = 0; j < nearbyShapes.length; j++) {
         const shapeB = nearbyShapes[j];
         if (!shapeB || shapeB.dead || shapeB._physIdx <= idxA) continue;
+        const wallB = Boolean(shapeB.isSolidWall || shapeB.config?.isSolidWall);
+        if (wallA && wallB) continue;
 
         const minDist = shapeA.radius + shapeB.radius;
         if (Math.abs(shapeB.x - shapeA.x) >= minDist || Math.abs(shapeB.y - shapeA.y) >= minDist) continue;
 
-        const weightB = shapeB.config.weight || 1.0;
-        const totalWeight = weightA + weightB;
-        const pushA = weightB / totalWeight;
-        const pushB = weightA / totalWeight;
+        let pushA, pushB;
+        if (wallA) {
+          pushA = 0.0;
+          pushB = 1.0;
+        } else if (wallB) {
+          pushA = 1.0;
+          pushB = 0.0;
+        } else {
+          const weightB = shapeB.config.weight || 1.0;
+          const totalWeight = weightA + weightB;
+          pushA = weightB / totalWeight;
+          pushB = weightA / totalWeight;
+        }
 
         const col = this.resolveCircleOverlap(shapeA, shapeB, pushA, pushB);
         if (col.collided) {
@@ -1107,11 +1140,15 @@ export class PhysicsSystem {
 
           if (normalVel < 0) {
             const restitution = 0.5;
-            const impulse = -(1 + restitution) * normalVel / 2;
-            shapeA.vx -= col.nx * impulse * pushA;
-            shapeA.vy -= col.ny * impulse * pushA;
-            shapeB.vx += col.nx * impulse * pushB;
-            shapeB.vy += col.ny * impulse * pushB;
+            const impulse = -(1 + restitution) * normalVel / ((wallA || wallB) ? 1 : 2);
+            if (!wallA) {
+              shapeA.vx -= col.nx * impulse * pushA;
+              shapeA.vy -= col.ny * impulse * pushA;
+            }
+            if (!wallB) {
+              shapeB.vx += col.nx * impulse * pushB;
+              shapeB.vy += col.ny * impulse * pushB;
+            }
           }
         }
       }
@@ -1280,6 +1317,27 @@ export class PhysicsSystem {
         if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
         if (dx * dx + dy * dy < minDist * minDist) {
+          if (shape.isIndestructible || shape.config?.isIndestructible) {
+            if (bullet.isTrap) {
+              const dist = Math.hypot(dx, dy) || 0.001;
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const overlap = minDist - dist;
+              bullet.x += nx * overlap;
+              bullet.y += ny * overlap;
+              const vn = (bullet.vx || 0) * nx + (bullet.vy || 0) * ny;
+              if (vn < 0) {
+                bullet.vx -= nx * vn;
+                bullet.vy -= ny * vn;
+              }
+            } else {
+              const impact = getProjectileShapeImpactPoint(shape, bullet);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, 2);
+              bullet.kill();
+            }
+            continue;
+          }
+
           shape.takeDamage(bullet.damage);
 
           if (!(shape.config && shape.config.noBulletDrain)) {
@@ -1287,18 +1345,28 @@ export class PhysicsSystem {
             bullet.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
           }
 
+          const isSolidWall = Boolean(shape.isSolidWall || shape.config?.isSolidWall);
+
           if (Math.random() < 0.3) {
             const impact = getProjectileShapeImpactPoint(shape, bullet);
             waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, 2);
+            if (shape.config?.leafParticleColor && Math.random() < 0.55) {
+              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.config.leafParticleColor, 1);
+            }
           }
 
-          const shapeWeight = shape.config.weight || 1.0;
-          const bSpeed = Math.hypot(bullet.vx, bullet.vy) || 1;
-          shape.vx += ((bullet.vx / bSpeed) * 45) / shapeWeight;
-          shape.vy += ((bullet.vy / bSpeed) * 45) / shapeWeight;
+          if (!isSolidWall) {
+            const shapeWeight = shape.config.weight || 1.0;
+            const bSpeed = Math.hypot(bullet.vx, bullet.vy) || 1;
+            shape.vx += ((bullet.vx / bSpeed) * 45) / shapeWeight;
+            shape.vy += ((bullet.vy / bSpeed) * 45) / shapeWeight;
+          }
 
           if (shape.dead) {
             waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+            if (shape.config?.leafParticleColor) {
+              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+            }
           }
         }
       }
@@ -1332,6 +1400,17 @@ export class PhysicsSystem {
             const overlap = minDist - dist;
             const nx = dx / dist;
             const ny = dy / dist;
+
+            if (shape.isSolidWall || shape.config?.isSolidWall) {
+              ally.x -= nx * overlap;
+              ally.y -= ny * overlap;
+              const inwardVel = (ally.vx || 0) * nx + (ally.vy || 0) * ny;
+              if (inwardVel > 0) {
+                ally.vx -= nx * inwardVel;
+                ally.vy -= ny * inwardVel;
+              }
+              continue;
+            }
 
             if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingNecromancerDroneCount() < (ally.weaponSys.maxDrones || 22)) {
               if (shape.ramDamage > 0) ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
@@ -1596,7 +1675,29 @@ export class PhysicsSystem {
           if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
           if (dx * dx + dy * dy < minDist * minDist) {
-            const isNecroInfectHit = canNecromancerInfect && (proj.isNecromancerDrone || proj.infectsShapes) && shape.type === infectShapeType;
+            if (shape.isIndestructible || shape.config?.isIndestructible) {
+              if (pass === 1 || proj.isTrap) {
+                const dist = Math.hypot(dx, dy) || 0.001;
+                const nx = dx / dist;
+                const ny = dy / dist;
+                const overlap = minDist - dist;
+                proj.x += nx * overlap;
+                proj.y += ny * overlap;
+                const vn = (proj.vx || 0) * nx + (proj.vy || 0) * ny;
+                if (vn < 0) {
+                  proj.vx -= nx * vn;
+                  proj.vy -= ny * vn;
+                }
+                continue;
+              }
+              const impact = getProjectileShapeImpactPoint(shape, proj);
+              waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, 2);
+              proj.kill();
+              break;
+            }
+
+            const isSolidWall = Boolean(shape.isSolidWall || shape.config?.isSolidWall);
+            const isNecroInfectHit = !isSolidWall && canNecromancerInfect && (proj.isNecromancerDrone || proj.infectsShapes) && shape.type === infectShapeType;
             const canBulletInfectConvert = Boolean(
               isNecroInfectHit &&
               proj.infectsShapes &&
@@ -1613,40 +1714,52 @@ export class PhysicsSystem {
               proj.applyCenterRepulsion(shape.x, shape.y, dt, repelStrength);
             }
 
-            const shapeWeight = shape.config.weight || 1.0;
-            const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
-            shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
-            shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
+            if (!isSolidWall) {
+              const shapeWeight = shape.config.weight || 1.0;
+              const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
+              shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
+              shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
+            }
 
             let wasInfected = false;
             if (shape.dead) {
-              if (isHuman) this.recordShapeKill(waveMgr, shape, humanEntry);
-              wasInfected = Boolean(
-                isNecroInfectHit &&
-                weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius)
-              );
-              if (wasInfected) {
-                shape.kill(true);
-                if (isHuman) {
-                  waveMgr.onHumanKilledShape?.(humanEntry, shape, true);
+              if (!isSolidWall) {
+                if (isHuman) this.recordShapeKill(waveMgr, shape, humanEntry);
+                wasInfected = Boolean(
+                  isNecroInfectHit &&
+                  weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius)
+                );
+                if (wasInfected) {
+                  shape.kill(true);
+                  if (isHuman) {
+                    waveMgr.onHumanKilledShape?.(humanEntry, shape, true);
+                  } else {
+                    waveMgr.onAllyKilledShape?.(ownerUnit, shape, true);
+                  }
                 } else {
-                  waveMgr.onAllyKilledShape?.(ownerUnit, shape, true);
+                  if (isHuman) {
+                    if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(humanEntry, shape, false);
+                    else waveMgr.score += shape.xp;
+                  } else {
+                    if (waveMgr.onAllyKilledShape) waveMgr.onAllyKilledShape(ownerUnit, shape, false);
+                    else waveMgr.score += shape.xp;
+                  }
                 }
-              } else {
-                if (isHuman) {
-                  if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(humanEntry, shape, false);
-                  else waveMgr.score += shape.xp;
-                } else {
-                  if (waveMgr.onAllyKilledShape) waveMgr.onAllyKilledShape(ownerUnit, shape, false);
-                  else waveMgr.score += shape.xp;
-                }
+              }
+              if (!wasInfected) {
                 waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                if (shape.config?.leafParticleColor) {
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+                }
               }
             }
 
             if (!wasInfected && isHuman && Math.random() < 0.35) {
               const impact = getProjectileShapeImpactPoint(shape, proj);
               waveMgr.spawnShatterParticles(impact.x, impact.y, shape.color, CONFIG.VFX.impactParticleCount);
+              if (shape.config?.leafParticleColor && Math.random() < 0.6) {
+                waveMgr.spawnShatterParticles(impact.x, impact.y, shape.config.leafParticleColor, 1);
+              }
             }
 
             if (bouncedThisFrame) break;

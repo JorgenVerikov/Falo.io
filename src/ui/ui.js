@@ -710,6 +710,7 @@ export class UIManager {
     const effectiveScale = this.getEffectiveUiScale(userScale);
     this.currentUiScale = effectiveScale;
     document.documentElement.style.setProperty('--ui-scale', effectiveScale);
+    this.syncCoopChatHistoryOffset();
   }
 
   applySettings() {
@@ -844,10 +845,36 @@ export class UIManager {
     } else {
       this.statPointBadge.classList.add('hidden');
     }
+
+    this.syncCoopChatHistoryOffset();
+  }
+
+  syncCoopChatHistoryOffset() {
+    const chatHistory = document.getElementById('coop-chat-history');
+    if (!chatHistory) return;
+    const scale = this.currentUiScale || 1.0;
+    const isStatPanelVisible = Boolean(this.statPanel && !this.statPanel.classList.contains('hidden'));
+    if (!isStatPanelVisible) {
+      chatHistory.style.setProperty('--chat-lift-y', '0px');
+      chatHistory.classList.remove('is-lifted');
+      return;
+    }
+
+    const panelHeight = this.statPanel.offsetHeight || Math.round(212 * scale);
+    const hasBadge = Boolean(
+      this.statPointsAvailable > 0 &&
+      this.statPointBadge &&
+      !this.statPointBadge.classList.contains('hidden')
+    );
+    const extraClearance = hasBadge ? Math.round(38 * scale) : Math.round(14 * scale);
+    const liftPx = Math.round(panelHeight + extraClearance);
+    chatHistory.style.setProperty('--chat-lift-y', `${liftPx}px`);
+    chatHistory.classList.add('is-lifted');
   }
 
   showInGameHUD() {
     if (this.uiContainer) this.uiContainer.classList.remove('hidden');
+    this.syncCoopChatHistoryOffset();
   }
 
   hideInGameHUD() {
@@ -859,6 +886,12 @@ export class UIManager {
     if (this.faloPanel) this.faloPanel.classList.add('hidden');
     if (this.statPanel) this.statPanel.classList.add('hidden');
     if (this.statCornerTab) this.statCornerTab.classList.add('hidden');
+    const chatHistory = document.getElementById('coop-chat-history');
+    if (chatHistory) {
+      chatHistory.classList.add('hidden');
+      chatHistory.classList.remove('is-open', 'is-lifted');
+      chatHistory.style.setProperty('--chat-lift-y', '0px');
+    }
     const squadHud = document.getElementById('ally-squad-hud');
     if (squadHud) squadHud.classList.add('hidden');
     const squadCornerTab = document.getElementById('ally-squad-corner-tab');

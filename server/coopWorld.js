@@ -19,6 +19,7 @@ import { inferChassisRole, getDesiredStatMapForRole } from '../src/entities/ally
 import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
 import { ARES_ENTRANCE_TOTAL_DURATION_SEC, MIRAGE_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
+import { getRiverSpeedMultiplier } from '../src/core/terrainRenderer.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -224,7 +225,14 @@ export class CoopPlayer {
 
     this.kills = 0;
     this.godMode = false;
+    this.chatText = null;
+    this.chatTimer = 0;
+    this.chatDuration = 3.6;
+    this.lastChatAt = 0;
+    this.receivedInputSeq = 0;
+    this.processedInputSeq = 0;
     this.lastInputSeq = 0;
+    this._pendingElimination = null;
     this.weaponSys = new WeaponSystem('basic');
 
     this.input = {
@@ -235,6 +243,7 @@ export class CoopPlayer {
       isDown: false,
       isRightDown: false,
       wasRightDown: false,
+      detonatePressedLatch: false,
       spaceDown: false,
       shiftDown: false,
       dashDown: false,
@@ -345,6 +354,7 @@ export class CoopWorld {
     this.allyGodMode = false;
     this.tickSeq = 0;
     this.simTime = 0;
+    this.terrainSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0) || 1337;
 
     this._nextNetId = 1;
     this._pendingEvents = [];
@@ -517,6 +527,7 @@ export class CoopWorld {
     this.started = true;
     this.squadStance = 'AUTO';
     this.allyGodMode = false;
+    this.terrainSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0) || 1337;
     this.waveMgr.clearAll();
     this.waveMgr.score = 0;
 
@@ -534,11 +545,16 @@ export class CoopWorld {
       p.y = Math.sin(angle) * dist;
       p.isSpectating = false;
       p.spectateReason = null;
+      p.isSpawning = true;
+      p.spawnTimer = 0;
+      p.spawnDuration = 0.48;
+      p.spawnScale = 0.01;
+      p.spawnAlpha = 0;
       this.players.set(p.id, p);
       this.playersOrder.push(p);
     }
 
-    this.waveMgr.beginPreWaveBriefing(147.4);
+    this.waveMgr.beginPreWaveBriefing(150.0);
     this._pendingEvents.push({ kind: 'overwatch_intro' });
 
     const hostPlayer = this.playersOrder.find(p => p.isHost) || this.playersOrder[0] || null;
@@ -585,17 +601,22 @@ export class CoopWorld {
     p.x = anchor.x;
     p.y = anchor.y;
 
-    if (this.waveMgr.isBreak) {
+    if (this.waveMgr.isBreak || this.waveMgr.isPreWaveBriefing) {
       p.isSpectating = false;
       p.spectateReason = null;
       p.isSpawning = true;
       p.spawnTimer = 0;
+      p.spawnDuration = 0.48;
+      p.spawnScale = 0.01;
+      p.spawnAlpha = 0;
       p.iFrameTimer = 2.0;
       p.syncModifiers();
       this._pendingEvents.push({
         kind: 'toast',
         targetId: null,
-        text: `${p.name.toUpperCase()} DROPPED INTO INTERMISSION!`
+        text: this.waveMgr.isPreWaveBriefing
+          ? `${p.name.toUpperCase()} DEPLOYED INTO THE ARENA!`
+          : `${p.name.toUpperCase()} DROPPED INTO INTERMISSION!`
       });
     } else {
       p.isSpectating = true;
@@ -803,10 +824,16 @@ export class CoopWorld {
   }
 
   _eliminatePlayer(player, forceCheckWipe = true) {
+    if (!player || player.isDying || player.isSpectating) return;
     player.hp = 0;
     player.isDowned = false;
     player.isBeingRevived = false;
     player.reviveProgress = 0;
+    player.isDying = true;
+    player.deathTimer = 0;
+    player.deathDuration = 0.75;
+    player.deathScale = 1.0;
+    player.deathAlpha = 1.0;
     player.weaponSys.projectiles = [];
     player.weaponSys.drones = [];
     player.weaponSys.activeDroneCount = 0;
@@ -814,12 +841,34 @@ export class CoopWorld {
 
     const anotherActiveHumanExists = this._hasAnyLivingOrDownedHuman(player.id);
     const standingFriendlies = this.getStandingFriendliesCount(player.id);
+    player._pendingElimination = {
+      forceCheckWipe: Boolean(forceCheckWipe),
+      anotherActiveHumanExists,
+      standingFriendlies
+    };
+  }
+
+  _finishPlayerElimination(player) {
+    if (!player) return;
+    const info = player._pendingElimination || {
+      forceCheckWipe: true,
+      anotherActiveHumanExists: this._hasAnyLivingOrDownedHuman(player.id),
+      standingFriendlies: this.getStandingFriendliesCount(player.id)
+    };
+    player._pendingElimination = null;
+    player.isDying = false;
+    player.deathTimer = player.deathDuration;
+    player.deathScale = 1.0;
+    player.deathAlpha = 1.0;
+    player.isSpectating = true;
+    player.spectateReason = 'dead';
+    player.deathWave = this.waveMgr.waveNumber || 1;
+    player.respawnAtWave = player.deathWave + 2;
+
+    const anotherActiveHumanExists = this._hasAnyLivingOrDownedHuman(player.id);
+    const standingFriendlies = this.getStandingFriendliesCount(player.id);
 
     if (anotherActiveHumanExists && standingFriendlies > 0) {
-      player.isSpectating = true;
-      player.spectateReason = 'dead';
-      player.deathWave = this.waveMgr.waveNumber || 1;
-      player.respawnAtWave = player.deathWave + 2;
       this._pendingEvents.push({
         kind: 'toast',
         targetId: player.id,
@@ -830,14 +879,8 @@ export class CoopWorld {
         targetId: null,
         text: `${player.name.toUpperCase()} ELIMINATED (RESPAWNS WAVE ${player.respawnAtWave})`
       });
-    } else {
-      player.isSpectating = true;
-      player.spectateReason = 'dead';
-      player.deathWave = this.waveMgr.waveNumber || 1;
-      player.respawnAtWave = player.deathWave + 2;
-      if (forceCheckWipe) {
-        this.triggerSquadWipe();
-      }
+    } else if (info.forceCheckWipe) {
+      this.triggerSquadWipe();
     }
   }
 
@@ -996,8 +1039,9 @@ export class CoopWorld {
     for (let i = 0; i < this.waveMgr.allies.length; i++) {
       const a = this.waveMgr.allies[i];
       if (!a || a.dead || a.destroyed) continue;
-      if (a.level !== maxHumanLvl || (this.allyGodMode && !a.godMode)) {
-        a.syncLevelAndProgression(maxHumanLvl, unlocked, crew, Boolean(this.allyGodMode || a.godMode), anchorChassis, this.waveMgr.allies, this.waveMgr.waveNumber);
+      const desiredLvl = Math.max(maxHumanLvl, a.adminMinLevel || 1);
+      if (a.level !== desiredLvl || (this.allyGodMode && !a.godMode)) {
+        a.syncLevelAndProgression(desiredLvl, unlocked, crew, Boolean(this.allyGodMode || a.godMode), anchorChassis, this.waveMgr.allies, this.waveMgr.waveNumber);
       }
     }
     return maxHumanLvl;
@@ -1024,8 +1068,12 @@ export class CoopWorld {
     }
     p.input.aimWorldX = clampCoord(rawInput.aimWorldX, p.x + 160);
     p.input.aimWorldY = clampCoord(rawInput.aimWorldY, p.y);
+    const prevRightDown = p.input.isRightDown;
     p.input.isDown = Boolean(rawInput.isDown);
     p.input.isRightDown = Boolean(rawInput.isRightDown);
+    if (!prevRightDown && p.input.isRightDown) {
+      p.input.detonatePressedLatch = true;
+    }
     p.input.spaceDown = Boolean(rawInput.spaceDown);
     p.input.shiftDown = Boolean(rawInput.shiftDown);
     p.input.dashDown = Boolean(rawInput.dashDown);
@@ -1040,8 +1088,8 @@ export class CoopWorld {
     p.input.mobileAimAngle = Number.isFinite(Number(rawInput.mobileAimAngle)) ? Number(rawInput.mobileAimAngle) : 0;
     p.input.mobileAimMag = clampAxis(rawInput.mobileAimMag);
     const seq = Number(rawInput.seq);
-    if (Number.isFinite(seq) && seq > p.lastInputSeq) {
-      p.lastInputSeq = Math.floor(seq);
+    if (Number.isFinite(seq) && seq > p.receivedInputSeq) {
+      p.receivedInputSeq = Math.floor(seq);
     }
   }
 
@@ -1194,6 +1242,52 @@ export class CoopWorld {
     return true;
   }
 
+  handlePlayerChat(playerId, rawText) {
+    const p = this.players.get(playerId);
+    if (!p || this.isGameOver) return false;
+    if (typeof rawText !== 'string') return false;
+
+    const cleaned = rawText
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 85);
+
+    if (!cleaned) return false;
+
+    const now = Date.now();
+    if (now - (p.lastChatAt || 0) < 350) return false;
+    p.lastChatAt = now;
+
+    const senderColor = typeof p.fillColor === 'string'
+      ? p.fillColor
+      : (p.fillColor && Array.isArray(p.fillColor.colors) && p.fillColor.colors[0]) || '#38bdf8';
+    const isSpectating = Boolean(p.isSpectating || p.dead || p.destroyed);
+
+    this._pendingEvents.push({
+      kind: 'chat',
+      targetId: null,
+      senderId: p.id,
+      name: p.name || 'Player',
+      color: senderColor,
+      isHost: Boolean(p.isHost),
+      isSpectating,
+      text: cleaned,
+      ts: now
+    });
+
+    if (isSpectating) {
+      return true;
+    }
+
+    const duration = Math.min(6.0, Math.max(3.2, 2.6 + cleaned.length * 0.055));
+    p.chatText = cleaned;
+    p.chatDuration = duration;
+    p.chatTimer = duration;
+    return true;
+  }
+
   _recomputePlayerStatPoints(p) {
     if (!p) return 0;
     const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
@@ -1300,6 +1394,12 @@ export class CoopWorld {
 
   _applyAdminChassisToHuman(target, chassisKey, statKeys) {
     target.activeChassis = chassisKey;
+    const chosenReq = CONFIG.CHASSIS[chassisKey]?.reqLevel || 0;
+    target.lastEvolvedMilestone = getCurrentMilestone(chosenReq) || 0;
+    target.ignoredMilestone = 0;
+    target.cloakAlpha = 1.0;
+    target.isRechargingEnergy = false;
+    target.isRechargingSecondaryEnergy = false;
     const meta = this._getChassisStatMeta(chassisKey);
     if (meta.blockBullets) {
       meta.blockedStats.forEach(k => {
@@ -1474,6 +1574,23 @@ export class CoopWorld {
     return this.waveMgr.completePreWaveBriefing(true);
   }
 
+  handleCompleteBriefing(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || !p.isHost) return false;
+    if (!this.waveMgr.isPreWaveBriefing) return false;
+    return this.waveMgr.completePreWaveBriefing(false);
+  }
+
+  handleCompleteBossIntro(playerId, profile = null) {
+    const p = this.players.get(playerId);
+    if (!p || !p.isHost) return false;
+    const intro = this.waveMgr.aresIntroState;
+    if (!intro) return false;
+    if (profile && intro.profile && String(profile) !== String(intro.profile)) return false;
+    this.waveMgr.completeAresEntrance(false);
+    return true;
+  }
+
   handleAdminAction(playerId, msg = {}) {
     const p = this.players.get(playerId);
     if (!p || !msg || typeof msg !== 'object') return false;
@@ -1626,6 +1743,120 @@ export class CoopWorld {
         return true;
       }
 
+      case 'ally_grant_levels': {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        const maxLvl = CONFIG.PLAYER.maxLevel;
+        const levelsToAdd = Math.max(1, Math.min(maxLvl, Math.floor(Number(msg.levelsToAdd) || 10)));
+        const singleTarget = totalTargets === 1 ? (humans[0] || allies[0]) : null;
+        if (singleTarget && (singleTarget.level || 1) >= maxLvl) {
+          const who = String(singleTarget.name || 'TEAMMATE').toUpperCase();
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: ${who} ALREADY AT MAX LEVEL ${maxLvl}` });
+          return true;
+        }
+
+        let singleGained = 0;
+        let singleNewLvl = 1;
+        humans.forEach((human) => {
+          const gained = this._applyAdminLevelsToHuman(human, levelsToAdd);
+          singleGained = gained;
+          singleNewLvl = human.level;
+          if (String(human.id) !== String(p.id)) {
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: human.id,
+              text: `ADMIN: +${gained} LEVELS GRANTED (NOW LVL ${human.level})`
+            });
+          }
+        });
+
+        const anchorChassis = this._getAnchorChassis();
+        allies.forEach((ally) => {
+          const startLvl = ally.level || 1;
+          const targetLvl = Math.min(maxLvl, startLvl + levelsToAdd);
+          const nextLvl = ally.setAdminLevel(
+            targetLvl,
+            unlocked,
+            crew,
+            Boolean(this.allyGodMode || ally.godMode),
+            anchorChassis,
+            this.waveMgr.allies,
+            this.waveMgr.waveNumber
+          );
+          singleGained = Math.max(0, nextLvl - startLvl);
+          singleNewLvl = nextLvl;
+        });
+
+        if (humans.length > 0) {
+          this._syncAlliesProgression();
+        }
+
+        if (totalTargets > 1) {
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `ADMIN: +${levelsToAdd} LEVELS GRANTED TO ALL TEAMMATES`
+          });
+        } else {
+          const who = String(singleTarget?.name || 'TEAMMATE').toUpperCase();
+          this._pendingEvents.push({
+            kind: 'toast',
+            targetId: p.id,
+            text: `ADMIN: ${who} +${singleGained} LEVELS (NOW LVL ${singleNewLvl})`
+          });
+        }
+        return true;
+      }
+
+      case 'ally_grant_max_level': {
+        const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
+        const totalTargets = humans.length + allies.length;
+        if (totalTargets === 0) {
+          this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: 'ADMIN: NO ACTIVE TEAMMATES IN RUN' });
+          return true;
+        }
+        const maxLvl = CONFIG.PLAYER.maxLevel;
+
+        humans.forEach((human) => {
+          this._applyAdminMaxLevelToHuman(human);
+          if (String(human.id) !== String(p.id)) {
+            this._pendingEvents.push({
+              kind: 'toast',
+              targetId: human.id,
+              text: `ADMIN: MAX LEVEL ${maxLvl} GRANTED (${human.statPoints} SKILL PTS)`
+            });
+          }
+        });
+
+        const anchorChassis = this._getAnchorChassis();
+        allies.forEach((ally) => {
+          ally.setAdminLevel(
+            maxLvl,
+            unlocked,
+            crew,
+            Boolean(this.allyGodMode || ally.godMode),
+            anchorChassis,
+            this.waveMgr.allies,
+            this.waveMgr.waveNumber
+          );
+        });
+
+        if (humans.length > 0) {
+          this._syncAlliesProgression();
+        }
+
+        const singleTarget = humans[0] || allies[0];
+        const msgText = totalTargets > 1
+          ? `ADMIN: MAX LEVEL ${maxLvl} GRANTED TO ALL TEAMMATES`
+          : `ADMIN: ${String(singleTarget?.name || 'TEAMMATE').toUpperCase()} SET TO MAX LEVEL ${maxLvl}`;
+        this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: msgText });
+        return true;
+      }
+
       case 'ally_set_chassis': {
         const chassisKey = typeof msg.chassisKey === 'string' ? msg.chassisKey : '';
         const { humans, allies } = this._resolveAdminTeammateTargets(playerId, msg.targetId);
@@ -1642,9 +1873,8 @@ export class CoopWorld {
 
         const anchorChassis = this._getAnchorChassis();
         allies.forEach((ally) => {
-          if (ally.dead || ally.destroyed || ally.isDying) {
-            ally.adminLockedChassis = chassisKey;
-          } else {
+          ally.adminLockedChassis = chassisKey;
+          if (!ally.dead && !ally.destroyed && !ally.isDying) {
             ally.setAdminChassis(
               chassisKey,
               unlocked,
@@ -1979,8 +2209,31 @@ export class CoopWorld {
   }
 
   _updatePlayer(p, dt) {
+    p.processedInputSeq = p.receivedInputSeq;
+    p.lastInputSeq = p.processedInputSeq;
+    if (p.chatTimer > 0) {
+      p.chatTimer = Math.max(0, p.chatTimer - dt);
+      if (p.chatTimer <= 0) {
+        p.chatText = null;
+      }
+    }
     if (p.isSpectating || p.dead || p.destroyed) return;
     const chassisConfig = CONFIG.CHASSIS[p.activeChassis] || CONFIG.CHASSIS.basic;
+
+    if (p.isDying) {
+      p.deathTimer += dt;
+      const progress = Math.min(1.0, p.deathTimer / Math.max(0.05, p.deathDuration || 0.75));
+      p.deathScale = 1.0 + progress * 0.45;
+      p.deathAlpha = Math.max(0, 1.0 - progress);
+      p.vx *= Math.max(0, 1 - 4.0 * dt);
+      p.vy *= Math.max(0, 1 - 4.0 * dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.deathTimer >= (p.deathDuration || 0.75)) {
+        this._finishPlayerElimination(p);
+      }
+      return;
+    }
 
     if (p.isDowned) {
       p.vx *= Math.max(0, 1 - 6.0 * dt);
@@ -1989,6 +2242,8 @@ export class CoopWorld {
       p.y += p.vy * dt;
       p.cloakAlpha = 1.0;
       p.input.wasRightDown = p.input.isRightDown;
+      p.input.detonatePressedLatch = false;
+      p.input.dashPressedLatch = false;
       return;
     }
 
@@ -2041,8 +2296,11 @@ export class CoopWorld {
       }
     }
 
+    p.terrainSeed = this.terrainSeed;
     const inp = p.input;
-    const accel = p.accel || CONFIG.PLAYER.acceleration;
+    const riverSpeedMult = getRiverSpeedMultiplier(p.x, p.y, this.terrainSeed);
+    const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+    const accel = (p.accel || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult;
     p.vx += inp.moveX * accel * dt;
     p.vy += inp.moveY * accel * dt;
 
@@ -2055,7 +2313,8 @@ export class CoopWorld {
     const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
 
     const isAimLocked = hasRightClickAimLock && inp.isRightDown;
-    const detonatePressed = hasRightClickDetonate && inp.isRightDown && !inp.wasRightDown;
+    const detonatePressed = hasRightClickDetonate && (inp.detonatePressedLatch || (inp.isRightDown && !inp.wasRightDown));
+    inp.detonatePressedLatch = false;
     inp.wasRightDown = inp.isRightDown;
 
     if (inp.autoSpin) {
@@ -2171,8 +2430,9 @@ export class CoopWorld {
     p.vy += recoilImpulse.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vx -= p.vx * CONFIG.PLAYER.drag * dt;
-    p.vy -= p.vy * CONFIG.PLAYER.drag * dt;
+    const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+    p.vx -= p.vx * effDrag * dt;
+    p.vy -= p.vy * effDrag * dt;
 
     if (chassisConfig.stealth) {
       const sCfg = chassisConfig.stealth;
@@ -2222,9 +2482,10 @@ export class CoopWorld {
       this.playersOrder[i].activeReviveProgress = 0;
     }
 
-    // Check squad wipe if zero standing friendlies remain anywhere
+    // Check squad wipe if zero standing friendlies remain anywhere (allow dying animation to finish cleanly)
+    const anyDyingHuman = this.playersOrder.some(p => p.isDying);
     const anyActiveFightingHuman = this.playersOrder.some(p => !p.isSpectating && !p.isDying && !p.dead && !p.destroyed);
-    if (!anyActiveFightingHuman || (standingHumans.length === 0 && standingAllies.length === 0)) {
+    if (!anyDyingHuman && (!anyActiveFightingHuman || (standingHumans.length === 0 && standingAllies.length === 0))) {
       const anyMidwaveOnly = this.playersOrder.every(p => p.isSpectating && p.spectateReason === 'midwave');
       if (!anyMidwaveOnly) {
         this.triggerSquadWipe();
@@ -2418,6 +2679,7 @@ export class CoopWorld {
     waveOpts.allyGodMode = this.allyGodMode;
     waveOpts.humanEntries = humanEntries;
     waveOpts.hostStorageData = this.hostProfile;
+    waveOpts.terrainSeed = this.terrainSeed;
 
     this.waveMgr.update(
       safeDt,
@@ -2617,6 +2879,7 @@ export class CoopWorld {
       ca: roundNum(d.cloakAlpha !== undefined ? d.cloakAlpha : 1, 2)
     };
     if (ownerId) out.oid = ownerId;
+    if (d.isMinion) out.mn = 1;
     if (Math.abs(d.vx || 0) >= 1) out.vx = Math.round(d.vx);
     if (Math.abs(d.vy || 0) >= 1) out.vy = Math.round(d.vy);
     if (d.spinSpeed && Math.abs(d.spinSpeed) >= 0.02) out.va = roundNum(d.spinSpeed, 2);
@@ -2720,6 +2983,9 @@ export class CoopWorld {
         sc: p.strokeColor,
         ac: p.profile?.activeColor || 'default',
         oat: roundNum(p.outerArmorTime, 2),
+        oaa: roundNum(p.outerArmorAngle || 0, 3),
+        wh: roundNum(p.weaponSys?.heat || 0, 1),
+        oh: p.weaponSys?.isOverheated ? 1 : 0,
         ca: roundNum(p.cloakAlpha ?? 1, 2),
         ifm: p.iFrameTimer > 0 ? 1 : 0,
         ft: p.flashTimer > 0 ? roundNum(p.flashTimer, 2) : 0,
@@ -2740,6 +3006,9 @@ export class CoopWorld {
         spec: p.isSpectating ? 1 : 0,
         specR: p.spectateReason,
         respW: p.respawnAtWave || 0,
+        ct: p.chatTimer > 0 ? p.chatText : null,
+        ctm: p.chatTimer > 0 ? roundNum(p.chatTimer, 2) : 0,
+        cd: roundNum(p.chatDuration || 3.6, 2),
         ts
       };
       if (p.profile?.activeColor === 'custom' && p.profile?.customColorConfig?.mode === 'gradient') {
@@ -2792,6 +3061,9 @@ export class CoopWorld {
         fc: a.fillColor,
         sc: a.strokeColor,
         oat: roundNum(a.outerArmorTime || 0, 2),
+        oaa: roundNum(a.outerArmorAngle || 0, 3),
+        wh: roundNum(a.weaponSys?.heat || 0, 1),
+        oh: a.weaponSys?.isOverheated ? 1 : 0,
         ca: roundNum(a.cloakAlpha ?? 1, 2),
         ifm: a.iFrameTimer > 0 ? 1 : 0,
         ft: a.flashTimer > 0 ? roundNum(a.flashTimer, 2) : 0,
@@ -2892,6 +3164,7 @@ export class CoopWorld {
         ts,
         ib: e.isBoss ? 1 : 0
       };
+      if (e.isBossDrone) out.ibd = 1;
       if (Math.abs(e.vx || 0) >= 1) out.vx = Math.round(e.vx);
       if (Math.abs(e.vy || 0) >= 1) out.vy = Math.round(e.vy);
       if (e.shieldTurretStates && e.shieldTurretStates.length > 0) {
@@ -2929,6 +3202,13 @@ export class CoopWorld {
       seq: this.tickSeq,
       wave: this.waveMgr.waveNumber,
       isPreWaveBriefing: Boolean(this.waveMgr.isPreWaveBriefing),
+      briefingElapsed: this.waveMgr.isPreWaveBriefing ? roundNum(this.waveMgr.preWaveBriefingElapsed || 0, 2) : 0,
+      bossIntro: this.waveMgr.aresIntroState
+        ? {
+            profile: this.waveMgr.aresIntroState.profile || 'ares',
+            elapsed: roundNum(this.waveMgr.aresIntroState.elapsed || 0, 2)
+          }
+        : null,
       isBreak: this.waveMgr.isBreak,
       breakTimer: roundNum(this.waveMgr.breakTimer || 0, 1),
       graceTimer: roundNum(this.waveMgr.graceTimer || 0, 1),
@@ -2938,6 +3218,7 @@ export class CoopWorld {
       allowAI: this.allowAI,
       isPaused: Boolean(this.waveMgr.isPaused),
       allyGodMode: Boolean(this.allyGodMode),
+      terrainSeed: this.terrainSeed,
       players,
       allies,
       shapes,
@@ -2965,6 +3246,8 @@ export class CoopWorld {
       godMode: Boolean(p.godMode),
       lastEvolvedMilestone: p.lastEvolvedMilestone,
       ignoredMilestone: p.ignoredMilestone,
+      isSpawning: Boolean(p.isSpawning),
+      isDying: Boolean(p.isDying),
       isDowned: p.isDowned,
       downedTimer: roundNum(p.downedTimer || 0, 1),
       isBeingRevived: p.isBeingRevived,
@@ -2979,7 +3262,7 @@ export class CoopWorld {
       fillColor: p.fillColor,
       strokeColor: p.strokeColor,
       kills: p.kills,
-      ackSeq: p.lastInputSeq || 0,
+      ackSeq: p.processedInputSeq || 0,
       acc: roundNum(p.accel || CONFIG.PLAYER.acceleration, 1),
       availableEvolutions: p.isSpectating ? [] : getAvailableEvolutions(p.level, p.activeChassis, null),
       weaponHud: this._serializeWeaponHud(p)

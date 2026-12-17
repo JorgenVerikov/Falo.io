@@ -1167,34 +1167,52 @@ export class AresSpeechManager {
     this._setVignette(profile.vignetteMode || 'strong');
     this._setDuck(true);
 
+    const startAtElapsedSec = Math.max(0, Number(callbacks.startAtElapsedSec) || 0);
+    const leadInSec = (profile.leadInMs || 0) / 1000;
+    const remainingLeadMs = Math.max(0, Math.round((leadInSec - startAtElapsedSec) * 1000));
+    const initialAudioSec = Math.max(0, startAtElapsedSec - leadInSec);
+
+    if (initialAudioSec >= (profile.endSec || 0)) {
+      this._lastKnownTimeSec = initialAudioSec;
+      this._fireEntranceComplete();
+      this.stop({ silent: true });
+      return;
+    }
+
     const audio = this.ensureAudio(profileKey);
     this.audio = audio;
     if (!audio) {
-      this._startDelayTimer = setTimeout(() => {
+      const startFallback = () => {
         this._startDelayTimer = null;
         if (!this.isPlaying) return;
-        this._speechStartedAtMs = performance.now();
+        this._speechStartedAtMs = performance.now() - initialAudioSec * 1000;
+        this._lastKnownTimeSec = initialAudioSec;
         this._autoplayBlocked = true;
         this._startSyncLoop();
-      }, profile.leadInMs);
+      };
+      if (remainingLeadMs <= 0) startFallback();
+      else this._startDelayTimer = setTimeout(startFallback, remainingLeadMs);
       return;
     }
 
     try {
       audio.muted = false;
-      audio.currentTime = 0;
+      audio.currentTime = initialAudioSec;
     } catch (_) {}
     if (!this._unlockedProfiles[profileKey]) {
       this._unlockProfile(profileKey);
     }
 
-    this._startDelayTimer = setTimeout(() => {
+    const startPlayback = () => {
       this._startDelayTimer = null;
       if (!this.isPlaying) return;
-      this._speechStartedAtMs = performance.now();
-      this._attemptPlay();
+      this._speechStartedAtMs = performance.now() - initialAudioSec * 1000;
+      this._lastKnownTimeSec = initialAudioSec;
+      this._attemptPlay({ syncFromElapsed: initialAudioSec > 0.15 });
       this._startSyncLoop();
-    }, profile.leadInMs);
+    };
+    if (remainingLeadMs <= 0) startPlayback();
+    else this._startDelayTimer = setTimeout(startPlayback, remainingLeadMs);
   }
 
   stop({ silent = false } = {}) {
@@ -1498,10 +1516,22 @@ export class OverwatchSpeechManager {
       this.unlock();
     }
 
-    this._beginStage(0);
+    let remainingSec = Math.max(0, Number(callbacks.startAtElapsedSec) || 0);
+    let targetStageIdx = 0;
+    for (let i = 0; i < PREWAVE_BRIEFING_STAGES.length; i++) {
+      const st = PREWAVE_BRIEFING_STAGES[i];
+      const stageTotalSec = ((st.leadInMs || 0) / 1000) + (st.endSec || 0);
+      if (remainingSec < stageTotalSec || i === PREWAVE_BRIEFING_STAGES.length - 1) {
+        targetStageIdx = i;
+        break;
+      }
+      remainingSec -= stageTotalSec;
+    }
+
+    this._beginStage(targetStageIdx, remainingSec);
   }
 
-  _beginStage(stageIdx) {
+  _beginStage(stageIdx, startElapsedSec = 0) {
     const stage = this._getStage(stageIdx);
     this._activeStageIdx = stageIdx;
     this._lastCueText = '';
@@ -1519,6 +1549,16 @@ export class OverwatchSpeechManager {
       this._rafId = null;
     }
 
+    const leadInSec = (stage.leadInMs || 0) / 1000;
+    const clampedElapsed = Math.max(0, startElapsedSec || 0);
+    const remainingLeadMs = Math.max(0, Math.round((leadInSec - clampedElapsed) * 1000));
+    const initialAudioSec = Math.max(0, clampedElapsed - leadInSec);
+
+    if (initialAudioSec >= (stage.endSec || 0) - 0.15) {
+      this._finishCurrentStage();
+      return;
+    }
+
     this._callbacks?.onStageChange?.(stage.key);
     this._setSpeaker(stage.initialSpeaker);
     this._setSubtitle('');
@@ -1527,28 +1567,34 @@ export class OverwatchSpeechManager {
     this.audio = audio;
 
     if (!audio) {
-      this._startDelayTimer = setTimeout(() => {
+      const startFallback = () => {
         this._startDelayTimer = null;
         if (!this.isPlaying || this._activeStageIdx !== stageIdx) return;
-        this._speechStartedAtMs = performance.now();
+        this._speechStartedAtMs = performance.now() - initialAudioSec * 1000;
+        this._lastKnownTimeSec = initialAudioSec;
         this._autoplayBlocked = true;
         this._startSyncLoop();
-      }, stage.leadInMs);
+      };
+      if (remainingLeadMs <= 0) startFallback();
+      else this._startDelayTimer = setTimeout(startFallback, remainingLeadMs);
       return;
     }
 
     try {
       audio.muted = false;
-      audio.currentTime = 0;
+      audio.currentTime = initialAudioSec;
     } catch (_) {}
 
-    this._startDelayTimer = setTimeout(() => {
+    const startPlayback = () => {
       this._startDelayTimer = null;
       if (!this.isPlaying || this._activeStageIdx !== stageIdx) return;
-      this._speechStartedAtMs = performance.now();
-      this._attemptPlay();
+      this._speechStartedAtMs = performance.now() - initialAudioSec * 1000;
+      this._lastKnownTimeSec = initialAudioSec;
+      this._attemptPlay({ syncFromElapsed: initialAudioSec > 0.15 });
       this._startSyncLoop();
-    }, stage.leadInMs);
+    };
+    if (remainingLeadMs <= 0) startPlayback();
+    else this._startDelayTimer = setTimeout(startPlayback, remainingLeadMs);
   }
 
   _finishCurrentStage() {

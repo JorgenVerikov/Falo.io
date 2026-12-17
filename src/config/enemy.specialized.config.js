@@ -322,6 +322,7 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
     minWave: 17,
     name: 'Phantom',
     enemyClass: 'Specialized',
+    isDrone: true,
     sides: 3,
     radiusMultiplier: 0.7,
     hp: 10,

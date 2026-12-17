@@ -8,6 +8,19 @@ import {
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
 import { drawWorldTerrain } from '../core/terrainRenderer.js';
 
+if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, radii) {
+    const r = Math.max(0, Math.min(typeof radii === 'number' ? radii : (Array.isArray(radii) ? radii[0] : 0), Math.abs(w) / 2, Math.abs(h) / 2));
+    this.moveTo(x + r, y);
+    this.arcTo(x + w, y, x + w, y + h, r);
+    this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r);
+    this.arcTo(x, y, x + w, y, r);
+    this.closePath();
+    return this;
+  };
+}
+
 const SETTINGS_TAB_ORDER = ['display', 'controls'];
 
 const CONTROL_ITEMS = {
@@ -551,7 +564,11 @@ export class SettingsPreviewController {
     // Rounded arena viewport frame
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y, cardW, cardH, r);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, cardW, cardH, r);
+    } else {
+      ctx.rect(x, y, cardW, cardH);
+    }
     ctx.clip();
 
     ctx.fillStyle = isLight ? '#8aa968' : '#233024';

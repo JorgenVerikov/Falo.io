@@ -944,16 +944,52 @@ export class WaveManager {
     const spawnGrid = this._spawnShapeGrid;
     const spawnQuery = this._spawnQueryScratch;
     spawnGrid.beginFrame();
+    let activeTreeCount = 0;
+    let activeStoneCount = 0;
     for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
       const existing = shapes[sIdx];
       if (!existing || existing.dead || existing.destroyed) continue;
+      if (existing.isTree || existing.config?.isTree) activeTreeCount++;
+      else if (existing.isStone || existing.config?.isStone) activeStoneCount++;
       spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
     }
+    const maxTreeCount = Math.max(26, Math.min(54, Math.floor(targetCount * 0.18)));
+    const maxStoneCount = Math.max(12, Math.min(26, Math.floor(targetCount * 0.09)));
+    let failedTreeAttempts = 0;
+    let failedStoneAttempts = 0;
 
     while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
       const refIdx = pickLeastCrowdedRefIndex();
       if (refIdx < 0) break;
       const spawnRef = refsLen === 1 ? singleRef : refUnits[refIdx];
+
+      let rand = Math.random() * totalSpawnWeight;
+      let selectedType = shapeKeys[0] || 'square';
+      for (let k = 0; k < shapeKeys.length; k++) {
+        const w = shapeWeights[k];
+        if (rand < w) {
+          selectedType = shapeKeys[k];
+          break;
+        }
+        rand -= w;
+      }
+
+      let typeCfg = CONFIG.SHAPES.types[selectedType] || {};
+      if ((typeCfg.isTree && activeTreeCount >= maxTreeCount) || (typeCfg.isStone && activeStoneCount >= maxStoneCount)) {
+        selectedType = 'square';
+        typeCfg = CONFIG.SHAPES.types[selectedType] || {};
+      }
+      const isSpawningTree = Boolean(typeCfg.isTree);
+      const isSpawningStone = Boolean(typeCfg.isStone);
+      const isSpawningObstacle = isSpawningTree || isSpawningStone;
+      const maxCfgRadius = typeCfg.radiusMax || typeCfg.radius || 44;
+      const sameTypeSpacing = isSpawningTree
+        ? (typeCfg.minTreeSpacing || 220)
+        : (typeCfg.minObstacleSpacing || 290);
+      const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
+      const crossObstacleSpacing = isSpawningStone ? 205 : 190;
+      const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
+      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + 34 : 30;
 
       let x = 0;
       let y = 0;
@@ -976,26 +1012,60 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        spawnGrid.query(x, y, 32, spawnQuery, 24);
-        for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
-          const existing = spawnQuery[sIdx];
-          if (existing.dead || existing.destroyed) continue;
-          const r = existing.radius + 30;
-          const edx = existing.x - x;
-          if (edx > r || edx < -r) continue;
-          const edy = existing.y - y;
-          if (edy > r || edy < -r) continue;
-          if (edx * edx + edy * edy < r * r) {
-            validSpawn = false;
-            break;
+        if (isSpawningObstacle && refsLen > 1) {
+          for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+            const ref = refUnits[rIdx];
+            const rdx = ref.x - x;
+            const rdy = ref.y - y;
+            if (rdx * rdx + rdy * rdy < minRSq) {
+              validSpawn = false;
+              break;
+            }
+          }
+        }
+        if (validSpawn && isSpawningObstacle) {
+          for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
+            const existing = shapes[sIdx];
+            if (!existing || existing.dead || existing.destroyed) continue;
+            const existingIsTree = Boolean(existing.isTree || existing.config?.isTree);
+            const existingIsStone = Boolean(existing.isStone || existing.config?.isStone);
+            if (!existingIsTree && !existingIsStone) continue;
+            const isSameKind = (isSpawningTree && existingIsTree) || (isSpawningStone && existingIsStone);
+            const reqSpacing = isSameKind ? sameTypeSpacing : crossObstacleSpacing;
+            const reqSpacingSq = isSameKind ? sameTypeSpacingSq : crossObstacleSpacingSq;
+            const tdx = existing.x - x;
+            if (tdx > reqSpacing || tdx < -reqSpacing) continue;
+            const tdy = existing.y - y;
+            if (tdy > reqSpacing || tdy < -reqSpacing) continue;
+            if (tdx * tdx + tdy * tdy < reqSpacingSq) {
+              validSpawn = false;
+              break;
+            }
+          }
+        }
+        if (validSpawn) {
+          spawnGrid.query(x, y, spawnRadiusPad + 2, spawnQuery, 24);
+          for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+            const existing = spawnQuery[sIdx];
+            if (existing.dead || existing.destroyed) continue;
+            const r = existing.radius + spawnRadiusPad;
+            const edx = existing.x - x;
+            if (edx > r || edx < -r) continue;
+            const edy = existing.y - y;
+            if (edy > r || edy < -r) continue;
+            if (edx * edx + edy * edy < r * r) {
+              validSpawn = false;
+              break;
+            }
           }
         }
         if (validSpawn && bosses.length > 0) {
+          const bossPad = isSpawningObstacle ? maxCfgRadius + 80 : 70;
           for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
             const enemy = bosses[bIdx];
             const bdx = enemy.x - x;
             const bdy = enemy.y - y;
-            const br = enemy.radius + 70;
+            const br = enemy.radius + bossPad;
             if (bdx * bdx + bdy * bdy < br * br) {
               validSpawn = false;
               break;
@@ -1005,24 +1075,110 @@ export class WaveManager {
       }
 
       if (!validSpawn) {
+        if (isSpawningTree) {
+          failedTreeAttempts++;
+          if (failedTreeAttempts >= 14) {
+            activeTreeCount = maxTreeCount;
+          }
+          continue;
+        }
+        if (isSpawningStone) {
+          failedStoneAttempts++;
+          if (failedStoneAttempts >= 14) {
+            activeStoneCount = maxStoneCount;
+          }
+          continue;
+        }
         exhaustedRefs[refIdx] = true;
         continue;
       }
 
-      let rand = Math.random() * totalSpawnWeight;
-      let selectedType = shapeKeys[0] || 'square';
-      for (let k = 0; k < shapeKeys.length; k++) {
-        const w = shapeWeights[k];
-        if (rand < w) {
-          selectedType = shapeKeys[k];
-          break;
-        }
-        rand -= w;
-      }
-
-      const typeCfg = CONFIG.SHAPES.types[selectedType] || {};
       let addedCount = 0;
-      if (typeCfg.groupSpawn || selectedType === 'egg') {
+      if (isSpawningTree) {
+        const spawnAsGroup = (maxTreeCount - activeTreeCount >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? 0.55);
+        const tMin = typeCfg.groupSizeMin || 2;
+        const tMax = typeCfg.groupSizeMax || 4;
+        const desiredTreeCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
+
+        for (let g = 0; g < desiredTreeCount && activeShapesCount < targetCount && activeTreeCount < maxTreeCount; g++) {
+          const newTree = new ResourceShape(x, y, selectedType);
+          let tx = x;
+          let ty = y;
+          let placed = (g === 0);
+
+          if (!placed) {
+            const baseAngle = Math.random() * Math.PI * 2;
+            for (let tTry = 0; tTry < 8; tTry++) {
+              const candAngle = baseAngle + tTry * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.35;
+              const candDist = 115 + Math.random() * 115;
+              const candX = x + Math.cos(candAngle) * candDist;
+              const candY = y + Math.sin(candAngle) * candDist;
+
+              let ok = true;
+              if (refsLen === 1) {
+                const rdx = singleRef.x - candX;
+                const rdy = singleRef.y - candY;
+                if (rdx * rdx + rdy * rdy < minRSq) {
+                  ok = false;
+                }
+              } else {
+                for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+                  const ref = refUnits[rIdx];
+                  const rdx = ref.x - candX;
+                  const rdy = ref.y - candY;
+                  if (rdx * rdx + rdy * rdy < minRSq) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok) {
+                spawnGrid.query(candX, candY, newTree.radius + 38, spawnQuery, 24);
+                for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+                  const existing = spawnQuery[sIdx];
+                  if (existing.dead || existing.destroyed) continue;
+                  const gap = (existing.isTree || existing.isStone) ? 28 : 22;
+                  const minSep = existing.radius + newTree.radius + gap;
+                  const edx = existing.x - candX;
+                  const edy = existing.y - candY;
+                  if (edx * edx + edy * edy < minSep * minSep) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok && bosses.length > 0) {
+                for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
+                  const enemy = bosses[bIdx];
+                  const bdx = enemy.x - candX;
+                  const bdy = enemy.y - candY;
+                  const br = enemy.radius + newTree.radius + 80;
+                  if (bdx * bdx + bdy * bdy < br * br) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok) {
+                tx = candX;
+                ty = candY;
+                placed = true;
+                break;
+              }
+            }
+          }
+
+          if (placed) {
+            newTree.x = tx;
+            newTree.y = ty;
+            shapes.push(newTree);
+            spawnGrid.insert(newTree, newTree.x, newTree.y, newTree.radius || 42, false);
+            activeShapesCount++;
+            activeTreeCount++;
+            addedCount++;
+          }
+        }
+      } else if (typeCfg.groupSpawn || selectedType === 'egg') {
         let groupCount;
         if (Array.isArray(typeCfg.groupSizes) && typeCfg.groupSizes.length > 0) {
           groupCount = typeCfg.groupSizes[Math.floor(Math.random() * typeCfg.groupSizes.length)];
@@ -1060,6 +1216,7 @@ export class WaveManager {
         shapes.push(newShape);
         spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
         activeShapesCount++;
+        if (isSpawningStone) activeStoneCount++;
         addedCount = 1;
       }
 
@@ -1451,6 +1608,21 @@ export class WaveManager {
     }
   }
 
+  drawTreeCanopies(canvasMgr) {
+    const bounds = canvasMgr._camBounds;
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
+      if (!s || s.destroyed || (!s.isTree && !s.config?.isTree)) continue;
+      if (bounds) {
+        const pad = Math.max(s.radius || 42, s.canopyRadius || s.config?.canopyRadius || 125) + 48;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawCanopy(canvasMgr);
+    }
+  }
+
   drawOverlays(canvasMgr) {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.particles.length; i++) {
@@ -1463,8 +1635,10 @@ export class WaveManager {
       }
       p.draw(canvasMgr.ctx);
     }
+    this.drawTreeCanopies(canvasMgr);
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
+      if (s.isTree || s.config?.isTree) continue;
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {

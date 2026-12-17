@@ -14959,3 +14959,286 @@ body.theme-light .ally-evo-grid-empty {
     transition: none !important;
   }
 }
+
+/* =========================================================
+   MULTIPLAYER IN-GAME CHATBOX
+   ========================================================= */
+.coop-chat-box {
+  position: fixed;
+  left: 50%;
+  bottom: calc(152px * var(--ui-scale));
+  transform: translateX(-50%) skewX(-8deg);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale));
+  width: min(calc(470px * var(--ui-scale)), calc(100vw - 28px));
+  padding: calc(7px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  background: rgba(18, 22, 30, 0.94);
+  border: calc(2.4px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4px * var(--ui-scale));
+  border-radius: calc(8px * var(--ui-scale));
+  box-shadow: -3px 5px 0 rgba(0, 0, 0, 0.36);
+  pointer-events: auto;
+  font-family: 'Exo 2', sans-serif;
+}
+
+.coop-chat-tag {
+  flex-shrink: 0;
+  padding: calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale));
+  background: #ffffff;
+  color: #0f172a;
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  border-radius: calc(4px * var(--ui-scale));
+  transform: skewX(8deg);
+  user-select: none;
+}
+
+.coop-chat-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  transform: skewX(8deg);
+  caret-color: #38bdf8;
+}
+
+.coop-chat-input::placeholder {
+  color: rgba(203, 213, 225, 0.62);
+  font-weight: 600;
+}
+
+.coop-chat-hints {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--ui-scale));
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  color: rgba(203, 213, 225, 0.8);
+  transform: skewX(8deg);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.coop-chat-hints kbd {
+  padding: calc(1px * var(--ui-scale)) calc(5px * var(--ui-scale));
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: calc(3px * var(--ui-scale));
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(9.5px * var(--ui-scale));
+  font-weight: 900;
+}
+
+.coop-chat-sep {
+  opacity: 0.55;
+}
+
+body.theme-light .coop-chat-box {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #1e293b;
+  box-shadow: -3px 5px 0 rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light .coop-chat-tag {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+body.theme-light .coop-chat-input {
+  color: #0f172a;
+  caret-color: #0284c7;
+}
+
+body.theme-light .coop-chat-input::placeholder {
+  color: rgba(71, 85, 105, 0.65);
+}
+
+body.theme-light .coop-chat-hints {
+  color: #475569;
+}
+
+body.theme-light .coop-chat-hints kbd {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+@media (max-width: 640px) {
+  .coop-chat-hints {
+    display: none;
+  }
+}
+
+/* =========================================================
+   MULTIPLAYER CHAT HISTORY (MINECRAFT-STYLE BOTTOM-LEFT)
+   ========================================================= */
+.coop-chat-history {
+  position: fixed;
+  left: calc(14px * var(--ui-scale));
+  bottom: calc(16px * var(--ui-scale));
+  width: min(calc(370px * var(--ui-scale)), calc(44vw));
+  max-height: calc(210px * var(--ui-scale));
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+  user-select: none;
+  font-family: 'Exo 2', sans-serif;
+  transform: translate3d(0, calc(-1 * var(--chat-lift-y, 0px)), 0);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.coop-chat-history.hidden {
+  display: none !important;
+}
+
+.coop-chat-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--ui-scale));
+  overflow-y: hidden;
+  overflow-x: hidden;
+  max-height: 100%;
+}
+
+.coop-chat-entry {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: calc(3.5px * var(--ui-scale)) calc(8px * var(--ui-scale));
+  background: rgba(10, 14, 22, 0.56);
+  border-left: calc(3px * var(--ui-scale)) solid var(--chat-accent, #38bdf8);
+  border-radius: calc(3px * var(--ui-scale));
+  color: #f8fafc;
+  font-size: calc(13.5px * var(--ui-scale));
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: 0.15px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88);
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  opacity: 1;
+  transition: opacity 1.15s ease;
+  animation: coopChatEntryIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.coop-chat-entry.is-fading {
+  opacity: 0;
+}
+
+.coop-chat-entry.is-expired {
+  display: none;
+}
+
+.coop-chat-spec-tag {
+  display: inline-block;
+  margin-right: calc(4px * var(--ui-scale));
+  padding: 0 calc(4px * var(--ui-scale));
+  background: rgba(148, 163, 184, 0.26);
+  border-radius: calc(2px * var(--ui-scale));
+  color: #cbd5e1;
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  vertical-align: baseline;
+}
+
+.coop-chat-sender {
+  font-weight: 800;
+  color: var(--chat-accent, #7dd3fc);
+  margin-right: calc(2px * var(--ui-scale));
+}
+
+.coop-chat-text {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Open state (Minecraft behavior: pressing Enter reveals full scrollable history) */
+.coop-chat-history.is-open {
+  pointer-events: auto;
+  user-select: text;
+  max-height: calc(268px * var(--ui-scale));
+}
+
+.coop-chat-history.is-open .coop-chat-history-list {
+  overflow-y: auto;
+  padding: calc(4px * var(--ui-scale));
+  background: rgba(10, 14, 22, 0.42);
+  border-radius: calc(6px * var(--ui-scale));
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+}
+
+.coop-chat-history.is-open .coop-chat-history-list:empty {
+  display: none;
+}
+
+.coop-chat-history.is-open .coop-chat-history-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.coop-chat-history.is-open .coop-chat-history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.coop-chat-history.is-open .coop-chat-history-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+}
+
+.coop-chat-history.is-open .coop-chat-entry {
+  width: 100%;
+  background: rgba(10, 14, 22, 0.64);
+}
+
+.coop-chat-history.is-open .coop-chat-entry.is-fading,
+.coop-chat-history.is-open .coop-chat-entry.is-expired {
+  display: block !important;
+  opacity: 1 !important;
+  transition: opacity 0.14s ease;
+}
+
+body.theme-light .coop-chat-entry {
+  background: rgba(12, 17, 26, 0.64);
+}
+
+body.is-mobile .coop-chat-history {
+  width: min(calc(300px * var(--ui-scale)), calc(66vw));
+  max-height: calc(160px * var(--ui-scale));
+}
+
+@keyframes coopChatEntryIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coop-chat-history,
+  .coop-chat-entry {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+

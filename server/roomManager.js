@@ -442,6 +442,7 @@ export class RoomManager {
           type: 'match_started',
           selfId: client.id,
           room: serializedRoom,
+          hostUnlockedChassis: room.world.hostProfile?.unlockedChassis || ['basic'],
           self: room.world.buildSelfState(client.id),
           world: room.world.getSnapshot()
         });
@@ -572,6 +573,21 @@ export class RoomManager {
       if (ok && !room.world.isGameOver) {
         this._emitRoomSnapshot(room);
       }
+    } else if (type === 'complete_briefing') {
+      const ok = room.world.handleCompleteBriefing(client.id);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
+    } else if (type === 'complete_boss_intro') {
+      const ok = room.world.handleCompleteBossIntro(client.id, msg.profile);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
+    } else if (type === 'chat') {
+      const ok = room.world.handlePlayerChat(client.id, msg.text);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
     } else if (type === 'admin_action') {
       const ok = room.world.handleAdminAction(client.id, msg);
       if (ok && !room.world.isGameOver) {
@@ -619,9 +635,10 @@ export class RoomManager {
 
     const fixedDt = 1 / this.tickHz;
     const stepMs = this._tickMs;
+    const ticksPerSnapshot = Math.max(1, Math.round(this.tickHz / this.snapshotHz));
     let lastTickPerfMs = performance.now();
     let accumMs = 0;
-    let lastSnapPerfMs = lastTickPerfMs;
+    let ticksSinceSnapshot = 0;
 
     room.simTimer = setInterval(() => {
       if (room.state !== 'playing' || !room.world || room.world.isGameOver) {
@@ -633,23 +650,26 @@ export class RoomManager {
       accumMs += elapsedMs;
 
       let steps = 0;
-      let stepped = false;
-      while (accumMs >= stepMs * 0.98 && steps < 3) {
+      let shouldEmitSnapshot = false;
+      while (accumMs >= stepMs * 0.96 && steps < 4) {
         accumMs = Math.max(0, accumMs - stepMs);
         room.world.step(fixedDt);
         steps++;
-        stepped = true;
+        ticksSinceSnapshot++;
         if (room.world.isGameOver) {
           return;
         }
+        if (ticksSinceSnapshot >= ticksPerSnapshot) {
+          ticksSinceSnapshot = 0;
+          shouldEmitSnapshot = true;
+        }
       }
 
-      if (stepped && nowPerf - lastSnapPerfMs >= Math.max(1, this._snapshotMs - 1.5)) {
-        lastSnapPerfMs = nowPerf;
+      if (shouldEmitSnapshot) {
         room.lastSnapshotAt = Date.now();
         this._emitRoomSnapshot(room);
       }
-    }, Math.max(8, Math.floor(this._tickMs)));
+    }, Math.max(4, Math.floor(this._tickMs * 0.5)));
     room.simTimer.unref?.();
 
     this.broadcastPublicRooms();

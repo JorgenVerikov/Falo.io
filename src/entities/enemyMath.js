@@ -148,7 +148,7 @@ export function getShapeManeuverVector(posX, posY, radius, goalDirX, goalDirY, s
 
   for (let i = 0; i < shapeList.length; i++) {
     const shape = shapeList[i];
-    if (shape.dead || shape.destroyed || shape.type === 'egg') continue;
+    if (shape.dead || shape.destroyed || shape.type === 'egg' || shape.isPassable || shape.config?.isPassable) continue;
 
     const toShapeX = shape.x - posX;
     const toShapeY = shape.y - posY;

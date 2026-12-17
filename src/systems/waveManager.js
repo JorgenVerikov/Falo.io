@@ -4,6 +4,7 @@ import { AllyTank } from '../entities/allyTank.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { PhysicsSystem } from './physics.js';
 import { SpatialHashGrid } from './spatialGrid.js';
+import { sampleRiverField } from '../core/terrainRenderer.js';
 
 let _cachedShapeTypesRef = null;
 let _cachedShapeKeys = [];
@@ -540,7 +541,10 @@ export class WaveManager {
   update(dt, player, playerWeapon, activeChassisKey, playerStats = {}, extraCtx = {}) {
     if (player) this._lastPlayer = player;
     if (activeChassisKey) this._lastChassisKey = activeChassisKey;
-    if (extraCtx) this._lastExtraCtx = extraCtx;
+    if (extraCtx) {
+      this._lastExtraCtx = extraCtx;
+      if (extraCtx.terrainSeed !== undefined) this.terrainSeed = extraCtx.terrainSeed;
+    }
     if (this.isPaused) return;
 
     const rawHumanEntries = Array.isArray(extraCtx?.humanEntries) && extraCtx.humanEntries.length > 0
@@ -658,6 +662,7 @@ export class WaveManager {
     allyCtx.squadStance = extraCtx.squadStance || 'AUTO';
     allyCtx.crewLevels = extraCtx.crewLevels || {};
     allyCtx.allyGodMode = Boolean(extraCtx.allyGodMode);
+    allyCtx.terrainSeed = this.terrainSeed;
     for (let i = 0; i < this.allies.length; i++) {
       this.allies[i].update(dt, allyCtx);
     }
@@ -730,6 +735,7 @@ export class WaveManager {
     this.refreshEnemyBulletTraps();
     this.refreshProjGrid(playerProjectiles);
     for (let i = 0; i < enemiesList.length; i++) {
+      if (this.terrainSeed !== undefined) enemiesList[i].terrainSeed = this.terrainSeed;
       enemiesList[i].update(dt, primaryTarget, this.enemyBullets, pMoveSpeed, enemiesList, playerProjectiles, totalRemainingEnemies, shapesList, enemyAllyList, frameNowMs);
     }
 
@@ -946,17 +952,21 @@ export class WaveManager {
     spawnGrid.beginFrame();
     let activeTreeCount = 0;
     let activeStoneCount = 0;
+    let activeBushCount = 0;
     for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
       const existing = shapes[sIdx];
       if (!existing || existing.dead || existing.destroyed) continue;
       if (existing.isTree || existing.config?.isTree) activeTreeCount++;
       else if (existing.isStone || existing.config?.isStone) activeStoneCount++;
+      else if (existing.isBush || existing.config?.isBush) activeBushCount++;
       spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
     }
     const maxTreeCount = Math.max(26, Math.min(54, Math.floor(targetCount * 0.18)));
     const maxStoneCount = Math.max(12, Math.min(26, Math.floor(targetCount * 0.09)));
+    const maxBushCount = Math.max(22, Math.min(48, Math.floor(targetCount * 0.16)));
     let failedTreeAttempts = 0;
     let failedStoneAttempts = 0;
+    let failedBushAttempts = 0;
 
     while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
       const refIdx = pickLeastCrowdedRefIndex();
@@ -975,21 +985,26 @@ export class WaveManager {
       }
 
       let typeCfg = CONFIG.SHAPES.types[selectedType] || {};
-      if ((typeCfg.isTree && activeTreeCount >= maxTreeCount) || (typeCfg.isStone && activeStoneCount >= maxStoneCount)) {
+      if (
+        (typeCfg.isTree && activeTreeCount >= maxTreeCount) ||
+        (typeCfg.isStone && activeStoneCount >= maxStoneCount) ||
+        (typeCfg.isBush && activeBushCount >= maxBushCount)
+      ) {
         selectedType = 'square';
         typeCfg = CONFIG.SHAPES.types[selectedType] || {};
       }
       const isSpawningTree = Boolean(typeCfg.isTree);
       const isSpawningStone = Boolean(typeCfg.isStone);
-      const isSpawningObstacle = isSpawningTree || isSpawningStone;
+      const isSpawningBush = Boolean(typeCfg.isBush);
+      const isSpawningObstacle = isSpawningTree || isSpawningStone || isSpawningBush;
       const maxCfgRadius = typeCfg.radiusMax || typeCfg.radius || 44;
       const sameTypeSpacing = isSpawningTree
         ? (typeCfg.minTreeSpacing || 220)
-        : (typeCfg.minObstacleSpacing || 290);
+        : (isSpawningBush ? (typeCfg.minBushSpacing || 195) : (typeCfg.minObstacleSpacing || 290));
       const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
-      const crossObstacleSpacing = isSpawningStone ? 205 : 190;
+      const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 155 : 190);
       const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
-      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + 34 : 30;
+      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : 30;
 
       let x = 0;
       let y = 0;
@@ -1012,7 +1027,10 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        if (isSpawningObstacle && refsLen > 1) {
+        if (isSpawningBush && sampleRiverField(x, y, this.terrainSeed).water > 0.12) {
+          validSpawn = false;
+        }
+        if (validSpawn && isSpawningObstacle && refsLen > 1) {
           for (let rIdx = 0; rIdx < refsLen; rIdx++) {
             const ref = refUnits[rIdx];
             const rdx = ref.x - x;
@@ -1029,8 +1047,12 @@ export class WaveManager {
             if (!existing || existing.dead || existing.destroyed) continue;
             const existingIsTree = Boolean(existing.isTree || existing.config?.isTree);
             const existingIsStone = Boolean(existing.isStone || existing.config?.isStone);
-            if (!existingIsTree && !existingIsStone) continue;
-            const isSameKind = (isSpawningTree && existingIsTree) || (isSpawningStone && existingIsStone);
+            const existingIsBush = Boolean(existing.isBush || existing.config?.isBush);
+            if (!existingIsTree && !existingIsStone && !existingIsBush) continue;
+            const isSameKind =
+              (isSpawningTree && existingIsTree) ||
+              (isSpawningStone && existingIsStone) ||
+              (isSpawningBush && existingIsBush);
             const reqSpacing = isSameKind ? sameTypeSpacing : crossObstacleSpacing;
             const reqSpacingSq = isSameKind ? sameTypeSpacingSq : crossObstacleSpacingSq;
             const tdx = existing.x - x;
@@ -1089,19 +1111,34 @@ export class WaveManager {
           }
           continue;
         }
+        if (isSpawningBush) {
+          failedBushAttempts++;
+          if (failedBushAttempts >= 14) {
+            activeBushCount = maxBushCount;
+          }
+          continue;
+        }
         exhaustedRefs[refIdx] = true;
         continue;
       }
 
       let addedCount = 0;
-      if (isSpawningTree) {
-        const spawnAsGroup = (maxTreeCount - activeTreeCount >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? 0.55);
+      if (isSpawningTree || isSpawningBush) {
+        const remainingSlot = isSpawningTree ? (maxTreeCount - activeTreeCount) : (maxBushCount - activeBushCount);
+        const defaultChance = isSpawningTree ? 0.55 : 0.45;
+        const spawnAsGroup = (remainingSlot >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? defaultChance);
         const tMin = typeCfg.groupSizeMin || 2;
-        const tMax = typeCfg.groupSizeMax || 4;
-        const desiredTreeCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
+        const tMax = typeCfg.groupSizeMax || (isSpawningTree ? 4 : 3);
+        const desiredGroupCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
 
-        for (let g = 0; g < desiredTreeCount && activeShapesCount < targetCount && activeTreeCount < maxTreeCount; g++) {
-          const newTree = new ResourceShape(x, y, selectedType);
+        for (
+          let g = 0;
+          g < desiredGroupCount &&
+          activeShapesCount < targetCount &&
+          (isSpawningTree ? activeTreeCount < maxTreeCount : activeBushCount < maxBushCount);
+          g++
+        ) {
+          const newBotanical = new ResourceShape(x, y, selectedType);
           let tx = x;
           let ty = y;
           let placed = (g === 0);
@@ -1110,35 +1147,42 @@ export class WaveManager {
             const baseAngle = Math.random() * Math.PI * 2;
             for (let tTry = 0; tTry < 8; tTry++) {
               const candAngle = baseAngle + tTry * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.35;
-              const candDist = 115 + Math.random() * 115;
+              const candDist = isSpawningBush ? (105 + Math.random() * 55) : (115 + Math.random() * 115);
               const candX = x + Math.cos(candAngle) * candDist;
               const candY = y + Math.sin(candAngle) * candDist;
 
               let ok = true;
-              if (refsLen === 1) {
-                const rdx = singleRef.x - candX;
-                const rdy = singleRef.y - candY;
-                if (rdx * rdx + rdy * rdy < minRSq) {
-                  ok = false;
-                }
-              } else {
-                for (let rIdx = 0; rIdx < refsLen; rIdx++) {
-                  const ref = refUnits[rIdx];
-                  const rdx = ref.x - candX;
-                  const rdy = ref.y - candY;
+              if (isSpawningBush && sampleRiverField(candX, candY, this.terrainSeed).water > 0.12) {
+                ok = false;
+              }
+              if (ok) {
+                if (refsLen === 1) {
+                  const rdx = singleRef.x - candX;
+                  const rdy = singleRef.y - candY;
                   if (rdx * rdx + rdy * rdy < minRSq) {
                     ok = false;
-                    break;
+                  }
+                } else {
+                  for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+                    const ref = refUnits[rIdx];
+                    const rdx = ref.x - candX;
+                    const rdy = ref.y - candY;
+                    if (rdx * rdx + rdy * rdy < minRSq) {
+                      ok = false;
+                      break;
+                    }
                   }
                 }
               }
               if (ok) {
-                spawnGrid.query(candX, candY, newTree.radius + 38, spawnQuery, 24);
+                spawnGrid.query(candX, candY, newBotanical.radius + 38, spawnQuery, 24);
                 for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
                   const existing = spawnQuery[sIdx];
                   if (existing.dead || existing.destroyed) continue;
-                  const gap = (existing.isTree || existing.isStone) ? 28 : 22;
-                  const minSep = existing.radius + newTree.radius + gap;
+                  const gap = isSpawningBush
+                    ? (existing.isBush ? 12 : 20)
+                    : ((existing.isTree || existing.isStone || existing.isBush) ? 28 : 22);
+                  const minSep = existing.radius + newBotanical.radius + gap;
                   const edx = existing.x - candX;
                   const edy = existing.y - candY;
                   if (edx * edx + edy * edy < minSep * minSep) {
@@ -1152,7 +1196,7 @@ export class WaveManager {
                   const enemy = bosses[bIdx];
                   const bdx = enemy.x - candX;
                   const bdy = enemy.y - candY;
-                  const br = enemy.radius + newTree.radius + 80;
+                  const br = enemy.radius + newBotanical.radius + (isSpawningBush ? 60 : 80);
                   if (bdx * bdx + bdy * bdy < br * br) {
                     ok = false;
                     break;
@@ -1169,12 +1213,13 @@ export class WaveManager {
           }
 
           if (placed) {
-            newTree.x = tx;
-            newTree.y = ty;
-            shapes.push(newTree);
-            spawnGrid.insert(newTree, newTree.x, newTree.y, newTree.radius || 42, false);
+            newBotanical.x = tx;
+            newBotanical.y = ty;
+            shapes.push(newBotanical);
+            spawnGrid.insert(newBotanical, newBotanical.x, newBotanical.y, newBotanical.radius || 42, false);
             activeShapesCount++;
-            activeTreeCount++;
+            if (isSpawningTree) activeTreeCount++;
+            else activeBushCount++;
             addedCount++;
           }
         }
@@ -1612,6 +1657,17 @@ export class WaveManager {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
+      if (!s || s.destroyed || (!s.isBush && !s.config?.isBush)) continue;
+      if (bounds) {
+        const pad = (s.radius || 66) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawCanopy(canvasMgr);
+    }
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
       if (!s || s.destroyed || (!s.isTree && !s.config?.isTree)) continue;
       if (bounds) {
         const pad = Math.max(s.radius || 42, s.canopyRadius || s.config?.canopyRadius || 125) + 48;
@@ -1638,7 +1694,7 @@ export class WaveManager {
     this.drawTreeCanopies(canvasMgr);
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
-      if (s.isTree || s.config?.isTree) continue;
+      if (s.isTree || s.config?.isTree || s.isBush || s.config?.isBush || s.isIndestructible || s.config?.isIndestructible) continue;
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {

@@ -1,5 +1,6 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from '../core/config.js';
 import { WEAPON_TYPE } from '../config/weapons.config.js';
+import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
 
 export { WEAPON_TYPE };
 
@@ -1622,7 +1623,8 @@ export class Drone {
       return;
     }
 
-    const maxSpd = this.speed;
+    const riverMult = this.isMinion ? getRiverSpeedMultiplier(this.x, this.y, player?.terrainSeed) : 1.0;
+    const maxSpd = this.speed * riverMult;
     const mode = this.isAutoDrone ? 'IDLE' : (controlState ? controlState.mode : 'IDLE');
     let desiredVx = 0;
     let desiredVy = 0;
@@ -3675,7 +3677,7 @@ export class WeaponSystem {
         if (!attractAttacking) {
           for (let j = 0; j < shapes.length; j++) {
             const s = shapes[j];
-            if (!s || s.dead || s.destroyed) continue;
+            if (!s || s.dead || s.destroyed || s.isPassable || s.config?.isPassable || s.config?.ignoreAutoTarget) continue;
             const hitR = (s.radius || 20) + 24;
             const dx = tx - s.x;
             const dy = ty - s.y;

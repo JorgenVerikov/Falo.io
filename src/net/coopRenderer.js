@@ -1,948 +1,595 @@
 import {
   CONFIG,
-  getTankRenderParts,
-  getOuterArmorLayers,
-  fillOrbitShieldNodes,
   applyCanvasFill,
-  applyCanvasStroke,
-  resolveSolidColor
+  applyCanvasStroke
 } from '../core/config.js';
-import { traceShapePath } from '../entities/weapons.js';
-import { tintHexColor, drawOakTreeTrunk, drawOakTreeCanopy, drawStone } from '../entities/shapes.js';
+import { Projectile, Drone } from '../entities/weapons.js';
+import { ResourceShape } from '../entities/shapes.js';
+import { EnemyUnit } from '../entities/enemy.js';
+import {
+  drawTankChassis,
+  drawTankOverlays,
+  drawUnitDownedRing
+} from '../core/worldRenderer.js';
 
-const _shieldNodesScratch = [];
-let _frameNowMs = 0;
+// Reusable Singleplayer-prototype scratch adapters (zero per-entity GC, 100% Singleplayer draw parity)
+const _shapeAdapter = Object.create(ResourceShape.prototype);
+const _enemyAdapter = Object.create(EnemyUnit.prototype);
+const _projAdapter = Object.create(Projectile.prototype);
+const _droneAdapter = Object.create(Drone.prototype);
+const _tankAdapter = {
+  x: 0,
+  y: 0,
+  angle: 0,
+  radius: 25,
+  hp: 100,
+  maxHp: 100,
+  name: '',
+  isHost: false,
+  activeChassis: 'basic',
+  fillColor: '#00b2e1',
+  strokeColor: '#0083a8',
+  activeColor: 'default',
+  customColorConfig: null,
+  outerArmorTime: 0,
+  outerArmorAngle: 0,
+  weaponHeat: 0,
+  isOverheated: false,
+  cloakAlpha: 1,
+  iFrameTimer: 0,
+  flashTimer: 0,
+  dashTimer: 0,
+  dashDuration: 0.45,
+  isDowned: false,
+  downedTimer: 0,
+  reviveProgress: 0,
+  isBeingRevived: false,
+  isSpawning: false,
+  spawnScale: 1,
+  spawnAlpha: 1,
+  isDying: false,
+  deathScale: 1,
+  deathAlpha: 1,
+  dead: false,
+  destroyed: false,
+  isSpectating: false,
+  chatText: '',
+  chatTimer: 0,
+  chatDuration: 2.1,
+  moraleState: 'NORMAL',
+  turretStates: []
+};
 
-function drawSerializedProjectile(ctx, p) {
-  ctx.save();
-  if (p.dy) {
-    ctx.globalAlpha = Math.max(0, Math.min(1, p.da ?? 1));
-  }
+const _turretStatesScratch = [];
+const _enemyTurretStatesScratch = [];
+const _enemyShieldStatesScratch = [];
+const _missileTurretsScratch = [];
+const _droneTurretsScratch = [];
+const _centerPropScratch = {};
+const _autoTurretScratch = {};
+
+function _isOutsideBounds(bounds, x, y, pad) {
+  if (!bounds) return false;
+  return x + pad < bounds.minX || x - pad > bounds.maxX || y + pad < bounds.minY || y - pad > bounds.maxY;
+}
+
+function _hydrateShapeAdapter(s) {
+  const cfg = CONFIG.SHAPES.types?.[s.t] || CONFIG.SHAPES.types?.square || {};
+  _shapeAdapter.type = s.t;
+  _shapeAdapter.config = cfg;
+  _shapeAdapter.isTree = Boolean(cfg.isTree || s.t === 'oak_tree');
+  _shapeAdapter.isStone = Boolean(cfg.isStone || s.t === 'stone');
+  _shapeAdapter.isBush = Boolean(cfg.isBush || s.t === 'bush');
+  _shapeAdapter.isPassable = Boolean(cfg.isPassable);
+  _shapeAdapter.isSolidWall = Boolean(cfg.isSolidWall);
+  _shapeAdapter.isIndestructible = Boolean(cfg.isIndestructible);
+  _shapeAdapter.sides = cfg.sides ?? 0;
+  _shapeAdapter.color = cfg.color || '#ffe869';
+  _shapeAdapter.stroke = cfg.stroke || '#caba4d';
+  _shapeAdapter.destroyed = false;
+  _shapeAdapter.x = s.x;
+  _shapeAdapter.y = s.y;
+  _shapeAdapter.angle = s.a || 0;
+  _shapeAdapter.radius = s.r || cfg.radius;
+  _shapeAdapter.hp = s.hp;
+  _shapeAdapter.maxHp = s.mhp || cfg.hp || 1;
+  _shapeAdapter.flashTimer = s.ft || 0;
+  _shapeAdapter.isDying = Boolean(s.dy);
+  _shapeAdapter.deathDuration = 1.0;
+  _shapeAdapter.deathTimer = s.dy ? Math.max(0, Math.min(1, 1 - (s.da ?? 1))) : 0;
+  return _shapeAdapter;
+}
+
+function _hydrateProjectileAdapter(p) {
+  const r = p.r || 8;
+  _projAdapter.x = p.x;
+  _projAdapter.y = p.y;
+  _projAdapter.radius = r;
+  _projAdapter.baseRadius = r;
+  _projAdapter.baseMergeRadius = r;
+  _projAdapter.mergeLevel = 1;
+  _projAdapter.renderAngle = p.ra || 0;
+  _projAdapter.shape = p.sh || (p.it ? 'trap' : (p.sd > 0 ? 'polygon' : 'circle'));
+  _projAdapter.sides = p.sd ?? (p.it ? 3 : 0);
+  _projAdapter.innerRadiusRatio = p.ir ?? (p.it ? 0.40 : 0.45);
+  _projAdapter.vertices = p.v || null;
+  _projAdapter.isTrap = Boolean(p.it);
+  _projAdapter.lineJoin = p.lj || 'round';
+  _projAdapter.color = p.c || '#00b2e1';
+  _projAdapter.strokeColor = p.sc || '#0083a8';
+  _projAdapter.strokeWidth = p.sw ?? 3;
+  _projAdapter.isDying = Boolean(p.dy);
+  _projAdapter.deathDuration = 1.0;
+  _projAdapter.deathTimer = p.dy ? Math.max(0, Math.min(1, 1 - (p.da ?? 1))) : 0;
 
   if (Array.isArray(p.mt) && p.mt.length > 0) {
+    _projAdapter.isMissile = true;
+    _missileTurretsScratch.length = p.mt.length;
     for (let i = 0; i < p.mt.length; i++) {
       const mt = p.mt[i];
-      const halfBack = (mt.w || 10) / 2;
-      const halfFront = (mt.fw ?? mt.w ?? 10) / 2;
-      const bx = mt.bx || 0;
-      const by = mt.by || 0;
-      const len = mt.len || p.r + 4;
-
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate((p.ra || 0) + (mt.ao || 0));
-      const mtFill = mt.c || p.c;
-      ctx.fillStyle = applyCanvasFill(ctx, mtFill, 0, 0, p.r);
-      ctx.strokeStyle = applyCanvasStroke(ctx, mtFill, mt.sc || p.sc, 0, 0, p.r);
-      ctx.lineWidth = mt.sw || 3;
-      ctx.lineJoin = mt.lj || 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx, by - halfBack);
-      ctx.lineTo(bx + len, by - halfFront);
-      ctx.lineTo(bx + len, by + halfFront);
-      ctx.lineTo(bx, by + halfBack);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      let slot = _missileTurretsScratch[i];
+      if (!slot) {
+        slot = {};
+        _missileTurretsScratch[i] = slot;
+      }
+      slot.width = mt.w || 10;
+      slot.frontWidth = mt.fw ?? mt.w ?? 10;
+      slot.protrudeLength = (mt.len || (r + 4)) - r;
+      slot.recoilOffset = 0;
+      slot.angleOffset = mt.ao || 0;
+      slot.xOffset = mt.bx || 0;
+      slot.yOffset = mt.by || 0;
+      slot.fillColor = mt.c || null;
+      slot.strokeColor = mt.sc || null;
+      slot.strokeWidth = mt.sw || 3;
+      slot.lineJoin = mt.lj || 'round';
     }
+    _projAdapter.missileTurrets = _missileTurretsScratch;
+  } else {
+    _projAdapter.isMissile = false;
+    _projAdapter.missileTurrets = [];
   }
-
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  traceShapePath(ctx, 0, 0, p.r, p.ra || 0, {
-    shape: p.sh || (p.it ? 'trap' : (p.sd > 0 ? 'polygon' : 'circle')),
-    sides: p.sd ?? (p.it ? 3 : 0),
-    innerRadiusRatio: p.ir ?? (p.it ? 0.40 : 0.45),
-    vertices: p.v || null,
-    isTrap: Boolean(p.it)
-  });
-
-  ctx.lineJoin = p.lj || 'round';
-  ctx.fillStyle = applyCanvasFill(ctx, p.c, 0, 0, p.r);
-  ctx.fill();
-  ctx.lineWidth = p.sw ?? 3;
-  ctx.strokeStyle = applyCanvasStroke(ctx, p.c, p.sc, 0, 0, p.r);
-  ctx.stroke();
 
   if (p.cp) {
     const cp = p.cp;
-    traceShapePath(ctx, 0, 0, cp.r, (p.ra || 0) + (cp.ao || 0), {
-      shape: cp.sh || 'polygon',
-      sides: cp.sd ?? 4,
-      innerRadiusRatio: cp.ir
-    });
-    ctx.lineJoin = cp.lj || 'round';
-    ctx.fillStyle = cp.c || '#737373';
-    ctx.fill();
-    ctx.lineWidth = cp.sw ?? 2.6;
-    ctx.strokeStyle = cp.sc || '#505050';
-    ctx.stroke();
+    _centerPropScratch.baseRadius = cp.r;
+    _centerPropScratch.angleOffset = cp.ao || 0;
+    _centerPropScratch.shape = cp.sh || 'polygon';
+    _centerPropScratch.sides = cp.sd ?? 4;
+    _centerPropScratch.innerRadiusRatio = cp.ir;
+    _centerPropScratch.lineJoin = cp.lj || 'round';
+    _centerPropScratch.fillColor = cp.c || '#737373';
+    _centerPropScratch.strokeColor = cp.sc || '#505050';
+    _centerPropScratch.strokeWidth = cp.sw ?? 2.6;
+    _centerPropScratch.levelGrowth = 0;
+    _centerPropScratch.strokeGrowth = 0;
+    _projAdapter.centerProp = _centerPropScratch;
+  } else {
+    _projAdapter.centerProp = null;
   }
-  ctx.restore();
 
   if (p.at) {
     const t = p.at;
-    const halfBack = (t.bw || 6) / 2;
-    const halfFront = (t.fw ?? t.bw ?? 6) / 2;
-    const bx = t.bx || 0;
-    const by = t.by || 0;
-    const len = t.len || p.r;
-
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(t.a || 0);
-    ctx.fillStyle = t.c || '#999999';
-    ctx.strokeStyle = t.sc || '#727272';
-    ctx.lineWidth = t.sw ?? 2.3;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(bx, by - halfBack);
-    ctx.lineTo(bx + len, by - halfFront);
-    ctx.lineTo(bx + len, by + halfFront);
-    ctx.lineTo(bx, by + halfBack);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    if (t.mr > 0) {
-      ctx.beginPath();
-      ctx.arc(0, 0, t.mr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
+    _autoTurretScratch.sizeMultiplier = 1.0;
+    _autoTurretScratch.width = t.bw ?? 6;
+    _autoTurretScratch.frontWidth = t.fw ?? t.bw ?? 6;
+    _autoTurretScratch.length = t.len ?? r;
+    _autoTurretScratch.recoilOffset = 0;
+    _autoTurretScratch.xOffset = t.bx || 0;
+    _autoTurretScratch.yOffset = t.by || 0;
+    _autoTurretScratch.aimAngle = t.a || 0;
+    _autoTurretScratch.angleOffset = 0;
+    _autoTurretScratch.hideMount = !(t.mr > 0);
+    _autoTurretScratch.mountRadius = t.mr || 0;
+    _autoTurretScratch.fillColor = t.c || '#999999';
+    _autoTurretScratch.strokeColor = t.sc || '#727272';
+    _autoTurretScratch.strokeWidth = t.sw ?? 2.3;
+    _autoTurretScratch.lineJoin = 'round';
+    _projAdapter.autoTurret = _autoTurretScratch;
+  } else {
+    _projAdapter.autoTurret = null;
   }
 
-  ctx.restore();
+  return _projAdapter;
 }
 
-function drawSerializedDrone(ctx, d) {
-  const deathAlpha = d.dy ? Math.max(0, Math.min(1, d.da ?? 1)) : 1.0;
-  const cloakAlpha = d.ca !== undefined ? d.ca : 1.0;
-  const drawAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha));
-  if (drawAlpha <= 0.002) return;
+function _hydrateDroneAdapter(d) {
+  const r = d.r || 12;
+  _droneAdapter.x = d.x;
+  _droneAdapter.y = d.y;
+  _droneAdapter.angle = d.a || 0;
+  _droneAdapter.aimAngle = d.aa || 0;
+  _droneAdapter.angleOffset = d.ao || 0;
+  _droneAdapter.spinAngle = d.sa || 0;
+  _droneAdapter.radius = r;
+  _droneAdapter.color = d.c || '#00b2e1';
+  _droneAdapter.strokeColor = d.sc || '#0083a8';
+  _droneAdapter.strokeWidth = d.sw ?? 3;
+  _droneAdapter.shape = d.sh || (d.sd === 0 ? 'circle' : 'polygon');
+  _droneAdapter.sides = d.sd ?? 3;
+  _droneAdapter.innerRadiusRatio = d.ir ?? 0.45;
+  _droneAdapter.vertices = d.v || null;
+  _droneAdapter.lineJoin = d.lj || 'round';
+  _droneAdapter.cloakAlpha = d.ca ?? 1.0;
+  _droneAdapter.isDying = Boolean(d.dy);
+  _droneAdapter.deathDuration = 1.0;
+  _droneAdapter.deathTimer = d.dy ? Math.max(0, Math.min(1, 1 - (d.da ?? 1))) : 0;
 
-  ctx.save();
-  if (drawAlpha < 1.0) ctx.globalAlpha = drawAlpha;
-  ctx.translate(d.x, d.y);
-
-  const cosA = Math.cos(d.a || 0);
-  const sinA = Math.sin(d.a || 0);
-
-  const drawDroneTurret = (t) => {
-    const mx = (t.mx || 0) * cosA - (t.my || 0) * sinA;
-    const my = (t.mx || 0) * sinA + (t.my || 0) * cosA;
-    const halfBack = (t.bw || 6) / 2;
-    const halfFront = (t.fw ?? t.bw ?? 6) / 2;
-    const bx = t.bx || 0;
-    const by = t.by || 0;
-    const len = t.len || d.r;
-
-    ctx.save();
-    ctx.translate(mx, my);
-    ctx.rotate(t.da || 0);
-    ctx.fillStyle = t.c || '#999999';
-    ctx.strokeStyle = t.sc || '#727272';
-    ctx.lineWidth = t.sw ?? 2.5;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(bx, by - halfBack);
-    ctx.lineTo(bx + len, by - halfFront);
-    ctx.lineTo(bx + len, by + halfFront);
-    ctx.lineTo(bx, by + halfBack);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    if (t.ia && !t.hm && t.mr > 0) {
-      ctx.beginPath();
-      ctx.arc(0, 0, t.mr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  };
-
-  if (Array.isArray(d.ts)) {
+  if (Array.isArray(d.ts) && d.ts.length > 0) {
+    _droneTurretsScratch.length = d.ts.length;
     for (let i = 0; i < d.ts.length; i++) {
-      if (d.ts[i].ly < 0) drawDroneTurret(d.ts[i]);
+      const t = d.ts[i];
+      let slot = _droneTurretsScratch[i];
+      if (!slot) {
+        slot = {};
+        _droneTurretsScratch[i] = slot;
+      }
+      const isAuto = Boolean(t.ia);
+      slot.isAutoTurret = isAuto;
+      slot.hideMount = Boolean(t.hm);
+      slot.layer = t.ly ?? (isAuto ? 1 : -1);
+      slot.sizeMultiplier = 1.0;
+      slot.mountXOffset = t.mx || 0;
+      slot.mountYOffset = t.my || 0;
+      slot.width = t.bw || 6;
+      slot.frontWidth = t.fw ?? t.bw ?? 6;
+      slot.length = t.len || r;
+      slot.recoilOffset = 0;
+      slot.xOffset = t.bx || 0;
+      slot.yOffset = t.by || 0;
+      slot.aimAngle = isAuto ? (t.da ?? (d.a || 0)) : null;
+      slot.angleOffset = isAuto ? 0 : ((t.da ?? (d.aa || 0)) - (d.aa || 0));
+      slot.mountRadius = t.mr || 0;
+      slot.fillColor = t.c || '#999999';
+      slot.strokeColor = t.sc || '#727272';
+      slot.strokeWidth = t.sw ?? 2.5;
+      slot.lineJoin = 'round';
     }
+    _droneAdapter.turrets = _droneTurretsScratch;
+  } else {
+    _droneAdapter.turrets = null;
   }
 
-  const bodyAngle = (d.sh === 'circle' || d.sd === 0)
-    ? 0
-    : ((d.a || 0) + (d.ao || 0) + (d.sa || 0));
-
-  traceShapePath(ctx, 0, 0, d.r, bodyAngle, {
-    shape: d.sh || (d.sd === 0 ? 'circle' : 'polygon'),
-    sides: d.sd ?? 3,
-    innerRadiusRatio: d.ir ?? 0.45,
-    vertices: d.v || null
-  });
-  ctx.fillStyle = applyCanvasFill(ctx, d.c, 0, 0, d.r);
-  ctx.fill();
-  ctx.lineWidth = d.sw ?? 3;
-  ctx.strokeStyle = applyCanvasStroke(ctx, d.c, d.sc, 0, 0, d.r);
-  ctx.lineJoin = d.lj || 'round';
-  ctx.stroke();
-
-  if (Array.isArray(d.ts)) {
-    for (let i = 0; i < d.ts.length; i++) {
-      if (d.ts[i].ly >= 0) drawDroneTurret(d.ts[i]);
-    }
-  }
-
-  ctx.restore();
+  return _droneAdapter;
 }
 
-function drawSerializedShape(canvasMgr, s, showEntities, showOverlays) {
-  const cfg = CONFIG.SHAPES?.types?.[s.t] || {
-    sides: 4,
-    color: '#ffe869',
-    stroke: '#c9b344',
-    strokeWidth: 3.5
-  };
+function _hydrateEnemyAdapter(e) {
+  const cfg = CONFIG.ENEMIES[e.k] || CONFIG.ENEMIES.chaser;
+  _enemyAdapter.x = e.x;
+  _enemyAdapter.y = e.y;
+  _enemyAdapter.angle = e.a || 0;
+  _enemyAdapter.radius = e.r || cfg.radius;
+  _enemyAdapter.archetypeKey = e.k;
+  _enemyAdapter.config = cfg;
+  _enemyAdapter.sides = cfg.sides ?? 0;
+  _enemyAdapter.color = e.c || cfg.color;
+  _enemyAdapter.stroke = e.sc || cfg.stroke;
+  _enemyAdapter.isBoss = Boolean(e.ib || cfg.isBoss);
+  _enemyAdapter.isDying = Boolean(e.dy);
+  _enemyAdapter.deathDuration = 1.0;
+  _enemyAdapter.deathTimer = e.dy ? Math.max(0, Math.min(1, 1 - (e.da ?? 1))) : 0;
+  _enemyAdapter.cloakAlpha = e.ca ?? 1.0;
+  _enemyAdapter.flashTimer = e.ft || 0;
+  _enemyAdapter.outerArmorAngle = e.oaa || 0;
+  _enemyAdapter.outerArmorTime = e.oat || 0;
+  _enemyAdapter.weaponHeat = e.wh || 0;
+  _enemyAdapter.isOverheated = Boolean(e.oh);
+  _enemyAdapter.isReloadingMag = Boolean(e.rm);
+  _enemyAdapter.magReloadTimer = e.rt || 0;
+  _enemyAdapter.magReloadDuration = e.rd || 0;
+  _enemyAdapter.barrelRecoilOffsets = Array.isArray(e.re) ? e.re : [];
+  _enemyAdapter.dashTimer = e.dt || 0;
+  _enemyAdapter.dashDuration = e.dd || 0.34;
+  _enemyAdapter.hp = e.hp;
+  _enemyAdapter.maxHp = e.mhp || 1;
+  _enemyAdapter.chatText = e.ct || '';
+  _enemyAdapter.chatTimer = e.ctm || 0;
+  _enemyAdapter.chatDuration = e.cd || 2.2;
+  _enemyAdapter.moraleState = e.ms || 'NORMAL';
+  _enemyAdapter.isRetreating = Boolean(e.ret);
+  _enemyAdapter.isLastStand = Boolean(e.ls);
 
-  if (cfg.isTree) {
-    if (showEntities) {
-      const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
-      const flashStrength = (!s.dy && s.ft > 0) ? Math.min(1, s.ft / 0.12) : 0;
-      drawOakTreeTrunk(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, { alpha, flashStrength });
+  const rawTs = e.ts;
+  if (Array.isArray(rawTs) && rawTs.length > 0) {
+    _enemyTurretStatesScratch.length = rawTs.length;
+    for (let i = 0; i < rawTs.length; i++) {
+      let slot = _enemyTurretStatesScratch[i];
+      if (!slot) {
+        slot = { worldAngle: null };
+        _enemyTurretStatesScratch[i] = slot;
+      }
+      slot.worldAngle = rawTs[i];
     }
-    return;
+    _enemyAdapter.turretStates = _enemyTurretStatesScratch;
+  } else {
+    _enemyAdapter.turretStates = null;
   }
 
-  if (cfg.isStone) {
-    if (showEntities) {
-      const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
-      drawStone(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, { alpha, theme: canvasMgr.theme });
+  const rawSts = e.sts;
+  if (Array.isArray(rawSts) && rawSts.length > 0) {
+    _enemyShieldStatesScratch.length = rawSts.length;
+    for (let i = 0; i < rawSts.length; i++) {
+      let slot = _enemyShieldStatesScratch[i];
+      if (!slot) {
+        slot = { recoilOffset: 0, worldAngle: null };
+        _enemyShieldStatesScratch[i] = slot;
+      }
+      const pair = rawSts[i];
+      slot.recoilOffset = Array.isArray(pair) ? (pair[0] || 0) : 0;
+      slot.worldAngle = Array.isArray(pair) ? pair[1] : null;
     }
-    return;
+    _enemyAdapter.shieldTurretStates = _enemyShieldStatesScratch;
+  } else {
+    _enemyAdapter.shieldTurretStates = null;
   }
 
-  if (showEntities) {
-    const ctx = canvasMgr.ctx;
-    ctx.save();
-    if (s.dy) {
-      ctx.globalAlpha = Math.max(0, Math.min(1, s.da ?? 1));
-    }
-    const flashStrength = (!s.dy && s.ft > 0) ? Math.min(1, s.ft / 0.12) : 0;
-    const fill = flashStrength > 0.005 ? tintHexColor(cfg.color, flashStrength * 0.22) : cfg.color;
-    const stroke = flashStrength > 0.005 ? tintHexColor(cfg.stroke, flashStrength * 0.18) : cfg.stroke;
-    canvasMgr.drawPolygon(s.x, s.y, s.r, cfg.sides ?? 4, s.a || 0, fill, stroke, cfg.strokeWidth || 3.5);
-    ctx.restore();
-  }
-
-  if (showOverlays && !s.dy && s.hp < s.mhp) {
-    const ctx = canvasMgr.ctx;
-    const width = s.r * 2;
-    const height = 4;
-    const x = s.x - width / 2;
-    const y = s.y - s.r - 8;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.fillRect(x, y, width, height);
-    ctx.fillStyle = '#85e364';
-    ctx.fillRect(x, y, width * Math.max(0, Math.min(1, s.hp / Math.max(1, s.mhp))), height);
-    ctx.restore();
-  }
+  return _enemyAdapter;
 }
 
-function drawSerializedTreeCanopy(canvasMgr, s) {
-  const cfg = CONFIG.SHAPES?.types?.[s.t];
-  if (!cfg || !cfg.isTree) return;
-  const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
-  const flashStrength = (!s.dy && s.ft > 0) ? Math.min(1, s.ft / 0.12) : 0;
-  drawOakTreeCanopy(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, {
-    alpha,
-    flashStrength,
-    theme: canvasMgr.theme,
-    showHealthBar: true,
-    isDying: Boolean(s.dy),
-    hp: s.hp,
-    maxHp: s.mhp
-  });
+function _hydrateTankAdapter(u, isHuman) {
+  _tankAdapter.x = u.x;
+  _tankAdapter.y = u.y;
+  _tankAdapter.angle = u.a || 0;
+  _tankAdapter.radius = u.r || 25;
+  _tankAdapter.hp = u.hp;
+  _tankAdapter.maxHp = u.mhp || 100;
+  _tankAdapter.name = u.name || (isHuman ? 'Pilot' : 'Ally');
+  _tankAdapter.isHost = Boolean(u.isHost);
+  _tankAdapter.activeChassis = u.ch || 'basic';
+  _tankAdapter.fillColor = u.fc || '#00b2e1';
+  _tankAdapter.strokeColor = u.sc || '#0083a8';
+  _tankAdapter.activeColor = u.ac || 'default';
+  _tankAdapter.customColorConfig = u.ccc || null;
+  _tankAdapter.outerArmorTime = u.oat || 0;
+  _tankAdapter.outerArmorAngle = u.oaa || 0;
+  _tankAdapter.weaponHeat = u.wh || 0;
+  _tankAdapter.isOverheated = Boolean(u.oh);
+  _tankAdapter.cloakAlpha = u.ca ?? 1.0;
+  _tankAdapter.iFrameTimer = u.ifm ? 1 : 0;
+  _tankAdapter.flashTimer = u.ft || 0;
+  _tankAdapter.dashTimer = u.dt || 0;
+  _tankAdapter.dashDuration = u.dd || 0.45;
+  _tankAdapter.isDowned = Boolean(u.dn);
+  _tankAdapter.downedTimer = u.dnt || 0;
+  _tankAdapter.reviveProgress = u.rvp || 0;
+  _tankAdapter.isBeingRevived = Boolean(u.rvb);
+  _tankAdapter.isSpawning = Boolean(u.spw);
+  _tankAdapter.spawnScale = u.sps ?? 1.0;
+  _tankAdapter.spawnAlpha = u.spa ?? 1.0;
+  _tankAdapter.isDying = Boolean(u.dy);
+  _tankAdapter.deathScale = isHuman
+    ? (u.dys ?? 1.0)
+    : (u.dy ? (1.0 + (1.0 - (u.da ?? 1.0)) * 0.4) : 1.0);
+  _tankAdapter.deathAlpha = isHuman
+    ? (u.dya ?? 1.0)
+    : (u.da ?? 1.0);
+  _tankAdapter.dead = Boolean(u.dead);
+  _tankAdapter.destroyed = Boolean(u.destroyed);
+  _tankAdapter.isSpectating = Boolean(u.spec);
+  _tankAdapter.chatText = u.ct || '';
+  _tankAdapter.chatTimer = u.ctm || 0;
+  _tankAdapter.chatDuration = u.cd || 2.1;
+  _tankAdapter.moraleState = u.ms || 'NORMAL';
+
+  const rawTs = u.ts;
+  if (Array.isArray(rawTs) && rawTs.length > 0) {
+    _turretStatesScratch.length = rawTs.length;
+    for (let i = 0; i < rawTs.length; i++) {
+      let slot = _turretStatesScratch[i];
+      if (!slot) {
+        slot = { recoilOffset: 0, worldAngle: null };
+        _turretStatesScratch[i] = slot;
+      }
+      const pair = rawTs[i];
+      slot.recoilOffset = Array.isArray(pair) ? (pair[0] || 0) : 0;
+      slot.worldAngle = Array.isArray(pair) ? pair[1] : null;
+    }
+    _tankAdapter.turretStates = _turretStatesScratch;
+  } else {
+    _tankAdapter.turretStates = null;
+  }
+
+  return _tankAdapter;
 }
 
-function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
-  if (!unit.ct || (unit.ctm || 0) <= 0) return;
+/**
+ * Renders the Co-op entity pass using Singleplayer's exact draw order & prototype methods:
+ * Shapes -> Allies -> Enemies -> Enemy Bullets -> Friendly Projectiles & Drones -> Human Players.
+ */
+export function renderCoopEntities(canvasMgr, snap) {
+  if (!snap) return;
+  const ctx = canvasMgr.ctx;
+  const bounds = canvasMgr._camBounds;
 
-  const totalDuration = unit.cd || (isAllyStyle ? 2.1 : 2.2);
-  const remaining = unit.ctm;
-  const elapsed = totalDuration - remaining;
-  const fadeInDuration = isAllyStyle ? 0.20 : 0.22;
-  const fadeOutDuration = isAllyStyle ? 0.40 : 0.45;
-
-  let alpha = 1.0;
-  let scale = 1.0;
-  let yOffset = 0;
-
-  if (elapsed < fadeInDuration) {
-    const p = Math.max(0, Math.min(1.0, elapsed / fadeInDuration));
-    alpha = p;
-    scale = 0.55 + 0.45 * (1 - Math.pow(1 - p, 3)) + (isAllyStyle ? 0 : 0.10 * Math.sin(p * Math.PI));
-    yOffset = (1 - p) * 10;
-  } else if (remaining < fadeOutDuration) {
-    const p = Math.max(0, remaining / fadeOutDuration);
-    alpha = p;
-    scale = 0.94 + 0.06 * p;
-    yOffset = (1 - p) * -10;
+  // 1. Shapes (including oak tree trunks & stones; bushes render in overlay canopy pass)
+  const shapes = snap.shapes || [];
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t === 'bush') continue;
+    const pad = (s.r || 24) * (s.t === 'oak_tree' ? 3.2 : 1.8) + 20;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).draw(canvasMgr, false);
   }
 
-  if (alpha <= 0.005 || scale <= 0.005) return;
-
-  ctx.save();
-  let jitterX = 0;
-  let jitterY = 0;
-  if (!isAllyStyle && (unit.ms === 'TERRIFIED' || unit.ret || unit.ls)) {
-    const now = _frameNowMs || performance.now();
-    jitterX = Math.sin(now * 0.045) * 1.8;
-    jitterY = Math.cos(now * 0.035) * 1.0;
-  }
-  const baseDrop = isAllyStyle ? 42 : 36;
-  const bubbleY = unit.y - unit.r - baseDrop + yOffset;
-  ctx.translate(unit.x + jitterX, bubbleY + jitterY);
-  ctx.scale(scale, scale);
-
-  const unitDeathAlpha = unit.dy ? Math.max(0, unit.da ?? 1) : 1.0;
-  ctx.globalAlpha = Math.max(0, Math.min(1.0, alpha * unitDeathAlpha * alphaScale));
-
-  ctx.font = "bold 16px 'Exo 2', sans-serif";
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const textWidth = ctx.measureText(unit.ct).width;
-  const bubbleWidth = Math.max(isAllyStyle ? 104 : 100, textWidth + 40);
-  const bubbleHeight = 32;
-  const r = 10;
-  const halfW = bubbleWidth / 2;
-  const halfH = bubbleHeight / 2;
-
-  ctx.beginPath();
-  ctx.moveTo(-halfW + r, -halfH);
-  ctx.lineTo(halfW - r, -halfH);
-  ctx.arcTo(halfW, -halfH, halfW, -halfH + r, r);
-  ctx.lineTo(halfW, halfH - r);
-  ctx.arcTo(halfW, halfH, halfW - r, halfH, r);
-  ctx.lineTo(7, halfH);
-  ctx.lineTo(0, halfH + 9);
-  ctx.lineTo(-7, halfH);
-  ctx.lineTo(-halfW + r, halfH);
-  ctx.arcTo(-halfW, halfH, -halfW, halfH - r, r);
-  ctx.lineTo(-halfW, -halfH + r);
-  ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
-  ctx.closePath();
-
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetX = -2;
-  ctx.shadowOffsetY = 3;
-
-  let bubbleBg = isAllyStyle ? 'rgba(16, 26, 38, 0.94)' : 'rgba(20, 22, 28, 0.94)';
-  let bubbleStroke = resolveSolidColor(isAllyStyle ? unit.fc : unit.sc, '#f14e54');
-  let bubblePip = resolveSolidColor(isAllyStyle ? unit.fc : unit.c, '#f14e54');
-
-  if (isAllyStyle && unit.dn) {
-    bubbleBg = 'rgba(42, 16, 20, 0.96)';
-    bubbleStroke = '#ef4444';
-    bubblePip = '#ef4444';
-  } else if (unit.ms === 'HIGH') {
-    if (!isAllyStyle) bubbleBg = 'rgba(16, 28, 20, 0.96)';
-    bubbleStroke = '#22c55e';
-    bubblePip = isAllyStyle ? '#22c55e' : '#eab308';
-  } else if (unit.ms === 'LOW' || (isAllyStyle && unit.ms === 'TERRIFIED')) {
-    if (!isAllyStyle) bubbleBg = 'rgba(28, 24, 18, 0.96)';
-    bubbleStroke = '#f59e0b';
-    bubblePip = '#f59e0b';
-  } else if (!isAllyStyle && unit.ms === 'TERRIFIED') {
-    bubbleBg = 'rgba(34, 14, 18, 0.96)';
-    bubbleStroke = '#ef4444';
-    bubblePip = '#ef4444';
+  // 2. AI Allies
+  const allies = snap.allies || [];
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    if (!a || a.dead || a.destroyed) continue;
+    drawTankChassis(canvasMgr, _hydrateTankAdapter(a, false), { showOverlays: false });
   }
 
-  ctx.fillStyle = bubbleBg;
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = bubbleStroke;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(-halfW + 15, 0, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = bubblePip;
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(unit.ct, 7, 0.5);
-  ctx.restore();
-}
-
-function drawSerializedEnemy(canvasMgr, e, showEntities, showOverlays, debugMode) {
-  const cfg = CONFIG.ENEMIES?.[e.k];
-  if (!cfg) return;
-
-  const deathAlpha = e.dy ? Math.max(0, Math.min(1, e.da ?? 1)) : 1.0;
-  const cloakAlpha = e.ca !== undefined ? e.ca : 1.0;
-  const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha));
-  if (unitAlpha <= 0.002) return;
-
-  if (showEntities) {
-    const flashRatio = (!e.dy && e.ft > 0) ? Math.min(1, e.ft / 0.09) : 0;
-    const bodyFlashTint = flashRatio * 0.22;
-    const detailFlashTint = flashRatio * 0.14;
-
-    const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
-    if (useOffscreen) {
-      const halfExtent = Math.max(90, e.r * 3.8);
-      canvasMgr.beginOffscreenLayer(e.x, e.y, halfExtent, 2);
-    } else {
-      canvasMgr.ctx.save();
-      canvasMgr.ctx.globalAlpha = unitAlpha;
-    }
-
-    const sizeScale = e.r / (CONFIG.PLAYER.baseRadius || 25);
-
-    if (cfg.orbitShield) {
-      const shieldCfg = detailFlashTint > 0.005
-        ? {
-            ...cfg.orbitShield,
-            ringColor: tintHexColor(cfg.orbitShield.ringColor || '#343444', detailFlashTint),
-            ringStroke: tintHexColor(cfg.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
-          }
-        : cfg.orbitShield;
-      canvasMgr.drawOrbitShieldRing(e.x, e.y, e.r, shieldCfg);
-    }
-
-    if (cfg.outerArmor) {
-      canvasMgr.drawPolygon(
-        e.x, e.y,
-        e.r * cfg.outerArmor.radiusMultiplier,
-        cfg.outerArmor.sides,
-        e.oaa || 0,
-        detailFlashTint > 0.005 ? tintHexColor(cfg.outerArmor.color, detailFlashTint) : cfg.outerArmor.color,
-        detailFlashTint > 0.005 ? tintHexColor(cfg.outerArmor.stroke, detailFlashTint * 0.85) : cfg.outerArmor.stroke,
-        3
-      );
-    }
-
-    let barrelFill = detailFlashTint > 0.005 ? tintHexColor('#999999', detailFlashTint) : '#999999';
-    let barrelStroke = detailFlashTint > 0.005 ? tintHexColor('#727272', detailFlashTint * 0.85) : '#727272';
-    const thermalCfg = cfg.weapon && cfg.weapon.thermal;
-    if (thermalCfg) {
-      const heatRatio = Math.max(0, Math.min(1.0, (e.wh || 0) / (thermalCfg.maxHeat || 100)));
-      if (e.oh) {
-        const pulse = 0.5 + 0.5 * Math.sin((_frameNowMs || performance.now()) * 0.015);
-        barrelFill = pulse > 0.5 ? '#ef4444' : '#d9534f';
-        barrelStroke = '#991b1b';
-      } else if (heatRatio > 0.45) {
-        const t = (heatRatio - 0.45) / 0.55;
-        const r = Math.round(153 + (232 - 153) * t);
-        const g = Math.round(153 + (90 - 153) * t);
-        const b = Math.round(153 + (54 - 153) * t);
-        barrelFill = `rgb(${r}, ${g}, ${b})`;
-        barrelStroke = `rgb(${Math.round(r * 0.7)}, ${Math.round(g * 0.65)}, ${Math.round(b * 0.65)})`;
-      }
-    }
-
-    const baseFill = e.c || cfg.color || '#f14e54';
-    const baseStroke = e.sc || cfg.stroke || '#b43b3f';
-    const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(baseFill, bodyFlashTint) : baseFill;
-    const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(baseStroke, bodyFlashTint * 0.85) : baseStroke;
-    const renderParts = getTankRenderParts(cfg, cfg.turrets);
-
-    for (let pIdx = 0; pIdx < renderParts.length; pIdx++) {
-      const part = renderParts[pIdx];
-      if (part.type === 'body') {
-        canvasMgr.drawPolygon(
-          e.x, e.y, e.r,
-          cfg.sides ?? 0,
-          (e.a || 0) + (cfg.bodyAngleOffset || 0),
-          bodyFill, bodyStroke, 3
-        );
-        if (cfg.bodyEmblem) {
-          canvasMgr.drawBodyEmblem(
-            e.x, e.y, e.r,
-            (e.a || 0) + (cfg.bodyAngleOffset || 0),
-            detailFlashTint > 0.005
-              ? {
-                  ...cfg.bodyEmblem,
-                  color: tintHexColor(cfg.bodyEmblem.color || '#ffffff', detailFlashTint),
-                  stroke: tintHexColor(cfg.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
-                }
-              : cfg.bodyEmblem,
-            3,
-            e.oat || 0
-          );
-        }
-        continue;
-      }
-
-      const idx = part.index;
-      const turret = part.turret;
-      const recoil = ((e.re && e.re[idx]) || 0) + (e.rm ? 6 : 0);
-      const barrelWidth = turret.width * sizeScale;
-      const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-
-      if (turret.isAutoTurret) {
-        const mountAngle = (e.a || 0) + (turret.angleOffset || 0);
-        const xOff = (turret.xOffset || 0) * sizeScale;
-        const yOff = (turret.yOffset || 0) * sizeScale;
-        const mx = e.x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
-        const my = e.y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
-        const aimAngle = (e.ts && e.ts[idx] != null) ? e.ts[idx] : mountAngle;
-        const mountR = (turret.mountRadius || 4) * sizeScale;
-        const barrelXOff = (turret.barrelXOffset || 0) * sizeScale;
-        const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
-        const barrelLen = hasBarrelXOff
-          ? Math.max(4, turret.length * sizeScale)
-          : Math.max(4, (turret.length - recoil) * sizeScale);
-        const drawBarrelXOff = hasBarrelXOff ? Math.max(0, barrelXOff - recoil * sizeScale) : 0;
-        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
-
-        const aFill = turret.fillColor
-          ? (detailFlashTint > 0.005 ? tintHexColor(turret.fillColor, detailFlashTint) : turret.fillColor)
-          : barrelFill;
-        const aStroke = turret.strokeColor
-          ? (detailFlashTint > 0.005 ? tintHexColor(turret.strokeColor, detailFlashTint * 0.85) : turret.strokeColor)
-          : barrelStroke;
-
-        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, drawBarrelXOff, barrelYOff, frontWidth, aFill, aStroke, 3.5);
-        if (!turret.hideMount) {
-          canvasMgr.drawPolygon(mx, my, mountR, 0, 0, aFill, aStroke, 3);
-        }
-      } else {
-        const hasXOffset = (turret.xOffset || 0) > 0;
-        const barrelLen = hasXOffset
-          ? Math.max(4, turret.length * sizeScale)
-          : Math.max(6, (turret.length - recoil) * sizeScale);
-        const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
-        const yOff = (turret.yOffset || 0) * sizeScale;
-        const tFill = turret.fillColor
-          ? (detailFlashTint > 0.005 ? tintHexColor(turret.fillColor, detailFlashTint) : turret.fillColor)
-          : barrelFill;
-        const tStroke = turret.strokeColor
-          ? (detailFlashTint > 0.005 ? tintHexColor(turret.strokeColor, detailFlashTint * 0.85) : turret.strokeColor)
-          : barrelStroke;
-
-        canvasMgr.drawTurretBarrel(e.x, e.y, barrelWidth, barrelLen, (e.a || 0) + (turret.angleOffset || 0), xOff, yOff, frontWidth, tFill, tStroke, 3.5);
-      }
-    }
-
-    if (cfg.orbitShield) {
-      const shieldNodes = fillOrbitShieldNodes(cfg, e.x, e.y, e.r, e.oat || 0, _shieldNodesScratch);
-      if (detailFlashTint > 0.005) {
-        const flashedColor = tintHexColor(cfg.orbitShield.nodeColor || '#5c5c64', detailFlashTint);
-        const flashedStroke = tintHexColor(cfg.orbitShield.nodeStroke || '#343444', detailFlashTint * 0.85);
-        for (let i = 0; i < shieldNodes.length; i++) {
-          shieldNodes[i].color = flashedColor;
-          shieldNodes[i].stroke = flashedStroke;
-        }
-      }
-      canvasMgr.drawOrbitShieldNodes(shieldNodes, 3.2);
-
-      const sTurret = cfg.orbitShield.turret;
-      if (sTurret) {
-        const mountR = (sTurret.mountRadius || 5.5) * sizeScale;
-        const sBaseLen = (sTurret.length || 12) * sizeScale;
-        const sWidth = (sTurret.width || 5.5) * sizeScale;
-        const sFront = (sTurret.frontWidth || sTurret.width || 5.5) * sizeScale;
-        const sFill = detailFlashTint > 0.005 ? tintHexColor(sTurret.fillColor || '#999999', detailFlashTint) : (sTurret.fillColor || '#999999');
-        const sStroke = detailFlashTint > 0.005 ? tintHexColor(sTurret.strokeColor || '#727272', detailFlashTint * 0.85) : (sTurret.strokeColor || '#727272');
-
-        for (let i = 0; i < shieldNodes.length; i++) {
-          const node = shieldNodes[i];
-          const pair = e.sts && e.sts[i];
-          const aimAngle = (pair && pair[1] != null) ? pair[1] : node.orbitAngle;
-          const sRecoil = ((pair && pair[0]) || 0) * sizeScale;
-          const sLen = Math.max(4, sBaseLen - sRecoil);
-
-          canvasMgr.drawTurretBarrel(node.x, node.y, sWidth, sLen, aimAngle, 0, 0, sFront, sFill, sStroke, 3.0);
-          canvasMgr.drawPolygon(node.x, node.y, mountR, 0, 0, sFill, sStroke, 2.8);
-        }
-      }
-    }
-
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      canvasMgr.ctx.restore();
-    }
+  // 3. Enemies & Bosses
+  const enemies = snap.enemies || [];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    const pad = (e.r || 30) * 3.0 + 40;
+    if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
+    _hydrateEnemyAdapter(e).draw(canvasMgr, false);
   }
 
-  if (showOverlays && !e.dy && cloakAlpha > 0.002) {
-    const ctx = canvasMgr.ctx;
-    if ((e.dt || 0) > 0) {
-      const dur = Math.max(0.05, e.dd || 0.34);
-      const dashProgress = Math.max(0, Math.min(1, e.dt / dur));
-      const ringRadius = e.r * (1.35 + (1.0 - dashProgress) * 0.65);
-      ctx.save();
-      ctx.globalAlpha = dashProgress * 0.78 * cloakAlpha;
-      ctx.strokeStyle = e.c || '#843d3d';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, ringRadius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
+  // 4. Enemy Bullets
+  const enemyBullets = snap.enemyBullets || [];
+  for (let i = 0; i < enemyBullets.length; i++) {
+    const b = enemyBullets[i];
+    if (_isOutsideBounds(bounds, b.x, b.y, (b.r || 10) * 2.5 + 20)) continue;
+    _hydrateProjectileAdapter(b).draw(ctx);
+  }
 
-    if (e.rm && (e.rd || 0) > 0) {
-      const width = e.r * 2.0;
-      const height = 3.5;
-      const x = e.x - width / 2;
-      const y = e.y + e.r + 7;
-      const progress = 1.0 - Math.max(0, Math.min(1.0, (e.rt || 0) / e.rd));
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1.0, cloakAlpha * 0.9));
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.fillRect(x, y, width, height);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(x, y, width * progress, height);
-      ctx.restore();
-    }
+  // 5. Friendly Projectiles & Drones
+  const projectiles = snap.projectiles || [];
+  for (let i = 0; i < projectiles.length; i++) {
+    const p = projectiles[i];
+    if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
+    _hydrateProjectileAdapter(p).draw(ctx);
+  }
 
-    if (e.hp < e.mhp) {
-      const width = e.r * 2.2;
-      const height = 5;
-      const x = e.x - width / 2;
-      const y = e.y - e.r - 12;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1.0, cloakAlpha));
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(x, y, width, height);
-      ctx.fillStyle = '#f14e54';
-      ctx.fillRect(x, y, width * Math.max(0, e.hp / Math.max(1, e.mhp)), height);
-      ctx.restore();
-    }
+  const drones = snap.drones || [];
+  for (let i = 0; i < drones.length; i++) {
+    const d = drones[i];
+    if (_isOutsideBounds(bounds, d.x, d.y, (d.r || 14) * 2.5 + 20)) continue;
+    _hydrateDroneAdapter(d).draw(ctx);
+  }
 
-    if (e.ct && (e.ctm || 0) > 0) {
-      drawSpeechBubbleRaw(ctx, e, cloakAlpha, false);
-    }
-
-    if (debugMode && e.ib && !e.dy) {
-      if ((cfg.sides || 0) >= 3) {
-        canvasMgr.drawDebugPolygon(e.x, e.y, e.r, cfg.sides, (e.a || 0) + (cfg.bodyAngleOffset || 0), '#ff0055');
-      } else {
-        canvasMgr.drawDebugCircle(e.x, e.y, e.r, '#ff0055');
-      }
-    }
+  // 6. Human Players
+  const players = snap.players || [];
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!p || p.spec || p.dead || p.destroyed) continue;
+    drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
   }
 }
 
-function drawSerializedTank(canvasMgr, unit, opts = {}) {
-  const isHuman = Boolean(opts.isHuman);
-  const isSelf = Boolean(opts.isSelf);
-  const showEntities = Boolean(opts.showEntities);
-  const showOverlays = Boolean(opts.showOverlays);
+/**
+ * Renders the Co-op overlay pass using Singleplayer's exact overlay order:
+ * Particles -> Oak Tree Canopies -> Shape HP Bars -> Ally Overlays -> Enemy Overlays
+ * -> Human Player Overlays -> Boss Debug Hitboxes -> Downed/Revive Rings.
+ */
+export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}) {
+  if (!snap) return;
+  const ctx = canvasMgr.ctx;
+  const bounds = canvasMgr._camBounds;
   const debugMode = Boolean(opts.debugMode);
   const selfWeaponHud = opts.selfWeaponHud || null;
+  const mouseWorld = opts.mouseWorld || null;
 
-  if (isHuman && unit.spec) return;
-  if (!isHuman && unit.dead && !unit.dy) return;
-
-  const chassis = CONFIG.CHASSIS[unit.ch] || CONFIG.CHASSIS.basic;
-  const x = unit.x;
-  const y = unit.y;
-  const angle = unit.a || 0;
-
-  const cloakAlpha = unit.dn ? 1.0 : (unit.ca !== undefined ? unit.ca : 1.0);
-  const deathAlpha = unit.dy ? (isHuman ? (unit.dya ?? 1) : (unit.da ?? 1)) : 1.0;
-  const stateAlpha = unit.dy
-    ? deathAlpha
-    : (unit.dn ? 0.62 : (unit.spw ? (unit.spa ?? 1) : 1.0));
-
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
-  if (unit.dy && deathAlpha <= 0.002) return;
-
-  const flashRatio = (!unit.dy && !unit.dn && (unit.ft || 0) > 0)
-    ? Math.min(1, unit.ft / 0.09)
-    : 0;
-  const bodyFlashTint = flashRatio * 0.22;
-  const detailFlashTint = flashRatio * 0.14;
-
-  const activeScale = unit.dy
-    ? (isHuman ? (unit.dys ?? 1) : 1.0)
-    : (unit.spw ? (unit.sps ?? 1) : 1.0);
-  const radius = unit.r * activeScale;
-  const sizeScale = radius / (CONFIG.PLAYER.baseRadius || 25);
-
-  if (showEntities && unitAlpha > 0.002) {
-    const turrets = chassis.turrets || [];
-    const armorLayers = getOuterArmorLayers(chassis);
-    let maxReach = radius * 1.5;
-    for (let i = 0; i < armorLayers.length; i++) {
-      maxReach = Math.max(maxReach, radius * (armorLayers[i].radiusMultiplier || 1.5));
-    }
-    if (chassis.orbitShield) {
-      const s = chassis.orbitShield;
-      maxReach = Math.max(maxReach, radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
-    }
-    for (let i = 0; i < turrets.length; i++) {
-      const t = turrets[i];
-      const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-      const reach = ((Math.abs(t.xOffset || 0) + Math.max((t.barrelXOffset || 0) + (t.length || 48), autoMountR) + Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5) * sizeScale);
-      if (reach > maxReach) maxReach = reach;
-    }
-
-    const ctx = canvasMgr.ctx;
-    const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
-    if (useOffscreen) {
-      canvasMgr.beginOffscreenLayer(x, y, Math.max(96, Math.ceil(maxReach + 18)), 2);
-    } else {
-      ctx.save();
-      ctx.globalAlpha = unitAlpha;
-    }
-
-    if (chassis.orbitShield) {
-      const shieldCfg = detailFlashTint > 0.005
-        ? {
-            ...chassis.orbitShield,
-            ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
-            ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
-          }
-        : chassis.orbitShield;
-      canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
-    }
-
-    for (let i = 0; i < armorLayers.length; i++) {
-      const layer = armorLayers[i];
-      const outerRadius = (unit.r * (layer.radiusMultiplier || 1.55)) * activeScale;
-      const innerRadius = layer.innerRadiusMultiplier
-        ? (unit.r * layer.innerRadiusMultiplier) * activeScale
-        : 0;
-      const layerAngle = (layer.initialAngle || 0) + (unit.oat || 0) * (layer.spinSpeed || 0);
-      const layerColor = layer.color || '#343444';
-      const layerStroke = layer.stroke || '#20202c';
-      canvasMgr.drawPolygon(
-        x, y, outerRadius,
-        layer.sides, layerAngle,
-        detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
-        detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
-        CONFIG.PLAYER.strokeWidth, innerRadius
-      );
-    }
-
-    const tStates = unit.ts || [];
-    const drawSingleTurret = (turret, index) => {
-      const pair = tStates[index];
-      const recoil = pair ? (pair[0] || 0) : 0;
-      const baseFill = turret.fillColor || '#999999';
-      const baseStroke = turret.strokeColor || '#727272';
-      const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
-      const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
-      const barrelStrokeW = turret.strokeWidth ?? 3.5;
-
-      if (turret.isAutoTurret) {
-        const mountAngle = angle + turret.angleOffset;
-        const xOff = (turret.xOffset || 0) * sizeScale;
-        const yOff = (turret.yOffset || 0) * sizeScale;
-        const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
-        const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
-        const aimAngle = (pair && pair[1] != null) ? pair[1] : mountAngle;
-        const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
-        const barrelLen = hasBarrelXOff
-          ? Math.max(4, turret.length * sizeScale)
-          : Math.max(4, (turret.length - recoil) * sizeScale);
-        const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
-        const barrelWidth = turret.width * sizeScale;
-        const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-        const mountR = (turret.mountRadius || 11) * sizeScale;
-        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
-        const barrelOptions = (turret.vertices || turret.lineJoin)
-          ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
-          : null;
-
-        canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
-        if (!turret.hideMount) {
-          canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
-        }
-        return;
-      }
-
-      const hasXOffset = (turret.xOffset || 0) > 0;
-      const barrelLen = hasXOffset
-        ? Math.max(4, turret.length * sizeScale)
-        : Math.max(4, (turret.length - recoil) * sizeScale);
-      const barrelWidth = turret.width * sizeScale;
-      const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-      const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
-      const yOff = (turret.yOffset || 0) * sizeScale;
-      const barrelOptions = (turret.vertices || turret.lineJoin)
-        ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
-        : null;
-
-      canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
-    };
-
-    const baseFill = unit.fc || '#00b2e1';
-    const baseStroke = unit.sc || '#0083a8';
-    const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(baseFill, bodyFlashTint) : baseFill;
-    const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(baseStroke, bodyFlashTint * 0.85) : baseStroke;
-    const renderParts = getTankRenderParts(chassis, turrets);
-    for (let i = 0; i < renderParts.length; i++) {
-      const part = renderParts[i];
-      if (part.type === 'body') {
-        canvasMgr.drawPolygon(
-          x, y, radius,
-          chassis.sides ?? 0,
-          angle + (chassis.bodyAngleOffset || 0),
-          bodyFill,
-          bodyStroke,
-          CONFIG.PLAYER.strokeWidth
-        );
-        if (chassis.bodyEmblem) {
-          const emblemCfg = detailFlashTint > 0.005
-            ? {
-                ...chassis.bodyEmblem,
-                color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
-                stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
-              }
-            : chassis.bodyEmblem;
-          canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, unit.oat || 0);
-        }
+  // 1. Particles
+  if (particles && particles.length > 0) {
+    for (let i = 0; i < particles.length; i++) {
+      const pt = particles[i];
+      if (!pt) continue;
+      const life = pt.lifetime ?? pt.life ?? 0;
+      const maxLife = Math.max(0.01, pt.maxLifetime ?? pt.maxLife ?? 1);
+      const radius = pt.radius ?? pt.size ?? 4;
+      if (life <= 0) continue;
+      if (_isOutsideBounds(bounds, pt.x, pt.y, radius + 16)) continue;
+      if (typeof pt.draw === 'function') {
+        pt.draw(ctx);
       } else {
-        drawSingleTurret(part.turret, part.index);
-      }
-    }
-
-    if (chassis.orbitShield) {
-      const shieldNodes = fillOrbitShieldNodes(chassis, x, y, radius, unit.oat || 0, _shieldNodesScratch);
-      const drawNodes = detailFlashTint > 0.005
-        ? shieldNodes.map(n => ({
-            ...n,
-            color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
-            stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
-          }))
-        : shieldNodes;
-      canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
-    }
-
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-  }
-
-  if (showOverlays && !unit.dy) {
-    const ctx = canvasMgr.ctx;
-    if ((unit.dt || 0) > 0) {
-      const dashDur = unit.dd || CONFIG.WEAPONS.smasherDashDuration || 0.45;
-      const dashProgress = Math.max(0, Math.min(1, unit.dt / dashDur));
-      const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
-      ctx.save();
-      ctx.globalAlpha = dashProgress * 0.85;
-      ctx.strokeStyle = '#00ffff';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (isHuman) {
-      if (isSelf && !unit.dn && selfWeaponHud) {
-        const isSmasherDash = Boolean(selfWeaponHud.hasDashAbility) || unit.ch === 'smasher';
-        if (!isSmasherDash) {
-          ctx.save();
-          ctx.globalAlpha = Math.max(0.35, cloakAlpha) * stateAlpha;
-          canvasMgr.drawDashChargeArc(
-            x,
-            y,
-            radius,
-            selfWeaponHud.universalDashCharges,
-            selfWeaponHud.universalDashMaxCharges,
-            selfWeaponHud.universalDashCooldownTimer,
-            selfWeaponHud.universalDashCooldownDurationSec,
-            (unit.dt || 0) > 0
-          );
-          ctx.restore();
-        }
-      }
-
-      if (cloakAlpha > 0.12 && unitAlpha > 0.002) {
         ctx.save();
-        ctx.globalAlpha = cloakAlpha;
-        const label = unit.isHost ? `${unit.name} [HOST]` : unit.name;
-        canvasMgr.drawPlayerNameAbove(x, y, label, radius);
-        if (!unit.dn) {
-          canvasMgr.drawPlayerHealthBar(x, y, unit.hp, unit.mhp, radius);
-        }
+        ctx.globalAlpha = Math.max(0, Math.min(1, life / maxLife));
+        ctx.fillStyle = pt.color || '#ffffff';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
-      if (debugMode && isSelf) {
-        canvasMgr.drawDebugCircle(x, y, radius, '#ff0055');
+    }
+  }
+
+  // 2. Bush & Oak Tree Canopies (dense bushes, then semi-transparent tree leaves above tanks/bullets)
+  const shapes = snap.shapes || [];
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'bush') continue;
+    const pad = (s.r || 66) + 32;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'oak_tree') continue;
+    const pad = (s.r || 24) * 3.2 + 20;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
+
+  // 3. Regular Shape Overlays (HP bars)
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t === 'oak_tree' || s.t === 'stone' || s.t === 'bush') continue;
+    if (_isOutsideBounds(bounds, s.x, s.y, (s.r || 24) * 1.8 + 20)) continue;
+    _hydrateShapeAdapter(s).drawOverlays(ctx);
+  }
+
+  // 4. AI Ally Overlays (name, HP bar, dash ring, speech bubble)
+  const allies = snap.allies || [];
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    if (!a || a.dead || a.destroyed) continue;
+    drawTankOverlays(canvasMgr, _hydrateTankAdapter(a, false), {
+      isHuman: false,
+      isSelf: false,
+      debugMode
+    });
+  }
+
+  // 5. Enemy & Boss Overlays (dash ring, reload bar, HP bar, speech bubble)
+  const enemies = snap.enemies || [];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    const pad = (e.r || 30) * 3.0 + 40;
+    if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
+    const enemyView = _hydrateEnemyAdapter(e);
+    enemyView.drawOverlays(ctx);
+    if (debugMode && enemyView.isBoss && !enemyView.isDying) {
+      if ((enemyView.sides || 0) >= 3) {
+        canvasMgr.drawDebugPolygon(
+          enemyView.x,
+          enemyView.y,
+          enemyView.radius,
+          enemyView.sides,
+          (enemyView.angle || 0) + (enemyView.config?.bodyAngleOffset || 0),
+          '#ff0055'
+        );
+      } else {
+        canvasMgr.drawDebugCircle(enemyView.x, enemyView.y, enemyView.radius, '#ff0055');
       }
-    } else {
-      ctx.save();
-      ctx.globalAlpha = 1.0;
-      canvasMgr.drawPlayerNameAbove(x, y, `${unit.name} · ${chassis.name}`, radius);
-      if (!unit.dn) {
-        canvasMgr.drawPlayerHealthBar(x, y, unit.hp, unit.mhp, radius);
-      }
-      ctx.restore();
-      if (unit.ct && (unit.ctm || 0) > 0) {
-        drawSpeechBubbleRaw(ctx, unit, Math.max(0.8, cloakAlpha), true);
-      }
+    }
+  }
+
+  // 6. Human Player Overlays (dash arc for self, name, HP bar, dash ring, debug hitboxes)
+  const players = snap.players || [];
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!p || p.spec || p.dead || p.destroyed) continue;
+    const isSelf = p.id === selfId;
+    drawTankOverlays(canvasMgr, _hydrateTankAdapter(p, true), {
+      isHuman: true,
+      isSelf,
+      debugMode,
+      dashHud: isSelf ? selfWeaponHud : null,
+      mouseWorld: isSelf ? mouseWorld : null
+    });
+  }
+
+  // 7. Downed / Revive Indicator Rings (players & allies)
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p && p.dn && !p.spec && !p.dy && !p.dead) {
+      const label = p.id === selfId ? 'YOU' : String(p.name || 'PILOT').toUpperCase();
+      drawUnitDownedRing(ctx, _hydrateTankAdapter(p, true), label);
+    }
+  }
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    if (a && a.dn && !a.dy && !a.dead) {
+      drawUnitDownedRing(ctx, _hydrateTankAdapter(a, false), String(a.name || 'ALLY').toUpperCase());
     }
   }
 }
 
-function drawDownedReviveRing(ctx, unit, label) {
-  if (!unit || !unit.dn || unit.dy || unit.dead || unit.spec) return;
-  const reviveRadius = CONFIG.ALLIES.reviveRadius || 105;
-  const reviveDuration = CONFIG.ALLIES.reviveDuration || 5.0;
-  const bleedoutDuration = CONFIG.ALLIES.bleedoutDuration || 15.0;
-
-  const bleedRatio = Math.max(0, Math.min(1, (unit.dnt || 0) / bleedoutDuration));
-  const revRatio = Math.max(0, Math.min(1, (unit.rvp || 0) / reviveDuration));
-  const pulse = 0.72 + Math.sin((_frameNowMs || performance.now()) * 0.008) * 0.28;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(unit.x, unit.y, reviveRadius, 0, Math.PI * 2);
-  ctx.fillStyle = unit.rvb ? 'rgba(52, 211, 153, 0.10)' : 'rgba(239, 68, 68, 0.08)';
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([8, 6]);
-  ctx.strokeStyle = unit.rvb
-    ? `rgba(52, 211, 153, ${0.85 * pulse})`
-    : `rgba(248, 113, 113, ${0.75 * pulse})`;
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  const arcR = (unit.r || 25) + 12;
-  ctx.beginPath();
-  ctx.arc(unit.x, unit.y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * bleedRatio);
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#ef4444';
-  ctx.stroke();
-
-  if (revRatio > 0.005) {
-    ctx.beginPath();
-    ctx.arc(unit.x, unit.y, arcR + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * revRatio);
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#34d399';
-    ctx.stroke();
-  }
-
-  ctx.font = "900 12px 'Exo 2', sans-serif";
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const statusText = unit.rvb
-    ? `REVIVING ${Math.round(revRatio * 100)}%`
-    : `${label} DOWNED ${Math.ceil(unit.dnt || 0)}s`;
-  const textY = unit.y + (unit.r || 25) + 26;
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
-  ctx.strokeText(statusText, unit.x, textY);
-  ctx.fillStyle = unit.rvb ? '#6ee7b7' : '#fca5a5';
-  ctx.fillText(statusText, unit.x, textY);
-  ctx.restore();
-}
-
+// Backwards-compatible wrapper if anything calls renderCoopWorld directly
 export function renderCoopWorld(
   canvasMgr,
   snap,
@@ -951,164 +598,14 @@ export function renderCoopWorld(
   debugMode = false,
   showEntities = true,
   showOverlays = true,
-  selfWeaponHud = null
+  selfWeaponHud = null,
+  mouseWorld = null
 ) {
-  if (!snap) return;
-  _frameNowMs = performance.now();
-  const ctx = canvasMgr.ctx;
-  const bounds = canvasMgr._camBounds;
-
   if (showEntities) {
-    const shapes = snap.shapes || [];
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
-      if (bounds) {
-        const margin = (s.r || 40) + 18;
-        if (s.x + margin < bounds.minX || s.x - margin > bounds.maxX || s.y + margin < bounds.minY || s.y - margin > bounds.maxY) {
-          continue;
-        }
-      }
-      drawSerializedShape(canvasMgr, s, true, false);
-    }
-
-    const bullets = snap.enemyBullets || [];
-    for (let i = 0; i < bullets.length; i++) {
-      drawSerializedProjectile(ctx, bullets[i]);
-    }
-
-    const projectiles = snap.projectiles || [];
-    for (let i = 0; i < projectiles.length; i++) {
-      drawSerializedProjectile(ctx, projectiles[i]);
-    }
-
-    const drones = snap.drones || [];
-    for (let i = 0; i < drones.length; i++) {
-      drawSerializedDrone(ctx, drones[i]);
-    }
-
-    const enemies = snap.enemies || [];
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (bounds) {
-        const margin = (e.r || 40) * 2.4 + 40;
-        if (e.x + margin < bounds.minX || e.x - margin > bounds.maxX || e.y + margin < bounds.minY || e.y - margin > bounds.maxY) {
-          continue;
-        }
-      }
-      drawSerializedEnemy(canvasMgr, e, true, false, debugMode);
-    }
-
-    const allies = snap.allies || [];
-    for (let i = 0; i < allies.length; i++) {
-      drawSerializedTank(canvasMgr, allies[i], {
-        isHuman: false,
-        isSelf: false,
-        showEntities: true,
-        showOverlays: false,
-        debugMode
-      });
-    }
-
-    const players = snap.players || [];
-    for (let i = 0; i < players.length; i++) {
-      const isSelfPlayer = players[i].id === selfId;
-      drawSerializedTank(canvasMgr, players[i], {
-        isHuman: true,
-        isSelf: isSelfPlayer,
-        showEntities: true,
-        showOverlays: false,
-        debugMode,
-        selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
-      });
-    }
+    renderCoopEntities(canvasMgr, snap);
   }
-
   if (showOverlays) {
-    if (Array.isArray(particles)) {
-      for (let i = 0; i < particles.length; i++) {
-        particles[i].draw(ctx);
-      }
-    }
-
-    const shapes = snap.shapes || [];
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
-      const cfg = CONFIG.SHAPES?.types?.[s.t];
-      if (!cfg || !cfg.isTree) continue;
-      if (bounds) {
-        const baseR = cfg.radius || 42;
-        const scale = baseR > 0 ? ((s.r || baseR) / baseR) : 1;
-        const margin = Math.max(s.r || baseR, (cfg.canopyRadius || 125) * scale) + 48;
-        if (s.x + margin < bounds.minX || s.x - margin > bounds.maxX || s.y + margin < bounds.minY || s.y - margin > bounds.maxY) {
-          continue;
-        }
-      }
-      drawSerializedTreeCanopy(canvasMgr, s);
-    }
-
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
-      if (s.dy || s.hp >= s.mhp) continue;
-      const cfg = CONFIG.SHAPES?.types?.[s.t];
-      if (cfg && (cfg.isTree || cfg.isIndestructible)) continue;
-      if (bounds) {
-        const margin = (s.r || 40) + 18;
-        if (s.x + margin < bounds.minX || s.x - margin > bounds.maxX || s.y + margin < bounds.minY || s.y - margin > bounds.maxY) {
-          continue;
-        }
-      }
-      drawSerializedShape(canvasMgr, s, false, true);
-    }
-
-    const enemies = snap.enemies || [];
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (bounds) {
-        const margin = (e.r || 40) * 2.4 + 40;
-        if (e.x + margin < bounds.minX || e.x - margin > bounds.maxX || e.y + margin < bounds.minY || e.y - margin > bounds.maxY) {
-          continue;
-        }
-      }
-      drawSerializedEnemy(canvasMgr, e, false, true, debugMode);
-    }
-
-    const allies = snap.allies || [];
-    for (let i = 0; i < allies.length; i++) {
-      drawSerializedTank(canvasMgr, allies[i], {
-        isHuman: false,
-        isSelf: false,
-        showEntities: false,
-        showOverlays: true,
-        debugMode
-      });
-    }
-
-    const players = snap.players || [];
-    for (let i = 0; i < players.length; i++) {
-      const isSelfPlayer = players[i].id === selfId;
-      drawSerializedTank(canvasMgr, players[i], {
-        isHuman: true,
-        isSelf: isSelfPlayer,
-        showEntities: false,
-        showOverlays: true,
-        debugMode,
-        selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
-      });
-    }
-
-    for (let i = 0; i < players.length; i++) {
-      const p = players[i];
-      if (p.dn) {
-        drawDownedReviveRing(ctx, p, p.id === selfId ? 'YOU' : p.name.toUpperCase());
-      }
-    }
-
-    for (let i = 0; i < allies.length; i++) {
-      const a = allies[i];
-      if (a.dn) {
-        drawDownedReviveRing(ctx, a, a.name.toUpperCase());
-      }
-    }
+    renderCoopOverlays(canvasMgr, snap, particles, selfId, { debugMode, selfWeaponHud, mouseWorld });
   }
 }
 
@@ -1267,7 +764,6 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
       }
     }
 
-    // Directional chevron arrow
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(angle);
@@ -1369,7 +865,6 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     const sy = (b.y - camY) * zoom + halfH;
     const sr = (b.radius || b.r || 150) * zoom;
 
-    // Only show arrow when boss goes off screen
     if (
       sx >= -sr * 0.35 &&
       sx <= w + sr * 0.35 &&
@@ -1398,7 +893,6 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     const strokeColor = b.stroke || cfg.stroke || '#7f1d1d';
     const bossName = String(cfg.name || b.name || 'Boss').toUpperCase().slice(0, 18);
 
-    // Directional boss chevron arrow
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(angle);
@@ -1427,7 +921,6 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Crisp outer dark rim for high contrast on both light/dark themes
     ctx.lineWidth = 1.25;
     ctx.strokeStyle = 'rgba(12, 16, 24, 0.88)';
     ctx.stroke();

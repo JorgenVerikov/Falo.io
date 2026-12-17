@@ -5,6 +5,7 @@ import { tintHexColor } from './shapes.js';
 import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
+import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
 
 const _allyShapeQueryScratch = [];
 const _allyEnemyQueryScratch = [];
@@ -566,6 +567,7 @@ export class AllyTank {
     this.orderedEvolution = null;
     this.adminLockedChassis = null;
     this.adminLockedStats = false;
+    this.adminMinLevel = 1;
 
     // Player-like Movement, Cursor Aiming & Target Commitment
     this.aimWorldX = x + Math.cos(this.angle) * 200;
@@ -877,6 +879,26 @@ export class AllyTank {
     return true;
   }
 
+  setAdminLevel(targetLevel, unlockedChassis = ['basic'], crewLevels = {}, godMode = false, playerChassis = 'basic', allAllies = [], waveNumber = 1) {
+    const maxLvl = CONFIG.PLAYER.maxLevel || 150;
+    const clamped = Math.max(1, Math.min(maxLvl, Math.floor(Number(targetLevel) || 1)));
+    this.adminMinLevel = Math.max(this.adminMinLevel || 1, clamped);
+    if (this.dead || this.destroyed) {
+      this.level = Math.max(this.level || 1, this.adminMinLevel);
+      return this.level;
+    }
+    this.syncLevelAndProgression(
+      this.adminMinLevel,
+      unlockedChassis,
+      crewLevels,
+      Boolean(godMode || this.godMode),
+      playerChassis,
+      allAllies,
+      waveNumber
+    );
+    return this.level;
+  }
+
   setAdminStat(statKey, value, crewLevels = {}, godMode = false) {
     if (!ALLY_STAT_KEYS.includes(statKey)) return false;
     const chassisCfg = CONFIG.CHASSIS[this.activeChassis] || {};
@@ -1001,7 +1023,7 @@ export class AllyTank {
   syncLevelAndProgression(targetLevel, unlockedChassis = ['basic'], crewLevels = {}, godMode = false, playerChassis = 'basic', allAllies = [], waveNumber = 1) {
     if (this.dead || this.destroyed) return;
     const prevLevel = this.level;
-    this.level = Math.max(1, targetLevel || 1);
+    this.level = Math.max(1, targetLevel || 1, this.adminMinLevel || 1);
     const effectiveGodMode = Boolean(godMode || this.godMode);
     this.godMode = effectiveGodMode;
 
@@ -1775,7 +1797,7 @@ export class AllyTank {
       : shapes;
     for (let i = 0; i < evalShapeSource.length; i++) {
       const s = evalShapeSource[i];
-      if (!s || s.dead || s.isDying || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
+      if (!s || s.dead || s.isDying || s.destroyed || s.isSolidWall || s.isPassable || s.config?.isPassable || s.config?.ignoreAutoTarget) continue;
       const adx = s.x - anchorX;
       if (adx > 880 || adx < -880) continue;
       const ady = s.y - anchorY;
@@ -2283,7 +2305,7 @@ export class AllyTank {
         : shapes;
       for (let i = 0; i < repShapeSource.length; i++) {
         const s = repShapeSource[i];
-        if (!s || s.dead || s.destroyed) continue;
+        if (!s || s.dead || s.destroyed || s.isPassable || s.config?.isPassable) continue;
         const isSolidWall = Boolean(s.isSolidWall || s.config?.isSolidWall);
         // Rammers at healthy HP intentionally collide with shapes they're targeting or minor shapes (never solid walls)
         if (!isSolidWall && !shouldAvoidContact && canSafelyRam(s)) continue;
@@ -2446,8 +2468,13 @@ export class AllyTank {
     this.inputMoveY += (rawMoveY - this.inputMoveY) * inputSmoothing;
 
     const smoothedMag = Math.hypot(this.inputMoveX, this.inputMoveY);
-    this.vx += this.inputMoveX * this.accel * dt;
-    this.vy += this.inputMoveY * this.accel * dt;
+    if (ctx && ctx.terrainSeed !== undefined) {
+      this.terrainSeed = ctx.terrainSeed;
+    }
+    const riverSpeedMult = getRiverSpeedMultiplier(this.x, this.y, this.terrainSeed);
+    const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+    this.vx += this.inputMoveX * this.accel * riverSpeedMult * waterDragMult * dt;
+    this.vy += this.inputMoveY * this.accel * riverSpeedMult * waterDragMult * dt;
 
     // ====================================================
     // 3. HUMAN-LIKE SMOOTH CURSOR AIMING & WEAPON CONTROL
@@ -2957,8 +2984,9 @@ export class AllyTank {
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-    this.vx -= this.vx * CONFIG.PLAYER.drag * dt;
-    this.vy -= this.vy * CONFIG.PLAYER.drag * dt;
+    const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+    this.vx -= this.vx * effDrag * dt;
+    this.vy -= this.vy * effDrag * dt;
 
     // Stealth handling for Stalker / Manager / Landmine allies
     if (chassisConfig.stealth) {

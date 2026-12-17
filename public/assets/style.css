@@ -14959,3 +14959,125 @@ body.theme-light .ally-evo-grid-empty {
     transition: none !important;
   }
 }
+
+/* =========================================================
+   MULTIPLAYER IN-GAME CHATBOX
+   ========================================================= */
+.coop-chat-box {
+  position: fixed;
+  left: 50%;
+  bottom: calc(152px * var(--ui-scale));
+  transform: translateX(-50%) skewX(-8deg);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale));
+  width: min(calc(470px * var(--ui-scale)), calc(100vw - 28px));
+  padding: calc(7px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  background: rgba(18, 22, 30, 0.94);
+  border: calc(2.4px * var(--ui-scale)) solid #0e1116;
+  border-bottom-width: calc(4px * var(--ui-scale));
+  border-radius: calc(8px * var(--ui-scale));
+  box-shadow: -3px 5px 0 rgba(0, 0, 0, 0.36);
+  pointer-events: auto;
+  font-family: 'Exo 2', sans-serif;
+}
+
+.coop-chat-tag {
+  flex-shrink: 0;
+  padding: calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale));
+  background: #ffffff;
+  color: #0f172a;
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  border-radius: calc(4px * var(--ui-scale));
+  transform: skewX(8deg);
+  user-select: none;
+}
+
+.coop-chat-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  transform: skewX(8deg);
+  caret-color: #38bdf8;
+}
+
+.coop-chat-input::placeholder {
+  color: rgba(203, 213, 225, 0.62);
+  font-weight: 600;
+}
+
+.coop-chat-hints {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--ui-scale));
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  color: rgba(203, 213, 225, 0.8);
+  transform: skewX(8deg);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.coop-chat-hints kbd {
+  padding: calc(1px * var(--ui-scale)) calc(5px * var(--ui-scale));
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: calc(3px * var(--ui-scale));
+  color: #ffffff;
+  font-family: 'Exo 2', sans-serif;
+  font-size: calc(9.5px * var(--ui-scale));
+  font-weight: 900;
+}
+
+.coop-chat-sep {
+  opacity: 0.55;
+}
+
+body.theme-light .coop-chat-box {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #1e293b;
+  box-shadow: -3px 5px 0 rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light .coop-chat-tag {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+body.theme-light .coop-chat-input {
+  color: #0f172a;
+  caret-color: #0284c7;
+}
+
+body.theme-light .coop-chat-input::placeholder {
+  color: rgba(71, 85, 105, 0.65);
+}
+
+body.theme-light .coop-chat-hints {
+  color: #475569;
+}
+
+body.theme-light .coop-chat-hints kbd {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+@media (max-width: 640px) {
+  .coop-chat-hints {
+    display: none;
+  }
+}
+

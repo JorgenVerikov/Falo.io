@@ -159,7 +159,11 @@
     }
 
     setTimeout(function() {
-      if (!finished) window.__faloLoadingScreen.finish();
+      if (!finished && window.__faloBooted) {
+        window.__faloLoadingScreen.finish();
+      } else if (!finished && !window.__faloBooted) {
+        if (labelEl) labelEl.textContent = 'Updating game files...';
+      }
     }, 10000);
   })();
   </script>
@@ -260,6 +264,28 @@
     </div>
     <div id="stat-corner-tab" class="stat-corner-tab hidden">
       <span id="stat-corner-badge" class="stat-corner-badge">x0</span>
+    </div>
+
+    <!-- Multiplayer Chat History (Minecraft-style bottom-left feed) -->
+    <div id="coop-chat-history" class="coop-chat-history hidden" aria-live="polite" aria-label="Chat History">
+      <div id="coop-chat-history-list" class="coop-chat-history-list"></div>
+    </div>
+
+    <!-- Multiplayer In-Game Chat Input -->
+    <div id="coop-chat-box" class="coop-chat-box hidden" aria-label="Multiplayer Chat">
+      <span class="coop-chat-tag">CHAT</span>
+      <input
+        id="coop-chat-input"
+        class="coop-chat-input"
+        type="text"
+        maxlength="85"
+        placeholder="Type a message..."
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span class="coop-chat-hints">
+        <kbd>ENTER</kbd> SEND <span class="coop-chat-sep">·</span> <kbd>ESC</kbd> CANCEL
+      </span>
     </div>
 
     <!-- Bottom HUD Layout -->
@@ -1382,7 +1408,7 @@
                 <div class="falo-section-title">
                   TEAMMATE MODIFICATION
                 </div>
-                <div class="falo-section-subtitle">Select a teammate to hot-swap tank chassis or revive</div>
+                <div class="falo-section-subtitle">Select a teammate to hot-swap tank chassis, adjust levels, or revive</div>
               </div>
             </div>
 
@@ -1399,6 +1425,8 @@
                 </div>
 
                 <div class="admin-btn-row">
+                  <button id="adm-ally-lvl-10" class="admin-btn" type="button">+10 LEVELS</button>
+                  <button id="adm-ally-lvl-max" class="admin-btn" type="button">MAX LEVEL 150</button>
                   <button id="adm-ally-randomize-chassis" class="admin-btn" type="button">RANDOMIZE CHASSIS</button>
                   <button id="adm-ally-revive-btn" class="admin-btn" type="button">REVIVE / FULL HEAL</button>
                 </div>
@@ -2091,6 +2119,107 @@
     </div>
   </div>
 
-  <script type="module" src="/src/core/main.js"></script>
+  <script>
+  (function() {
+    var BUNDLE_URL = '/assets/app.bundle.js';
+    var FALLBACK_URL = '/src/core/main.js';
+    var BACKOFF_MS = [2500, 5000, 8000, 12000];
+    var retryIndex = 0;
+    var usingFallback = false;
+
+    function setLoadingStatus(pct, text) {
+      if (window.__faloLoadingScreen) {
+        window.__faloLoadingScreen.setProgress(pct, text);
+      } else {
+        var labelEl = document.getElementById('site-loading-bar-label');
+        if (labelEl && text) labelEl.textContent = text;
+      }
+    }
+
+    function probeServerStatus() {
+      return fetch('/health', { cache: 'no-store' }).then(function(res) {
+        if (res.status === 429) return { healthy: false, rateLimited: true };
+        if (!res.ok) return { healthy: false, rateLimited: false };
+        return res.json().then(function(body) {
+          return { healthy: Boolean(body && body.ok), rateLimited: false };
+        }).catch(function() {
+          return { healthy: true, rateLimited: false };
+        });
+      }).catch(function() {
+        return { healthy: false, rateLimited: false };
+      });
+    }
+
+    function checkBundleExists() {
+      return fetch(BUNDLE_URL, { method: 'HEAD', cache: 'no-store' }).then(function(res) {
+        if (res.status === 429) return 'rate-limited';
+        return res.ok ? 'exists' : 'missing';
+      }).catch(function() {
+        return 'error';
+      });
+    }
+
+    function scheduleRetry(lastErr) {
+      if (window.__faloBooted) return;
+      if (retryIndex >= BACKOFF_MS.length) {
+        console.error('[BOOT] Exhausted boot retries:', lastErr);
+        var labelEl = document.getElementById('site-loading-bar-label');
+        if (labelEl) labelEl.textContent = 'Connection busy — please refresh in a moment';
+        return;
+      }
+
+      var baseDelay = BACKOFF_MS[retryIndex++];
+      var pct = Math.min(86, 50 + retryIndex * 8);
+      setLoadingStatus(pct, 'Reconnecting...');
+
+      setTimeout(function() {
+        if (window.__faloBooted) return;
+        probeServerStatus().then(function(status) {
+          if (window.__faloBooted) return;
+          if (status.rateLimited) {
+            setLoadingStatus(pct, 'Server busy — waiting safely...');
+            setTimeout(function() {
+              loadMainModule(true);
+            }, 6000);
+            return;
+          }
+          if (!status.healthy) {
+            scheduleRetry(lastErr);
+            return;
+          }
+          if (!usingFallback) {
+            checkBundleExists().then(function(state) {
+              if (state === 'missing') {
+                usingFallback = true;
+              }
+              loadMainModule(true);
+            });
+          } else {
+            loadMainModule(true);
+          }
+        });
+      }, baseDelay);
+    }
+
+    function loadMainModule(bustCache) {
+      if (window.__faloBooted) return;
+      var entry = usingFallback ? FALLBACK_URL : BUNDLE_URL;
+      var url = bustCache ? (entry + '?v=' + Date.now()) : entry;
+
+      import(url).then(function() {
+        setTimeout(function() {
+          if (!window.__faloBooted && !window.__faloBootStarting) {
+            scheduleRetry(new Error('Main module did not initialize'));
+          }
+        }, 3500);
+      }).catch(function(err) {
+        console.warn('[BOOT] Module load interrupted:', err && err.message ? err.message : err);
+        scheduleRetry(err);
+      });
+    }
+
+    loadMainModule(false);
+  })();
+  </script>
 </body>
 </html>

@@ -66,6 +66,218 @@ export class Particle {
   }
 }
 
+function traceOakCrownLayer(ctx, cx, cy, baseRadius, lobeCount, seedAngle, lobeDepth, seedOffset) {
+  const step = (Math.PI * 2) / lobeCount;
+  const valleys = new Array(lobeCount);
+  const lobes = new Array(lobeCount);
+
+  for (let i = 0; i < lobeCount; i++) {
+    const jitter = Math.sin(seedAngle * 5.3 + i * 2.37 + seedOffset) * 0.14;
+    const vAngle = seedAngle + i * step + jitter * step * 0.45;
+    const vRad = baseRadius * (1 - lobeDepth + Math.cos(seedAngle * 3.7 + i * 3.13 + seedOffset) * 0.05);
+    valleys[i] = {
+      angle: vAngle,
+      x: cx + Math.cos(vAngle) * vRad,
+      y: cy + Math.sin(vAngle) * vRad
+    };
+  }
+
+  for (let i = 0; i < lobeCount; i++) {
+    const curr = valleys[i];
+    const next = valleys[(i + 1) % lobeCount];
+    let diff = next.angle - curr.angle;
+    if (diff <= 0) diff += Math.PI * 2;
+    const midAngle = curr.angle + diff * 0.5;
+    const bulgeVar = 1 + Math.sin(seedAngle * 6.9 + i * 4.19 + seedOffset) * 0.11;
+    const peakR = baseRadius * (1.06 * bulgeVar);
+    const shoulderOffset = diff * 0.34;
+    const shoulderR = peakR * 1.04;
+    lobes[i] = {
+      cp1x: cx + Math.cos(midAngle - shoulderOffset) * shoulderR,
+      cp1y: cy + Math.sin(midAngle - shoulderOffset) * shoulderR,
+      cp2x: cx + Math.cos(midAngle + shoulderOffset) * shoulderR,
+      cp2y: cy + Math.sin(midAngle + shoulderOffset) * shoulderR,
+      endX: next.x,
+      endY: next.y
+    };
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(valleys[0].x, valleys[0].y);
+  for (let i = 0; i < lobeCount; i++) {
+    const l = lobes[i];
+    ctx.bezierCurveTo(l.cp1x, l.cp1y, l.cp2x, l.cp2y, l.endX, l.endY);
+  }
+  ctx.closePath();
+}
+
+export function drawOakTreeTrunk(ctx, x, y, radius, angle, cfg, opts = {}) {
+  const alpha = opts.alpha ?? 1;
+  const flashStrength = opts.flashStrength ?? 0;
+  const baseFill = cfg?.color || '#8b5e3c';
+  const baseStroke = cfg?.stroke || '#583820';
+  const baseInner = cfg?.innerColor || '#764e31';
+  const fillColor = flashStrength > 0.005 ? tintHexColor(baseFill, flashStrength * 0.26) : baseFill;
+  const strokeColor = flashStrength > 0.005 ? tintHexColor(baseStroke, flashStrength * 0.2) : baseStroke;
+  const innerColor = flashStrength > 0.005 ? tintHexColor(baseInner, flashStrength * 0.22) : baseInner;
+  const strokeWidth = cfg?.strokeWidth || 4.2;
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x, y);
+
+  // Subtle grounded root buttresses hugging the circular trunk perimeter
+  const rootCount = 5;
+  ctx.fillStyle = fillColor;
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = strokeWidth;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const segments = 32;
+  for (let i = 0; i <= segments; i++) {
+    const theta = (i / segments) * Math.PI * 2;
+    const wave = Math.sin(theta * rootCount + angle * 2.0) * 0.045
+      + Math.cos(theta * 3 - angle * 1.3) * 0.02;
+    const r = radius * (1 + wave);
+    const px = Math.cos(theta) * r;
+    const py = Math.sin(theta) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner bark/heartwood ring for top-down tree trunk readability
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.68, 0, Math.PI * 2);
+  ctx.fillStyle = innerColor;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.42, 0, Math.PI * 2);
+  ctx.strokeStyle = strokeColor;
+  ctx.globalAlpha *= 0.35;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export function drawOakTreeHealthBar(ctx, x, y, trunkRadius, hp, maxHp) {
+  if (hp >= maxHp) return;
+  const width = trunkRadius * 2;
+  const height = 4;
+  const bx = x - width / 2;
+  const by = y - trunkRadius - 8;
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.fillRect(bx, by, width, height);
+
+  ctx.fillStyle = '#85e364';
+  ctx.fillRect(bx, by, width * ratio, height);
+  ctx.restore();
+}
+
+export function drawStone(ctx, x, y, radius, angle, cfg, opts = {}) {
+  const alpha = opts.alpha ?? 1;
+  const isDark = opts.theme === 'dark';
+  const baseFill = isDark ? (cfg?.darkColor || '#767676') : (cfg?.color || '#999999');
+  const baseStroke = isDark ? (cfg?.darkStroke || '#484848') : (cfg?.stroke || '#666666');
+  const strokeWidth = cfg?.strokeWidth || 4.5;
+
+  const verts = 9;
+  const pts = new Array(verts);
+  for (let i = 0; i < verts; i++) {
+    const step = (Math.PI * 2) / verts;
+    const jitter = Math.sin(angle * 4.7 + i * 2.13) * 0.14;
+    const theta = angle + i * step + jitter * step * 0.5;
+    const radScale = 0.96 + Math.sin(angle * 6.1 + i * 3.17) * 0.055 + Math.cos(angle * 2.9 - i * 1.7) * 0.025;
+    const r = radius * radScale;
+    pts[i] = { x: Math.cos(theta) * r, y: Math.sin(theta) * r };
+  }
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x, y);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < verts; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = baseFill;
+  ctx.fill();
+  ctx.strokeStyle = baseStroke;
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {}) {
+  const alpha = opts.alpha ?? 1;
+  const flashStrength = opts.flashStrength ?? 0;
+  const isDark = opts.theme === 'dark';
+  const baseTrunkR = cfg?.radius || 42;
+  const baseCanopyR = cfg?.canopyRadius || (baseTrunkR * 2.9);
+  const scale = baseTrunkR > 0 ? (trunkRadius / baseTrunkR) : 1;
+  const canopyR = baseCanopyR * scale;
+
+  const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
+    ? cfg.darkLeafColors
+    : (Array.isArray(cfg?.leafColors) ? cfg.leafColors : ['#2c6d3d', '#3d874b', '#529f58']);
+  const rawStrokes = (isDark && Array.isArray(cfg?.darkLeafStrokes))
+    ? cfg.darkLeafStrokes
+    : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#1c4928', '#255a30', '#316d37']);
+
+  const layers = [
+    { lobes: 9, radius: canopyR, depth: 0.21, angleOffset: 0, ox: 0, oy: 0, seed: 0.7, alpha: 0.36, lineWidth: 3.8 },
+    { lobes: 7, radius: canopyR * 0.78, depth: 0.23, angleOffset: 0.58, ox: -canopyR * 0.03, oy: -canopyR * 0.03, seed: 2.3, alpha: 0.34, lineWidth: 3.2 },
+    { lobes: 6, radius: canopyR * 0.53, depth: 0.20, angleOffset: 1.24, ox: -canopyR * 0.06, oy: -canopyR * 0.06, seed: 4.1, alpha: 0.28, lineWidth: 2.6 }
+  ];
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i];
+    const fillBase = rawFills[Math.min(i, rawFills.length - 1)];
+    const strokeBase = rawStrokes[Math.min(i, rawStrokes.length - 1)];
+    const fill = flashStrength > 0.005 ? tintHexColor(fillBase, flashStrength * 0.28) : fillBase;
+    const stroke = flashStrength > 0.005 ? tintHexColor(strokeBase, flashStrength * 0.22) : strokeBase;
+
+    ctx.globalAlpha = alpha * layer.alpha;
+    traceOakCrownLayer(
+      ctx,
+      x + layer.ox,
+      y + layer.oy,
+      layer.radius,
+      layer.lobes,
+      angle + layer.angleOffset,
+      layer.depth,
+      layer.seed
+    );
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = layer.lineWidth;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  if (opts.showHealthBar && !opts.isDying && opts.hp !== undefined && opts.maxHp !== undefined && opts.hp < opts.maxHp) {
+    drawOakTreeHealthBar(ctx, x, y, trunkRadius, opts.hp, opts.maxHp);
+  }
+}
+
 export class ResourceShape {
   constructor(x, y, shapeType) {
     this.x = x;
@@ -73,11 +285,26 @@ export class ResourceShape {
     this.type = shapeType;
     this.config = CONFIG.SHAPES.types[shapeType];
 
+    this.isTree = Boolean(this.config && this.config.isTree);
+    this.isStone = Boolean(this.config && this.config.isStone);
+    this.isSolidWall = Boolean(this.config && this.config.isSolidWall);
+    this.isIndestructible = Boolean(this.config && this.config.isIndestructible);
+
+    const hasRadiusRange = this.config && this.config.radiusMin !== undefined && this.config.radiusMax !== undefined;
+    const chosenRadius = hasRadiusRange
+      ? Math.round(this.config.radiusMin + Math.random() * Math.max(0, this.config.radiusMax - this.config.radiusMin))
+      : this.config.radius;
+    const sizeScale = (this.config.radius > 0) ? (chosenRadius / this.config.radius) : 1;
+
+    this.canopyRadius = (this.config && this.config.canopyRadius) ? (this.config.canopyRadius * sizeScale) : 0;
     this.sides = this.config.sides;
-    this.baseRadius = this.config.radius;
-    this.radius = this.config.radius;
-    this.hp = this.config.hp;
-    this.maxHp = this.config.hp;
+    this.baseRadius = chosenRadius;
+    this.radius = chosenRadius;
+    const scaledHp = (hasRadiusRange && !this.isIndestructible)
+      ? Math.max(1, Math.round(this.config.hp * sizeScale))
+      : this.config.hp;
+    this.hp = scaledHp;
+    this.maxHp = scaledHp;
     this.xp = this.config.xp;
     this.ramDamage = this.config.ramDamage;
     this.color = this.config.color;
@@ -89,19 +316,25 @@ export class ResourceShape {
       : (shapesGlobalCfg.rotSpeedRange !== undefined ? shapesGlobalCfg.rotSpeedRange : 1.2);
 
     this.angle = Math.random() * Math.PI * 2;
-    this.rotSpeed = (Math.random() - 0.5) * rotRange;
+    this.rotSpeed = this.isSolidWall ? 0 : (Math.random() - 0.5) * rotRange;
 
-    const moveAngle = Math.random() * Math.PI * 2;
-    const minSpeed = (this.config && this.config.minFloatSpeed !== undefined)
-      ? this.config.minFloatSpeed
-      : (shapesGlobalCfg.minFloatSpeed !== undefined ? shapesGlobalCfg.minFloatSpeed : 8);
-    const maxSpeed = (this.config && this.config.maxFloatSpeed !== undefined)
-      ? this.config.maxFloatSpeed
-      : (shapesGlobalCfg.maxFloatSpeed !== undefined ? shapesGlobalCfg.maxFloatSpeed : 23);
+    if (this.isSolidWall) {
+      this.vx = 0;
+      this.vy = 0;
+    } else {
+      const moveAngle = Math.random() * Math.PI * 2;
+      const minSpeed = (this.config && this.config.minFloatSpeed !== undefined)
+        ? this.config.minFloatSpeed
+        : (shapesGlobalCfg.minFloatSpeed !== undefined ? shapesGlobalCfg.minFloatSpeed : 8);
+      const maxSpeed = (this.config && this.config.maxFloatSpeed !== undefined)
+        ? this.config.maxFloatSpeed
+        : (shapesGlobalCfg.maxFloatSpeed !== undefined ? shapesGlobalCfg.maxFloatSpeed : 23);
 
-    const speed = minSpeed + Math.random() * Math.max(0, maxSpeed - minSpeed);
-    this.vx = Math.cos(moveAngle) * speed;
-    this.vy = Math.sin(moveAngle) * speed;
+      const speed = minSpeed + Math.random() * Math.max(0, maxSpeed - minSpeed);
+      this.vx = Math.cos(moveAngle) * speed;
+      this.vy = Math.sin(moveAngle) * speed;
+    }
+
     this.dead = false;
     this.isDying = false;
     this.deathTimer = 0;
@@ -124,6 +357,11 @@ export class ResourceShape {
 
     this.type = targetType;
     this.config = targetCfg;
+    this.isTree = Boolean(targetCfg.isTree);
+    this.isStone = Boolean(targetCfg.isStone);
+    this.isSolidWall = Boolean(targetCfg.isSolidWall);
+    this.isIndestructible = Boolean(targetCfg.isIndestructible);
+    this.canopyRadius = targetCfg.canopyRadius || 0;
     this.sides = targetCfg.sides;
     this.baseRadius = targetCfg.radius;
     this.radius = targetCfg.radius;
@@ -158,6 +396,11 @@ export class ResourceShape {
       const cfg = CONFIG.SHAPES.types[this.type];
       if (cfg) {
         this.config = cfg;
+        this.isTree = Boolean(cfg.isTree);
+        this.isStone = Boolean(cfg.isStone);
+        this.isSolidWall = Boolean(cfg.isSolidWall);
+        this.isIndestructible = Boolean(cfg.isIndestructible);
+        this.canopyRadius = cfg.canopyRadius || 0;
         this.sides = cfg.sides;
         this.baseRadius = cfg.radius;
         if (!this.isDying) {
@@ -179,7 +422,7 @@ export class ResourceShape {
     }
 
     // Active drift nudge for fast-floating shapes like eggs
-    if (!this.isDying && this.config && this.config.minFloatSpeed && this.config.minFloatSpeed > 45) {
+    if (!this.isDying && !this.isSolidWall && this.config && this.config.minFloatSpeed && this.config.minFloatSpeed > 45) {
       this.floatNudgeTimer -= dt;
       if (this.floatNudgeTimer <= 0) {
         this.floatNudgeTimer = 1.8 + Math.random() * 2.5;
@@ -200,16 +443,25 @@ export class ResourceShape {
     if (this.isDying) {
       this.deathTimer += dt;
       const progress = Math.min(1.0, this.deathTimer / this.deathDuration);
-      this.radius = this.baseRadius * (1.0 + progress * 0.75);
-      this.angle += this.rotSpeed * dt * 1.5;
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
-      this.vx *= 0.95;
-      this.vy *= 0.95;
+      this.radius = this.baseRadius * (1.0 + progress * (this.isTree ? 0.35 : 0.75));
+      if (!this.isSolidWall) {
+        this.angle += this.rotSpeed * dt * 1.5;
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        this.vx *= 0.95;
+        this.vy *= 0.95;
+      }
 
       if (this.deathTimer >= this.deathDuration) {
         this.destroyed = true;
       }
+      return;
+    }
+
+    if (this.isSolidWall) {
+      this.vx = 0;
+      this.vy = 0;
+      this.rotSpeed = 0;
       return;
     }
 
@@ -226,7 +478,7 @@ export class ResourceShape {
   }
 
   takeDamage(amount) {
-    if (this.dead) return;
+    if (this.dead || this.isIndestructible || this.config?.isIndestructible) return;
     this.hp -= amount;
     if (amount > 0 && this.flashCooldown <= 0) {
       this.flashTimer = 0.09;
@@ -240,13 +492,24 @@ export class ResourceShape {
   draw(canvasMgr, showOverlays = true) {
     if (this.destroyed) return;
     const ctx = canvasMgr.ctx;
+    const cfg = CONFIG.SHAPES.types[this.type] || this.config;
+    const alpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1;
+    const flashStrength = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.12) : 0;
+
+    if (this.isTree || cfg?.isTree) {
+      drawOakTreeTrunk(ctx, this.x, this.y, this.radius, this.angle, cfg, { alpha, flashStrength });
+      return;
+    }
+
+    if (this.isStone || cfg?.isStone) {
+      drawStone(ctx, this.x, this.y, this.radius, this.angle, cfg, { alpha, theme: canvasMgr.theme });
+      return;
+    }
+
     ctx.save();
     if (this.isDying) {
-      const alpha = Math.max(0, 1.0 - (this.deathTimer / this.deathDuration));
       ctx.globalAlpha = alpha;
     }
-    const flashStrength = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.12) : 0;
-    const cfg = CONFIG.SHAPES.types[this.type] || this.config;
     const baseFill = cfg.color || this.color;
     const baseStroke = cfg.stroke || this.stroke;
     const fillColor = flashStrength > 0.005 ? tintHexColor(baseFill, flashStrength * 0.22) : baseFill;
@@ -260,7 +523,25 @@ export class ResourceShape {
     }
   }
 
+  drawCanopy(canvasMgr) {
+    if (this.destroyed) return;
+    const cfg = CONFIG.SHAPES.types[this.type] || this.config;
+    if (!this.isTree && !cfg?.isTree) return;
+    const alpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1;
+    const flashStrength = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.12) : 0;
+    drawOakTreeCanopy(canvasMgr.ctx, this.x, this.y, this.radius, this.angle, cfg, {
+      alpha,
+      flashStrength,
+      theme: canvasMgr.theme,
+      showHealthBar: true,
+      isDying: this.isDying,
+      hp: this.hp,
+      maxHp: this.maxHp
+    });
+  }
+
   drawOverlays(ctx) {
+    if (this.isTree || this.config?.isTree || this.isIndestructible || this.config?.isIndestructible) return;
     if (!this.destroyed && !this.isDying && this.hp < this.maxHp) {
       this.drawHealthBar(ctx);
     }

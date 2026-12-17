@@ -1,6 +1,5 @@
 import { CanvasManager } from './canvas.js';
 import { WeaponSystem } from '../entities/weapons.js';
-import { tintHexColor } from '../entities/shapes.js';
 import { syncUnitChassisAndStats } from '../entities/unitModifiers.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { WaveManager } from '../systems/waveManager.js';
@@ -24,7 +23,7 @@ import {
   isMirageBossEntity
 } from './audio.js';
 import { UIManager } from '../ui/ui.js';
-import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, isSniperLeanChassis } from './config.js';
+import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getOuterArmorLayers, isSniperLeanChassis } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
 import { MobileControls } from './mobileControls.js';
 import {
@@ -35,7 +34,15 @@ import {
 import { CoopClient } from '../net/coopClient.js';
 import { CoopLobbyUI } from '../ui/uiCoop.js';
 import {
-  renderCoopWorld,
+  renderArenaScene,
+  drawTankChassis,
+  drawTankOverlays,
+  drawUnitDownedRing,
+  drawMobileAimReticle
+} from './worldRenderer.js';
+import {
+  renderCoopEntities,
+  renderCoopOverlays,
   drawOffscreenTeammatePointers,
   drawOffscreenBossPointers,
   getSpectatableTargets,
@@ -468,7 +475,7 @@ function syncBossMusicState() {
   });
 }
 
-function startOverwatchIntroBriefing() {
+function startOverwatchIntroBriefing({ startAtElapsedSec = 0 } = {}) {
   state.preWaveBriefingStage = 'overwatch';
   const canSkip = !state.isCoopMode || Boolean(coopClient.selfState?.isHost);
   uiMgr?.setSubtitleSkipAction(() => {
@@ -482,6 +489,7 @@ function startOverwatchIntroBriefing() {
   }, canSkip);
 
   overwatchSpeechMgr.startBriefing({
+    startAtElapsedSec,
     onStageChange: (stageKey) => {
       state.preWaveBriefingStage = stageKey || 'overwatch';
     },
@@ -490,8 +498,14 @@ function startOverwatchIntroBriefing() {
     onComplete: () => {
       state.preWaveBriefingStage = 'overwatch';
       uiMgr?.setSubtitleSkipAction?.(null, false);
-      if (!state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
-        waveMgr.completePreWaveBriefing(true);
+      if (state.isPlaying && !state.isGameOver && !state.inMenu) {
+        if (state.isCoopMode) {
+          if (coopClient.selfState?.isHost) {
+            coopClient.completeBriefing();
+          }
+        } else {
+          waveMgr.completePreWaveBriefing(true);
+        }
       }
       syncBossMusicState();
     }
@@ -506,13 +520,14 @@ function stopOverwatchIntroBriefing() {
   uiMgr?.setAresSubtitle?.('');
 }
 
-function startAresEntranceSpeech({ profile = 'ares', onEntranceComplete = null } = {}) {
+function startAresEntranceSpeech({ profile = 'ares', startAtElapsedSec = 0, onEntranceComplete = null } = {}) {
   stopOverwatchIntroBriefing();
   coopBossIntroHandoffUntil = 0;
   coopBossIntroHandoffMode = 'none';
   uiMgr?.setSubtitleSkipAction?.(null, false);
   aresSpeechMgr.startEntranceSpeech({
     profile,
+    startAtElapsedSec,
     onVignetteChange: (mode) => uiMgr?.setAresSpeechVignette?.(mode),
     onSpeakerChange: (speaker) => uiMgr?.setAresSubtitleSpeaker?.(speaker, 'boss'),
     onSubtitleChange: (text) => uiMgr?.setAresSubtitle?.(text, null, 'boss'),
@@ -922,6 +937,7 @@ function unloadGame() {
     canvasMgr.clear();
   }
 
+  closeCoopChatBox(true);
   if (uiMgr) {
     uiMgr.hideInGameHUD();
     if (uiMgr.adminModal && !uiMgr.adminModal.classList.contains('hidden')) {
@@ -1143,8 +1159,12 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
     }
   }
 
+  const wasSpectating = Boolean(player.isSpectating);
+  player.name = self.name || storageMgr.data.playerName || 'Player';
   player.fillColor = self.fillColor || player.fillColor;
   player.strokeColor = self.strokeColor || player.strokeColor;
+  player.isSpawning = Boolean(self.isSpawning);
+  player.isDying = Boolean(self.isDying);
   player.isDowned = Boolean(self.isDowned);
   player.downedTimer = self.downedTimer || 0;
   player.isBeingRevived = Boolean(self.isBeingRevived);
@@ -1154,6 +1174,21 @@ function syncCoopStateFromSelf(self, world = null, forceUi = false) {
   player.isSpectating = Boolean(self.isSpectating);
   player.spectateReason = self.spectateReason || null;
   player.respawnAtWave = self.respawnAtWave || 0;
+
+  if (wasSpectating && !player.isSpectating && state.isPlaying && !state.isGameOver) {
+    const selfEnt = world?.players?.find(p => p.id === state.coopSelfId);
+    if (selfEnt) {
+      camera.x = selfEnt.x;
+      camera.y = selfEnt.y;
+    }
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+    if (!reducedMotion) {
+      camera.spawnZoomDuration = 0.72;
+      camera.spawnZoomTimer = camera.spawnZoomDuration;
+      camera.spawnZoomStart = camera.targetZoom * 0.42;
+      camera.zoom = camera.spawnZoomStart;
+    }
+  }
 
   if (world && typeof world.score === 'number' && !self.isSpectating) {
     handleAchievementsUnlocked(storageMgr.recordAchievementScore?.(world.score));
@@ -1224,6 +1259,7 @@ function enterCoopMatch(msg) {
   state.inMenu = false;
   state.isExitingToMenu = false;
   state.isPlaying = true;
+  closeCoopChatBox(true);
   menuMusicMgr.stopMenuMusic();
   state.isGameOver = false;
   state.autoFire = false;
@@ -1291,7 +1327,24 @@ function enterCoopMatch(msg) {
   if (world?.isPreWaveBriefing) {
     overwatchSpeechMgr.ensureAudio('overwatch');
     overwatchSpeechMgr.ensureAudio('squad');
-    startOverwatchIntroBriefing();
+    startOverwatchIntroBriefing({ startAtElapsedSec: world.briefingElapsed || 0 });
+  } else if (world?.bossIntro && !aresSpeechMgr.isPlaying) {
+    const introProfile = world.bossIntro.profile || 'ares';
+    startAresEntranceSpeech({
+      profile: introProfile,
+      startAtElapsedSec: world.bossIntro.elapsed || 0,
+      onEntranceComplete: () => {
+        if (state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
+          const handoffMode = introProfile === 'mirage' ? 'mirage' : 'boss';
+          coopBossIntroHandoffMode = handoffMode;
+          coopBossIntroHandoffUntil = performance.now() + 2500;
+          uiMgr?.setBossFightDarkness?.(handoffMode);
+          if (coopClient.selfState?.isHost) {
+            coopClient.completeBossIntro(introProfile);
+          }
+        }
+      }
+    });
   }
 }
 
@@ -1345,6 +1398,9 @@ function handleCoopSnapshot(msg) {
             coopBossIntroHandoffMode = handoffMode;
             coopBossIntroHandoffUntil = performance.now() + 2500;
             uiMgr?.setBossFightDarkness?.(handoffMode);
+            if (coopClient.selfState?.isHost) {
+              coopClient.completeBossIntro(introProfile);
+            }
           }
         }
       });
@@ -1387,6 +1443,25 @@ function handleCoopSnapshot(msg) {
       uiMgr?.showToast(ev.text);
     }
   }
+  // Catch-up audio sync if a client missed the initial boss intro event
+  if (msg.world?.bossIntro && !aresSpeechMgr.isPlaying && !state.isGameOver && !state.inMenu) {
+    const introProfile = msg.world.bossIntro.profile || 'ares';
+    startAresEntranceSpeech({
+      profile: introProfile,
+      startAtElapsedSec: msg.world.bossIntro.elapsed || 0,
+      onEntranceComplete: () => {
+        if (state.isCoopMode && state.isPlaying && !state.isGameOver && !state.inMenu) {
+          const handoffMode = introProfile === 'mirage' ? 'mirage' : 'boss';
+          coopBossIntroHandoffMode = handoffMode;
+          coopBossIntroHandoffUntil = performance.now() + 2500;
+          uiMgr?.setBossFightDarkness?.(handoffMode);
+          if (coopClient.selfState?.isHost) {
+            coopClient.completeBossIntro(introProfile);
+          }
+        }
+      }
+    });
+  }
   syncCoopStateFromSelf(msg.self, msg.world);
 }
 
@@ -1399,6 +1474,7 @@ function handleCoopGameOver(msg) {
   combatMusicMgr.stop();
   state.isGameOver = true;
   state.isPlaying = false;
+  closeCoopChatBox(true);
   state.autoFire = false;
   state.autoSpin = false;
   state.overrideAuto = false;
@@ -1598,37 +1674,6 @@ function updateCoopFrame(dt) {
   const chassisConfig = CONFIG.CHASSIS[self.activeChassis || 'basic'] || CONFIG.CHASSIS.basic;
   mobileControls?.stepFrame();
 
-  const snap = coopClient.getInterpolatedWorld(now);
-  if (!snap) return;
-
-  const selfEntity = snap.players?.find(p => p.id === state.coopSelfId);
-  if (selfEntity) {
-    player.x = selfEntity.x;
-    player.y = selfEntity.y;
-    player.vx = selfEntity.vx || 0;
-    player.vy = selfEntity.vy || 0;
-    player.angle = selfEntity.a || 0;
-    player.radius = selfEntity.r || player.radius;
-    player.hp = selfEntity.hp;
-    player.maxHp = selfEntity.mhp || player.maxHp;
-    player.isDowned = Boolean(selfEntity.dn);
-    player.downedTimer = selfEntity.dnt || 0;
-    player.isBeingRevived = Boolean(selfEntity.rvb);
-    player.reviveProgress = selfEntity.rvp || 0;
-    player.dashTimer = selfEntity.dt || 0;
-    if (selfEntity.dd) player.dashDuration = selfEntity.dd;
-  }
-
-  if (isMobileMode && !player.isDowned) {
-    mobileControls.updateAimAssist({
-      shooterX: player.x,
-      shooterY: player.y,
-      bulletSpeed: getEstimatedBulletSpeed(chassisConfig, self.stats, storageMgr.data.crewLevels),
-      enemies: snap.enemies || [],
-      shapes: snap.shapes || []
-    });
-  }
-
   const moveX = Math.round(dirX * 100) / 100;
   const moveY = Math.round(dirY * 100) / 100;
   const isDown = isMobileMode
@@ -1649,7 +1694,44 @@ function updateCoopFrame(dt) {
   const shouldSendInput = dashPressed || (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
   const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
 
+  // Step local prediction FIRST so interpolated snapshot, camera, aim, and rendering all share the same frame
   coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
+
+  const snap = coopClient.getInterpolatedWorld(now);
+  if (!snap) return;
+
+  const selfEntity = snap.players?.find(p => p.id === state.coopSelfId);
+  if (selfEntity) {
+    player.x = selfEntity.x;
+    player.y = selfEntity.y;
+    player.vx = selfEntity.vx || 0;
+    player.vy = selfEntity.vy || 0;
+    player.angle = selfEntity.a || 0;
+    player.radius = selfEntity.r || player.radius;
+    player.hp = selfEntity.hp;
+    player.maxHp = selfEntity.mhp || player.maxHp;
+    player.cloakAlpha = selfEntity.ca ?? 1.0;
+    player.outerArmorTime = selfEntity.oat || 0;
+    state.outerArmorTime = player.outerArmorTime;
+    player.isSpawning = Boolean(selfEntity.spw);
+    player.isDying = Boolean(selfEntity.dy);
+    player.isDowned = Boolean(selfEntity.dn);
+    player.downedTimer = selfEntity.dnt || 0;
+    player.isBeingRevived = Boolean(selfEntity.rvb);
+    player.reviveProgress = selfEntity.rvp || 0;
+    player.dashTimer = selfEntity.dt || 0;
+    if (selfEntity.dd) player.dashDuration = selfEntity.dd;
+  }
+
+  if (isMobileMode && !player.isDowned && !player.isDying) {
+    mobileControls.updateAimAssist({
+      shooterX: player.x,
+      shooterY: player.y,
+      bulletSpeed: getEstimatedBulletSpeed(chassisConfig, self.stats, storageMgr.data.crewLevels),
+      enemies: snap.enemies || [],
+      shapes: snap.shapes || []
+    });
+  }
 
   const growthCfg = CONFIG.PLAYER.growthScaling;
   const growthLevel = Math.min(growthCfg.maxGrowthLevel, self.level || 1);
@@ -1845,7 +1927,7 @@ function addXP(amount, isDirect = false) {
     if (waveMgr && waveMgr.allies && waveMgr.allies.length > 0) {
       const unlocked = storageMgr.data.unlockedChassis || ['basic'];
       const crew = storageMgr.data.crewLevels || {};
-      waveMgr.allies.forEach(a => a.syncLevelAndProgression(state.level, unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
+      waveMgr.allies.forEach(a => a.syncLevelAndProgression(Math.max(state.level, a.adminMinLevel || 1), unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
     }
   }
 }
@@ -2108,8 +2190,106 @@ function selfDestructPlayer() {
   waveMgr.spawnShatterParticles(player.x, player.y, player.fillColor, 24);
 }
 
+function hasBlockingGameplayModalOpen() {
+  return Boolean(
+    (uiMgr?.legalModal && !uiMgr.legalModal.classList.contains('hidden')) ||
+    (mobileControls && mobileControls.isSelfDestructPromptOpen()) ||
+    (coopLobbyUI?.modal && !coopLobbyUI.modal.classList.contains('hidden')) ||
+    (uiMgr?.adminPassModal && !uiMgr.adminPassModal.classList.contains('hidden')) ||
+    (uiMgr?.adminModal && !uiMgr.adminModal.classList.contains('hidden')) ||
+    (uiMgr?.settingsModal && !uiMgr.settingsModal.classList.contains('hidden')) ||
+    (uiMgr?.armoryModal && !uiMgr.armoryModal.classList.contains('hidden')) ||
+    (uiMgr?.evolutionTreeModal && !uiMgr.evolutionTreeModal.classList.contains('hidden')) ||
+    (uiMgr?.allyEvolutionModal && !uiMgr.allyEvolutionModal.classList.contains('hidden')) ||
+    (uiMgr?.enemyGlossaryModal && !uiMgr.enemyGlossaryModal.classList.contains('hidden')) ||
+    (uiMgr?.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) ||
+    (uiMgr?.authModal && !uiMgr.authModal.classList.contains('hidden'))
+  );
+}
+
+function isCoopChatOpen() {
+  const box = document.getElementById('coop-chat-box');
+  return Boolean(box && !box.classList.contains('hidden'));
+}
+
+function clearActiveGameplayInputs() {
+  if (input?.keys) {
+    Object.keys(input.keys).forEach((k) => {
+      input.keys[k] = false;
+    });
+  }
+  if (input?.mouse) {
+    input.mouse.isDown = false;
+    input.mouse.isRightDown = false;
+  }
+}
+
+function openCoopChatBox() {
+  if (!state.isCoopMode || !state.isPlaying || state.isGameOver || state.inMenu) return;
+  if (hasBlockingGameplayModalOpen()) return;
+  const box = document.getElementById('coop-chat-box');
+  const chatInput = document.getElementById('coop-chat-input');
+  if (!box || !chatInput) return;
+
+  clearActiveGameplayInputs();
+  box.classList.remove('hidden');
+  chatInput.value = '';
+  chatInput.focus();
+}
+
+function closeCoopChatBox(clearValue = true) {
+  const box = document.getElementById('coop-chat-box');
+  const chatInput = document.getElementById('coop-chat-input');
+  if (chatInput) {
+    if (clearValue) chatInput.value = '';
+    if (document.activeElement === chatInput) {
+      chatInput.blur();
+    }
+  }
+  if (box) {
+    box.classList.add('hidden');
+  }
+}
+
 function setupInputs() {
   window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const coopChatBox = document.getElementById('coop-chat-box');
+  const coopChatInput = document.getElementById('coop-chat-input');
+  if (coopChatBox) {
+    coopChatBox.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+  }
+  if (coopChatInput) {
+    coopChatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const text = coopChatInput.value.trim();
+        if (text && state.isCoopMode && state.isPlaying && !state.isGameOver) {
+          coopClient.sendChat(text);
+        }
+        closeCoopChatBox(true);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCoopChatBox(true);
+        return;
+      }
+      e.stopPropagation();
+    });
+    coopChatInput.addEventListener('keyup', (e) => {
+      e.stopPropagation();
+    });
+    coopChatInput.addEventListener('blur', () => {
+      if (isCoopChatOpen()) {
+        closeCoopChatBox(true);
+      }
+    });
+  }
 
   const evoOrderBtn = document.getElementById('ally-evo-order-btn');
   if (evoOrderBtn) {
@@ -2168,6 +2348,12 @@ function setupInputs() {
   window.addEventListener('keydown', (e) => {
     if (typeof e.key !== 'string') return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      return;
+    }
+
+    if (e.key === 'Escape' && isCoopChatOpen()) {
+      e.preventDefault();
+      closeCoopChatBox(true);
       return;
     }
 
@@ -2235,18 +2421,20 @@ function setupInputs() {
       return;
     }
 
+    if (e.key === 'Enter' && state.isCoopMode && !hasBlockingGameplayModalOpen()) {
+      e.preventDefault();
+      if (!e.repeat) {
+        openCoopChatBox();
+      }
+      return;
+    }
+
+    if (isCoopChatOpen()) {
+      return;
+    }
+
     if (e.key === 'Tab') {
-      const hasOpenModal =
-        (uiMgr.legalModal && !uiMgr.legalModal.classList.contains('hidden')) ||
-        (uiMgr.adminPassModal && !uiMgr.adminPassModal.classList.contains('hidden')) ||
-        (uiMgr.adminModal && !uiMgr.adminModal.classList.contains('hidden')) ||
-        (uiMgr.settingsModal && !uiMgr.settingsModal.classList.contains('hidden')) ||
-        (uiMgr.armoryModal && !uiMgr.armoryModal.classList.contains('hidden')) ||
-        (uiMgr.evolutionTreeModal && !uiMgr.evolutionTreeModal.classList.contains('hidden')) ||
-        (uiMgr.allyEvolutionModal && !uiMgr.allyEvolutionModal.classList.contains('hidden')) ||
-        (uiMgr.enemyGlossaryModal && !uiMgr.enemyGlossaryModal.classList.contains('hidden')) ||
-        (uiMgr.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) ||
-        (uiMgr.authModal && !uiMgr.authModal.classList.contains('hidden'));
+      const hasOpenModal = hasBlockingGameplayModalOpen();
       if (!hasOpenModal) {
         e.preventDefault();
         if (!e.repeat) toggleSquadHud();
@@ -2301,7 +2489,7 @@ function setupInputs() {
       input.mouse.isRightDown = false;
       return;
     }
-    if (e.target && e.target.closest?.('#evolution-tree-modal, #ally-evolution-modal, #admin-panel-modal, #settings-modal, #armory-modal, #self-destruct-modal, #auth-modal, #game-over-modal, #main-menu-overlay, #mobile-controls-layer, #stat-upgrade-panel, #stat-corner-tab, #falo-upgrade-panel, #ally-squad-hud, #ally-squad-corner-tab, #spectator-hud-banner, .hud-panel, button')) {
+    if (e.target && e.target.closest?.('#coop-chat-box, #evolution-tree-modal, #ally-evolution-modal, #admin-panel-modal, #settings-modal, #armory-modal, #self-destruct-modal, #auth-modal, #game-over-modal, #main-menu-overlay, #mobile-controls-layer, #stat-upgrade-panel, #stat-corner-tab, #falo-upgrade-panel, #ally-squad-hud, #ally-squad-corner-tab, #spectator-hud-banner, .hud-panel, button')) {
       input.mouse.isDown = false;
       input.mouse.isRightDown = false;
       return;
@@ -2765,344 +2953,12 @@ function updatePlayer(dt) {
   }
 }
 
-function renderPlayerChassis(showOverlays = true) {
-  if (state.isGameOver && !player.isDying) return;
-
-  const { x, y, angle } = player;
-  const chassis = CONFIG.CHASSIS[state.activeChassis];
-
-  const cloakAlpha = player.isDowned ? 1.0 : ((player.cloakAlpha !== undefined) ? player.cloakAlpha : 1.0);
-  const stateAlpha = player.isDying
-    ? player.deathAlpha
-    : (player.isDowned ? 0.62 : (player.isSpawning ? player.spawnAlpha : 1.0));
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
-  if (unitAlpha <= 0.002) {
-    return;
-  }
-
-  const flashRatio = (!player.isDying && !player.isDowned && player.flashTimer > 0)
-    ? Math.min(1, player.flashTimer / 0.09)
-    : 0;
-  const bodyFlashTint = flashRatio * 0.22;
-  const detailFlashTint = flashRatio * 0.14;
-
-  const baseRadius = player.radius;
-  const activeScale = player.isDying
-    ? player.deathScale
-    : (player.isSpawning ? player.spawnScale : 1.0);
-  const radius = baseRadius * activeScale;
-  const sizeScale = radius / (CONFIG.PLAYER.baseRadius || 25);
-
-  const turrets = chassis.turrets || [];
-  const armorLayers = getOuterArmorLayers(chassis);
-  let maxReach = radius * 1.5;
-  for (let i = 0; i < armorLayers.length; i++) {
-    const rMult = armorLayers[i].radiusMultiplier || 1.5;
-    if (radius * rMult > maxReach) maxReach = radius * rMult;
-  }
-  if (chassis.orbitShield) {
-    const s = chassis.orbitShield;
-    const shieldReach = radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
-    if (shieldReach > maxReach) maxReach = shieldReach;
-  }
-  for (let i = 0; i < turrets.length; i++) {
-    const t = turrets[i];
-    const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
-    const reach = ((Math.abs(t.xOffset || 0) + Math.max((t.barrelXOffset || 0) + (t.length || 48), autoMountR) + Math.abs(t.yOffset || 0) + Math.abs(t.barrelYOffset || 0) + Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5) * sizeScale);
-    if (reach > maxReach) maxReach = reach;
-  }
-
-  const ctx = canvasMgr.ctx;
-  const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
-  if (useOffscreen) {
-    const halfExtent = Math.max(96, Math.ceil(maxReach + 18));
-    canvasMgr.beginOffscreenLayer(x, y, halfExtent, 2);
-  } else {
-    ctx.save();
-    ctx.globalAlpha = unitAlpha;
-  }
-
-  if (chassis.orbitShield) {
-    const shieldCfg = detailFlashTint > 0.005
-      ? {
-          ...chassis.orbitShield,
-          ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
-          ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
-        }
-      : chassis.orbitShield;
-    canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
-  }
-
-  for (let i = 0; i < armorLayers.length; i++) {
-    const layer = armorLayers[i];
-    const outerRadius = (player.radius * (layer.radiusMultiplier || 1.55)) * activeScale;
-    const innerRadius = layer.innerRadiusMultiplier
-      ? (player.radius * layer.innerRadiusMultiplier) * activeScale
-      : 0;
-    const layerAngle = (layer.initialAngle || 0) + state.outerArmorTime * (layer.spinSpeed || 0);
-    const layerColor = layer.color || '#343444';
-    const layerStroke = layer.stroke || '#20202c';
-    canvasMgr.drawPolygon(
-      x, y, outerRadius,
-      layer.sides,
-      layerAngle,
-      detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
-      detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
-      CONFIG.PLAYER.strokeWidth,
-      innerRadius
-    );
-  }
-
-  const drawSingleTurret = (turret, index) => {
-    const tState = weaponSys.turretStates[index];
-    const recoil = tState ? tState.recoilOffset : 0;
-
-    const baseFill = turret.fillColor || '#999999';
-    const baseStroke = turret.strokeColor || '#727272';
-    const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
-    const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
-    const barrelStrokeW = turret.strokeWidth ?? 3.5;
-
-    if (turret.isAutoTurret) {
-      const mountAngle = angle + turret.angleOffset;
-      const xOff = (turret.xOffset || 0) * sizeScale;
-      const yOff = (turret.yOffset || 0) * sizeScale;
-      const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
-      const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
-      const aimAngle = (tState && tState.worldAngle !== null && tState.worldAngle !== undefined) ? tState.worldAngle : mountAngle;
-      const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
-      const barrelLen = hasBarrelXOff
-        ? Math.max(4, turret.length * sizeScale)
-        : Math.max(4, (turret.length - recoil) * sizeScale);
-      const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
-      const barrelWidth = turret.width * sizeScale;
-      const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-      const mountR = (turret.mountRadius || 11) * sizeScale;
-      const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
-      const barrelOptions = (turret.vertices || turret.lineJoin)
-        ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
-        : null;
-
-      canvasMgr.drawTurretBarrel(mx, my, barrelWidth, barrelLen, aimAngle, barrelXOff, barrelYOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
-      if (!turret.hideMount) {
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
-      }
-      return;
-    }
-
-    const hasXOffset = (turret.xOffset || 0) > 0;
-    const barrelLen = hasXOffset
-      ? Math.max(4, turret.length * sizeScale)
-      : Math.max(4, (turret.length - recoil) * sizeScale);
-    const barrelWidth = turret.width * sizeScale;
-    const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-    const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
-    const yOff = (turret.yOffset || 0) * sizeScale;
-
-    const barrelOptions = (turret.vertices || turret.lineJoin)
-      ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
-      : null;
-
-    canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
-  };
-
-  const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(player.fillColor, bodyFlashTint) : player.fillColor;
-  const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(player.strokeColor, bodyFlashTint * 0.85) : player.strokeColor;
-  const renderParts = getTankRenderParts(chassis, turrets);
-  for (let i = 0; i < renderParts.length; i++) {
-    const part = renderParts[i];
-    if (part.type === 'body') {
-      canvasMgr.drawPolygon(
-        x, y, radius,
-        chassis.sides,
-        angle + (chassis.bodyAngleOffset || 0),
-        bodyFill,
-        bodyStroke,
-        CONFIG.PLAYER.strokeWidth
-      );
-      if (chassis.bodyEmblem) {
-        const emblemCfg = detailFlashTint > 0.005
-          ? {
-              ...chassis.bodyEmblem,
-              color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
-              stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
-            }
-          : chassis.bodyEmblem;
-        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, state.outerArmorTime);
-      }
-    } else {
-      drawSingleTurret(part.turret, part.index);
-    }
-  }
-
-  if (chassis.orbitShield) {
-    const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, state.outerArmorTime);
-    const drawNodes = detailFlashTint > 0.005
-      ? shieldNodes.map(n => ({
-          ...n,
-          color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
-          stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
-        }))
-      : shieldNodes;
-    canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
-  }
-
-  if (useOffscreen) {
-    canvasMgr.endOffscreenLayer(unitAlpha);
-  } else {
-    ctx.restore();
-  }
-
-  if (showOverlays) {
-    renderPlayerOverlays();
-  }
-}
-
-function renderPlayerOverlays() {
-  if (state.isGameOver && !player.isDying) return;
-
-  const { x, y } = player;
-  const cloakAlpha = player.isDowned ? 1.0 : ((player.cloakAlpha !== undefined) ? player.cloakAlpha : 1.0);
-  const stateAlpha = player.isDying
-    ? player.deathAlpha
-    : (player.isDowned ? 0.62 : (player.isSpawning ? player.spawnAlpha : 1.0));
-  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
-  if (unitAlpha <= 0.002) {
-    return;
-  }
-
-  const activeScale = player.isDying
-    ? player.deathScale
-    : (player.isSpawning ? player.spawnScale : 1.0);
-  const radius = player.radius * activeScale;
-  const ctx = canvasMgr.ctx;
-
-  if (!player.isDying) {
-    const isSmasherDash = Boolean(weaponSys?.hasDashAbility) || state.activeChassis === 'smasher';
-    if (!player.isDowned && !isSmasherDash && weaponSys) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0.35, cloakAlpha) * (player.isSpawning ? player.spawnAlpha : 1.0);
-      canvasMgr.drawDashChargeArc(
-        x,
-        y,
-        radius,
-        weaponSys.universalDashCharges,
-        weaponSys.universalDashMaxCharges,
-        weaponSys.universalDashCooldownTimer,
-        weaponSys.universalDashCooldownDurationSec,
-        (player.dashTimer || 0) > 0
-      );
-      ctx.restore();
-    }
-
-    if (cloakAlpha > 0.12) {
-      ctx.save();
-      ctx.globalAlpha = cloakAlpha;
-      const playerName = storageMgr.data.playerName || 'Tank';
-      canvasMgr.drawPlayerNameAbove(x, y, playerName, radius);
-      canvasMgr.drawPlayerHealthBar(x, y, player.hp, player.maxHp, radius);
-      ctx.restore();
-    }
-
-    if (player.dashTimer > 0) {
-      const dashDur = player.dashDuration || CONFIG.WEAPONS.smasherDashDuration || 0.45;
-      const dashProgress = Math.max(0, Math.min(1, player.dashTimer / dashDur));
-      const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
-      ctx.save();
-      ctx.globalAlpha = dashProgress * 0.85;
-      ctx.strokeStyle = '#00ffff';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (state.debugMode) {
-      canvasMgr.drawDebugCircle(x, y, radius, '#ff0055');
-      canvasMgr.drawDebugCircle(input.mouse.worldX, input.mouse.worldY, 12, '#00ff88');
-    }
-  }
-}
-
-function renderMobileAimReticle(ctx) {
-  if (!mobileControls || !mobileControls.isMobile || !mobileControls.inGameActive) return;
-  if (player.isDying || player.isDowned || state.isGameOver || state.inMenu) return;
-
-  const aim = mobileControls.aimState;
-  const target = aim.assistTarget;
-  const showRay = Boolean((aim.active && aim.magnitude >= 0.14 && !state.autoSpin) || target);
-
-  if (showRay) {
-    const aimAng = Number.isFinite(player.angle) ? player.angle : aim.angle;
-    const startDist = (player.radius || 25) + 14;
-    let endDist = 340;
-    if (target) {
-      const targetDist = Math.hypot((target.leadX ?? target.x) - player.x, (target.leadY ?? target.y) - player.y);
-      endDist = Math.max(startDist + 30, Math.min(720, targetDist));
-    }
-
-    const sx = player.x + Math.cos(aimAng) * startDist;
-    const sy = player.y + Math.sin(aimAng) * startDist;
-    const ex = player.x + Math.cos(aimAng) * endDist;
-    const ey = player.y + Math.sin(aimAng) * endDist;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
-    ctx.setLineDash([10, 8]);
-    ctx.lineWidth = aim.isFiring ? 2.6 : 2.2;
-    ctx.strokeStyle = aim.isFiring
-      ? 'rgba(241, 78, 84, 0.72)'
-      : (target ? 'rgba(245, 158, 11, 0.68)' : 'rgba(0, 178, 225, 0.58)');
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.beginPath();
-    ctx.arc(ex, ey, aim.isFiring ? 5 : 4, 0, Math.PI * 2);
-    ctx.fillStyle = aim.isFiring
-      ? 'rgba(241, 78, 84, 0.85)'
-      : (target ? 'rgba(245, 158, 11, 0.85)' : 'rgba(0, 178, 225, 0.75)');
-    ctx.fill();
-    ctx.restore();
-  }
-
-  if (target) {
-    const r = (target.radius || 24) + 11;
-    const bracketLen = Math.max(8, Math.min(18, r * 0.36));
-    const isLock = mobileControls.aimAssistMode === 'lock';
-    const bracketColor = isLock ? '#f59e0b' : '#00b2e1';
-
-    ctx.save();
-    ctx.strokeStyle = bracketColor;
-    ctx.lineWidth = 2.8;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 4; i++) {
-      const a0 = i * (Math.PI / 2) + Math.PI / 4;
-      const cx = target.x;
-      const cy = target.y;
-      const x1 = cx + Math.cos(a0 - 0.22) * r;
-      const y1 = cy + Math.sin(a0 - 0.22) * r;
-      const xm = cx + Math.cos(a0) * (r + bracketLen * 0.22);
-      const ym = cy + Math.sin(a0) * (r + bracketLen * 0.22);
-      const x2 = cx + Math.cos(a0 + 0.22) * r;
-      const y2 = cy + Math.sin(a0 + 0.22) * r;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(xm, ym);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-    }
-
-    if (target.leadX !== undefined && Math.hypot(target.leadX - target.x, target.leadY - target.y) > 8) {
-      ctx.beginPath();
-      ctx.arc(target.leadX, target.leadY, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = bracketColor;
-      ctx.fill();
-    }
-    ctx.restore();
-  }
+function syncLocalPlayerRenderFields() {
+  player.name = storageMgr.data.playerName || 'Tank';
+  player.activeChassis = state.activeChassis;
+  player.outerArmorTime = state.outerArmorTime;
+  player.turretStates = weaponSys.turretStates;
+  player.isSpectating = false;
 }
 
 function updateRevivesAndSquadWipe(dt) {
@@ -3233,80 +3089,33 @@ function updateRevivesAndSquadWipe(dt) {
   }
 }
 
-function renderReviveIndicators(ctx) {
-  const reviveRadius = CONFIG.ALLIES.reviveRadius || 105;
-  const reviveDuration = CONFIG.ALLIES.reviveDuration || 5.0;
-  const bleedoutDuration = CONFIG.ALLIES.bleedoutDuration || 15.0;
-
-  const drawUnitDownedRing = (unit, label) => {
-    if (!unit || !unit.isDowned || unit.isDying || unit.dead || unit.destroyed) return;
-
-    const bleedRatio = Math.max(0, Math.min(1, unit.downedTimer / bleedoutDuration));
-    const revRatio = Math.max(0, Math.min(1, unit.reviveProgress / reviveDuration));
-    const pulse = 0.72 + Math.sin(performance.now() * 0.008) * 0.28;
-
-    ctx.save();
-    // Outer Revive Zone Circle
-    ctx.beginPath();
-    ctx.arc(unit.x, unit.y, reviveRadius, 0, Math.PI * 2);
-    ctx.fillStyle = unit.isBeingRevived ? 'rgba(52, 211, 153, 0.10)' : 'rgba(239, 68, 68, 0.08)';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([8, 6]);
-    ctx.strokeStyle = unit.isBeingRevived
-      ? `rgba(52, 211, 153, ${0.85 * pulse})`
-      : `rgba(248, 113, 113, ${0.75 * pulse})`;
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Inner Bleedout Arc around tank
-    const arcR = (unit.radius || 25) + 12;
-    ctx.beginPath();
-    ctx.arc(unit.x, unit.y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * bleedRatio);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#ef4444';
-    ctx.stroke();
-
-    // Revive Progress Arc (bright green)
-    if (revRatio > 0.005) {
-      ctx.beginPath();
-      ctx.arc(unit.x, unit.y, arcR + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * revRatio);
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#34d399';
-      ctx.stroke();
-    }
-
-    // Status Text below tank
-    ctx.font = "900 12px 'Exo 2', sans-serif";
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const statusText = unit.isBeingRevived
-      ? `REVIVING ${Math.round(revRatio * 100)}%`
-      : `${label} DOWNED ${Math.ceil(unit.downedTimer)}s`;
-    const textY = unit.y + (unit.radius || 25) + 26;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.strokeText(statusText, unit.x, textY);
-    ctx.fillStyle = unit.isBeingRevived ? '#6ee7b7' : '#fca5a5';
-    ctx.fillText(statusText, unit.x, textY);
-    ctx.restore();
-  };
-
-  drawUnitDownedRing(player, 'YOU');
+function renderSoloReviveIndicators(ctx) {
+  drawUnitDownedRing(ctx, player, 'YOU');
   if (waveMgr && waveMgr.allies) {
     for (let i = 0; i < waveMgr.allies.length; i++) {
       const a = waveMgr.allies[i];
-      if (a && a.isDowned) drawUnitDownedRing(a, a.name.toUpperCase());
+      if (a && a.isDowned) drawUnitDownedRing(ctx, a, a.name.toUpperCase());
     }
   }
 }
 
+let wasDocumentHidden = false;
+
 function gameLoop(timestamp) {
   if (typeof document !== 'undefined' && document.hidden) {
+    wasDocumentHidden = true;
     state.lastFrameTime = timestamp;
     state.lastCapTime = timestamp;
     requestAnimationFrame(gameLoop);
     return;
+  }
+  if (wasDocumentHidden) {
+    wasDocumentHidden = false;
+    state.lastFrameTime = timestamp;
+    state.lastCapTime = timestamp;
+    if (state.isCoopMode && state.isPlaying && !state.isGameOver) {
+      coopClient.handleVisibilityResume();
+    }
   }
 
   const targetHz = normalizeRefreshRate(storageMgr.data?.settings?.refreshRate || 240);
@@ -3349,7 +3158,8 @@ function gameLoop(timestamp) {
         let needsLevelSync = false;
         for (let i = 0; i < waveMgr.allies.length; i++) {
           const a = waveMgr.allies[i];
-          if (a && !a.dead && !a.destroyed && a.level !== state.level) {
+          const desiredLvl = Math.max(state.level, a?.adminMinLevel || 1);
+          if (a && !a.dead && !a.destroyed && a.level !== desiredLvl) {
             needsLevelSync = true;
             break;
           }
@@ -3357,7 +3167,7 @@ function gameLoop(timestamp) {
         if (needsLevelSync) {
           const unlocked = storageMgr.data.unlockedChassis || ['basic'];
           const crew = storageMgr.data.crewLevels || {};
-          waveMgr.allies.forEach(a => a.syncLevelAndProgression(state.level, unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
+          waveMgr.allies.forEach(a => a.syncLevelAndProgression(Math.max(state.level, a.adminMinLevel || 1), unlocked, crew, Boolean(state.allyGodMode || a.godMode), state.activeChassis, waveMgr.allies, waveMgr.waveNumber));
         }
       }
 
@@ -3416,36 +3226,33 @@ function gameLoop(timestamp) {
     (!state.inMenu || camera.exitZoomTimer > 0);
 
   if (shouldRenderArena) {
-    canvasMgr.clear();
-    canvasMgr.drawGrid(camera, CONFIG.ARENA.gridSize);
+    const mouseWorld = state.debugMode ? { x: input.mouse.worldX, y: input.mouse.worldY } : null;
 
     if (state.isCoopMode) {
       const coopSnap = coopClient.getInterpolatedWorld(performance.now());
       const coopSelfWeaponHud = coopClient.selfState?.weaponHud || null;
-      if (canvasMgr.shadowsEnabled) {
-        canvasMgr.beginShadowEntityPass(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, false, coopSelfWeaponHud);
-        canvasMgr.endShadowEntityPass(camera);
 
-        canvasMgr.beginCamera(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, false, true, coopSelfWeaponHud);
-        if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
-          renderMobileAimReticle(canvasMgr.ctx);
+      renderArenaScene(canvasMgr, camera, {
+        drawEntities: (cm) => {
+          renderCoopEntities(cm, coopSnap);
+        },
+        drawOverlays: (cm) => {
+          renderCoopOverlays(cm, coopSnap, coopClient.particles, state.coopSelfId, {
+            debugMode: state.debugMode,
+            selfWeaponHud: coopSelfWeaponHud,
+            mouseWorld
+          });
+          if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
+            drawMobileAimReticle(cm.ctx, player, mobileControls, state);
+          }
+        },
+        drawScreenSpace: (cm, cam) => {
+          if (state.isPlaying && !state.isGameOver && coopSnap) {
+            drawOffscreenTeammatePointers(cm, cam, coopSnap, state.coopSelfId);
+            drawOffscreenBossPointers(cm, cam, getActiveBossViews(coopSnap));
+          }
         }
-        canvasMgr.endCamera();
-      } else {
-        canvasMgr.beginCamera(camera);
-        renderCoopWorld(canvasMgr, coopSnap, coopClient.particles, state.coopSelfId, state.debugMode, true, true, coopSelfWeaponHud);
-        if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
-          renderMobileAimReticle(canvasMgr.ctx);
-        }
-        canvasMgr.endCamera();
-      }
-
-      if (state.isPlaying && !state.isGameOver && coopSnap) {
-        drawOffscreenTeammatePointers(canvasMgr, camera, coopSnap, state.coopSelfId);
-        drawOffscreenBossPointers(canvasMgr, camera, getActiveBossViews(coopSnap));
-      }
+      });
 
       if (state.isPlaying && !state.isGameOver && coopSnap && coopClient.selfState) {
         const self = coopClient.selfState;
@@ -3478,42 +3285,52 @@ function gameLoop(timestamp) {
         }
       }
     } else {
-      if (canvasMgr.shadowsEnabled) {
-        canvasMgr.beginShadowEntityPass(camera);
-        waveMgr.draw(canvasMgr, { skipOverlays: true, skipParticles: true });
-        weaponSys.draw(canvasMgr.ctx, canvasMgr._camBounds);
-        renderPlayerChassis(false);
-        canvasMgr.endShadowEntityPass(camera);
+      syncLocalPlayerRenderFields();
 
-        canvasMgr.beginCamera(camera);
-        waveMgr.drawOverlays(canvasMgr);
-        renderPlayerOverlays();
-      } else {
-        canvasMgr.beginCamera(camera);
-        waveMgr.draw(canvasMgr);
-        weaponSys.draw(canvasMgr.ctx, canvasMgr._camBounds);
-        renderPlayerChassis(true);
-      }
-      if (state.debugMode && waveMgr?.enemies) {
-        for (let i = 0; i < waveMgr.enemies.length; i++) {
-          const e = waveMgr.enemies[i];
-          if (!e || e.dead || !e.isBoss) continue;
-          if ((e.sides || 0) >= 3) {
-            canvasMgr.drawDebugPolygon(e.x, e.y, e.radius, e.sides, (e.angle || 0) + (e.config?.bodyAngleOffset || 0), '#ff0055');
-          } else {
-            canvasMgr.drawDebugCircle(e.x, e.y, e.radius, '#ff0055');
+      renderArenaScene(canvasMgr, camera, {
+        drawEntities: (cm) => {
+          waveMgr.draw(cm, { skipOverlays: true, skipParticles: true });
+          weaponSys.draw(cm.ctx, cm._camBounds);
+          if (!state.isGameOver || player.isDying) {
+            drawTankChassis(cm, player, { showOverlays: false });
+          }
+        },
+        drawOverlays: (cm) => {
+          waveMgr.drawOverlays(cm);
+          if (!state.isGameOver || player.isDying) {
+            drawTankOverlays(cm, player, {
+              isHuman: true,
+              isSelf: true,
+              debugMode: state.debugMode,
+              dashHud: weaponSys,
+              mouseWorld
+            });
+          }
+          if (state.debugMode && waveMgr?.enemies) {
+            for (let i = 0; i < waveMgr.enemies.length; i++) {
+              const e = waveMgr.enemies[i];
+              if (!e || e.dead || !e.isBoss) continue;
+              if ((e.sides || 0) >= 3) {
+                cm.drawDebugPolygon(e.x, e.y, e.radius, e.sides, (e.angle || 0) + (e.config?.bodyAngleOffset || 0), '#ff0055');
+              } else {
+                cm.drawDebugCircle(e.x, e.y, e.radius, '#ff0055');
+              }
+            }
+          }
+          renderSoloReviveIndicators(cm.ctx);
+          if (state.isPlaying && !state.isGameOver) {
+            drawMobileAimReticle(cm.ctx, player, mobileControls, state);
+          }
+        },
+        drawScreenSpace: (cm, cam) => {
+          if (state.isPlaying && !state.isGameOver) {
+            drawOffscreenTeammatePointers(cm, cam, { allies: waveMgr.allies }, null);
+            drawOffscreenBossPointers(cm, cam, waveMgr.getActiveBosses());
           }
         }
-      }
-      renderReviveIndicators(canvasMgr.ctx);
-      if (state.isPlaying && !state.isGameOver) {
-        renderMobileAimReticle(canvasMgr.ctx);
-      }
-      canvasMgr.endCamera();
+      });
 
       if (state.isPlaying && !state.isGameOver) {
-        drawOffscreenTeammatePointers(canvasMgr, camera, { allies: waveMgr.allies }, null);
-        drawOffscreenBossPointers(canvasMgr, camera, waveMgr.getActiveBosses());
         hudUpdater.update(state, player, waveMgr, weaponSys, storageMgr, uiMgr, {
           dt,
           input,

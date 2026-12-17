@@ -1,0 +1,652 @@
+import {
+  CONFIG,
+  getTankRenderParts,
+  getOuterArmorLayers,
+  getOrbitShieldNodes,
+  resolveThemeFillAndStroke
+} from './config.js';
+import { tintHexColor } from '../entities/shapes.js';
+import { AllyTank } from '../entities/allyTank.js';
+
+/**
+ * Shared tank chassis renderer used identically by Singleplayer (player)
+ * and Co-op (local player, remote human players, and AI allies).
+ */
+export function drawTankChassis(canvasMgr, unit, opts = {}) {
+  if (!unit || unit.dead || unit.destroyed || unit.isSpectating) return;
+
+  const chassisKey = unit.activeChassis || 'basic';
+  const chassis = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
+  const x = unit.x;
+  const y = unit.y;
+  const angle = unit.angle || 0;
+
+  const isDowned = Boolean(unit.isDowned);
+  const isDying = Boolean(unit.isDying);
+  const isSpawning = Boolean(unit.isSpawning);
+
+  const cloakAlpha = isDowned ? 1.0 : (unit.cloakAlpha !== undefined ? unit.cloakAlpha : 1.0);
+  const stateAlpha = isDying
+    ? (unit.deathAlpha ?? 1.0)
+    : (isDowned ? 0.62 : (isSpawning ? (unit.spawnAlpha ?? 1.0) : 1.0));
+  const unitAlpha = Math.max(0, Math.min(1.0, stateAlpha * cloakAlpha));
+  if (unitAlpha <= 0.002) return;
+
+  const flashRatio = (!isDying && !isDowned && (unit.flashTimer || 0) > 0)
+    ? Math.min(1, unit.flashTimer / 0.09)
+    : 0;
+  const bodyFlashTint = flashRatio * 0.22;
+  const detailFlashTint = flashRatio * 0.14;
+
+  const baseRadius = unit.radius || CONFIG.PLAYER.baseRadius || 25;
+  const activeScale = isDying
+    ? (unit.deathScale ?? 1.0)
+    : (isSpawning ? (unit.spawnScale ?? 1.0) : 1.0);
+  const radius = baseRadius * activeScale;
+  const sizeScale = radius / (CONFIG.PLAYER.baseRadius || 25);
+  const outerArmorTime = unit.outerArmorTime || 0;
+
+  const turrets = chassis.turrets || [];
+  const armorLayers = getOuterArmorLayers(chassis);
+  let maxReach = radius * 1.5;
+  for (let i = 0; i < armorLayers.length; i++) {
+    const rMult = armorLayers[i].radiusMultiplier || 1.5;
+    if (radius * rMult > maxReach) maxReach = radius * rMult;
+  }
+  if (chassis.orbitShield) {
+    const s = chassis.orbitShield;
+    const shieldReach = radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
+    if (shieldReach > maxReach) maxReach = shieldReach;
+  }
+  for (let i = 0; i < turrets.length; i++) {
+    const t = turrets[i];
+    const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
+    const reach = (
+      Math.abs(t.xOffset || 0) +
+      Math.max((t.barrelXOffset || 0) + (t.length || 48), autoMountR) +
+      Math.abs(t.yOffset || 0) +
+      Math.abs(t.barrelYOffset || 0) +
+      Math.max(t.width || 20, t.frontWidth || t.width || 20, autoMountR * 2) * 0.5
+    ) * sizeScale;
+    if (reach > maxReach) maxReach = reach;
+  }
+
+  // Viewport culling when camera bounds are active
+  const bounds = canvasMgr._camBounds;
+  if (bounds) {
+    const pad = maxReach + 24;
+    if (x + pad < bounds.minX || x - pad > bounds.maxX || y + pad < bounds.minY || y - pad > bounds.maxY) {
+      return;
+    }
+  }
+
+  let fillColor = unit.fillColor || CONFIG.PLAYER.fillColor;
+  let strokeColor = unit.strokeColor || CONFIG.PLAYER.strokeColor;
+  if (unit.activeColor === 'custom' && unit.customColorConfig?.mode === 'gradient') {
+    const resolved = resolveThemeFillAndStroke('custom', unit.customColorConfig);
+    if (resolved?.fillColor) fillColor = resolved.fillColor;
+    if (resolved?.strokeColor) strokeColor = resolved.strokeColor;
+  }
+
+  const ctx = canvasMgr.ctx;
+  const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
+  if (useOffscreen) {
+    const halfExtent = Math.max(96, Math.ceil(maxReach + 18));
+    canvasMgr.beginOffscreenLayer(x, y, halfExtent, 2);
+  } else {
+    ctx.save();
+    ctx.globalAlpha = unitAlpha;
+  }
+
+  if (chassis.orbitShield) {
+    const shieldCfg = detailFlashTint > 0.005
+      ? {
+          ...chassis.orbitShield,
+          ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
+          ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
+        }
+      : chassis.orbitShield;
+    canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
+  }
+
+  for (let i = 0; i < armorLayers.length; i++) {
+    const layer = armorLayers[i];
+    const outerRadius = (baseRadius * (layer.radiusMultiplier || 1.55)) * activeScale;
+    const innerRadius = layer.innerRadiusMultiplier
+      ? (baseRadius * layer.innerRadiusMultiplier) * activeScale
+      : 0;
+    const layerAngle = (layer.initialAngle || 0) + outerArmorTime * (layer.spinSpeed || 0);
+    const layerColor = layer.color || '#343444';
+    const layerStroke = layer.stroke || '#20202c';
+    canvasMgr.drawPolygon(
+      x, y, outerRadius,
+      layer.sides,
+      layerAngle,
+      detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
+      detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
+      CONFIG.PLAYER.strokeWidth,
+      innerRadius
+    );
+  }
+
+  const turretStates = unit.turretStates || null;
+  const drawSingleTurret = (turret, index) => {
+    const tState = turretStates ? turretStates[index] : null;
+    const recoil = tState ? (tState.recoilOffset || 0) : 0;
+
+    const baseFill = turret.fillColor || '#999999';
+    const baseStroke = turret.strokeColor || '#727272';
+    const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
+    const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
+    const barrelStrokeW = turret.strokeWidth ?? 3.5;
+
+    if (turret.isAutoTurret) {
+      const mountAngle = angle + turret.angleOffset;
+      const xOff = (turret.xOffset || 0) * sizeScale;
+      const yOff = (turret.yOffset || 0) * sizeScale;
+      const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
+      const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
+      const aimAngle = (tState && tState.worldAngle !== null && tState.worldAngle !== undefined)
+        ? tState.worldAngle
+        : mountAngle;
+      const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
+      const barrelLen = hasBarrelXOff
+        ? Math.max(4, turret.length * sizeScale)
+        : Math.max(4, (turret.length - recoil) * sizeScale);
+      const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
+      const barrelWidth = turret.width * sizeScale;
+      const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
+      const mountR = (turret.mountRadius || 11) * sizeScale;
+      const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+      const barrelOptions = (turret.vertices || turret.lineJoin)
+        ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
+        : null;
+
+      canvasMgr.drawTurretBarrel(
+        mx, my, barrelWidth, barrelLen, aimAngle,
+        barrelXOff, barrelYOff, frontWidth,
+        barrelFill, barrelStroke, barrelStrokeW, barrelOptions
+      );
+      if (!turret.hideMount) {
+        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
+      }
+      return;
+    }
+
+    const hasXOffset = (turret.xOffset || 0) > 0;
+    const barrelLen = hasXOffset
+      ? Math.max(4, turret.length * sizeScale)
+      : Math.max(4, (turret.length - recoil) * sizeScale);
+    const barrelWidth = turret.width * sizeScale;
+    const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
+    const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
+    const yOff = (turret.yOffset || 0) * sizeScale;
+
+    const barrelOptions = (turret.vertices || turret.lineJoin)
+      ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
+      : null;
+
+    canvasMgr.drawTurretBarrel(
+      x, y, barrelWidth, barrelLen, angle + turret.angleOffset,
+      xOff, yOff, frontWidth,
+      barrelFill, barrelStroke, barrelStrokeW, barrelOptions
+    );
+  };
+
+  const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(fillColor, bodyFlashTint) : fillColor;
+  const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(strokeColor, bodyFlashTint * 0.85) : strokeColor;
+  const renderParts = getTankRenderParts(chassis, turrets);
+  for (let i = 0; i < renderParts.length; i++) {
+    const part = renderParts[i];
+    if (part.type === 'body') {
+      canvasMgr.drawPolygon(
+        x, y, radius,
+        chassis.sides,
+        angle + (chassis.bodyAngleOffset || 0),
+        bodyFill,
+        bodyStroke,
+        CONFIG.PLAYER.strokeWidth
+      );
+      if (chassis.bodyEmblem) {
+        const emblemCfg = detailFlashTint > 0.005
+          ? {
+              ...chassis.bodyEmblem,
+              color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
+              stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+            }
+          : chassis.bodyEmblem;
+        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, outerArmorTime);
+      }
+    } else {
+      drawSingleTurret(part.turret, part.index);
+    }
+  }
+
+  if (chassis.orbitShield) {
+    const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, outerArmorTime);
+    const drawNodes = detailFlashTint > 0.005
+      ? shieldNodes.map(n => ({
+          ...n,
+          color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+          stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+        }))
+      : shieldNodes;
+    canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+  }
+
+  if (useOffscreen) {
+    canvasMgr.endOffscreenLayer(unitAlpha);
+  } else {
+    ctx.restore();
+  }
+
+  if (opts.showOverlays) {
+    drawTankOverlays(canvasMgr, unit, opts);
+  }
+}
+
+/**
+ * Shared tank overlay renderer (dash charge arc, name, health bar, dash ring,
+ * ally speech bubble, and debug hitbox) used identically by Singleplayer and Co-op.
+ */
+export function drawTankOverlays(canvasMgr, unit, opts = {}) {
+  if (!unit || unit.dead || unit.destroyed || unit.isSpectating || unit.isDying) return;
+
+  const isHuman = opts.isHuman !== false;
+  const isSelf = Boolean(opts.isSelf);
+  const debugMode = Boolean(opts.debugMode);
+  const dashHud = opts.dashHud || null;
+
+  const x = unit.x;
+  const y = unit.y;
+  const isDowned = Boolean(unit.isDowned);
+  const isSpawning = Boolean(unit.isSpawning);
+  const cloakAlpha = isDowned ? 1.0 : (unit.cloakAlpha !== undefined ? unit.cloakAlpha : 1.0);
+  const spawnAlpha = isSpawning ? (unit.spawnAlpha ?? 1.0) : 1.0;
+  const unitAlpha = Math.max(0, Math.min(1.0, (isDowned ? 0.62 : spawnAlpha) * cloakAlpha));
+  if (unitAlpha <= 0.002) return;
+
+  const baseRadius = unit.radius || CONFIG.PLAYER.baseRadius || 25;
+  const activeScale = isSpawning ? (unit.spawnScale ?? 1.0) : 1.0;
+  const radius = baseRadius * activeScale;
+  const chassisKey = unit.activeChassis || 'basic';
+  const chassis = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
+  const ctx = canvasMgr.ctx;
+
+  // Universal dash charge arc (local human player only)
+  if (isHuman && isSelf && !isDowned && dashHud) {
+    const isSmasherDash = Boolean(dashHud.hasDashAbility) || chassisKey === 'smasher';
+    if (!isSmasherDash) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.35, cloakAlpha) * spawnAlpha;
+      canvasMgr.drawDashChargeArc(
+        x,
+        y,
+        radius,
+        dashHud.universalDashCharges,
+        dashHud.universalDashMaxCharges,
+        dashHud.universalDashCooldownTimer,
+        dashHud.universalDashCooldownDurationSec,
+        (unit.dashTimer || 0) > 0
+      );
+      ctx.restore();
+    }
+  }
+
+  // Active dash pulse ring
+  if ((unit.dashTimer || 0) > 0) {
+    const dashDur = unit.dashDuration || CONFIG.WEAPONS.smasherDashDuration || 0.45;
+    const dashProgress = Math.max(0, Math.min(1, unit.dashTimer / dashDur));
+    const ringRadius = radius * (1.15 + (1.0 - dashProgress) * 0.7);
+    ctx.save();
+    ctx.globalAlpha = dashProgress * 0.85;
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (isHuman) {
+    if (cloakAlpha > 0.12) {
+      ctx.save();
+      ctx.globalAlpha = cloakAlpha * spawnAlpha;
+      const baseName = unit.name || 'Tank';
+      const label = (!isSelf && unit.isHost) ? `${baseName} [HOST]` : baseName;
+      canvasMgr.drawPlayerNameAbove(x, y, label, radius);
+      if (!isDowned || isSelf) {
+        canvasMgr.drawPlayerHealthBar(x, y, unit.hp, unit.maxHp, radius);
+      }
+      ctx.restore();
+    }
+
+    if (unit.chatText && (unit.chatTimer || 0) > 0) {
+      drawPlayerChatBubble(ctx, unit, Math.max(0.85, cloakAlpha * spawnAlpha));
+    }
+  } else {
+    ctx.save();
+    ctx.globalAlpha = 1.0;
+    const label = `${unit.name || 'Ally'} · ${chassis.name}`;
+    canvasMgr.drawPlayerNameAbove(x, y, label, radius);
+    if (!isDowned) {
+      canvasMgr.drawPlayerHealthBar(x, y, unit.hp, unit.maxHp, radius);
+    }
+    ctx.restore();
+
+    if (unit.chatText && (unit.chatTimer || 0) > 0) {
+      AllyTank.prototype.drawSpeechBubble.call(unit, ctx, Math.max(0.8, cloakAlpha));
+    }
+  }
+
+  if (debugMode) {
+    canvasMgr.drawDebugCircle(x, y, radius, isHuman ? '#ff0055' : '#00ff88');
+    if (isSelf && opts.mouseWorld) {
+      canvasMgr.drawDebugCircle(opts.mouseWorld.x, opts.mouseWorld.y, 12, '#00ff88');
+    }
+  }
+}
+
+function wrapChatBubbleLines(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  const words = text.split(' ');
+  const lines = [];
+  let current = '';
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else if (!current) {
+      // Single long word without spaces: split cleanly
+      let chunk = '';
+      for (let c = 0; c < word.length; c++) {
+        const nextChunk = chunk + word[c];
+        if (ctx.measureText(nextChunk).width > maxWidth && chunk) {
+          lines.push(chunk);
+          chunk = word[c];
+        } else {
+          chunk = nextChunk;
+        }
+      }
+      current = chunk;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, 3);
+}
+
+/**
+ * White speech bubble above human players in multiplayer, matching
+ * the shape, tail, shadow, typography, and pop-in/fade-out animation
+ * of allied and enemy AI speech bubbles.
+ */
+export function drawPlayerChatBubble(ctx, unit, alphaScale = 1.0) {
+  if (!unit || !unit.chatText || (unit.chatTimer || 0) <= 0) return;
+
+  const totalDuration = unit.chatDuration || 3.6;
+  const remaining = unit.chatTimer;
+  const elapsed = Math.max(0, totalDuration - remaining);
+  const fadeInDuration = 0.20;
+  const fadeOutDuration = 0.40;
+
+  let alpha = 1.0;
+  let scale = 1.0;
+  let yOffset = 0;
+
+  if (elapsed < fadeInDuration) {
+    const p = Math.max(0, Math.min(1.0, elapsed / fadeInDuration));
+    alpha = p;
+    scale = 0.55 + 0.45 * (1 - Math.pow(1 - p, 3));
+    yOffset = (1 - p) * 10;
+  } else if (remaining < fadeOutDuration) {
+    const p = Math.max(0, remaining / fadeOutDuration);
+    alpha = p;
+    scale = 0.94 + 0.06 * p;
+    yOffset = (1 - p) * -10;
+  }
+
+  if (alpha <= 0.005 || scale <= 0.005) return;
+
+  ctx.save();
+  ctx.font = "bold 16px 'Exo 2', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const lines = wrapChatBubbleLines(ctx, unit.chatText, 320);
+  let maxLineWidth = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const w = ctx.measureText(lines[i]).width;
+    if (w > maxLineWidth) maxLineWidth = w;
+  }
+
+  const lineHeight = 20;
+  const bubbleWidth = Math.max(96, maxLineWidth + 32);
+  const bubbleHeight = lines.length === 1 ? 32 : (lines.length * lineHeight + 14);
+  const r = 10;
+  const halfW = bubbleWidth / 2;
+  const halfH = bubbleHeight / 2;
+
+  const bubbleY = unit.y - unit.radius - 34 - halfH + yOffset;
+  ctx.translate(unit.x, bubbleY);
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = Math.max(0, Math.min(1.0, alpha * alphaScale));
+
+  ctx.beginPath();
+  ctx.moveTo(-halfW + r, -halfH);
+  ctx.lineTo(halfW - r, -halfH);
+  ctx.arcTo(halfW, -halfH, halfW, -halfH + r, r);
+  ctx.lineTo(halfW, halfH - r);
+  ctx.arcTo(halfW, halfH, halfW - r, halfH, r);
+  ctx.lineTo(7, halfH);
+  ctx.lineTo(0, halfH + 9);
+  ctx.lineTo(-7, halfH);
+  ctx.lineTo(-halfW + r, halfH);
+  ctx.arcTo(-halfW, halfH, -halfW, halfH - r, r);
+  ctx.lineTo(-halfW, -halfH + r);
+  ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
+  ctx.closePath();
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.30)';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = -2;
+  ctx.shadowOffsetY = 3;
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
+  ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#1e293b';
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f172a';
+  const startY = -((lines.length - 1) * lineHeight) / 2 + 0.5;
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], 0, startY + i * lineHeight);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Shared downed/revive indicator ring used identically by Singleplayer and Co-op.
+ */
+export function drawUnitDownedRing(ctx, unit, label) {
+  if (!unit || !unit.isDowned || unit.isDying || unit.dead || unit.destroyed) return;
+
+  const reviveRadius = CONFIG.ALLIES.reviveRadius || 105;
+  const reviveDuration = CONFIG.ALLIES.reviveDuration || 5.0;
+  const bleedoutDuration = CONFIG.ALLIES.bleedoutDuration || 15.0;
+
+  const bleedRatio = Math.max(0, Math.min(1, (unit.downedTimer || 0) / bleedoutDuration));
+  const revRatio = Math.max(0, Math.min(1, (unit.reviveProgress || 0) / reviveDuration));
+  const pulse = 0.72 + Math.sin(performance.now() * 0.008) * 0.28;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(unit.x, unit.y, reviveRadius, 0, Math.PI * 2);
+  ctx.fillStyle = unit.isBeingRevived ? 'rgba(52, 211, 153, 0.10)' : 'rgba(239, 68, 68, 0.08)';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = unit.isBeingRevived
+    ? `rgba(52, 211, 153, ${0.85 * pulse})`
+    : `rgba(248, 113, 113, ${0.75 * pulse})`;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const arcR = (unit.radius || 25) + 12;
+  ctx.beginPath();
+  ctx.arc(unit.x, unit.y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * bleedRatio);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#ef4444';
+  ctx.stroke();
+
+  if (revRatio > 0.005) {
+    ctx.beginPath();
+    ctx.arc(unit.x, unit.y, arcR + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * revRatio);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#34d399';
+    ctx.stroke();
+  }
+
+  ctx.font = "900 12px 'Exo 2', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const statusText = unit.isBeingRevived
+    ? `REVIVING ${Math.round(revRatio * 100)}%`
+    : `${label} DOWNED ${Math.ceil(unit.downedTimer || 0)}s`;
+  const textY = unit.y + (unit.radius || 25) + 26;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.strokeText(statusText, unit.x, textY);
+  ctx.fillStyle = unit.isBeingRevived ? '#6ee7b7' : '#fca5a5';
+  ctx.fillText(statusText, unit.x, textY);
+  ctx.restore();
+}
+
+/**
+ * Shared mobile aim ray & target lock-on brackets used identically by Singleplayer and Co-op.
+ */
+export function drawMobileAimReticle(ctx, player, mobileControls, state) {
+  if (!mobileControls || !mobileControls.isMobile || !mobileControls.inGameActive) return;
+  if (!player || player.isDying || player.isDowned || player.isSpectating || state.isGameOver || state.inMenu) return;
+
+  const aim = mobileControls.aimState;
+  const target = aim.assistTarget;
+  const showRay = Boolean((aim.active && aim.magnitude >= 0.14 && !state.autoSpin) || target);
+
+  if (showRay) {
+    const aimAng = Number.isFinite(player.angle) ? player.angle : aim.angle;
+    const startDist = (player.radius || 25) + 14;
+    let endDist = 340;
+    if (target) {
+      const targetDist = Math.hypot((target.leadX ?? target.x) - player.x, (target.leadY ?? target.y) - player.y);
+      endDist = Math.max(startDist + 30, Math.min(720, targetDist));
+    }
+
+    const sx = player.x + Math.cos(aimAng) * startDist;
+    const sy = player.y + Math.sin(aimAng) * startDist;
+    const ex = player.x + Math.cos(aimAng) * endDist;
+    const ey = player.y + Math.sin(aimAng) * endDist;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.setLineDash([10, 8]);
+    ctx.lineWidth = aim.isFiring ? 2.6 : 2.2;
+    ctx.strokeStyle = aim.isFiring
+      ? 'rgba(241, 78, 84, 0.72)'
+      : (target ? 'rgba(245, 158, 11, 0.68)' : 'rgba(0, 178, 225, 0.58)');
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(ex, ey, aim.isFiring ? 5 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = aim.isFiring
+      ? 'rgba(241, 78, 84, 0.85)'
+      : (target ? 'rgba(245, 158, 11, 0.85)' : 'rgba(0, 178, 225, 0.75)');
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (target) {
+    const r = (target.radius || 24) + 11;
+    const bracketLen = Math.max(8, Math.min(18, r * 0.36));
+    const isLock = mobileControls.aimAssistMode === 'lock';
+    const bracketColor = isLock ? '#f59e0b' : '#00b2e1';
+
+    ctx.save();
+    ctx.strokeStyle = bracketColor;
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const a0 = i * (Math.PI / 2) + Math.PI / 4;
+      const cx = target.x;
+      const cy = target.y;
+      const x1 = cx + Math.cos(a0 - 0.22) * r;
+      const y1 = cy + Math.sin(a0 - 0.22) * r;
+      const xm = cx + Math.cos(a0) * (r + bracketLen * 0.22);
+      const ym = cy + Math.sin(a0) * (r + bracketLen * 0.22);
+      const x2 = cx + Math.cos(a0 + 0.22) * r;
+      const y2 = cy + Math.sin(a0 + 0.22) * r;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(xm, ym);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    if (target.leadX !== undefined && Math.hypot(target.leadX - target.x, target.leadY - target.y) > 8) {
+      ctx.beginPath();
+      ctx.arc(target.leadX, target.leadY, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = bracketColor;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Unified Singleplayer & Co-op arena rendering pipeline.
+ * Runs the exact same Terrain/Grid -> Shadow Entity Pass -> Overlay Pass -> Screen-Space Pointers
+ * sequence for every game mode.
+ */
+export function renderArenaScene(canvasMgr, camera, callbacks) {
+  canvasMgr.clear();
+  canvasMgr.drawGrid(camera, CONFIG.ARENA.gridSize);
+
+  if (typeof callbacks.drawGroundDecals === 'function') {
+    canvasMgr.beginCamera(camera);
+    callbacks.drawGroundDecals(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (canvasMgr.shadowsEnabled) {
+    canvasMgr.beginShadowEntityPass(camera);
+    callbacks.drawEntities(canvasMgr);
+    canvasMgr.endShadowEntityPass(camera);
+
+    canvasMgr.beginCamera(camera);
+    callbacks.drawOverlays(canvasMgr);
+    canvasMgr.endCamera();
+  } else {
+    canvasMgr.beginCamera(camera);
+    callbacks.drawEntities(canvasMgr);
+    callbacks.drawOverlays(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (typeof callbacks.drawScreenSpace === 'function') {
+    callbacks.drawScreenSpace(canvasMgr, camera);
+  }
+}

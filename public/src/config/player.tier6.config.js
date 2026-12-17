@@ -89,7 +89,7 @@ export const TIER6_CHASSIS_CONFIG = {
 
   gustav: {
     name: 'Gustav',
-    desc: 'Heavy railway siege artillery evolving from Decimator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.',
+    desc: 'Heavy railway siege artillery evolving from Decimator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision, right-click/Shift camera scoping, and two side-mounted auto twin turrets for flank defense.',
     reqLevel: 75,
     tier: 5,
     upgradesFrom: ['decimator'],
@@ -237,6 +237,57 @@ export const TIER6_CHASSIS_CONFIG = {
           layer: -1
         },
         { reload: 1.65 }
+      ),
+      // Two side-mounted autonomous twin defense turrets (exact Twin tank proportions scaled to mountRadius 7.5)
+      ...[-90, 90].flatMap((angleOffset, sideIdx) =>
+        [-3.9, 3.9].map((barrelYOffset, barrelIdx) =>
+          createBarrelTurret(
+            {
+              width: 6.0,
+              length: 14.4,
+              frontWidth: 6.0,
+              angleOffset,
+              xOffset: 11.5,
+              yOffset: 0,
+              barrelYOffset,
+              isAutoTurret: true,
+              uncontrolled: true,
+              hideMount: barrelIdx === 0,
+              autoGroup: `gustav_side_${sideIdx}`,
+              mountRadius: 7.5,
+              layer: 1,
+              playsRecoil: true,
+              barrelRecoilAmount: 2.8,
+              barrelRecoilDecay: 12
+            },
+            {
+              damage: 0.65,
+              penetration: 0.85,
+              bulletSpeed: 1.18,
+              bulletSize: 1.22,
+              reload: 0.95,
+              spread: 0.65,
+              recoil: 0.04,
+              knockback: 0.75,
+              launchSpeed: 1,
+              bulletsPerShot: 1,
+              lifetime: 2.1,
+              fireDelay: barrelIdx === 0 ? 0 : 0.5,
+              bulletShape: 'circle',
+              bulletAngleOffset: 0,
+              bulletSpinSpeed: 0
+            },
+            {
+              type: 'THERMAL',
+              heatPerShot: 0.45,
+              coolRate: 18,
+              overheatLockoutTime: 2.0,
+              autoFov: 220,
+              autoRange: 620,
+              autoTurnSpeed: 9.5
+            }
+          )
+        )
       )
     ]
   }

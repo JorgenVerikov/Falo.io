@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './server/roomManager.js';
+import { ensureClientBundle } from './build.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +26,7 @@ app.get('/health', (req, res) => {
 
 app.get(['/auth/callback', '/auth/callback/', '/auth/callback.html', '/callback.html'], (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Cache-Control', 'no-cache');
   const sourceCallbackPath = path.join(__dirname, 'auth', 'callback.html');
   if (fs.existsSync(sourceCallbackPath)) {
     res.sendFile(sourceCallbackPath);
@@ -47,22 +48,28 @@ if (fs.existsSync(aistudioAssetsDir)) {
   }));
 }
 
-// Serve static assets from project root
+// Serve static assets from project root with ETag revalidation (avoids redundant 200 transfers while always serving updates)
 app.use(express.static(__dirname, {
   index: 'index.html',
-  maxAge: '0',
+  maxAge: '1h',
   setHeaders: (res, filePath) => {
     if (/\.(html|js|mjs|css)$/i.test(filePath)) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     }
   }
 }));
 
 // Fallback to index.html for client routing
 app.use((req, res) => {
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.sendFile(path.join(__dirname, 'index.html'));
 });
+
+try {
+  await ensureClientBundle();
+} catch (err) {
+  console.warn('[BUILD] Client bundle check failed, continuing with fallback:', err?.message || err);
+}
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });

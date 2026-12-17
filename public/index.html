@@ -262,6 +262,23 @@
       <span id="stat-corner-badge" class="stat-corner-badge">x0</span>
     </div>
 
+    <!-- Multiplayer In-Game Chat Input -->
+    <div id="coop-chat-box" class="coop-chat-box hidden" aria-label="Multiplayer Chat">
+      <span class="coop-chat-tag">CHAT</span>
+      <input
+        id="coop-chat-input"
+        class="coop-chat-input"
+        type="text"
+        maxlength="85"
+        placeholder="Type a message..."
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span class="coop-chat-hints">
+        <kbd>ENTER</kbd> SEND <span class="coop-chat-sep">·</span> <kbd>ESC</kbd> CANCEL
+      </span>
+    </div>
+
     <!-- Bottom HUD Layout -->
     <div id="bottom-hud-wrapper">
       <div id="player-name-display" class="hud-player-name">Tank</div>
@@ -1382,7 +1399,7 @@
                 <div class="falo-section-title">
                   TEAMMATE MODIFICATION
                 </div>
-                <div class="falo-section-subtitle">Select a teammate to hot-swap tank chassis or revive</div>
+                <div class="falo-section-subtitle">Select a teammate to hot-swap tank chassis, adjust levels, or revive</div>
               </div>
             </div>
 
@@ -1399,6 +1416,8 @@
                 </div>
 
                 <div class="admin-btn-row">
+                  <button id="adm-ally-lvl-10" class="admin-btn" type="button">+10 LEVELS</button>
+                  <button id="adm-ally-lvl-max" class="admin-btn" type="button">MAX LEVEL 150</button>
                   <button id="adm-ally-randomize-chassis" class="admin-btn" type="button">RANDOMIZE CHASSIS</button>
                   <button id="adm-ally-revive-btn" class="admin-btn" type="button">REVIVE / FULL HEAL</button>
                 </div>
