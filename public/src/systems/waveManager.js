@@ -63,6 +63,10 @@ export class WaveManager {
     this.aresIntroState = null;
     this.aresIntroMaxWaitSec = 34.0;
     this.mirageIntroMaxWaitSec = 8.0;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
+    this.preWaveBriefingMaxWaitSec = 64.0;
+    this.onPreWaveBriefingComplete = null;
     this.spawnTimer = 0;
 
     this.shapes = [];
@@ -247,7 +251,33 @@ export class WaveManager {
     this.breakTimer = 0;
     this.spawnTimer = 0;
     this.isBreak = false;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.score = 0;
+  }
+
+  beginPreWaveBriefing(maxWaitSec = 64.0) {
+    this.waveNumber = 1;
+    this.isBreak = false;
+    this.breakTimer = 0;
+    this.graceTimer = 0;
+    this.spawnTimer = 0;
+    this.enemyQueue = [];
+    this.pendingBossQueue = [];
+    this.isPreWaveBriefing = true;
+    this.preWaveBriefingTimer = 0;
+    this.preWaveBriefingMaxWaitSec = Math.max(1, Number(maxWaitSec) || 64.0);
+  }
+
+  completePreWaveBriefing(startWaveOne = true) {
+    if (!this.isPreWaveBriefing) return false;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
+    if (startWaveOne) {
+      this.startWave(1);
+    }
+    this.onPreWaveBriefingComplete?.();
+    return true;
   }
 
   spawnAlliesForRun(player, storageData, initialLevel = 1, playerChassis = 'basic', allyGodMode = false) {
@@ -302,6 +332,8 @@ export class WaveManager {
   }
 
   setWaveNumber(waveNum) {
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.waveNumber = Math.max(1, waveNum);
     this.respawnEligibleAllies(this.waveNumber);
   }
@@ -399,6 +431,8 @@ export class WaveManager {
   }
 
   startWave(waveNum) {
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.waveNumber = waveNum;
     this.isBreak = false;
     this.enemyQueue = [];
@@ -408,7 +442,7 @@ export class WaveManager {
 
     const graceInterval = (CONFIG.WAVE && CONFIG.WAVE.graceInterval) ? CONFIG.WAVE.graceInterval : 5;
     const graceDuration = (CONFIG.WAVE && CONFIG.WAVE.graceDuration) ? CONFIG.WAVE.graceDuration : 20.0;
-    const isGraceWave = (waveNum === 1) || (waveNum % graceInterval === 0);
+    const isGraceWave = (waveNum > 1) && (waveNum % graceInterval === 0);
 
     if (isGraceWave) {
       this.graceTimer = graceDuration;
@@ -427,13 +461,12 @@ export class WaveManager {
       return this.waveNumber >= minW;
     });
 
-    // Queue one random boss from all bosses eligible on this milestone wave (every 15 waves by default)
+    // Queue one random boss strictly designated for this exact wave
     const eligibleBosses = Object.keys(CONFIG.ENEMIES).filter(key => {
       const cfg = CONFIG.ENEMIES[key];
       if (!cfg || !cfg.isBoss) return false;
-      const interval = cfg.bossWaveInterval || 15;
-      const minW = cfg.minWave || interval;
-      return this.waveNumber >= minW && this.waveNumber % interval === 0;
+      const designatedWave = cfg.designatedWave ?? cfg.minWave ?? cfg.bossWaveInterval ?? 15;
+      return this.waveNumber === designatedWave;
     });
     if (eligibleBosses.length > 0) {
       const chosenBoss = eligibleBosses[Math.floor(Math.random() * eligibleBosses.length)];
@@ -554,50 +587,59 @@ export class WaveManager {
       }
     }
 
-    if (this.graceTimer > 0) {
-      this.graceTimer -= dt;
-    } else if (!this.isBreak && !this.aresIntroState) {
-      while (this.pendingBossQueue.length > 0) {
-        const bossKey = this.pendingBossQueue.shift();
-        const anchor = spawnRefUnits.length > 0
-          ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
-          : (player || this._fallbackAnchor);
-        this.spawnSingleEnemy(anchor, bossKey);
-        if (this.aresIntroState) break;
-      }
-      if (!this.aresIntroState && this.enemyQueue.length > 0) {
-        const spawnInterval = this.getSpawnInterval();
-        if (activeEnemyCount < maxActiveOnField) {
-          this.spawnTimer += dt;
-          if (this.spawnTimer >= spawnInterval) {
-            this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
-            const archetype = this.enemyQueue.shift();
-            const cfg = CONFIG.ENEMIES[archetype];
-            const anchor = spawnRefUnits.length > 0
-              ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
-              : (player || this._fallbackAnchor);
-            if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
-              this.spawnEnemySquad(anchor, archetype);
-            } else {
-              this.spawnSingleEnemy(anchor, archetype);
-            }
-            activeEnemyCount = this.countActiveNonMinionEnemies();
-          }
-        } else {
-          this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
-        }
+    if (this.isPreWaveBriefing) {
+      this.preWaveBriefingTimer += dt;
+      if (this.preWaveBriefingTimer >= this.preWaveBriefingMaxWaitSec) {
+        this.completePreWaveBriefing(true);
       }
     }
 
-    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
-      this.isBreak = true;
-      this.breakTimer = CONFIG.WAVE.breakDuration;
-      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
-      this.onWaveBreakStarted?.(this.waveNumber);
-    } else if (this.isBreak && !this.aresIntroState) {
-      this.breakTimer -= dt;
-      if (this.breakTimer <= 0) {
-        this.startWave(this.waveNumber + 1);
+    if (!this.isPreWaveBriefing) {
+      if (this.graceTimer > 0) {
+        this.graceTimer -= dt;
+      } else if (!this.isBreak && !this.aresIntroState) {
+        while (this.pendingBossQueue.length > 0) {
+          const bossKey = this.pendingBossQueue.shift();
+          const anchor = spawnRefUnits.length > 0
+            ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+            : (player || this._fallbackAnchor);
+          this.spawnSingleEnemy(anchor, bossKey);
+          if (this.aresIntroState) break;
+        }
+        if (!this.aresIntroState && this.enemyQueue.length > 0) {
+          const spawnInterval = this.getSpawnInterval();
+          if (activeEnemyCount < maxActiveOnField) {
+            this.spawnTimer += dt;
+            if (this.spawnTimer >= spawnInterval) {
+              this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
+              const archetype = this.enemyQueue.shift();
+              const cfg = CONFIG.ENEMIES[archetype];
+              const anchor = spawnRefUnits.length > 0
+                ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+                : (player || this._fallbackAnchor);
+              if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
+                this.spawnEnemySquad(anchor, archetype);
+              } else {
+                this.spawnSingleEnemy(anchor, archetype);
+              }
+              activeEnemyCount = this.countActiveNonMinionEnemies();
+            }
+          } else {
+            this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
+          }
+        }
+      }
+
+      if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
+        this.isBreak = true;
+        this.breakTimer = CONFIG.WAVE.breakDuration;
+        AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+        this.onWaveBreakStarted?.(this.waveNumber);
+      } else if (this.isBreak && !this.aresIntroState) {
+        this.breakTimer -= dt;
+        if (this.breakTimer <= 0) {
+          this.startWave(this.waveNumber + 1);
+        }
       }
     }
 
@@ -743,7 +785,7 @@ export class WaveManager {
     this.refreshEnemyGrid();
 
     // Immediate check if wave cleared after despawns and collisions
-    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
+    if (!this.isPreWaveBriefing && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
       this.isBreak = true;
       this.breakTimer = CONFIG.WAVE.breakDuration;
       AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
@@ -1355,7 +1397,8 @@ export class WaveManager {
   draw(canvasMgr, opts = {}) {
     const showOverlays = !opts.skipOverlays;
     const bounds = canvasMgr._camBounds;
-    for (const s of this.shapes) {
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
@@ -1364,18 +1407,64 @@ export class WaveManager {
       }
       s.draw(canvasMgr, showOverlays);
     }
-    for (const a of this.allies) a.draw(canvasMgr, showOverlays);
-    for (const e of this.enemies) e.draw(canvasMgr, showOverlays);
-    for (const b of this.enemyBullets) b.draw(canvasMgr.ctx);
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (bounds) {
+        const pad = (a.radius || 30) * 3.5 + 140;
+        if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      a.draw(canvasMgr, showOverlays);
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 180;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.draw(canvasMgr, showOverlays);
+    }
+    for (let i = 0; i < this.enemyBullets.length; i++) {
+      const b = this.enemyBullets[i];
+      if (bounds) {
+        const pad = (b.radius || 14) * 2.2 + 48;
+        if (b.x + pad < bounds.minX || b.x - pad > bounds.maxX || b.y + pad < bounds.minY || b.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      b.draw(canvasMgr.ctx);
+    }
     if (!opts.skipParticles) {
-      for (const p of this.particles) p.draw(canvasMgr.ctx);
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        if (bounds) {
+          const pad = (p.radius || 10) + 24;
+          if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
+            continue;
+          }
+        }
+        p.draw(canvasMgr.ctx);
+      }
     }
   }
 
   drawOverlays(canvasMgr) {
-    for (const p of this.particles) p.draw(canvasMgr.ctx);
     const bounds = canvasMgr._camBounds;
-    for (const s of this.shapes) {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (bounds) {
+        const pad = (p.radius || 10) + 24;
+        if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      p.draw(canvasMgr.ctx);
+    }
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
@@ -1384,7 +1473,25 @@ export class WaveManager {
       }
       s.drawOverlays(canvasMgr.ctx);
     }
-    for (const a of this.allies) a.drawOverlays(canvasMgr);
-    for (const e of this.enemies) e.drawOverlays(canvasMgr.ctx);
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (bounds) {
+        const pad = (a.radius || 30) * 3.5 + 220;
+        if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      a.drawOverlays(canvasMgr);
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 240;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.drawOverlays(canvasMgr.ctx);
+    }
   }
 }

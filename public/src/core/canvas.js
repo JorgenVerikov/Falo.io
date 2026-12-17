@@ -1,10 +1,11 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
+import { drawWorldTerrain } from './terrainRenderer.js';
 
 export class CanvasManager {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
-    this.ctx = this.canvas.getContext('2d');
-    this.dpr = window.devicePixelRatio || 1;
+    this.ctx = this.canvas.getContext('2d', { alpha: false });
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     
     this.width = 0;
     this.height = 0;
@@ -30,15 +31,37 @@ export class CanvasManager {
 
   setShadowsEnabled(enabled) {
     this.shadowsEnabled = Boolean(enabled);
+    if (!this.shadowsEnabled) {
+      this.releaseShadowBuffers();
+    }
+  }
+
+  releaseShadowBuffers() {
+    if (this._entityCanvas) {
+      this._entityCanvas.width = 1;
+      this._entityCanvas.height = 1;
+    }
+    if (this._shadowSrcCanvas) {
+      this._shadowSrcCanvas.width = 1;
+      this._shadowSrcCanvas.height = 1;
+    }
+    if (this._shadowBlurCanvas) {
+      this._shadowBlurCanvas.width = 1;
+      this._shadowBlurCanvas.height = 1;
+    }
   }
 
   resize() {
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
-    this.canvas.width = Math.floor(this.width * this.dpr);
-    this.canvas.height = Math.floor(this.height * this.dpr);
+    const nextW = Math.max(1, Math.floor(this.width * this.dpr));
+    const nextH = Math.max(1, Math.floor(this.height * this.dpr));
+    if (this.canvas.width !== nextW || this.canvas.height !== nextH) {
+      this.canvas.width = nextW;
+      this.canvas.height = nextH;
+    }
 
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
@@ -54,6 +77,28 @@ export class CanvasManager {
 
   drawGrid(camera, gridSize = (CONFIG.ARENA && CONFIG.ARENA.gridSize) || 25) {
     const ctx = this.ctx;
+    const zoom = camera.zoom || 0.85;
+    const halfW = (this.width / 2) / zoom + 60;
+    const halfH = (this.height / 2) / zoom + 60;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate(
+      (this.width / 2) * this.dpr,
+      (this.height / 2) * this.dpr
+    );
+    ctx.scale(zoom * this.dpr, zoom * this.dpr);
+    ctx.translate(-camera.x, -camera.y);
+    drawWorldTerrain(
+      ctx,
+      this.theme,
+      camera.x - halfW,
+      camera.y - halfH,
+      camera.x + halfW,
+      camera.y + halfH
+    );
+    ctx.restore();
+
     ctx.save();
 
     ctx.strokeStyle = (this.theme === 'light') ? CONFIG.ARENA.lightGrid : CONFIG.ARENA.darkGrid;
@@ -131,6 +176,8 @@ export class CanvasManager {
     this._shadowSavedCtx = null;
 
     const ctx = this.ctx;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.35, zoom * this.dpr);
     const cartoonyX = -5.5 * s;
@@ -138,25 +185,65 @@ export class CanvasManager {
     const blurY = 7.5 * s;
     const blurR = Math.min(24, 14 * s);
 
+    // 1. Soft ambient drop-shadow computed on a 1/4-scale (1/16th pixels) buffer
+    //    to avoid running a full-resolution Gaussian blur across the entire viewport.
+    const ds = 0.25;
+    const sw = Math.max(1, Math.ceil(w * ds));
+    const sh = Math.max(1, Math.ceil(h * ds));
+    if (!this._shadowSrcCanvas) {
+      this._shadowSrcCanvas = document.createElement('canvas');
+      this._shadowSrcCtx = this._shadowSrcCanvas.getContext('2d');
+    }
+    if (this._shadowSrcCanvas.width !== sw || this._shadowSrcCanvas.height !== sh) {
+      this._shadowSrcCanvas.width = sw;
+      this._shadowSrcCanvas.height = sh;
+    }
+    const sctx = this._shadowSrcCtx;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalCompositeOperation = 'copy';
+    sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
+    sctx.globalCompositeOperation = 'source-in';
+    sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    sctx.fillRect(0, 0, sw, sh);
+    sctx.globalCompositeOperation = 'source-over';
+
+    if (!this._shadowBlurCanvas) {
+      this._shadowBlurCanvas = document.createElement('canvas');
+      this._shadowBlurCtx = this._shadowBlurCanvas.getContext('2d');
+    }
+    if (this._shadowBlurCanvas.width !== sw || this._shadowBlurCanvas.height !== sh) {
+      this._shadowBlurCanvas.width = sw;
+      this._shadowBlurCanvas.height = sh;
+    }
+    const bctx = this._shadowBlurCtx;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.clearRect(0, 0, sw, sh);
+    const scaledBlur = Math.max(1.2, blurR * ds);
+    if (typeof bctx.filter === 'string') {
+      bctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+      bctx.drawImage(this._shadowSrcCanvas, 0, 0);
+      bctx.filter = 'none';
+    } else {
+      bctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      bctx.shadowBlur = scaledBlur;
+      bctx.shadowOffsetX = 0;
+      bctx.shadowOffsetY = 0;
+      bctx.drawImage(this._shadowSrcCanvas, 0, 0);
+      bctx.shadowColor = 'transparent';
+      bctx.shadowBlur = 0;
+    }
+
+    // 2. Composite soft ambient shadow, then crisp zero-blur cartoony shadow + full-res entities
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (typeof ctx.filter === 'string') {
-      ctx.filter = `drop-shadow(${cartoonyX.toFixed(1)}px ${cartoonyY.toFixed(1)}px 0px rgba(0, 0, 0, 0.42)) drop-shadow(0px ${blurY.toFixed(1)}px ${blurR.toFixed(1)}px rgba(0, 0, 0, 0.28))`;
-      ctx.drawImage(this._entityCanvas, 0, 0);
-      ctx.filter = 'none';
-    } else {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-      ctx.shadowBlur = blurR;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = blurY;
-      ctx.drawImage(this._entityCanvas, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this._shadowBlurCanvas, 0, blurY, w, h);
 
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = cartoonyX;
-      ctx.shadowOffsetY = cartoonyY;
-      ctx.drawImage(this._entityCanvas, 0, 0);
-    }
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = cartoonyX;
+    ctx.shadowOffsetY = cartoonyY;
+    ctx.drawImage(this._entityCanvas, 0, 0);
     ctx.restore();
   }
 
@@ -217,6 +304,31 @@ export class CanvasManager {
     const resolvedAngle = emblem.spinSpeed
       ? (emblemAngleRad + spinTime * emblem.spinSpeed)
       : (angle + emblemAngleRad);
+    if (emblem.type === 'barrel' || emblem.type === 'trapezoid') {
+      const ctx = this.ctx;
+      const xOff = radius * (emblem.xOffsetRatio ?? 0);
+      const yOff = radius * (emblem.yOffsetRatio ?? 0);
+      const len = radius * (emblem.lengthRatio ?? 0.58);
+      const halfBack = (radius * (emblem.widthRatio ?? 0.36)) / 2;
+      const halfFront = (radius * (emblem.frontWidthRatio ?? emblem.widthRatio ?? 0.24)) / 2;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(resolvedAngle);
+      ctx.beginPath();
+      ctx.moveTo(xOff, yOff - halfBack);
+      ctx.lineTo(xOff + len, yOff - halfFront);
+      ctx.lineTo(xOff + len, yOff + halfFront);
+      ctx.lineTo(xOff, yOff + halfBack);
+      ctx.closePath();
+      ctx.fillStyle = baseFill;
+      ctx.fill();
+      ctx.lineWidth = strokeWidth;
+      ctx.strokeStyle = baseStroke;
+      ctx.lineJoin = emblem.lineJoin || 'round';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     if (emblem.type === 'diamond') {
       const ctx = this.ctx;
       const major = radius * (emblem.sizeRatio ?? 0.82);

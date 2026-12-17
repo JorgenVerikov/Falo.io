@@ -122,11 +122,19 @@ export class MainMenuController {
     const cssW = Math.max(260, Math.round(this.tankWrap.clientWidth || rect.width || 560));
     const cssH = Math.max(220, Math.round(this.tankWrap.clientHeight || rect.height || 560));
 
-    this.tankCanvas.width = Math.round(cssW * dpr);
-    this.tankCanvas.height = Math.round(cssH * dpr);
+    const nextW = Math.round(cssW * dpr);
+    const nextH = Math.round(cssH * dpr);
+    if (this.tankCanvas.width !== nextW || this.tankCanvas.height !== nextH) {
+      this.tankCanvas.width = nextW;
+      this.tankCanvas.height = nextH;
+    }
     this.cssWidth = cssW;
     this.cssHeight = cssH;
     this.dpr = dpr;
+    const cRect = this.tankCanvas.getBoundingClientRect();
+    if (cRect.width > 0 && cRect.height > 0) {
+      this._cachedCanvasRect = { left: cRect.left, top: cRect.top, width: cRect.width, height: cRect.height };
+    }
   }
 
   getTankVisualConfig() {
@@ -319,9 +327,12 @@ export class MainMenuController {
 
     const { chassis } = this.getTankVisualConfig();
 
-    // Aim hero tank smoothly toward cursor
+    // Aim hero tank smoothly toward cursor using cached rect (avoids per-frame layout reflow)
     if (this.tankCanvas) {
-      const rect = this.tankCanvas.getBoundingClientRect();
+      const rect = this._cachedCanvasRect || this.tankCanvas.getBoundingClientRect();
+      if (!this._cachedCanvasRect && rect.width > 0) {
+        this._cachedCanvasRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      }
       const { cx, cy } = this.computeTankLayout(rect.width || 560, rect.height || 560, chassis);
       const centerX = rect.left + cx;
       const centerY = rect.top + cy;
@@ -396,11 +407,15 @@ export class MainMenuController {
       }
 
       if (this.overlay) {
-        const bgX = -effNx * 14;
-        const bgY = -effNy * 11;
-        const glowX = -effNx * 7;
-        const glowY = -effNy * 5;
-        this.overlay.style.backgroundPosition = `${glowX.toFixed(1)}px ${glowY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px`;
+        const bgX = Math.round(-effNx * 14 * 2) / 2;
+        const bgY = Math.round(-effNy * 11 * 2) / 2;
+        if (bgX !== this._lastBgX || bgY !== this._lastBgY) {
+          this._lastBgX = bgX;
+          this._lastBgY = bgY;
+          const glowX = (-effNx * 7).toFixed(1);
+          const glowY = (-effNy * 5).toFixed(1);
+          this.overlay.style.backgroundPosition = `${glowX}px ${glowY}px, ${bgX}px ${bgY}px, ${bgX}px ${bgY}px`;
+        }
       }
     }
 
@@ -409,12 +424,32 @@ export class MainMenuController {
 
   onShow({ randomize = true } = {}) {
     if (randomize) this.pickRandomTank();
+    this._cachedCanvasRect = null;
     this.resizeCanvas();
     this.drawHeroTank();
+    this.startLoop();
+  }
+
+  stopLoop() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
   }
 
   startLoop() {
+    if (this.rafId) return;
+    this.lastTime = performance.now();
     const tick = (now) => {
+      if (!this.isVisible()) {
+        this.rafId = null;
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.lastTime = now;
+        this.rafId = requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
       this.lastTime = now;
       this.update(dt);

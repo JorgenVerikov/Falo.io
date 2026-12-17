@@ -7,7 +7,7 @@ import { createBarrelTurret } from './weapons.config.js';
 export const TIER2_CHASSIS_CONFIG = {
   twin: {
     name: 'Twin',
-    desc: 'Dual-barrel chassis with high cyclic rate-of-fire.',
+    desc: 'Mounts two parallel front cannons that alternate shots rapidly, doubling forward bullet volume at slightly lower per-shot damage.',
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
@@ -97,7 +97,7 @@ export const TIER2_CHASSIS_CONFIG = {
 
   sniper: {
     name: 'Sniper',
-    desc: 'High-velocity long barrel cannon with wide vision.',
+    desc: 'Uses an elongated high-velocity cannon with extended field of view and tight accuracy to hit distant targets at a slower reload pace.',
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
@@ -167,8 +167,8 @@ export const TIER2_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 20,
-          length: 32,
-          frontWidth: 32,
+          length: 35,
+          frontWidth: 37,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0
@@ -324,7 +324,7 @@ export const TIER2_CHASSIS_CONFIG = {
 
   machinegun: {
     name: 'Machine Gun',
-    desc: 'Rapid spread-cone spray cannon with high fire-rate.',
+    desc: 'Fires a rapid, wide-angle spread of bullets from a flared muzzle, trading pinpoint accuracy for high fire rate and noticeable recoil.',
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],

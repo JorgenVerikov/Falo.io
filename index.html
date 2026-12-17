@@ -173,7 +173,10 @@
   </div>
   <div id="ares-speech-vignette" class="ares-speech-vignette hidden" aria-hidden="true"></div>
   <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
-    <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
+    <div class="ares-subtitle-header">
+      <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
+      <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button">SKIP</button>
+    </div>
     <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
   <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>
@@ -1729,21 +1732,6 @@
             <div id="shop-preview-scroll" class="shop-preview-scroll">
               <p id="shop-preview-desc" class="shop-preview-desc"><span class="tank-dossier-block">When the Gestaldian Central Foundry needed a single hull that any recruit could drive and any depot mechanic could patch with scrap steel, they settled on the Basic Tank. Nothing about the blueprint was fancy, which was the entire point: every bolt, turret ring, and breech assembly matched standard workshop stock.</span><span class="tank-dossier-block">In action, the chassis carries one steady forward cannon backed by a three-round Ready-Rack, balancing moderate recoil with dependable reload speed for both open patrols and close skirmishes.</span><span class="tank-dossier-block">The design earned permanent service during the three-day defense of North Ridge, where Garrison Platoon 14 held the crest with twelve battered hulls and no reserve armor. Between waves, depot crews pulled intact plates and breech springs off disabled frames to keep the rest firing until relief columns arrived. Afterward, command standardized every bolt and turret ring in the corps around the Basic Tank blueprint.</span></p>
               <div id="shop-preview-lineage" class="shop-preview-lineage hidden" aria-label="Tank evolution links"></div>
-              <div id="shop-preview-rename-wrap" class="shop-preview-rename-wrap hidden">
-                <label for="shop-preview-rename-input" class="shop-preview-rename-label">ALLY CALLSIGN</label>
-                <div class="shop-preview-rename-row">
-                  <input
-                    id="shop-preview-rename-input"
-                    type="text"
-                    class="shop-preview-rename-input"
-                    maxlength="18"
-                    placeholder="Enter ally name..."
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
-                  <button id="shop-preview-rename-btn" type="button" class="shop-preview-rename-btn">RENAME</button>
-                </div>
-              </div>
             </div>
             <button id="shop-preview-action-btn" class="falo-card-action-btn shop-preview-action-btn" type="button">UNLOCKED</button>
           </div>

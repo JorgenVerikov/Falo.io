@@ -104,6 +104,13 @@ export class UIManager {
     this.aresSubtitleEl = document.getElementById('ares-subtitle-overlay');
     this.aresSubtitleSpeakerEl = document.getElementById('ares-subtitle-speaker');
     this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
+    this.aresSubtitleSkipBtn = document.getElementById('ares-subtitle-skip-btn');
+    this._subtitleSkipHandler = null;
+    this.aresSubtitleSkipBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._subtitleSkipHandler?.();
+    });
 
     this.levelDisplay = document.getElementById('player-level-display');
     this.xpFill = document.getElementById('xp-bar-fill');
@@ -1142,14 +1149,27 @@ export class UIManager {
     }
   }
 
-  setAresSubtitleSpeaker(speaker = 'ARES') {
+  setAresSubtitleSpeaker(speaker = 'ARES', mode = 'boss') {
+    if (this.aresSubtitleEl) {
+      this.aresSubtitleEl.classList.toggle('is-overwatch', mode === 'overwatch');
+    }
     if (!this.aresSubtitleSpeakerEl) return;
-    this.aresSubtitleSpeakerEl.textContent = speaker || 'ARES';
+    this.aresSubtitleSpeakerEl.textContent = speaker || (mode === 'overwatch' ? 'OVERWATCH' : 'ARES');
   }
 
-  setAresSubtitle(text = '', speaker = null) {
+  setSubtitleSkipAction(onSkip = null, visible = false) {
+    this._subtitleSkipHandler = typeof onSkip === 'function' ? onSkip : null;
+    if (this.aresSubtitleSkipBtn) {
+      this.aresSubtitleSkipBtn.classList.toggle('hidden', !visible || !this._subtitleSkipHandler);
+    }
+  }
+
+  setAresSubtitle(text = '', speaker = null, mode = null) {
+    if (mode && this.aresSubtitleEl) {
+      this.aresSubtitleEl.classList.toggle('is-overwatch', mode === 'overwatch');
+    }
     if (speaker) {
-      this.setAresSubtitleSpeaker(speaker);
+      this.setAresSubtitleSpeaker(speaker, mode || (this.aresSubtitleEl?.classList.contains('is-overwatch') ? 'overwatch' : 'boss'));
     }
     if (!this.aresSubtitleEl || !this.aresSubtitleTextEl) return;
     if (text) {
@@ -1163,8 +1183,11 @@ export class UIManager {
   updatePreviewSpin(dt, playerFillColor, playerStrokeColor) {
     if (playerFillColor) this.playerFillColor = playerFillColor;
     if (playerStrokeColor) this.playerStrokeColor = playerStrokeColor;
+    if (!this.faloPanel || this.faloPanel.classList.contains('hidden')) return;
     this.previewSpinAngle += dt * 0.9;
-    if (!this.faloPanel.classList.contains('hidden')) {
+    this._previewSpinAccum = (this._previewSpinAccum || 0) + dt;
+    if (this._previewSpinAccum >= 0.033) {
+      this._previewSpinAccum = 0;
       this.renderPreviewCanvases();
     }
   }

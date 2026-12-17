@@ -63,6 +63,10 @@ export class WaveManager {
     this.aresIntroState = null;
     this.aresIntroMaxWaitSec = 34.0;
     this.mirageIntroMaxWaitSec = 8.0;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
+    this.preWaveBriefingMaxWaitSec = 64.0;
+    this.onPreWaveBriefingComplete = null;
     this.spawnTimer = 0;
 
     this.shapes = [];
@@ -247,7 +251,33 @@ export class WaveManager {
     this.breakTimer = 0;
     this.spawnTimer = 0;
     this.isBreak = false;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.score = 0;
+  }
+
+  beginPreWaveBriefing(maxWaitSec = 64.0) {
+    this.waveNumber = 1;
+    this.isBreak = false;
+    this.breakTimer = 0;
+    this.graceTimer = 0;
+    this.spawnTimer = 0;
+    this.enemyQueue = [];
+    this.pendingBossQueue = [];
+    this.isPreWaveBriefing = true;
+    this.preWaveBriefingTimer = 0;
+    this.preWaveBriefingMaxWaitSec = Math.max(1, Number(maxWaitSec) || 64.0);
+  }
+
+  completePreWaveBriefing(startWaveOne = true) {
+    if (!this.isPreWaveBriefing) return false;
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
+    if (startWaveOne) {
+      this.startWave(1);
+    }
+    this.onPreWaveBriefingComplete?.();
+    return true;
   }
 
   spawnAlliesForRun(player, storageData, initialLevel = 1, playerChassis = 'basic', allyGodMode = false) {
@@ -302,6 +332,8 @@ export class WaveManager {
   }
 
   setWaveNumber(waveNum) {
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.waveNumber = Math.max(1, waveNum);
     this.respawnEligibleAllies(this.waveNumber);
   }
@@ -399,6 +431,8 @@ export class WaveManager {
   }
 
   startWave(waveNum) {
+    this.isPreWaveBriefing = false;
+    this.preWaveBriefingTimer = 0;
     this.waveNumber = waveNum;
     this.isBreak = false;
     this.enemyQueue = [];
@@ -408,7 +442,7 @@ export class WaveManager {
 
     const graceInterval = (CONFIG.WAVE && CONFIG.WAVE.graceInterval) ? CONFIG.WAVE.graceInterval : 5;
     const graceDuration = (CONFIG.WAVE && CONFIG.WAVE.graceDuration) ? CONFIG.WAVE.graceDuration : 20.0;
-    const isGraceWave = (waveNum === 1) || (waveNum % graceInterval === 0);
+    const isGraceWave = (waveNum > 1) && (waveNum % graceInterval === 0);
 
     if (isGraceWave) {
       this.graceTimer = graceDuration;
@@ -427,13 +461,12 @@ export class WaveManager {
       return this.waveNumber >= minW;
     });
 
-    // Queue one random boss from all bosses eligible on this milestone wave (every 15 waves by default)
+    // Queue one random boss strictly designated for this exact wave
     const eligibleBosses = Object.keys(CONFIG.ENEMIES).filter(key => {
       const cfg = CONFIG.ENEMIES[key];
       if (!cfg || !cfg.isBoss) return false;
-      const interval = cfg.bossWaveInterval || 15;
-      const minW = cfg.minWave || interval;
-      return this.waveNumber >= minW && this.waveNumber % interval === 0;
+      const designatedWave = cfg.designatedWave ?? cfg.minWave ?? cfg.bossWaveInterval ?? 15;
+      return this.waveNumber === designatedWave;
     });
     if (eligibleBosses.length > 0) {
       const chosenBoss = eligibleBosses[Math.floor(Math.random() * eligibleBosses.length)];
@@ -554,50 +587,59 @@ export class WaveManager {
       }
     }
 
-    if (this.graceTimer > 0) {
-      this.graceTimer -= dt;
-    } else if (!this.isBreak && !this.aresIntroState) {
-      while (this.pendingBossQueue.length > 0) {
-        const bossKey = this.pendingBossQueue.shift();
-        const anchor = spawnRefUnits.length > 0
-          ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
-          : (player || this._fallbackAnchor);
-        this.spawnSingleEnemy(anchor, bossKey);
-        if (this.aresIntroState) break;
-      }
-      if (!this.aresIntroState && this.enemyQueue.length > 0) {
-        const spawnInterval = this.getSpawnInterval();
-        if (activeEnemyCount < maxActiveOnField) {
-          this.spawnTimer += dt;
-          if (this.spawnTimer >= spawnInterval) {
-            this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
-            const archetype = this.enemyQueue.shift();
-            const cfg = CONFIG.ENEMIES[archetype];
-            const anchor = spawnRefUnits.length > 0
-              ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
-              : (player || this._fallbackAnchor);
-            if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
-              this.spawnEnemySquad(anchor, archetype);
-            } else {
-              this.spawnSingleEnemy(anchor, archetype);
-            }
-            activeEnemyCount = this.countActiveNonMinionEnemies();
-          }
-        } else {
-          this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
-        }
+    if (this.isPreWaveBriefing) {
+      this.preWaveBriefingTimer += dt;
+      if (this.preWaveBriefingTimer >= this.preWaveBriefingMaxWaitSec) {
+        this.completePreWaveBriefing(true);
       }
     }
 
-    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
-      this.isBreak = true;
-      this.breakTimer = CONFIG.WAVE.breakDuration;
-      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
-      this.onWaveBreakStarted?.(this.waveNumber);
-    } else if (this.isBreak && !this.aresIntroState) {
-      this.breakTimer -= dt;
-      if (this.breakTimer <= 0) {
-        this.startWave(this.waveNumber + 1);
+    if (!this.isPreWaveBriefing) {
+      if (this.graceTimer > 0) {
+        this.graceTimer -= dt;
+      } else if (!this.isBreak && !this.aresIntroState) {
+        while (this.pendingBossQueue.length > 0) {
+          const bossKey = this.pendingBossQueue.shift();
+          const anchor = spawnRefUnits.length > 0
+            ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+            : (player || this._fallbackAnchor);
+          this.spawnSingleEnemy(anchor, bossKey);
+          if (this.aresIntroState) break;
+        }
+        if (!this.aresIntroState && this.enemyQueue.length > 0) {
+          const spawnInterval = this.getSpawnInterval();
+          if (activeEnemyCount < maxActiveOnField) {
+            this.spawnTimer += dt;
+            if (this.spawnTimer >= spawnInterval) {
+              this.spawnTimer = Math.min(spawnInterval * 0.5, this.spawnTimer - spawnInterval);
+              const archetype = this.enemyQueue.shift();
+              const cfg = CONFIG.ENEMIES[archetype];
+              const anchor = spawnRefUnits.length > 0
+                ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+                : (player || this._fallbackAnchor);
+              if (cfg && Array.isArray(cfg.squadSizes) && cfg.squadSizes.length > 0) {
+                this.spawnEnemySquad(anchor, archetype);
+              } else {
+                this.spawnSingleEnemy(anchor, archetype);
+              }
+              activeEnemyCount = this.countActiveNonMinionEnemies();
+            }
+          } else {
+            this.spawnTimer = Math.min(this.spawnTimer, spawnInterval);
+          }
+        }
+      }
+
+      if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
+        this.isBreak = true;
+        this.breakTimer = CONFIG.WAVE.breakDuration;
+        AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+        this.onWaveBreakStarted?.(this.waveNumber);
+      } else if (this.isBreak && !this.aresIntroState) {
+        this.breakTimer -= dt;
+        if (this.breakTimer <= 0) {
+          this.startWave(this.waveNumber + 1);
+        }
       }
     }
 
@@ -743,7 +785,7 @@ export class WaveManager {
     this.refreshEnemyGrid();
 
     // Immediate check if wave cleared after despawns and collisions
-    if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
+    if (!this.isPreWaveBriefing && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
       this.isBreak = true;
       this.breakTimer = CONFIG.WAVE.breakDuration;
       AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
@@ -902,16 +944,52 @@ export class WaveManager {
     const spawnGrid = this._spawnShapeGrid;
     const spawnQuery = this._spawnQueryScratch;
     spawnGrid.beginFrame();
+    let activeTreeCount = 0;
+    let activeStoneCount = 0;
     for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
       const existing = shapes[sIdx];
       if (!existing || existing.dead || existing.destroyed) continue;
+      if (existing.isTree || existing.config?.isTree) activeTreeCount++;
+      else if (existing.isStone || existing.config?.isStone) activeStoneCount++;
       spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
     }
+    const maxTreeCount = Math.max(26, Math.min(54, Math.floor(targetCount * 0.18)));
+    const maxStoneCount = Math.max(12, Math.min(26, Math.floor(targetCount * 0.09)));
+    let failedTreeAttempts = 0;
+    let failedStoneAttempts = 0;
 
     while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
       const refIdx = pickLeastCrowdedRefIndex();
       if (refIdx < 0) break;
       const spawnRef = refsLen === 1 ? singleRef : refUnits[refIdx];
+
+      let rand = Math.random() * totalSpawnWeight;
+      let selectedType = shapeKeys[0] || 'square';
+      for (let k = 0; k < shapeKeys.length; k++) {
+        const w = shapeWeights[k];
+        if (rand < w) {
+          selectedType = shapeKeys[k];
+          break;
+        }
+        rand -= w;
+      }
+
+      let typeCfg = CONFIG.SHAPES.types[selectedType] || {};
+      if ((typeCfg.isTree && activeTreeCount >= maxTreeCount) || (typeCfg.isStone && activeStoneCount >= maxStoneCount)) {
+        selectedType = 'square';
+        typeCfg = CONFIG.SHAPES.types[selectedType] || {};
+      }
+      const isSpawningTree = Boolean(typeCfg.isTree);
+      const isSpawningStone = Boolean(typeCfg.isStone);
+      const isSpawningObstacle = isSpawningTree || isSpawningStone;
+      const maxCfgRadius = typeCfg.radiusMax || typeCfg.radius || 44;
+      const sameTypeSpacing = isSpawningTree
+        ? (typeCfg.minTreeSpacing || 220)
+        : (typeCfg.minObstacleSpacing || 290);
+      const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
+      const crossObstacleSpacing = isSpawningStone ? 205 : 190;
+      const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
+      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + 34 : 30;
 
       let x = 0;
       let y = 0;
@@ -934,26 +1012,60 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        spawnGrid.query(x, y, 32, spawnQuery, 24);
-        for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
-          const existing = spawnQuery[sIdx];
-          if (existing.dead || existing.destroyed) continue;
-          const r = existing.radius + 30;
-          const edx = existing.x - x;
-          if (edx > r || edx < -r) continue;
-          const edy = existing.y - y;
-          if (edy > r || edy < -r) continue;
-          if (edx * edx + edy * edy < r * r) {
-            validSpawn = false;
-            break;
+        if (isSpawningObstacle && refsLen > 1) {
+          for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+            const ref = refUnits[rIdx];
+            const rdx = ref.x - x;
+            const rdy = ref.y - y;
+            if (rdx * rdx + rdy * rdy < minRSq) {
+              validSpawn = false;
+              break;
+            }
+          }
+        }
+        if (validSpawn && isSpawningObstacle) {
+          for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
+            const existing = shapes[sIdx];
+            if (!existing || existing.dead || existing.destroyed) continue;
+            const existingIsTree = Boolean(existing.isTree || existing.config?.isTree);
+            const existingIsStone = Boolean(existing.isStone || existing.config?.isStone);
+            if (!existingIsTree && !existingIsStone) continue;
+            const isSameKind = (isSpawningTree && existingIsTree) || (isSpawningStone && existingIsStone);
+            const reqSpacing = isSameKind ? sameTypeSpacing : crossObstacleSpacing;
+            const reqSpacingSq = isSameKind ? sameTypeSpacingSq : crossObstacleSpacingSq;
+            const tdx = existing.x - x;
+            if (tdx > reqSpacing || tdx < -reqSpacing) continue;
+            const tdy = existing.y - y;
+            if (tdy > reqSpacing || tdy < -reqSpacing) continue;
+            if (tdx * tdx + tdy * tdy < reqSpacingSq) {
+              validSpawn = false;
+              break;
+            }
+          }
+        }
+        if (validSpawn) {
+          spawnGrid.query(x, y, spawnRadiusPad + 2, spawnQuery, 24);
+          for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+            const existing = spawnQuery[sIdx];
+            if (existing.dead || existing.destroyed) continue;
+            const r = existing.radius + spawnRadiusPad;
+            const edx = existing.x - x;
+            if (edx > r || edx < -r) continue;
+            const edy = existing.y - y;
+            if (edy > r || edy < -r) continue;
+            if (edx * edx + edy * edy < r * r) {
+              validSpawn = false;
+              break;
+            }
           }
         }
         if (validSpawn && bosses.length > 0) {
+          const bossPad = isSpawningObstacle ? maxCfgRadius + 80 : 70;
           for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
             const enemy = bosses[bIdx];
             const bdx = enemy.x - x;
             const bdy = enemy.y - y;
-            const br = enemy.radius + 70;
+            const br = enemy.radius + bossPad;
             if (bdx * bdx + bdy * bdy < br * br) {
               validSpawn = false;
               break;
@@ -963,24 +1075,110 @@ export class WaveManager {
       }
 
       if (!validSpawn) {
+        if (isSpawningTree) {
+          failedTreeAttempts++;
+          if (failedTreeAttempts >= 14) {
+            activeTreeCount = maxTreeCount;
+          }
+          continue;
+        }
+        if (isSpawningStone) {
+          failedStoneAttempts++;
+          if (failedStoneAttempts >= 14) {
+            activeStoneCount = maxStoneCount;
+          }
+          continue;
+        }
         exhaustedRefs[refIdx] = true;
         continue;
       }
 
-      let rand = Math.random() * totalSpawnWeight;
-      let selectedType = shapeKeys[0] || 'square';
-      for (let k = 0; k < shapeKeys.length; k++) {
-        const w = shapeWeights[k];
-        if (rand < w) {
-          selectedType = shapeKeys[k];
-          break;
-        }
-        rand -= w;
-      }
-
-      const typeCfg = CONFIG.SHAPES.types[selectedType] || {};
       let addedCount = 0;
-      if (typeCfg.groupSpawn || selectedType === 'egg') {
+      if (isSpawningTree) {
+        const spawnAsGroup = (maxTreeCount - activeTreeCount >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? 0.55);
+        const tMin = typeCfg.groupSizeMin || 2;
+        const tMax = typeCfg.groupSizeMax || 4;
+        const desiredTreeCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
+
+        for (let g = 0; g < desiredTreeCount && activeShapesCount < targetCount && activeTreeCount < maxTreeCount; g++) {
+          const newTree = new ResourceShape(x, y, selectedType);
+          let tx = x;
+          let ty = y;
+          let placed = (g === 0);
+
+          if (!placed) {
+            const baseAngle = Math.random() * Math.PI * 2;
+            for (let tTry = 0; tTry < 8; tTry++) {
+              const candAngle = baseAngle + tTry * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.35;
+              const candDist = 115 + Math.random() * 115;
+              const candX = x + Math.cos(candAngle) * candDist;
+              const candY = y + Math.sin(candAngle) * candDist;
+
+              let ok = true;
+              if (refsLen === 1) {
+                const rdx = singleRef.x - candX;
+                const rdy = singleRef.y - candY;
+                if (rdx * rdx + rdy * rdy < minRSq) {
+                  ok = false;
+                }
+              } else {
+                for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+                  const ref = refUnits[rIdx];
+                  const rdx = ref.x - candX;
+                  const rdy = ref.y - candY;
+                  if (rdx * rdx + rdy * rdy < minRSq) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok) {
+                spawnGrid.query(candX, candY, newTree.radius + 38, spawnQuery, 24);
+                for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
+                  const existing = spawnQuery[sIdx];
+                  if (existing.dead || existing.destroyed) continue;
+                  const gap = (existing.isTree || existing.isStone) ? 28 : 22;
+                  const minSep = existing.radius + newTree.radius + gap;
+                  const edx = existing.x - candX;
+                  const edy = existing.y - candY;
+                  if (edx * edx + edy * edy < minSep * minSep) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok && bosses.length > 0) {
+                for (let bIdx = 0; bIdx < bosses.length; bIdx++) {
+                  const enemy = bosses[bIdx];
+                  const bdx = enemy.x - candX;
+                  const bdy = enemy.y - candY;
+                  const br = enemy.radius + newTree.radius + 80;
+                  if (bdx * bdx + bdy * bdy < br * br) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+              if (ok) {
+                tx = candX;
+                ty = candY;
+                placed = true;
+                break;
+              }
+            }
+          }
+
+          if (placed) {
+            newTree.x = tx;
+            newTree.y = ty;
+            shapes.push(newTree);
+            spawnGrid.insert(newTree, newTree.x, newTree.y, newTree.radius || 42, false);
+            activeShapesCount++;
+            activeTreeCount++;
+            addedCount++;
+          }
+        }
+      } else if (typeCfg.groupSpawn || selectedType === 'egg') {
         let groupCount;
         if (Array.isArray(typeCfg.groupSizes) && typeCfg.groupSizes.length > 0) {
           groupCount = typeCfg.groupSizes[Math.floor(Math.random() * typeCfg.groupSizes.length)];
@@ -1018,6 +1216,7 @@ export class WaveManager {
         shapes.push(newShape);
         spawnGrid.insert(newShape, newShape.x, newShape.y, newShape.radius || 30, false);
         activeShapesCount++;
+        if (isSpawningStone) activeStoneCount++;
         addedCount = 1;
       }
 
@@ -1355,7 +1554,8 @@ export class WaveManager {
   draw(canvasMgr, opts = {}) {
     const showOverlays = !opts.skipOverlays;
     const bounds = canvasMgr._camBounds;
-    for (const s of this.shapes) {
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
@@ -1364,18 +1564,81 @@ export class WaveManager {
       }
       s.draw(canvasMgr, showOverlays);
     }
-    for (const a of this.allies) a.draw(canvasMgr, showOverlays);
-    for (const e of this.enemies) e.draw(canvasMgr, showOverlays);
-    for (const b of this.enemyBullets) b.draw(canvasMgr.ctx);
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (bounds) {
+        const pad = (a.radius || 30) * 3.5 + 140;
+        if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      a.draw(canvasMgr, showOverlays);
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 180;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.draw(canvasMgr, showOverlays);
+    }
+    for (let i = 0; i < this.enemyBullets.length; i++) {
+      const b = this.enemyBullets[i];
+      if (bounds) {
+        const pad = (b.radius || 14) * 2.2 + 48;
+        if (b.x + pad < bounds.minX || b.x - pad > bounds.maxX || b.y + pad < bounds.minY || b.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      b.draw(canvasMgr.ctx);
+    }
     if (!opts.skipParticles) {
-      for (const p of this.particles) p.draw(canvasMgr.ctx);
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        if (bounds) {
+          const pad = (p.radius || 10) + 24;
+          if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
+            continue;
+          }
+        }
+        p.draw(canvasMgr.ctx);
+      }
+    }
+  }
+
+  drawTreeCanopies(canvasMgr) {
+    const bounds = canvasMgr._camBounds;
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
+      if (!s || s.destroyed || (!s.isTree && !s.config?.isTree)) continue;
+      if (bounds) {
+        const pad = Math.max(s.radius || 42, s.canopyRadius || s.config?.canopyRadius || 125) + 48;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawCanopy(canvasMgr);
     }
   }
 
   drawOverlays(canvasMgr) {
-    for (const p of this.particles) p.draw(canvasMgr.ctx);
     const bounds = canvasMgr._camBounds;
-    for (const s of this.shapes) {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (bounds) {
+        const pad = (p.radius || 10) + 24;
+        if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      p.draw(canvasMgr.ctx);
+    }
+    this.drawTreeCanopies(canvasMgr);
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
+      if (s.isTree || s.config?.isTree) continue;
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
@@ -1384,7 +1647,25 @@ export class WaveManager {
       }
       s.drawOverlays(canvasMgr.ctx);
     }
-    for (const a of this.allies) a.drawOverlays(canvasMgr);
-    for (const e of this.enemies) e.drawOverlays(canvasMgr.ctx);
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (bounds) {
+        const pad = (a.radius || 30) * 3.5 + 220;
+        if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      a.drawOverlays(canvasMgr);
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 240;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.drawOverlays(canvasMgr.ctx);
+    }
   }
 }

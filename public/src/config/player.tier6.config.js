@@ -89,10 +89,10 @@ export const TIER6_CHASSIS_CONFIG = {
 
   gustav: {
     name: 'Gustav',
-    desc: 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.',
+    desc: 'Heavy railway siege artillery evolving from Decimator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.',
     reqLevel: 75,
     tier: 5,
-    upgradesFrom: ['annihilator'],
+    upgradesFrom: ['decimator'],
     shopCost: 2500,
     cameraZoom: 0.62,
     cameraScope: {

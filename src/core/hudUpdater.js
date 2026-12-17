@@ -381,7 +381,14 @@ export class HUDUpdater {
     let nextWaveState = 'active';
     let nextWaveTimer = '';
 
-    if (waveMgr.graceTimer > 0) {
+    if (waveMgr.isPreWaveBriefing) {
+      const isSquadStage = state.preWaveBriefingStage === 'squad';
+      nextWaveStatus = isSquadStage ? 'SQUAD COMMS' : 'INCOMING TRANSMISSION';
+      nextWaveState = 'briefing';
+      nextWaveTimer = isSquadStage
+        ? '31ST ARMORED · STANDBY FOR WAVE 1'
+        : 'OVERWATCH · STANDBY FOR WAVE 1';
+    } else if (waveMgr.graceTimer > 0) {
       nextWaveStatus = `WAVE ${waveMgr.waveNumber} · GRACE PERIOD`;
       nextWaveState = 'grace';
       nextWaveTimer = `ENEMIES SPAWN IN: ${Math.ceil(waveMgr.graceTimer)}s`;

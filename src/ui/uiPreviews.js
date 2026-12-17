@@ -405,6 +405,9 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
 }
 
 const tankPreviewUrlCache = new Map();
+const MAX_TANK_PREVIEW_CACHE = 450;
+let _sharedPreviewCanvas = null;
+let _sharedPreviewCtx = null;
 
 export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke = null, size = 84) {
   const cfg = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
@@ -427,11 +430,20 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   const dpr = 2;
   const pixelSize = Math.round(size * dpr);
   const center = pixelSize / 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = pixelSize;
-  canvas.height = pixelSize;
-  const ctx = canvas.getContext('2d');
+  if (!_sharedPreviewCanvas) {
+    _sharedPreviewCanvas = document.createElement('canvas');
+    _sharedPreviewCtx = _sharedPreviewCanvas.getContext('2d');
+  }
+  const canvas = _sharedPreviewCanvas;
+  const ctx = _sharedPreviewCtx;
   if (!ctx) return '';
+  if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
+    canvas.width = pixelSize;
+    canvas.height = pixelSize;
+  } else {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pixelSize, pixelSize);
+  }
 
   const baseScale = (76 / 100) * 0.85 * dpr;
   const bodyMult = cfg.radiusMultiplier || 1.0;
@@ -578,6 +590,10 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   ctx.restore();
 
   const dataUrl = canvas.toDataURL('image/png');
+  if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+    const oldestKey = tankPreviewUrlCache.keys().next().value;
+    if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+  }
   tankPreviewUrlCache.set(cacheKey, dataUrl);
   return dataUrl;
 }

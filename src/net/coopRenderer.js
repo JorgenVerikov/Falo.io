@@ -8,7 +8,7 @@ import {
   resolveSolidColor
 } from '../core/config.js';
 import { traceShapePath } from '../entities/weapons.js';
-import { tintHexColor } from '../entities/shapes.js';
+import { tintHexColor, drawOakTreeTrunk, drawOakTreeCanopy, drawStone } from '../entities/shapes.js';
 
 const _shieldNodesScratch = [];
 let _frameNowMs = 0;
@@ -204,6 +204,23 @@ function drawSerializedShape(canvasMgr, s, showEntities, showOverlays) {
     strokeWidth: 3.5
   };
 
+  if (cfg.isTree) {
+    if (showEntities) {
+      const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
+      const flashStrength = (!s.dy && s.ft > 0) ? Math.min(1, s.ft / 0.12) : 0;
+      drawOakTreeTrunk(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, { alpha, flashStrength });
+    }
+    return;
+  }
+
+  if (cfg.isStone) {
+    if (showEntities) {
+      const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
+      drawStone(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, { alpha, theme: canvasMgr.theme });
+    }
+    return;
+  }
+
   if (showEntities) {
     const ctx = canvasMgr.ctx;
     ctx.save();
@@ -230,6 +247,22 @@ function drawSerializedShape(canvasMgr, s, showEntities, showOverlays) {
     ctx.fillRect(x, y, width * Math.max(0, Math.min(1, s.hp / Math.max(1, s.mhp))), height);
     ctx.restore();
   }
+}
+
+function drawSerializedTreeCanopy(canvasMgr, s) {
+  const cfg = CONFIG.SHAPES?.types?.[s.t];
+  if (!cfg || !cfg.isTree) return;
+  const alpha = s.dy ? Math.max(0, Math.min(1, s.da ?? 1)) : 1;
+  const flashStrength = (!s.dy && s.ft > 0) ? Math.min(1, s.ft / 0.12) : 0;
+  drawOakTreeCanopy(canvasMgr.ctx, s.x, s.y, s.r, s.a || 0, cfg, {
+    alpha,
+    flashStrength,
+    theme: canvasMgr.theme,
+    showHealthBar: true,
+    isDying: Boolean(s.dy),
+    hp: s.hp,
+    maxHp: s.mhp
+  });
 }
 
 function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
@@ -300,9 +333,10 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
   ctx.closePath();
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = -2;
+  ctx.shadowOffsetY = 3;
 
   let bubbleBg = isAllyStyle ? 'rgba(16, 26, 38, 0.94)' : 'rgba(20, 22, 28, 0.94)';
   let bubbleStroke = resolveSolidColor(isAllyStyle ? unit.fc : unit.sc, '#f14e54');
@@ -329,7 +363,7 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   ctx.fillStyle = bubbleBg;
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 0;
 
   ctx.lineWidth = 2.6;
@@ -934,7 +968,7 @@ export function renderCoopWorld(
           continue;
         }
       }
-      drawSerializedShape(canvasMgr, s, true, showOverlays);
+      drawSerializedShape(canvasMgr, s, true, false);
     }
 
     const bullets = snap.enemyBullets || [];
@@ -961,7 +995,7 @@ export function renderCoopWorld(
           continue;
         }
       }
-      drawSerializedEnemy(canvasMgr, e, true, showOverlays, debugMode);
+      drawSerializedEnemy(canvasMgr, e, true, false, debugMode);
     }
 
     const allies = snap.allies || [];
@@ -970,7 +1004,7 @@ export function renderCoopWorld(
         isHuman: false,
         isSelf: false,
         showEntities: true,
-        showOverlays,
+        showOverlays: false,
         debugMode
       });
     }
@@ -982,16 +1016,41 @@ export function renderCoopWorld(
         isHuman: true,
         isSelf: isSelfPlayer,
         showEntities: true,
-        showOverlays,
+        showOverlays: false,
         debugMode,
         selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
       });
     }
-  } else if (showOverlays) {
+  }
+
+  if (showOverlays) {
+    if (Array.isArray(particles)) {
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].draw(ctx);
+      }
+    }
+
     const shapes = snap.shapes || [];
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
+      const cfg = CONFIG.SHAPES?.types?.[s.t];
+      if (!cfg || !cfg.isTree) continue;
+      if (bounds) {
+        const baseR = cfg.radius || 42;
+        const scale = baseR > 0 ? ((s.r || baseR) / baseR) : 1;
+        const margin = Math.max(s.r || baseR, (cfg.canopyRadius || 125) * scale) + 48;
+        if (s.x + margin < bounds.minX || s.x - margin > bounds.maxX || s.y + margin < bounds.minY || s.y - margin > bounds.maxY) {
+          continue;
+        }
+      }
+      drawSerializedTreeCanopy(canvasMgr, s);
+    }
+
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
       if (s.dy || s.hp >= s.mhp) continue;
+      const cfg = CONFIG.SHAPES?.types?.[s.t];
+      if (cfg && (cfg.isTree || cfg.isIndestructible)) continue;
       if (bounds) {
         const margin = (s.r || 40) + 18;
         if (s.x + margin < bounds.minX || s.x - margin > bounds.maxX || s.y + margin < bounds.minY || s.y - margin > bounds.maxY) {
@@ -1036,16 +1095,7 @@ export function renderCoopWorld(
         selfWeaponHud: isSelfPlayer ? selfWeaponHud : null
       });
     }
-  }
 
-  if (showOverlays) {
-    if (Array.isArray(particles)) {
-      for (let i = 0; i < particles.length; i++) {
-        particles[i].draw(ctx);
-      }
-    }
-
-    const players = snap.players || [];
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       if (p.dn) {
@@ -1053,7 +1103,6 @@ export function renderCoopWorld(
       }
     }
 
-    const allies = snap.allies || [];
     for (let i = 0; i < allies.length; i++) {
       const a = allies[i];
       if (a.dn) {
@@ -1231,14 +1280,13 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
     ctx.closePath();
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetX = -1.5;
-    ctx.shadowOffsetY = 2.5;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, 12);
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 2.6;
@@ -1365,14 +1413,13 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     ctx.closePath();
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetX = -1.5;
-    ctx.shadowOffsetY = 2.5;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = fillColor;
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 3.0;

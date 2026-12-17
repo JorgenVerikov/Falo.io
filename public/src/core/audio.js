@@ -163,6 +163,87 @@ const BOSS_SPEECH_PROFILES = {
   }
 };
 
+export const OVERWATCH_INTRO_AUDIO_URL = '/assets/aistudio/Overwatch_Start_54c11813.mp3';
+export const OVERWATCH_INTRO_LEAD_IN_MS = 250;
+export const OVERWATCH_INTRO_END_SEC = 64.25;
+
+export const OVERWATCH_INTRO_CUES = [
+  { start: 0.10, end: 2.35, speaker: 'INCOMING TRANSMISSION', text: '[Priority channel open]' },
+  { start: 2.45, end: 4.55, speaker: 'OVERWATCH', text: 'Thirty-First, this is Overwatch.' },
+  { start: 4.90, end: 7.75, speaker: 'OVERWATCH', text: "Listen to me carefully, because you're not going to like this." },
+  { start: 8.05, end: 11.45, speaker: 'OVERWATCH', text: "I don't know what the hell is going on, so I'm giving it to you straight..." },
+  { start: 11.55, end: 12.90, speaker: 'OVERWATCH', text: "You're boxed in." },
+  { start: 13.10, end: 14.75, speaker: 'OVERWATCH', text: "You're completely cut off." },
+  { start: 15.05, end: 19.75, speaker: 'OVERWATCH', text: 'Vastonian armored columns just closed the gap behind your flank about ninety seconds ago.' },
+  { start: 20.10, end: 23.85, speaker: 'OVERWATCH', text: "We didn't really see the second spearhead move until it all happened." },
+  { start: 24.45, end: 26.55, speaker: 'OVERWATCH', text: 'You are officially surrounded.' },
+  { start: 27.40, end: 30.15, speaker: 'OVERWATCH', text: "Don't try to punch out on your own, you hear me?" },
+  { start: 30.35, end: 32.30, speaker: 'OVERWATCH', text: "You'll run straight into a firing line." },
+  { start: 32.50, end: 38.10, speaker: 'OVERWATCH', text: "I'm scraping together every rescue element we've got in the area, and routing them straight to your coordinates." },
+  { start: 38.30, end: 40.65, speaker: 'OVERWATCH', text: "But it's going to take time for them to break that ring." },
+  { start: 40.95, end: 45.00, speaker: 'OVERWATCH', text: "Until they get there, they're going to throw everything they have at you in waves." },
+  { start: 45.25, end: 49.75, speaker: 'OVERWATCH', text: 'Dig in, save your heavy rounds for the armored push, and hold that line.' },
+  { start: 50.10, end: 52.65, speaker: 'OVERWATCH', text: 'Do not let them crack your perimeter.' },
+  { start: 52.90, end: 57.10, speaker: 'OVERWATCH', text: 'Help is on the way, Thirty-First—just stay alive long enough to see them.' },
+  { start: 57.50, end: 59.15, speaker: 'OVERWATCH', text: 'Overwatch, out.' },
+  { start: 59.25, end: 61.40, speaker: 'TRANSMISSION ENDED', text: '[Channel closed]' }
+];
+
+export const SQUAD_BANTER_AUDIO_URL = '/assets/aistudio/Complains_Start_860169ac.mp3';
+export const SQUAD_BANTER_LEAD_IN_MS = 300;
+export const SQUAD_BANTER_END_SEC = 82.35;
+
+export const SQUAD_BANTER_CUES = [
+  { start: 0.35, end: 3.15, speaker: 'MARCUS', text: 'Ninety seconds ago? Are you kidding me?' },
+  { start: 3.25, end: 8.85, speaker: 'MARCUS', text: "They're sitting up there watching the whole board, and they wait until we're completely boxed in to pick up the radio?" },
+  { start: 9.15, end: 11.00, speaker: 'RAMIEL', text: 'Brilliant timing, as always.' },
+  { start: 11.05, end: 13.15, speaker: 'RAMIEL', text: "'We didn't see the second spearhead.' they say," },
+  { start: 13.25, end: 16.25, speaker: 'RAMIEL', text: 'Honestly, what are we even paying command for?' },
+  { start: 16.32, end: 18.85, speaker: 'RAMIEL', text: 'A decorative map and a cup of tea?' },
+  { start: 19.05, end: 20.35, speaker: 'IVAN', text: 'Classic.' },
+  { start: 20.45, end: 25.40, speaker: 'IVAN', text: 'First they send us blind, then they act surprised when the trap closes.' },
+  { start: 25.50, end: 29.40, speaker: 'IVAN', text: "At least now we don't have to guess where the shooting is coming from..." },
+  { start: 29.55, end: 31.75, speaker: 'IVAN', text: "it's coming from everywhere." },
+  { start: 32.00, end: 34.35, speaker: 'MARCUS', text: 'Yeah, yeah... real comforting, Ivan.' },
+  { start: 34.45, end: 37.30, speaker: 'MARCUS', text: "Good thing my loader's already sweating bullets back here." },
+  { start: 37.45, end: 40.90, speaker: 'MARCUS', text: 'Hey, Ramiel, you got eyes on the north ridge?' },
+  { start: 40.95, end: 42.90, speaker: 'MARCUS', text: 'I can hear engines warming up.' },
+  { start: 43.25, end: 44.85, speaker: 'RAMIEL', text: 'I hear them, yeah.' },
+  { start: 45.00, end: 47.80, speaker: 'RAMIEL', text: "Can't see a bloody thing through this dust yet, though." },
+  { start: 47.95, end: 52.50, speaker: 'RAMIEL', text: "Just give it a minute—if they're smart, they'll push hard before we settle in." },
+  { start: 52.75, end: 55.00, speaker: 'IVAN', text: "Then we don't let them push easy." },
+  { start: 55.10, end: 57.40, speaker: 'IVAN', text: 'Save the heavy shells for the thick armor.' },
+  { start: 57.48, end: 60.95, speaker: 'IVAN', text: "Don't waste them on the light scouts like last time." },
+  { start: 61.25, end: 63.45, speaker: 'MARCUS', text: 'That was one time!' },
+  { start: 63.60, end: 67.25, speaker: 'RAMIEL', text: 'Alright, alright... No sense whining about Overwatch now,' },
+  { start: 67.35, end: 69.50, speaker: 'RAMIEL', text: "they're not the ones in the steel box." },
+  { start: 69.60, end: 71.75, speaker: 'RAMIEL', text: 'Lieutenant looks ready to roll anyway.' },
+  { start: 71.95, end: 74.75, speaker: 'IVAN', text: 'Engines are hot, guns are loaded.' },
+  { start: 74.85, end: 77.15, speaker: 'IVAN', text: 'First wave is going to be ugly...' },
+  { start: 77.25, end: 79.10, speaker: 'IVAN', text: "let's get to work." }
+];
+
+const PREWAVE_BRIEFING_STAGES = [
+  {
+    key: 'overwatch',
+    audioUrl: OVERWATCH_INTRO_AUDIO_URL,
+    leadInMs: OVERWATCH_INTRO_LEAD_IN_MS,
+    endSec: OVERWATCH_INTRO_END_SEC,
+    defaultSpeaker: 'OVERWATCH',
+    initialSpeaker: 'INCOMING TRANSMISSION',
+    cues: OVERWATCH_INTRO_CUES
+  },
+  {
+    key: 'squad',
+    audioUrl: SQUAD_BANTER_AUDIO_URL,
+    leadInMs: SQUAD_BANTER_LEAD_IN_MS,
+    endSec: SQUAD_BANTER_END_SEC,
+    defaultSpeaker: 'MARCUS',
+    initialSpeaker: '31ST SQUAD COMMS',
+    cues: SQUAD_BANTER_CUES
+  }
+];
+
 export function getBossMusicTrackForConfig(cfgOrKey) {
   if (!cfgOrKey) return null;
   if (typeof cfgOrKey === 'string') {
@@ -1255,6 +1336,382 @@ export class AresSpeechManager {
         playPromise.then(() => {
           this._unlockedProfiles[this._activeProfileKey] = true;
           this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
+          this._autoplayBlocked = false;
+          this._removeUnlockListeners();
+        }).catch(() => {
+          this._autoplayBlocked = true;
+          this._attachUnlockListeners();
+        });
+      }
+    } catch (_) {
+      this._autoplayBlocked = true;
+      this._attachUnlockListeners();
+    }
+  }
+
+  _attachUnlockListeners() {
+    if (this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = true;
+    window.addEventListener('pointerdown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('keydown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._boundUnlockHandler, { passive: true });
+  }
+
+  _removeUnlockListeners() {
+    if (!this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = false;
+    window.removeEventListener('pointerdown', this._boundUnlockHandler);
+    window.removeEventListener('keydown', this._boundUnlockHandler);
+    window.removeEventListener('touchstart', this._boundUnlockHandler);
+  }
+
+  _handleUserGestureUnlock() {
+    if (!this.isPlaying || !this.audio) {
+      this._removeUnlockListeners();
+      return;
+    }
+    if (this.audio.paused && !this.audio.ended) {
+      this._attemptPlay({ syncFromElapsed: true });
+    } else {
+      this._removeUnlockListeners();
+    }
+  }
+}
+
+export class OverwatchSpeechManager {
+  constructor() {
+    this.audios = { overwatch: null, squad: null };
+    this.audio = null;
+    this._activeStageIdx = 0;
+    this.isPlaying = false;
+    this._startDelayTimer = null;
+    this._rafId = null;
+    this._lastCueText = '';
+    this._lastSpeakerText = 'OVERWATCH';
+    this._completeFired = false;
+    this._callbacks = null;
+    this._pendingUnlock = false;
+    this._audioUnlocked = false;
+    this._unlockedStages = { overwatch: false, squad: false };
+    this._primingPromises = { overwatch: null, squad: null };
+    this._autoplayBlocked = false;
+    this._speechStartedAtMs = 0;
+    this._lastKnownTimeSec = 0;
+    this._boundUnlockHandler = () => {
+      this._handleUserGestureUnlock();
+    };
+  }
+
+  get activeStageKey() {
+    return this._getStage(this._activeStageIdx).key;
+  }
+
+  _getStage(stageIdx = this._activeStageIdx) {
+    return PREWAVE_BRIEFING_STAGES[stageIdx] || PREWAVE_BRIEFING_STAGES[0];
+  }
+
+  ensureAudio(stageKey = this.activeStageKey) {
+    const stage = PREWAVE_BRIEFING_STAGES.find(s => s.key === stageKey) || PREWAVE_BRIEFING_STAGES[0];
+    const key = stage.key;
+    if (this.audios[key]) {
+      if (key === this.activeStageKey) {
+        this.audio = this.audios[key];
+      }
+      return this.audios[key];
+    }
+    if (typeof Audio === 'undefined') return null;
+    const audio = new Audio(stage.audioUrl);
+    audio.preload = 'auto';
+    audio.volume = 0.95;
+    audio.addEventListener('ended', () => {
+      if (!this.isPlaying || this.activeStageKey !== key) return;
+      this._finishCurrentStage();
+    });
+    audio.addEventListener('error', () => {
+      if (this.isPlaying && this.activeStageKey === key) {
+        this._autoplayBlocked = true;
+      }
+    });
+    this.audios[key] = audio;
+    if (key === this.activeStageKey) {
+      this.audio = audio;
+    }
+    return audio;
+  }
+
+  _unlockStage(stageKey) {
+    if (this._unlockedStages[stageKey]) return;
+    const audio = this.ensureAudio(stageKey);
+    if (!audio || this._primingPromises[stageKey]) return;
+    if (this.isPlaying && this.activeStageKey === stageKey && !audio.paused) {
+      this._unlockedStages[stageKey] = true;
+      this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
+      return;
+    }
+    try {
+      const wasMuted = audio.muted;
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        this._primingPromises[stageKey] = p.then(() => {
+          this._primingPromises[stageKey] = null;
+          this._unlockedStages[stageKey] = true;
+          this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
+          if (!this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+            if (!audio.paused) audio.pause();
+            try { audio.currentTime = 0; } catch (_) {}
+          }
+          audio.muted = wasMuted;
+        }).catch(() => {
+          this._primingPromises[stageKey] = null;
+          audio.muted = wasMuted;
+        });
+      } else {
+        this._unlockedStages[stageKey] = true;
+        this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
+        if (!this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+          if (!audio.paused) audio.pause();
+          try { audio.currentTime = 0; } catch (_) {}
+        }
+        audio.muted = wasMuted;
+      }
+    } catch (_) {
+      this._primingPromises[stageKey] = null;
+    }
+  }
+
+  unlock() {
+    this._unlockStage('overwatch');
+    this._unlockStage('squad');
+  }
+
+  startBriefing(callbacks = {}) {
+    this.stop({ silent: true });
+    this._callbacks = callbacks;
+    this.isPlaying = true;
+    this._completeFired = false;
+    this._activeStageIdx = 0;
+
+    this.ensureAudio('overwatch');
+    this.ensureAudio('squad');
+    if (!this._audioUnlocked) {
+      this.unlock();
+    }
+
+    this._beginStage(0);
+  }
+
+  _beginStage(stageIdx) {
+    const stage = this._getStage(stageIdx);
+    this._activeStageIdx = stageIdx;
+    this._lastCueText = '';
+    this._lastSpeakerText = '';
+    this._autoplayBlocked = false;
+    this._speechStartedAtMs = 0;
+    this._lastKnownTimeSec = 0;
+
+    if (this._startDelayTimer) {
+      clearTimeout(this._startDelayTimer);
+      this._startDelayTimer = null;
+    }
+    if (this._rafId && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+
+    this._callbacks?.onStageChange?.(stage.key);
+    this._setSpeaker(stage.initialSpeaker);
+    this._setSubtitle('');
+
+    const audio = this.ensureAudio(stage.key);
+    this.audio = audio;
+
+    if (!audio) {
+      this._startDelayTimer = setTimeout(() => {
+        this._startDelayTimer = null;
+        if (!this.isPlaying || this._activeStageIdx !== stageIdx) return;
+        this._speechStartedAtMs = performance.now();
+        this._autoplayBlocked = true;
+        this._startSyncLoop();
+      }, stage.leadInMs);
+      return;
+    }
+
+    try {
+      audio.muted = false;
+      audio.currentTime = 0;
+    } catch (_) {}
+
+    this._startDelayTimer = setTimeout(() => {
+      this._startDelayTimer = null;
+      if (!this.isPlaying || this._activeStageIdx !== stageIdx) return;
+      this._speechStartedAtMs = performance.now();
+      this._attemptPlay();
+      this._startSyncLoop();
+    }, stage.leadInMs);
+  }
+
+  _finishCurrentStage() {
+    if (!this.isPlaying) return;
+    if (this._rafId && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    if (this.audio) {
+      if (!this.audio.paused) {
+        this.audio.pause();
+      }
+      this.audio.muted = false;
+      try {
+        this.audio.currentTime = 0;
+      } catch (_) {}
+    }
+    this._setSubtitle('');
+
+    const nextIdx = this._activeStageIdx + 1;
+    if (nextIdx < PREWAVE_BRIEFING_STAGES.length) {
+      this._beginStage(nextIdx);
+    } else {
+      this.stop();
+    }
+  }
+
+  skip() {
+    if (!this.isPlaying) return;
+    this.stop({ silent: false });
+  }
+
+  stop({ silent = false } = {}) {
+    const prevCallbacks = this._callbacks;
+    this.isPlaying = false;
+    this._autoplayBlocked = false;
+    this._speechStartedAtMs = 0;
+    this._lastKnownTimeSec = 0;
+    if (this._startDelayTimer) {
+      clearTimeout(this._startDelayTimer);
+      this._startDelayTimer = null;
+    }
+    if (this._rafId && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    this._removeUnlockListeners();
+
+    for (const key of ['overwatch', 'squad']) {
+      const a = this.audios[key];
+      if (!a) continue;
+      if (!a.paused) {
+        a.pause();
+      }
+      a.muted = false;
+      try {
+        a.currentTime = 0;
+      } catch (_) {}
+    }
+    this._activeStageIdx = 0;
+    this.audio = this.audios.overwatch;
+
+    this._setSubtitle('');
+    this._callbacks = null;
+    if (!silent && !this._completeFired) {
+      this._completeFired = true;
+      prevCallbacks?.onComplete?.();
+    } else if (silent) {
+      this._completeFired = true;
+    }
+  }
+
+  _setSpeaker(speaker) {
+    const stage = this._getStage();
+    const safeSpeaker = speaker || stage.defaultSpeaker;
+    if (safeSpeaker === this._lastSpeakerText) return;
+    this._lastSpeakerText = safeSpeaker;
+    this._callbacks?.onSpeakerChange?.(safeSpeaker);
+  }
+
+  _setSubtitle(text) {
+    const safeText = text || '';
+    if (safeText === this._lastCueText) return;
+    this._lastCueText = safeText;
+    this._callbacks?.onSubtitleChange?.(safeText);
+  }
+
+  _getCurrentSpeechTimeSec() {
+    const fallbackElapsed = this._speechStartedAtMs > 0
+      ? Math.max(0, (performance.now() - this._speechStartedAtMs) / 1000)
+      : 0;
+    const audio = this.audio;
+    if (audio && !audio.error && !audio.paused && !audio.ended) {
+      const audioTime = audio.currentTime || 0;
+      if (audioTime > 0 || fallbackElapsed < 0.75) {
+        this._lastKnownTimeSec = audioTime;
+        return audioTime;
+      }
+    }
+    if (this._autoplayBlocked || !audio || audio.error || fallbackElapsed >= 0.75) {
+      this._lastKnownTimeSec = Math.max(this._lastKnownTimeSec, fallbackElapsed);
+      return this._lastKnownTimeSec;
+    }
+    return this._lastKnownTimeSec;
+  }
+
+  _startSyncLoop() {
+    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    const tick = () => {
+      this._rafId = null;
+      if (!this.isPlaying) return;
+
+      const stage = this._getStage();
+      const cues = stage.cues;
+      const t = this._getCurrentSpeechTimeSec();
+      let activeText = '';
+      let activeSpeaker = stage.defaultSpeaker;
+      for (let i = 0; i < cues.length; i++) {
+        const cue = cues[i];
+        if (t >= cue.start && t <= cue.end) {
+          activeText = cue.text;
+          activeSpeaker = cue.speaker || stage.defaultSpeaker;
+          break;
+        }
+      }
+      if (activeText) {
+        this._setSpeaker(activeSpeaker);
+      }
+      this._setSubtitle(activeText);
+
+      const usingFallbackTimer = Boolean(
+        this._autoplayBlocked || !this.audio || this.audio.error || this.audio.paused
+      );
+      if (this.audio?.ended || (usingFallbackTimer && t >= stage.endSec)) {
+        this._finishCurrentStage();
+        return;
+      }
+
+      if (this.isPlaying) {
+        this._rafId = requestAnimationFrame(tick);
+      }
+    };
+    this._rafId = requestAnimationFrame(tick);
+  }
+
+  _attemptPlay({ syncFromElapsed = false } = {}) {
+    if (!this.audio || !this.isPlaying) return;
+    const stage = this._getStage();
+    try {
+      this.audio.muted = false;
+      if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
+        const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : stage.endSec;
+        if (this._lastKnownTimeSec < Math.max(0.5, dur - 0.35)) {
+          try {
+            this.audio.currentTime = this._lastKnownTimeSec;
+          } catch (_) {}
+        }
+      }
+      const playPromise = this.audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(() => {
+          this._unlockedStages[stage.key] = true;
+          this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
           this._autoplayBlocked = false;
           this._removeUnlockListeners();
         }).catch(() => {

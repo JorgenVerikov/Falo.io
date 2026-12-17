@@ -300,9 +300,10 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
   ctx.closePath();
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = -2;
+  ctx.shadowOffsetY = 3;
 
   let bubbleBg = isAllyStyle ? 'rgba(16, 26, 38, 0.94)' : 'rgba(20, 22, 28, 0.94)';
   let bubbleStroke = resolveSolidColor(isAllyStyle ? unit.fc : unit.sc, '#f14e54');
@@ -329,7 +330,7 @@ function drawSpeechBubbleRaw(ctx, unit, alphaScale, isAllyStyle = false) {
   ctx.fillStyle = bubbleBg;
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 0;
 
   ctx.lineWidth = 2.6;
@@ -1231,14 +1232,13 @@ export function drawOffscreenTeammatePointers(canvasMgr, camera, snap, selfId) {
     ctx.closePath();
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetX = -1.5;
-    ctx.shadowOffsetY = 2.5;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = applyCanvasFill(ctx, fillColor, 0, 0, 12);
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 2.6;
@@ -1365,14 +1365,13 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     ctx.closePath();
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetX = -1.5;
-    ctx.shadowOffsetY = 2.5;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
     ctx.fillStyle = fillColor;
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 3.0;

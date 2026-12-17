@@ -329,9 +329,6 @@ export class ShopPreviewController {
     this.previewMeta = document.getElementById('shop-preview-meta');
     this.previewDesc = document.getElementById('shop-preview-desc');
     this.previewLineage = document.getElementById('shop-preview-lineage');
-    this.previewRenameWrap = document.getElementById('shop-preview-rename-wrap');
-    this.previewRenameInput = document.getElementById('shop-preview-rename-input');
-    this.previewRenameBtn = document.getElementById('shop-preview-rename-btn');
     this.previewBtn = document.getElementById('shop-preview-action-btn');
 
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
@@ -358,6 +355,9 @@ export class ShopPreviewController {
     this.cssWidth = 360;
     this.cssHeight = 320;
     this.dpr = 1;
+
+    this.virtualGrids = [];
+    this.virtualUpdateRafId = null;
 
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
     this.bindEvents();
@@ -391,29 +391,11 @@ export class ShopPreviewController {
       });
     }
 
-    const submitPreviewRename = () => {
-      if (this.currentItem && typeof this.currentItem.onRename === 'function' && this.previewRenameInput) {
-        this.currentItem.onRename(this.previewRenameInput.value);
-      }
-    };
-
-    if (this.previewRenameBtn) {
-      this.previewRenameBtn.addEventListener('click', submitPreviewRename);
-    }
-
-    if (this.previewRenameInput) {
-      this.previewRenameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          submitPreviewRename();
-        }
-      });
-    }
-
     if (this.catalogPane) {
       this.catalogPane.addEventListener('scroll', () => {
         this.syncScrollPivot();
         this.syncSlantedScrollbar();
+        this.scheduleVirtualGridUpdate();
       }, { passive: true });
     }
 
@@ -473,9 +455,225 @@ export class ShopPreviewController {
         this.resizeCanvas();
         this.syncSlantGeometry();
         this.syncScrollPivot();
+        this.updateVirtualGrids({ forceMeasure: true });
         this.syncSlantedScrollbar();
       }
     });
+  }
+
+  getOffsetTopWithinCatalog(el) {
+    if (!el || !this.catalogPane) return 0;
+    let top = 0;
+    let cur = el;
+    while (cur && cur !== this.catalogPane && this.catalogPane.contains(cur)) {
+      top += cur.offsetTop || 0;
+      cur = cur.offsetParent;
+    }
+    if (cur === this.catalogPane) return top;
+    return el.getBoundingClientRect().top - this.catalogPane.getBoundingClientRect().top + this.catalogPane.scrollTop;
+  }
+
+  clearVirtualGrids() {
+    if (this.virtualUpdateRafId !== null) {
+      cancelAnimationFrame(this.virtualUpdateRafId);
+      this.virtualUpdateRafId = null;
+    }
+    for (let i = 0; i < this.virtualGrids.length; i++) {
+      this.virtualGrids[i].cardCache.clear();
+    }
+    this.virtualGrids.length = 0;
+  }
+
+  cullAllVirtualGrids() {
+    if (this.virtualUpdateRafId !== null) {
+      cancelAnimationFrame(this.virtualUpdateRafId);
+      this.virtualUpdateRafId = null;
+    }
+    for (let i = 0; i < this.virtualGrids.length; i++) {
+      const entry = this.virtualGrids[i];
+      if (!entry.gridEl) continue;
+      entry.gridEl.textContent = '';
+      entry.gridEl.style.paddingTop = '0px';
+      entry.gridEl.style.paddingBottom = '0px';
+      if (entry.totalHeight > 0) {
+        entry.gridEl.style.minHeight = `${entry.totalHeight}px`;
+      }
+      entry.mountedStart = -1;
+      entry.mountedEnd = -1;
+      entry.isCulledAll = true;
+    }
+  }
+
+  registerVirtualGrid({ gridEl, items, createCard, syncCardState = null, preferSecondSample = false }) {
+    if (!gridEl || !Array.isArray(items) || items.length === 0) return;
+    gridEl.style.boxSizing = 'border-box';
+    this.virtualGrids.push({
+      gridEl,
+      items,
+      createCard,
+      syncCardState,
+      preferSecondSample,
+      cardCache: new Map(),
+      cols: 0,
+      rowGap: 14,
+      cardHeight: 0,
+      totalHeight: 0,
+      mountedStart: -1,
+      mountedEnd: -1,
+      isCulledAll: false
+    });
+  }
+
+  scheduleVirtualGridUpdate() {
+    if (this.virtualGrids.length === 0 || this.virtualUpdateRafId !== null) return;
+    this.virtualUpdateRafId = requestAnimationFrame(() => {
+      this.virtualUpdateRafId = null;
+      this.updateVirtualGrids({ forceMeasure: false });
+    });
+  }
+
+  updateVirtualGrids({ forceMeasure = false } = {}) {
+    if (!this.catalogPane || this.virtualGrids.length === 0) return;
+    const clientH = this.catalogPane.clientHeight;
+    const clientW = this.catalogPane.clientWidth;
+    if (clientH <= 0 || clientW <= 0) return;
+
+    const scrollTop = this.catalogPane.scrollTop;
+    const OVERSCAN_PX = 380;
+    const MAX_CARD_CACHE = 48;
+    let layoutChanged = false;
+
+    for (let g = 0; g < this.virtualGrids.length; g++) {
+      const entry = this.virtualGrids[g];
+      const { gridEl, items } = entry;
+      if (!gridEl || !gridEl.isConnected || items.length === 0) continue;
+
+      if (forceMeasure || entry.cols <= 0 || entry.cardHeight <= 0) {
+        const cs = getComputedStyle(gridEl);
+        const colTracks = cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none'
+          ? cs.gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
+          : 0;
+        const parsedRowGap = parseFloat(cs.rowGap);
+        const parsedColGap = parseFloat(cs.columnGap);
+        entry.rowGap = Number.isFinite(parsedRowGap) ? parsedRowGap : 14;
+        const colGap = Number.isFinite(parsedColGap) ? parsedColGap : entry.rowGap;
+
+        if (colTracks > 0) {
+          entry.cols = colTracks;
+        } else {
+          const gridW = Math.max(185, gridEl.clientWidth || clientW);
+          entry.cols = Math.max(1, Math.floor((gridW + colGap) / (185 + colGap)));
+        }
+
+        const sampleIdx = (entry.preferSecondSample && items.length > 1) ? 1 : 0;
+        let sampleCard = entry.cardCache.get(sampleIdx);
+        if (!sampleCard) {
+          sampleCard = entry.createCard(items[sampleIdx], sampleIdx);
+          sampleCard.dataset.vIdx = String(sampleIdx);
+          entry.cardCache.set(sampleIdx, sampleCard);
+        }
+
+        const wasMounted = sampleCard.parentElement === gridEl;
+        const prevAutoRows = gridEl.style.gridAutoRows;
+        gridEl.style.gridAutoRows = '';
+        if (!wasMounted) {
+          gridEl.appendChild(sampleCard);
+        }
+        const measuredH = Math.ceil(sampleCard.offsetHeight || 204);
+        entry.cardHeight = Math.max(120, measuredH);
+        gridEl.style.gridAutoRows = `${entry.cardHeight}px`;
+        if (!wasMounted && prevAutoRows) {
+          // Sample card will be removed or kept during the visible-window sync below
+        }
+        layoutChanged = true;
+      }
+
+      const totalRows = Math.ceil(items.length / entry.cols);
+      const rowStride = entry.cardHeight + entry.rowGap;
+      const totalHeight = Math.max(0, totalRows * entry.cardHeight + Math.max(0, totalRows - 1) * entry.rowGap);
+      if (entry.totalHeight !== totalHeight) {
+        entry.totalHeight = totalHeight;
+        layoutChanged = true;
+      }
+
+      const gridTop = this.getOffsetTopWithinCatalog(gridEl);
+      const visTop = scrollTop - gridTop - OVERSCAN_PX;
+      const visBottom = scrollTop + clientH - gridTop + OVERSCAN_PX;
+
+      if (visBottom < 0 || visTop > totalHeight) {
+        if (!entry.isCulledAll || gridEl.childElementCount > 0 || forceMeasure) {
+          gridEl.textContent = '';
+          gridEl.style.paddingTop = '0px';
+          gridEl.style.paddingBottom = '0px';
+          gridEl.style.minHeight = `${totalHeight}px`;
+          entry.mountedStart = -1;
+          entry.mountedEnd = -1;
+          entry.isCulledAll = true;
+        }
+        continue;
+      }
+
+      const startRow = Math.max(0, Math.floor(visTop / rowStride));
+      const endRow = Math.min(totalRows - 1, Math.ceil(visBottom / rowStride));
+      const startIdx = startRow * entry.cols;
+      const endIdx = Math.min(items.length - 1, (endRow + 1) * entry.cols - 1);
+
+      if (!forceMeasure && !entry.isCulledAll && startIdx === entry.mountedStart && endIdx === entry.mountedEnd) {
+        continue;
+      }
+
+      const topPad = startRow * rowStride;
+      const bottomPad = Math.max(0, totalRows - 1 - endRow) * rowStride;
+
+      gridEl.style.minHeight = `${totalHeight}px`;
+      gridEl.style.paddingTop = `${topPad}px`;
+      gridEl.style.paddingBottom = `${bottomPad}px`;
+      gridEl.style.gridAutoRows = `${entry.cardHeight}px`;
+
+      // Remove off-screen cards while keeping already-mounted visible cards untouched
+      for (const child of Array.from(gridEl.children)) {
+        const cIdx = Number(child.dataset.vIdx);
+        if (!Number.isInteger(cIdx) || cIdx < startIdx || cIdx > endIdx) {
+          child.remove();
+        }
+      }
+
+      let cursor = gridEl.firstElementChild;
+      for (let idx = startIdx; idx <= endIdx; idx++) {
+        let card = entry.cardCache.get(idx);
+        if (!card) {
+          card = entry.createCard(items[idx], idx);
+          card.dataset.vIdx = String(idx);
+          entry.cardCache.set(idx, card);
+        }
+        if (entry.syncCardState) {
+          entry.syncCardState(card, items[idx]);
+        }
+        if (cursor === card) {
+          cursor = cursor.nextElementSibling;
+        } else {
+          gridEl.insertBefore(card, cursor);
+        }
+      }
+
+      // Keep detached card cache bounded to save memory on long lists
+      if (entry.cardCache.size > MAX_CARD_CACHE) {
+        for (const cachedIdx of entry.cardCache.keys()) {
+          if (entry.cardCache.size <= MAX_CARD_CACHE) break;
+          if (cachedIdx < startIdx || cachedIdx > endIdx) {
+            entry.cardCache.delete(cachedIdx);
+          }
+        }
+      }
+
+      entry.mountedStart = startIdx;
+      entry.mountedEnd = endIdx;
+      entry.isCulledAll = false;
+    }
+
+    if (layoutChanged) {
+      this.syncSlantedScrollbar();
+    }
   }
 
   syncSlantGeometry() {
@@ -525,10 +723,12 @@ export class ShopPreviewController {
       this.resizeCanvas();
       this.syncSlantGeometry();
       this.syncScrollPivot();
+      this.updateVirtualGrids({ forceMeasure: true });
       this.syncSlantedScrollbar();
       requestAnimationFrame(() => {
         this.syncSlantGeometry();
         this.syncScrollPivot();
+        this.updateVirtualGrids({ forceMeasure: true });
         this.syncSlantedScrollbar();
       });
       this.startLoop();
@@ -551,6 +751,7 @@ export class ShopPreviewController {
       [this.catalogPane, this.previewStage, this.previewInfo].forEach(el => {
         el?.classList.remove(...transitionClasses);
       });
+      this.cullAllVirtualGrids();
       this.stopLoop();
     }
   }
@@ -586,10 +787,23 @@ export class ShopPreviewController {
     }
 
     if (this.previewName) this.previewName.textContent = item.name || '';
-    if (this.previewMeta) this.previewMeta.textContent = item.metaText || '';
+    if (this.previewMeta) {
+      const meta = item.metaText || '';
+      this.previewMeta.textContent = meta;
+      this.previewMeta.classList.toggle('hidden', !meta);
+    }
     if (this.previewDesc) {
+      const storyParagraphs = Array.isArray(item.storyParagraphs) ? item.storyParagraphs.filter(Boolean) : null;
       const dossier = item.dossier;
-      if (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse)) {
+      if (storyParagraphs && storyParagraphs.length > 0) {
+        this.previewDesc.textContent = '';
+        storyParagraphs.forEach((text) => {
+          const block = document.createElement('span');
+          block.className = 'tank-dossier-block';
+          block.textContent = text;
+          this.previewDesc.appendChild(block);
+        });
+      } else if (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse)) {
         this.previewDesc.textContent = '';
         const paragraphs = [
           dossier.creation,
@@ -652,14 +866,6 @@ export class ShopPreviewController {
       } else {
         this.previewLineage.classList.add('hidden');
         this.previewLineage.innerHTML = '';
-      }
-    }
-
-    if (this.previewRenameWrap && this.previewRenameInput) {
-      const hasRename = typeof item.onRename === 'function';
-      this.previewRenameWrap.classList.toggle('hidden', !hasRename);
-      if (hasRename) {
-        this.previewRenameInput.value = item.renameValue ?? item.name ?? '';
       }
     }
 
@@ -1102,6 +1308,7 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
   const tabColorsBtn = document.getElementById('tab-colors-btn');
   const shopContainer = document.getElementById('shop-content-grid');
   if (!shopContainer) return;
+  controller.clearVirtualGrids();
   shopContainer.innerHTML = '';
 
   const unifiedPlane = document.createElement('div');
@@ -1125,10 +1332,12 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
 
   controller.syncSlantGeometry();
   controller.syncScrollPivot();
+  controller.updateVirtualGrids({ forceMeasure: true });
   controller.syncSlantedScrollbar();
   requestAnimationFrame(() => {
     controller.syncSlantGeometry();
     controller.syncScrollPivot();
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
   });
 }
@@ -1798,6 +2007,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   };
 
   renderTankResults = ({ updatePreview = false, animate = false } = {}) => {
+    const controller = ensureShopController(ui);
+    controller.clearVirtualGrids();
     resultsContainer.innerHTML = '';
 
     const rawQuery = (ui.shopTankSearch || '').trim();
@@ -1848,7 +2059,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     let fallbackSelectFn = null;
     let matchedSelectFn = null;
 
-    const appendTankCard = (gridEl, tank, { showParentHint = false } = {}) => {
+    const buildTankCard = (tank, { showParentHint = false } = {}) => {
       const lineage = getLineageForTank(tank.key);
       const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, {
         lineage,
@@ -1856,12 +2067,50 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         showParentHint,
         onDrill: (targetKey) => drillToTank(targetKey, { selectKey: targetKey, animate: true })
       });
-      if (savedKey && tank.key === savedKey) {
+      const activeTankKey = ui.selectedShopItemByTab?.tanks;
+      if (activeTankKey && tank.key === activeTankKey) {
         card.classList.add('is-preview-active');
       }
+      return card;
+    };
+
+    const selectTankPreviewDirect = (tank) => ({ animate: anim = true } = {}) => {
+      const lineage = getLineageForTank(tank.key);
+      const previewData = buildPreviewPayload(tank, lineage);
+      if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+      ui.selectedShopItemByTab.tanks = tank.key;
+      const shopContainer = document.getElementById('shop-content-grid');
+      shopContainer?.querySelectorAll('.is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      const mountedCard = resultsContainer.querySelector(`[data-tank-key="${tank.key}"]`);
+      if (mountedCard) mountedCard.classList.add('is-preview-active');
+      controller.setPreviewItem(previewData, { animate: anim });
+    };
+
+    const appendTankCard = (gridEl, tank, { showParentHint = false } = {}) => {
+      const card = buildTankCard(tank, { showParentHint });
       gridEl.appendChild(card);
       if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
       if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
+    };
+
+    const registerVirtualizedTankGrid = (gridEl, list, { showParentHint = false } = {}) => {
+      if (list.length === 0) return;
+      if (!fallbackSelectFn) {
+        fallbackSelectFn = selectTankPreviewDirect(list[0]);
+      }
+      if (!matchedSelectFn && savedKey) {
+        const hit = list.find(t => t.key === savedKey);
+        if (hit) matchedSelectFn = selectTankPreviewDirect(hit);
+      }
+      controller.registerVirtualGrid({
+        gridEl,
+        items: list,
+        preferSecondSample: showParentHint,
+        createCard: (tank) => buildTankCard(tank, { showParentHint }),
+        syncCardState: (card, tank) => {
+          card.classList.toggle('is-preview-active', ui.selectedShopItemByTab?.tanks === tank.key);
+        }
+      });
     };
 
     const isFlatMode = Boolean(query) || currentStatus !== 'all' || currentTierNum !== null;
@@ -2056,9 +2305,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
           `;
           const grid = document.createElement('div');
           grid.className = 'falo-items-grid';
-          tierTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
           tierSection.appendChild(grid);
           resultsContainer.appendChild(tierSection);
+          registerVirtualizedTankGrid(grid, tierTanks, { showParentHint: true });
         });
       } else {
         sortShopItems(filteredTanks, ui.shopSort);
@@ -2094,9 +2343,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         `;
         const grid = document.createElement('div');
         grid.className = 'falo-items-grid';
-        filteredTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
         flatSection.appendChild(grid);
         resultsContainer.appendChild(flatSection);
+        registerVirtualizedTankGrid(grid, filteredTanks, { showParentHint: true });
       }
     }
 
@@ -2104,9 +2353,12 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       (matchedSelectFn || fallbackSelectFn)?.({ animate });
     }
 
-    const controller = ensureShopController(ui);
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
-    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+    requestAnimationFrame(() => {
+      controller.updateVirtualGrids({ forceMeasure: false });
+      controller.syncSlantedScrollbar();
+    });
   };
 
   searchInput.addEventListener('input', () => {
@@ -2138,6 +2390,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     btn.addEventListener('click', () => {
       ui.shopTankStatus = btn.dataset.status || 'all';
       syncFilterControlsUI();
+      scrollCatalogTop();
       renderTankResults({ updatePreview: true, animate: true });
     });
   });
@@ -2147,6 +2400,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       const nextTier = btn.dataset.tier || 'all';
       ui.shopTankTier = (nextTier !== 'all' && ui.shopTankTier === nextTier) ? 'all' : nextTier;
       syncFilterControlsUI();
+      scrollCatalogTop();
       renderTankResults({ updatePreview: true, animate: true });
     });
   });
@@ -2157,6 +2411,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
 export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, options = {}) {
   const card = document.createElement('div');
   card.className = 'falo-card falo-shop-tilt-card';
+  card.dataset.tankKey = tank.key;
 
   const isUnlocked = unlocked.includes(tank.key);
   const canAfford = coins >= tank.cost;
@@ -2294,14 +2549,25 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
   let fallbackSelectFn = null;
   let matchedSelectFn = null;
 
-  const hireSquadmateDesc = 'Hire a squadmate that decides its own evolutions, fights alongside you, and revives downed teammates.';
-  const hiredSquadmateDesc = 'A squadmate that decides its own evolutions, fights alongside you, and revives downed teammates.';
+  const allyRoster = Array.isArray(CONFIG.ALLIES?.roster) ? CONFIG.ALLIES.roster : [];
 
   for (let slotIdx = 0; slotIdx < maxAllies; slotIdx++) {
     const hired = hiredAllies[slotIdx] || null;
     const isNextHireSlot = !hired && slotIdx === hiredAllies.length;
     const cost = slotCosts[slotIdx] || 1200;
     const canAfford = coins >= cost;
+
+    const profile = allyRoster[slotIdx] || {
+      slot: slotIdx + 1,
+      name: CONFIG.ALLIES?.callsigns?.[slotIdx] || `Unit ${slotIdx + 1}`,
+      cardDesc: 'An armored squadmate serving with the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Assigned to independent patrol duty alongside the 31st Gestaldian Armored Team.'
+      ]
+    };
+    const safeName = escapeHtml(profile.name);
+    const safeCardDesc = escapeHtml(profile.cardDesc);
+    const prevName = escapeHtml(allyRoster[slotIdx - 1]?.name || `Previous Teammate`);
 
     const card = document.createElement('div');
     card.className = 'falo-card falo-shop-tilt-card falo-ally-card';
@@ -2310,108 +2576,35 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
     }
 
     if (hired) {
-      const safeName = escapeHtml(hired.name);
       card.innerHTML = `
         <div class="falo-card-preview-stage">
           ${generateTankSvg('basic', playerPaintColor, playerPaintStroke, 100)}
         </div>
         <div class="falo-card-footer">
           <div class="falo-card-details-row">
-            <span class="falo-card-title">Slot ${slotIdx + 1}: ${safeName}</span>
+            <span class="falo-card-title">${safeName}</span>
             <span class="falo-card-rarity-label" style="color: #059669; font-weight: 900;">Active</span>
           </div>
-          <div class="falo-card-subdesc">${hiredSquadmateDesc}</div>
-          <div class="falo-ally-rename-inline hidden">
-            <input
-              type="text"
-              class="falo-ally-rename-input"
-              maxlength="18"
-              value="${safeName}"
-              placeholder="Ally name..."
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button type="button" class="falo-ally-rename-save-btn">SAVE</button>
-            <button type="button" class="falo-ally-rename-cancel-btn" title="Cancel">✕</button>
-          </div>
+          <div class="falo-card-subdesc">${safeCardDesc}</div>
           <div class="falo-card-status-row">
             <span class="falo-card-status-label is-unlocked">HIRED</span>
-            <div class="falo-ally-btn-group">
-              <button type="button" class="falo-ally-rename-btn">RENAME</button>
-              <button type="button" class="falo-ally-dismiss-btn">DISMISS</button>
-            </div>
+            <button type="button" class="falo-ally-dismiss-btn">DISMISS</button>
           </div>
         </div>
       `;
 
-      const renameAction = (nextName) => {
-        const savedName = ui.storage.renameAlly(slotIdx, nextName);
-        if (!savedName) {
-          ui.showToast('ENTER A VALID ALLY NAME');
-          return false;
-        }
-        if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
-        ui.selectedShopItemByTab.crew = `ally_slot_${slotIdx}`;
-        ui.showToast(`RENAMED SLOT ${slotIdx + 1} TO ${savedName.toUpperCase()}`);
-        renderShopContent(ui);
-        return true;
-      };
-
       const dismissAction = () => {
         if (ui.storage.dismissAlly(slotIdx)) {
-          ui.showToast(`DISMISSED ALLY ${hired.name.toUpperCase()}`);
+          ui.showToast(`DISMISSED ${profile.name.toUpperCase()}`);
           renderShopContent(ui);
         }
       };
 
-      const subdescEl = card.querySelector('.falo-card-subdesc');
-      const renameInlineEl = card.querySelector('.falo-ally-rename-inline');
-      const renameInput = card.querySelector('.falo-ally-rename-input');
-      const renameSaveBtn = card.querySelector('.falo-ally-rename-save-btn');
-      const renameCancelBtn = card.querySelector('.falo-ally-rename-cancel-btn');
-      const renameOpenBtn = card.querySelector('.falo-ally-rename-btn');
       const dismissBtn = card.querySelector('.falo-ally-dismiss-btn');
-
-      const setInlineEditing = (editing) => {
-        renameInlineEl.classList.toggle('hidden', !editing);
-        subdescEl.classList.toggle('hidden', editing);
-        if (editing) {
-          renameInput.value = hired.name;
-          renameInput.focus();
-          renameInput.select();
-        }
-      };
-
-      [renameInput, renameSaveBtn, renameCancelBtn, renameOpenBtn, dismissBtn].forEach(el => {
-        ['mousedown', 'pointerdown', 'click'].forEach(evt => {
-          el?.addEventListener(evt, (e) => e.stopPropagation());
-        });
+      ['mousedown', 'pointerdown', 'click'].forEach(evt => {
+        dismissBtn?.addEventListener(evt, (e) => e.stopPropagation());
       });
-
-      renameOpenBtn.addEventListener('click', () => {
-        const willOpen = renameInlineEl.classList.contains('hidden');
-        setInlineEditing(willOpen);
-      });
-
-      renameSaveBtn.addEventListener('click', () => {
-        renameAction(renameInput.value);
-      });
-
-      renameCancelBtn.addEventListener('click', () => {
-        setInlineEditing(false);
-      });
-
-      renameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          renameAction(renameInput.value);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          setInlineEditing(false);
-        }
-      });
-
-      dismissBtn.addEventListener('click', () => {
+      dismissBtn?.addEventListener('click', () => {
         dismissAction();
       });
 
@@ -2419,17 +2612,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         kind: 'tank',
         key: 'basic',
         selectionKey: `ally_slot_${slotIdx}`,
-        name: hired.name,
-        renameValue: hired.name,
-        metaText: `Ally Slot ${slotIdx + 1} · Autonomous Adaptive Build`,
-        desc: hiredSquadmateDesc,
+        name: profile.name,
+        metaText: '',
+        desc: profile.cardDesc,
+        storyParagraphs: profile.storyParagraphs,
         color: playerPaintColor,
         stroke: playerPaintStroke,
         btnClass: 'unlocked',
-        btnHtml: 'DISMISS ALLY',
+        btnHtml: 'DISMISS SQUADMATE',
         btnDisabled: false,
-        onAction: dismissAction,
-        onRename: renameAction
+        onAction: dismissAction
       };
 
       const selectForPreview = attachCardDynamicInteractions(ui, card, previewData);
@@ -2439,12 +2631,12 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
     } else {
       const hireAction = () => {
         if (!isNextHireSlot) {
-          ui.showToast(`HIRE ALLY SLOT ${hiredAllies.length + 1} FIRST`);
+          ui.showToast(`RECRUIT ${prevName.toUpperCase()} FIRST`);
           return;
         }
         if (canAfford) {
           if (ui.storage.hireAlly(cost, 'auto')) {
-            ui.showToast(`HIRED ALLIED TANK (SLOT ${slotIdx + 1})`);
+            ui.showToast(`RECRUITED ${profile.name.toUpperCase()}`);
             if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
             ui.selectedShopItemByTab.crew = `ally_slot_${slotIdx}`;
             renderShopContent(ui);
@@ -2463,16 +2655,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         </div>
         <div class="falo-card-footer">
           <div class="falo-card-details-row">
-            <span class="falo-card-title">Ally Slot ${slotIdx + 1}</span>
+            <span class="falo-card-title">${safeName}</span>
             <span class="falo-card-rarity-label" style="color: ${isNextHireSlot ? '#0284c7' : '#64748b'}; font-weight: 900;">${isNextHireSlot ? 'Available' : 'Locked'}</span>
           </div>
-          <div class="falo-card-subdesc">${isNextHireSlot ? hireSquadmateDesc : `Requires hiring Slot ${slotIdx} first.`}</div>
+          <div class="falo-card-subdesc">${isNextHireSlot ? safeCardDesc : `${safeCardDesc} Requires recruiting ${prevName} first.`}</div>
           <div class="falo-card-status-row">
             ${isNextHireSlot
               ? `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
                   <span class="falo-coin-icon"></span>${cost.toLocaleString()}
                  </span>`
-              : `<span class="falo-card-status-label is-unaffordable">SLOT ${slotIdx} REQ</span>`
+              : `<span class="falo-card-status-label is-unaffordable">RECRUIT ${prevName.toUpperCase()}</span>`
             }
           </div>
         </div>
@@ -2482,15 +2674,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         kind: 'tank',
         key: 'basic',
         selectionKey: `ally_slot_${slotIdx}`,
-        name: `Hire Ally Slot ${slotIdx + 1}`,
-        metaText: `Squad Cap: ${hiredAllies.length} / ${maxAllies} · Total Squad Size: ${hiredAllies.length + 1} / 4`,
-        desc: hireSquadmateDesc,
+        name: profile.name,
+        metaText: '',
+        desc: profile.cardDesc,
+        storyParagraphs: profile.storyParagraphs,
         color: slotColor,
         stroke: slotStroke,
         btnClass: (isNextHireSlot && canAfford) ? '' : 'disabled',
         btnHtml: isNextHireSlot
           ? `HIRE <span class="falo-coin-icon"></span>${cost.toLocaleString()}`
-          : `FILL SLOT ${slotIdx} FIRST`,
+          : `RECRUIT ${prevName.toUpperCase()} FIRST`,
         btnDisabled: !isNextHireSlot,
         onAction: hireAction
       };
@@ -2825,7 +3018,13 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
   const allGrid = allSection.querySelector('#all-colors-grid');
 
   const renderColorResults = ({ updatePreview = false, animate = false } = {}) => {
+    const controller = ensureShopController(ui);
+    controller.clearVirtualGrids();
     allGrid.innerHTML = '';
+    allGrid.style.paddingTop = '0px';
+    allGrid.style.paddingBottom = '0px';
+    allGrid.style.minHeight = '';
+    allGrid.style.gridAutoRows = '';
 
     const currentRarityFilter = ui.shopFilter || 'all';
     const rawQuery = (ui.shopColorSearch || '').trim();
@@ -2858,15 +3057,34 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       }
       allGrid.appendChild(emptyEl);
     } else {
-      displayThemes.forEach(t => {
+      const buildColorCard = (t) => {
         const card = createColorCard(ui, t, coins, unlockedColors, activeColor, null);
-        if (savedKey && t.key === savedKey && !preferFeatured) {
+        const curSaved = ui.selectedShopItemByTab?.colors;
+        if (curSaved && t.key === curSaved && ui.selectedColorWasFeatured === false) {
           card.classList.add('is-preview-active');
         }
-        allGrid.appendChild(card);
-        if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-        if (savedKey && t.key === savedKey && card._selectForPreview && (!matchedSelectFn || !preferFeatured)) {
-          matchedSelectFn = card._selectForPreview;
+        return card;
+      };
+
+      if (!fallbackSelectFn) {
+        const firstCard = buildColorCard(displayThemes[0]);
+        if (firstCard._selectForPreview) fallbackSelectFn = firstCard._selectForPreview;
+      }
+      if (savedKey && (!matchedSelectFn || !preferFeatured)) {
+        const hitTheme = displayThemes.find(t => t.key === savedKey);
+        if (hitTheme) {
+          const hitCard = buildColorCard(hitTheme);
+          if (hitCard._selectForPreview) matchedSelectFn = hitCard._selectForPreview;
+        }
+      }
+
+      controller.registerVirtualGrid({
+        gridEl: allGrid,
+        items: displayThemes,
+        createCard: (t) => buildColorCard(t),
+        syncCardState: (card, t) => {
+          const isMatch = ui.selectedShopItemByTab?.colors === t.key && ui.selectedColorWasFeatured === false;
+          card.classList.toggle('is-preview-active', isMatch);
         }
       });
     }
@@ -2875,9 +3093,12 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       (matchedSelectFn || fallbackSelectFn)?.({ animate });
     }
 
-    const controller = ensureShopController(ui);
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
-    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+    requestAnimationFrame(() => {
+      controller.updateVirtualGrids({ forceMeasure: false });
+      controller.syncSlantedScrollbar();
+    });
   };
 
   const themeSortDropdown = createCustomSelect({

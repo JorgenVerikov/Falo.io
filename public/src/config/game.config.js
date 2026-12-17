@@ -481,6 +481,51 @@ export function getStaticSvgGradientStops(cols, stops = null) {
   });
 }
 
+const _staticGradStopCache = new WeakMap();
+const _animGradStopCache = new WeakMap();
+
+function getCachedStaticGradientColors(fill, cols, asStroke) {
+  let entry = _staticGradStopCache.get(fill);
+  if (!entry) {
+    const stops = Array.isArray(fill.stops) && fill.stops.length === cols.length
+      ? fill.stops
+      : cols.map((_, i) => i / (cols.length - 1));
+    const fillColors = new Array(GRADIENT_WAVE_STOPS.length);
+    const strokeColors = new Array(GRADIENT_WAVE_STOPS.length);
+    for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
+      const [cr, cg, cb] = sampleStaticGradientRgb(cols, stops, GRADIENT_WAVE_STOPS[i]);
+      fillColors[i] = `rgb(${cr},${cg},${cb})`;
+      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
+      strokeColors[i] = `rgb(${sr},${sg},${sb})`;
+    }
+    entry = { fillColors, strokeColors };
+    _staticGradStopCache.set(fill, entry);
+  }
+  return asStroke ? entry.strokeColors : entry.fillColors;
+}
+
+function getCachedAnimatedGradientFrame(fill, cols) {
+  const nowSec = getGradientTimeSeconds();
+  const tick = Math.floor(nowSec * 60);
+  let entry = _animGradStopCache.get(fill);
+  if (!entry || entry.tick !== tick) {
+    const phase = (nowSec / GRADIENT_ANIMATION_CYCLE_SEC) % 1;
+    const theta = Math.PI * 0.25 + Math.sin(nowSec * GRADIENT_SWAY_SPEED) * GRADIENT_SWAY_ANGLE;
+    const fillColors = entry ? entry.fillColors : new Array(GRADIENT_WAVE_STOPS.length);
+    const strokeColors = entry ? entry.strokeColors : new Array(GRADIENT_WAVE_STOPS.length);
+    for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
+      const u = GRADIENT_WAVE_STOPS[i];
+      const [cr, cg, cb] = samplePingPongRgb(cols, phase + u * 0.5);
+      fillColors[i] = `rgb(${cr},${cg},${cb})`;
+      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
+      strokeColors[i] = `rgb(${sr},${sg},${sb})`;
+    }
+    entry = { tick, cosT: Math.cos(theta), sinT: Math.sin(theta), fillColors, strokeColors };
+    _animGradStopCache.set(fill, entry);
+  }
+  return entry;
+}
+
 function createCanvasThemeGradient(ctx, fill, cx, cy, radius, asStroke = false) {
   const cols = Array.isArray(fill.colors) && fill.colors.length > 0 ? fill.colors : ['#00b2e1'];
   if (cols.length === 1) {
@@ -492,38 +537,21 @@ function createCanvasThemeGradient(ctx, fill, cx, cy, radius, asStroke = false) 
   if (!animated) {
     const d = spanR * Math.SQRT1_2;
     const grad = ctx.createLinearGradient(cx - d, cy - d, cx + d, cy + d);
-    const stops = Array.isArray(fill.stops) && fill.stops.length === cols.length
-      ? fill.stops
-      : cols.map((_, i) => i / (cols.length - 1));
+    const stopColors = getCachedStaticGradientColors(fill, cols, asStroke);
     for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
-      const u = GRADIENT_WAVE_STOPS[i];
-      const [cr, cg, cb] = sampleStaticGradientRgb(cols, stops, u);
-      if (asStroke) {
-        const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
-        grad.addColorStop(u, `rgb(${sr},${sg},${sb})`);
-      } else {
-        grad.addColorStop(u, `rgb(${cr},${cg},${cb})`);
-      }
+      grad.addColorStop(GRADIENT_WAVE_STOPS[i], stopColors[i]);
     }
     return grad;
   }
 
-  const nowSec = getGradientTimeSeconds();
-  const phase = (nowSec / GRADIENT_ANIMATION_CYCLE_SEC) % 1;
-  const theta = Math.PI * 0.25 + Math.sin(nowSec * GRADIENT_SWAY_SPEED) * GRADIENT_SWAY_ANGLE;
-  const dx = spanR * Math.cos(theta);
-  const dy = spanR * Math.sin(theta);
+  const frame = getCachedAnimatedGradientFrame(fill, cols);
+  const dx = spanR * frame.cosT;
+  const dy = spanR * frame.sinT;
   const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  const stopColors = asStroke ? frame.strokeColors : frame.fillColors;
 
   for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
-    const u = GRADIENT_WAVE_STOPS[i];
-    const [cr, cg, cb] = samplePingPongRgb(cols, phase + u * 0.5);
-    if (asStroke) {
-      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
-      grad.addColorStop(u, `rgb(${sr},${sg},${sb})`);
-    } else {
-      grad.addColorStop(u, `rgb(${cr},${cg},${cb})`);
-    }
+    grad.addColorStop(GRADIENT_WAVE_STOPS[i], stopColors[i]);
   }
   return grad;
 }
@@ -557,7 +585,42 @@ export const ALLY_CONFIG = {
   reviveHpRatio: 0.5,
   iFrameAfterRevive: 2.0,
   respawnWaveDelay: 3,
-  callsigns: ['Vanguard', 'Specter', 'Bulwark', 'Viper', 'Aegis', 'Striker'],
+  callsigns: ['Marcus', 'Ivan', 'Ramiel'],
+  roster: [
+    {
+      slot: 1,
+      name: 'Marcus',
+      rank: 'Staff Sergeant',
+      cardDesc: 'A Staff Sergeant leading his own tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Marcus started his service in a Gestaldian supply depot, driving recovery tractors between muddy staging yards while older crews argued over cards inside the repair bays. When a local garrison ran short of trained gunners during an autumn rotation, he volunteered for tank school and spent the next three years learning every seat inside a combat hull.',
+        'By the time the 31st Gestaldian Armored Team was formed out of scattered garrison companies, Marcus had earned his stripes as a Staff Sergeant and gathered three steady crewmates who had served alongside him on the eastern salt roads. His driver, loader, and radio operator had already worked two quiet tours together before they ever painted the 31st insignia onto their turret.',
+        'What kept Marcus with the 31st Gestaldian Armored Team was simple loyalty to the people who shared his hull. Even after larger battalions offered him a desk posting at central command, he turned the transfer down so he could keep his crew together on the line, checking in on neighboring tanks whenever the team stopped for the night.'
+      ]
+    },
+    {
+      slot: 2,
+      name: 'Ivan',
+      rank: 'Master Sergeant',
+      cardDesc: 'A Master Sergeant leading a veteran tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Ivan had already worn out three pairs of depot boots before most recruits in the 31st Gestaldian Armored Team ever sat inside a turret ring. For over a decade he worked as a gunnery instructor in the northern reserve camps, teaching young crews how to read map grids by flashlight and how to keep steady when static crowded the radio.',
+        'When older instructors were asked to transfer out and steady the newly assembled 31st Gestaldian Armored Team, Ivan agreed on one condition: that he could bring along his own longtime tank crew as a Master Sergeant. They were quiet, older hands who needed few words over the intercom to know what the next ridge or road crossing called for.',
+        'Off duty, Ivan spends his evenings sitting on the engine deck with a notebook of old field rosters and a tin mug of tea, keeping an eye out for the newer crews in the 31st. Nobody on the team remembers him raising his voice over the radio, yet whenever the column sets out at dawn, everyone checks to see where Ivan and his crew have pulled into line.'
+      ]
+    },
+    {
+      slot: 3,
+      name: 'Ramiel',
+      rank: 'Staff Sergeant',
+      cardDesc: 'A Staff Sergeant leading his own tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Ramiel grew up in a busy riverside town where everyone knew their neighbors, so joining the service felt natural once a few of his friends signed up for armor training. He spent his first two years riding with scouting patrols and helping depot mechanics, picking up an easygoing habit of trading stories with every driver and workshop crew along the route.',
+        'After earning promotion to Staff Sergeant, Ramiel took charge of his own tank and transferred into the 31st Gestaldian Armored Team. Even though he joined without an old squad from his previous posting, he settled in with the 31st during his first week, sharing dinners at the mess tent and comparing route notes with Marcus and Ivan.',
+        'Whenever the 31st Gestaldian Armored Team sets up staging camp, Ramiel is usually the first one helping neighboring crews unload supply crates or walking over to lend an extra pair of hands. On patrols, he keeps steady conversation on the team radio and stays right in the middle of the formation.'
+      ]
+    }
+  ],
   slotColors: [
     { fill: '#38bdf8', stroke: '#0284c7' },
     { fill: '#2dd4bf', stroke: '#0d9488' },
@@ -595,7 +658,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/0/7',
     desc: 'Commands high-speed drones for offensive strikes and ally defense.',
     targetPath: ['director', 'overseer', 'overlord'],
-    fallbackTargets: ['manager', 'foreman', 'factory', 'autofactory', 'banshee', 'pixie', 'overdoubletwin', 'coalesce', 'commander', 'carrier', 'autocruiser', 'autooverseer', 'overdrive', 'fortress', 'spawner', 'overseer'],
+    fallbackTargets: ['coordinator', 'leader', 'minister', 'managerdrive', 'automanager', 'controller', 'conductor', 'superintendent', 'inspector', 'manager', 'captain', 'productionist', 'baltimore', 'hangar', 'cruiserdrive', 'guster', 'brisker', 'dopeseer', 'mosey', 'issuer', 'junkie', 'overdose', 'doperdrive', 'autodoper', 'megaspawner', 'spawnerdrive', 'laborer', 'foundry', 'handler', 'foreman', 'factory', 'autofactory', 'banshee', 'pixie', 'overdoubletwin', 'overtrapguard', 'peashooter', 'coalesce', 'commander', 'carrier', 'autocruiser', 'autooverseer', 'overdrive', 'fortress', 'spawner', 'doper', 'overseer'],
     stats: [0, 2, 3, 7, 7, 7, 0, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'moveSpeed', 'bodyDamage', 'maxHp']
   },
@@ -606,7 +669,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'gunner'],
+    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'blare', 'outrider', 'unity', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -617,7 +680,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Heavy frontal or wide-arc suppressive bullet wall build.',
     targetPath: ['twin', 'tripleshot', 'pentashot'],
-    fallbackTargets: ['doubletriplet', 'benttriple', 'tripleflanktwin', 'canvasser', 'doubledual', 'threefold', 'flintlock', 'triplet', 'spreadshot', 'benthybrid', 'autotripleshot', 'autohexatank', 'mingler', 'combo', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'foamer', 'shower', 'autosprayer', 'frother', 'jalopy', 'polluter', 'autodiesel', 'sprayer', 'diesel', 'tripleshot'],
+    fallbackTargets: ['doubletriplet', 'benttriple', 'tripleflanktwin', 'canvasser', 'tension', 'doubledual', 'threefold', 'flintlock', 'triplet', 'spreadshot', 'benthybrid', 'autotripleshot', 'autohexatank', 'mingler', 'combo', 'triplex', 'quadruplex', 'redistributor', 'atomizer', 'focal', 'foamer', 'shower', 'autosprayer', 'frother', 'jalopy', 'polluter', 'autodiesel', 'gadgetgun', 'sprayer', 'diesel', 'tripleshot'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },
@@ -628,7 +691,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/5/7',
     desc: 'Long-range precision glass cannon with high bullet velocity.',
     targetPath: ['sniper', 'assassin', 'ranger'],
-    fallbackTargets: ['stalker', 'predator', 'xhunter', 'autohunter', 'poacher', 'ordnance', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'subverter', 'zipper', 'widget', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'duo', 'single', 'doubledual', 'threefold', 'dual', 'doublemusket', 'flintlock', 'musket', 'crossbow', 'armsman', 'autorifle', 'assassin'],
+    fallbackTargets: ['stalker', 'predator', 'xhunter', 'autohunter', 'poacher', 'ordnance', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'subverter', 'zipper', 'widget', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'duo', 'single', 'doubledual', 'threefold', 'dual', 'doublemusket', 'flintlock', 'musket', 'crossbow', 'armsman', 'autorifle', 'ransacker', 'thunderclap', 'assassin'],
     stats: [0, 0, 0, 7, 7, 7, 5, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -639,7 +702,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/7/0',
     desc: 'Massive high-damage heavy shells or airburst firework rockets.',
     targetPath: ['pounder', 'destroyer', 'annihilator'],
-    fallbackTargets: ['hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'rocketeer', 'destroyer'],
+    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'rocketeer', 'destroyer'],
     stats: [0, 2, 3, 7, 7, 7, 7, 0],
     statPriority: ['shellPenetration', 'shellDamage', 'shellSpeed', 'reloadSpeed', 'bodyDamage', 'maxHp']
   },
@@ -672,7 +735,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'hutch', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'peashooter', 'incarcerator', 'mechguard', 'tritrapguard', 'garrison', 'overtrapguard', 'custodian', 'tripen', 'trimech', 'prodigy', 'trimegatrapper', 'tripletwintrapper', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'machinemegatrapper', 'hutch', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'ransacker', 'outrider', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'stall', 'fashioner', 'charger', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },
@@ -683,7 +746,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/6/6',
     desc: 'Prioritizes resource squares to build a massive protective drone fleet.',
     targetPath: ['director', 'underseer', 'necromancer'],
-    fallbackTargets: ['maleficitor', 'infestor', 'overlord', 'battleship', 'underseer', 'overseer'],
+    fallbackTargets: ['conductor', 'conjurer', 'pentaseer', 'underdrive', 'autounderseer', 'maleficitor', 'infestor', 'prodigy', 'overlord', 'battleship', 'underseer', 'overseer'],
     stats: [0, 0, 0, 7, 7, 7, 6, 6],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -694,7 +757,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/0/7/7/7/7',
     desc: 'High-agility strafing tri-angle fighter with strong side cannons.',
     targetPath: ['flank', 'triangle', 'fighter'],
-    fallbackTargets: ['drifter', 'sidewinder', 'skyfinder', 'interceptor', 'autobooster', 'condor', 'avian', 'raven', 'shoebill', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
+    fallbackTargets: ['drifter', 'sidewinder', 'skyfinder', 'interceptor', 'autobooster', 'condor', 'avian', 'raven', 'shoebill', 'erne', 'booster', 'vulture', 'falcon', 'phoenix', 'eagle', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'bomber', 'autotriangle', 'surfer', 'triangle', 'autotank'],
     stats: [0, 2, 3, 0, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed', 'bodyDamage', 'maxHp']
   },

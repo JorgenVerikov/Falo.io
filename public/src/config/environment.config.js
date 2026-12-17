@@ -4,10 +4,10 @@
  */
 
 export const ARENA_CONFIG = {
-  darkBg: '#313338',
-  darkGrid: 'rgba(255, 255, 255, 0.05)',
-  lightBg: '#cdcdcd',
-  lightGrid: 'rgba(0, 0, 0, 0.05)',
+  darkBg: '#233024',
+  darkGrid: 'rgba(220, 235, 210, 0.065)',
+  lightBg: '#8aa968',
+  lightGrid: 'rgba(24, 34, 18, 0.085)',
   gridSize: 30
 };
 
@@ -48,7 +48,7 @@ export const WAVE_CONFIG = {
   minSpawnInterval: 0.55,
   spawnIntervalDecay: 0.96,
   graceDuration: 20,    // 20 seconds grace period
-  graceInterval: 5,     // Grace period occurs every 5 waves (Wave 1, 5, 10, 15, etc.)
+  graceInterval: 5,     // Grace period occurs every 5 waves (Wave 5, 10, 15, etc.)
   retreatDespawnThreshold: 1200 // Distance from player where retreating enemies despawn so wave doesn't get stuck
 };
 

@@ -395,6 +395,10 @@ export class CoopWorld {
       this._pendingEvents.push({ kind: 'ares_intro_cancel' });
     };
 
+    this.waveMgr.onPreWaveBriefingComplete = () => {
+      this._pendingEvents.push({ kind: 'overwatch_intro_end' });
+    };
+
     this.waveMgr.onBossSpawned = (boss) => {
       const fullName = boss?.config?.fullName || boss?.config?.name || 'Guardian of the Pentagons';
       const archetypeKey = boss?.archetypeKey || boss?.config?.key || null;
@@ -534,7 +538,8 @@ export class CoopWorld {
       this.playersOrder.push(p);
     }
 
-    this.waveMgr.startWave(1);
+    this.waveMgr.beginPreWaveBriefing(147.4);
+    this._pendingEvents.push({ kind: 'overwatch_intro' });
 
     const hostPlayer = this.playersOrder.find(p => p.isHost) || this.playersOrder[0] || null;
     if (this.allowAI && hostPlayer && this.hostProfile.hiredAllies.length > 0) {
@@ -1462,6 +1467,13 @@ export class CoopWorld {
     return host?.activeChassis || 'basic';
   }
 
+  handleSkipOverwatch(playerId) {
+    const p = this.players.get(playerId);
+    if (!p || !p.isHost) return false;
+    if (!this.waveMgr.isPreWaveBriefing) return false;
+    return this.waveMgr.completePreWaveBriefing(true);
+  }
+
   handleAdminAction(playerId, msg = {}) {
     const p = this.players.get(playerId);
     if (!p || !msg || typeof msg !== 'object') return false;
@@ -1888,7 +1900,11 @@ export class CoopWorld {
 
       case 'set_wave': {
         const targetWave = Math.max(1, Math.min(999, Math.floor(Number(msg.waveNumber) || 1)));
+        const wasBriefing = Boolean(this.waveMgr.isPreWaveBriefing);
         this.waveMgr.setWaveNumber(targetWave);
+        if (wasBriefing) {
+          this._pendingEvents.push({ kind: 'overwatch_intro_end' });
+        }
         if (!msg.silent) {
           this._pendingEvents.push({ kind: 'toast', targetId: p.id, text: `ADMIN: WAVE SET TO ${targetWave}` });
         }
@@ -2912,6 +2928,7 @@ export class CoopWorld {
       t: this.simTime,
       seq: this.tickSeq,
       wave: this.waveMgr.waveNumber,
+      isPreWaveBriefing: Boolean(this.waveMgr.isPreWaveBriefing),
       isBreak: this.waveMgr.isBreak,
       breakTimer: roundNum(this.waveMgr.breakTimer || 0, 1),
       graceTimer: roundNum(this.waveMgr.graceTimer || 0, 1),

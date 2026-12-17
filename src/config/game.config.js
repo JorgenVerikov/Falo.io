@@ -481,6 +481,51 @@ export function getStaticSvgGradientStops(cols, stops = null) {
   });
 }
 
+const _staticGradStopCache = new WeakMap();
+const _animGradStopCache = new WeakMap();
+
+function getCachedStaticGradientColors(fill, cols, asStroke) {
+  let entry = _staticGradStopCache.get(fill);
+  if (!entry) {
+    const stops = Array.isArray(fill.stops) && fill.stops.length === cols.length
+      ? fill.stops
+      : cols.map((_, i) => i / (cols.length - 1));
+    const fillColors = new Array(GRADIENT_WAVE_STOPS.length);
+    const strokeColors = new Array(GRADIENT_WAVE_STOPS.length);
+    for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
+      const [cr, cg, cb] = sampleStaticGradientRgb(cols, stops, GRADIENT_WAVE_STOPS[i]);
+      fillColors[i] = `rgb(${cr},${cg},${cb})`;
+      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
+      strokeColors[i] = `rgb(${sr},${sg},${sb})`;
+    }
+    entry = { fillColors, strokeColors };
+    _staticGradStopCache.set(fill, entry);
+  }
+  return asStroke ? entry.strokeColors : entry.fillColors;
+}
+
+function getCachedAnimatedGradientFrame(fill, cols) {
+  const nowSec = getGradientTimeSeconds();
+  const tick = Math.floor(nowSec * 60);
+  let entry = _animGradStopCache.get(fill);
+  if (!entry || entry.tick !== tick) {
+    const phase = (nowSec / GRADIENT_ANIMATION_CYCLE_SEC) % 1;
+    const theta = Math.PI * 0.25 + Math.sin(nowSec * GRADIENT_SWAY_SPEED) * GRADIENT_SWAY_ANGLE;
+    const fillColors = entry ? entry.fillColors : new Array(GRADIENT_WAVE_STOPS.length);
+    const strokeColors = entry ? entry.strokeColors : new Array(GRADIENT_WAVE_STOPS.length);
+    for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
+      const u = GRADIENT_WAVE_STOPS[i];
+      const [cr, cg, cb] = samplePingPongRgb(cols, phase + u * 0.5);
+      fillColors[i] = `rgb(${cr},${cg},${cb})`;
+      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
+      strokeColors[i] = `rgb(${sr},${sg},${sb})`;
+    }
+    entry = { tick, cosT: Math.cos(theta), sinT: Math.sin(theta), fillColors, strokeColors };
+    _animGradStopCache.set(fill, entry);
+  }
+  return entry;
+}
+
 function createCanvasThemeGradient(ctx, fill, cx, cy, radius, asStroke = false) {
   const cols = Array.isArray(fill.colors) && fill.colors.length > 0 ? fill.colors : ['#00b2e1'];
   if (cols.length === 1) {
@@ -492,38 +537,21 @@ function createCanvasThemeGradient(ctx, fill, cx, cy, radius, asStroke = false) 
   if (!animated) {
     const d = spanR * Math.SQRT1_2;
     const grad = ctx.createLinearGradient(cx - d, cy - d, cx + d, cy + d);
-    const stops = Array.isArray(fill.stops) && fill.stops.length === cols.length
-      ? fill.stops
-      : cols.map((_, i) => i / (cols.length - 1));
+    const stopColors = getCachedStaticGradientColors(fill, cols, asStroke);
     for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
-      const u = GRADIENT_WAVE_STOPS[i];
-      const [cr, cg, cb] = sampleStaticGradientRgb(cols, stops, u);
-      if (asStroke) {
-        const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
-        grad.addColorStop(u, `rgb(${sr},${sg},${sb})`);
-      } else {
-        grad.addColorStop(u, `rgb(${cr},${cg},${cb})`);
-      }
+      grad.addColorStop(GRADIENT_WAVE_STOPS[i], stopColors[i]);
     }
     return grad;
   }
 
-  const nowSec = getGradientTimeSeconds();
-  const phase = (nowSec / GRADIENT_ANIMATION_CYCLE_SEC) % 1;
-  const theta = Math.PI * 0.25 + Math.sin(nowSec * GRADIENT_SWAY_SPEED) * GRADIENT_SWAY_ANGLE;
-  const dx = spanR * Math.cos(theta);
-  const dy = spanR * Math.sin(theta);
+  const frame = getCachedAnimatedGradientFrame(fill, cols);
+  const dx = spanR * frame.cosT;
+  const dy = spanR * frame.sinT;
   const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  const stopColors = asStroke ? frame.strokeColors : frame.fillColors;
 
   for (let i = 0; i < GRADIENT_WAVE_STOPS.length; i++) {
-    const u = GRADIENT_WAVE_STOPS[i];
-    const [cr, cg, cb] = samplePingPongRgb(cols, phase + u * 0.5);
-    if (asStroke) {
-      const [sr, sg, sb] = rgbToStrokeRgb(cr, cg, cb);
-      grad.addColorStop(u, `rgb(${sr},${sg},${sb})`);
-    } else {
-      grad.addColorStop(u, `rgb(${cr},${cg},${cb})`);
-    }
+    grad.addColorStop(GRADIENT_WAVE_STOPS[i], stopColors[i]);
   }
   return grad;
 }
@@ -557,7 +585,42 @@ export const ALLY_CONFIG = {
   reviveHpRatio: 0.5,
   iFrameAfterRevive: 2.0,
   respawnWaveDelay: 3,
-  callsigns: ['Vanguard', 'Specter', 'Bulwark', 'Viper', 'Aegis', 'Striker'],
+  callsigns: ['Marcus', 'Ivan', 'Ramiel'],
+  roster: [
+    {
+      slot: 1,
+      name: 'Marcus',
+      rank: 'Staff Sergeant',
+      cardDesc: 'A Staff Sergeant leading his own tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Marcus started his service in a Gestaldian supply depot, driving recovery tractors between muddy staging yards while older crews argued over cards inside the repair bays. When a local garrison ran short of trained gunners during an autumn rotation, he volunteered for tank school and spent the next three years learning every seat inside a combat hull.',
+        'By the time the 31st Gestaldian Armored Team was formed out of scattered garrison companies, Marcus had earned his stripes as a Staff Sergeant and gathered three steady crewmates who had served alongside him on the eastern salt roads. His driver, loader, and radio operator had already worked two quiet tours together before they ever painted the 31st insignia onto their turret.',
+        'What kept Marcus with the 31st Gestaldian Armored Team was simple loyalty to the people who shared his hull. Even after larger battalions offered him a desk posting at central command, he turned the transfer down so he could keep his crew together on the line, checking in on neighboring tanks whenever the team stopped for the night.'
+      ]
+    },
+    {
+      slot: 2,
+      name: 'Ivan',
+      rank: 'Master Sergeant',
+      cardDesc: 'A Master Sergeant leading a veteran tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Ivan had already worn out three pairs of depot boots before most recruits in the 31st Gestaldian Armored Team ever sat inside a turret ring. For over a decade he worked as a gunnery instructor in the northern reserve camps, teaching young crews how to read map grids by flashlight and how to keep steady when static crowded the radio.',
+        'When older instructors were asked to transfer out and steady the newly assembled 31st Gestaldian Armored Team, Ivan agreed on one condition: that he could bring along his own longtime tank crew as a Master Sergeant. They were quiet, older hands who needed few words over the intercom to know what the next ridge or road crossing called for.',
+        'Off duty, Ivan spends his evenings sitting on the engine deck with a notebook of old field rosters and a tin mug of tea, keeping an eye out for the newer crews in the 31st. Nobody on the team remembers him raising his voice over the radio, yet whenever the column sets out at dawn, everyone checks to see where Ivan and his crew have pulled into line.'
+      ]
+    },
+    {
+      slot: 3,
+      name: 'Ramiel',
+      rank: 'Staff Sergeant',
+      cardDesc: 'A Staff Sergeant leading his own tank crew in the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Ramiel grew up in a busy riverside town where everyone knew their neighbors, so joining the service felt natural once a few of his friends signed up for armor training. He spent his first two years riding with scouting patrols and helping depot mechanics, picking up an easygoing habit of trading stories with every driver and workshop crew along the route.',
+        'After earning promotion to Staff Sergeant, Ramiel took charge of his own tank and transferred into the 31st Gestaldian Armored Team. Even though he joined without an old squad from his previous posting, he settled in with the 31st during his first week, sharing dinners at the mess tent and comparing route notes with Marcus and Ivan.',
+        'Whenever the 31st Gestaldian Armored Team sets up staging camp, Ramiel is usually the first one helping neighboring crews unload supply crates or walking over to lend an extra pair of hands. On patrols, he keeps steady conversation on the team radio and stays right in the middle of the formation.'
+      ]
+    }
+  ],
   slotColors: [
     { fill: '#38bdf8', stroke: '#0284c7' },
     { fill: '#2dd4bf', stroke: '#0d9488' },

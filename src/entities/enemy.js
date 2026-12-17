@@ -1997,12 +1997,13 @@ export class EnemyUnit {
     ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
     ctx.closePath();
 
-    ctx.shadowColor = (this.moraleState === 'HIGH') ? 'rgba(34, 197, 94, 0.45)'
-                    : (this.moraleState === 'TERRIFIED') ? 'rgba(239, 68, 68, 0.45)'
-                    : (this.moraleState === 'LOW') ? 'rgba(245, 158, 11, 0.35)'
-                    : 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = (this.moraleState === 'HIGH' || this.moraleState === 'TERRIFIED') ? 8 : 6;
-    ctx.shadowOffsetY = 2;
+    ctx.shadowColor = (this.moraleState === 'HIGH') ? 'rgba(34, 197, 94, 0.38)'
+                    : (this.moraleState === 'TERRIFIED') ? 'rgba(239, 68, 68, 0.38)'
+                    : (this.moraleState === 'LOW') ? 'rgba(245, 158, 11, 0.32)'
+                    : 'rgba(0, 0, 0, 0.38)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
 
     let bubbleBg = 'rgba(20, 22, 28, 0.94)';
     let bubbleStroke = this.stroke || '#f14e54';
@@ -2026,7 +2027,7 @@ export class EnemyUnit {
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
 
     ctx.lineWidth = 2.6;

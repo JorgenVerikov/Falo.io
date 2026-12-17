@@ -719,7 +719,8 @@ export class EnemyGlossaryController {
       const remaining = research.remainingToNext;
       if (this.previewName) this.previewName.textContent = config.name;
       if (this.previewMeta) {
-        this.previewMeta.textContent = `${config.enemyClass || 'Standard'} Class · First Wave ${config.minWave || 1} · ${count} Kill${count === 1 ? '' : 's'}`;
+        const wavePrefix = config.isBoss ? 'Designated Wave' : 'First Wave';
+        this.previewMeta.textContent = `${config.enemyClass || 'Standard'} Class · ${wavePrefix} ${config.minWave || 1} · ${count} Kill${count === 1 ? '' : 's'}`;
       }
       if (this.previewDesc) {
         this.previewDesc.textContent = `Silhouette and wave sighting logged. Destroy ${remaining} more unit${remaining === 1 ? '' : 's'} to identify full stats and behavior.`;
@@ -749,7 +750,8 @@ export class EnemyGlossaryController {
 
       if (this.previewName) this.previewName.textContent = config.name;
       if (this.previewMeta) {
-        this.previewMeta.textContent = `${config.enemyClass || 'Standard'} Class · First Wave ${config.minWave || 1} · ${count.toLocaleString()} Kills`;
+        const wavePrefix = config.isBoss ? 'Designated Wave' : 'First Wave';
+        this.previewMeta.textContent = `${config.enemyClass || 'Standard'} Class · ${wavePrefix} ${config.minWave || 1} · ${count.toLocaleString()} Kills`;
       }
       if (this.previewDesc) this.previewDesc.textContent = desc;
       this.previewProgressWrap?.classList.add('hidden');

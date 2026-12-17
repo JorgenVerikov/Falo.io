@@ -58,6 +58,30 @@ export function drawPreviewBodyEmblem(ctx, x, y, radius, angle, emblem, strokeWi
   const resolvedAngle = emblem.spinSpeed
     ? (emblemAngleRad + spinTime * emblem.spinSpeed)
     : (angle + emblemAngleRad);
+  if (emblem.type === 'barrel' || emblem.type === 'trapezoid') {
+    const xOff = radius * (emblem.xOffsetRatio ?? 0);
+    const yOff = radius * (emblem.yOffsetRatio ?? 0);
+    const len = radius * (emblem.lengthRatio ?? 0.58);
+    const halfBack = (radius * (emblem.widthRatio ?? 0.36)) / 2;
+    const halfFront = (radius * (emblem.frontWidthRatio ?? emblem.widthRatio ?? 0.24)) / 2;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(resolvedAngle);
+    ctx.beginPath();
+    ctx.moveTo(xOff, yOff - halfBack);
+    ctx.lineTo(xOff + len, yOff - halfFront);
+    ctx.lineTo(xOff + len, yOff + halfFront);
+    ctx.lineTo(xOff, yOff + halfBack);
+    ctx.closePath();
+    ctx.fillStyle = baseFill;
+    ctx.fill();
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = baseStroke;
+    ctx.lineJoin = emblem.lineJoin || 'round';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (emblem.type === 'diamond') {
     const major = radius * (emblem.sizeRatio ?? 0.82);
     const minor = radius * (emblem.widthRatio ?? 0.40);
@@ -140,6 +164,22 @@ function buildBodyEmblemSvg(emb, center, bodyRadius, baseAngle, embStrokeW, pare
     return emb.layers.map(layer => buildBodyEmblemSvg(layer, center, bodyRadius, baseAngle, embStrokeW, inherited)).join('');
   }
   const embAngle = baseAngle + (emb.angleOffset || 0);
+  if (emb.type === 'barrel' || emb.type === 'trapezoid') {
+    const xOff = bodyRadius * (emb.xOffsetRatio ?? 0);
+    const yOff = bodyRadius * (emb.yOffsetRatio ?? 0);
+    const len = bodyRadius * (emb.lengthRatio ?? 0.58);
+    const halfBack = (bodyRadius * (emb.widthRatio ?? 0.36)) / 2;
+    const halfFront = (bodyRadius * (emb.frontWidthRatio ?? emb.widthRatio ?? 0.24)) / 2;
+    const pts = [
+      `${xOff},${yOff - halfBack}`,
+      `${xOff + len},${yOff - halfFront}`,
+      `${xOff + len},${yOff + halfFront}`,
+      `${xOff},${yOff + halfBack}`
+    ].join(' ');
+    const fill = parentColors?.color ?? emb.color ?? '#999999';
+    const stroke = parentColors?.stroke ?? emb.stroke ?? '#727272';
+    return `<g transform="translate(${center}, ${center}) rotate(${embAngle})"><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${embStrokeW}" stroke-linejoin="${emb.lineJoin || 'round'}"/></g>`;
+  }
   if (emb.type === 'cross') {
     const outer = bodyRadius * (emb.sizeRatio ?? 0.62);
     const halfArm = outer * (emb.armWidthRatio ?? 0.36);
@@ -365,6 +405,9 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
 }
 
 const tankPreviewUrlCache = new Map();
+const MAX_TANK_PREVIEW_CACHE = 450;
+let _sharedPreviewCanvas = null;
+let _sharedPreviewCtx = null;
 
 export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke = null, size = 84) {
   const cfg = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
@@ -387,11 +430,20 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   const dpr = 2;
   const pixelSize = Math.round(size * dpr);
   const center = pixelSize / 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = pixelSize;
-  canvas.height = pixelSize;
-  const ctx = canvas.getContext('2d');
+  if (!_sharedPreviewCanvas) {
+    _sharedPreviewCanvas = document.createElement('canvas');
+    _sharedPreviewCtx = _sharedPreviewCanvas.getContext('2d');
+  }
+  const canvas = _sharedPreviewCanvas;
+  const ctx = _sharedPreviewCtx;
   if (!ctx) return '';
+  if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
+    canvas.width = pixelSize;
+    canvas.height = pixelSize;
+  } else {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pixelSize, pixelSize);
+  }
 
   const baseScale = (76 / 100) * 0.85 * dpr;
   const bodyMult = cfg.radiusMultiplier || 1.0;
@@ -538,6 +590,10 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   ctx.restore();
 
   const dataUrl = canvas.toDataURL('image/png');
+  if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+    const oldestKey = tankPreviewUrlCache.keys().next().value;
+    if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+  }
   tankPreviewUrlCache.set(cacheKey, dataUrl);
   return dataUrl;
 }

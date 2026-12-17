@@ -7,7 +7,7 @@ import {
   getMaxStatCapForChassis
 } from '../config/achievements.config.js';
 import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
-import { normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
+import { ALLY_CONFIG, normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
 import { LEGAL_VERSION, writeStoredLegalConsent } from '../config/legal.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
@@ -305,9 +305,9 @@ export class StorageManager {
       hiredAllies: Array.isArray(data.hiredAllies)
         ? data.hiredAllies.slice(0, 3).map((ally, idx) => ({
             id: ally?.id || `ally_${idx + 1}`,
-            name: (typeof ally?.name === 'string' && ally.name.trim()) ? ally.name.trim().slice(0, 18) : `Unit ${idx + 1}`,
+            name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
             buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
-            colorIdx: typeof ally?.colorIdx === 'number' ? ally.colorIdx : idx
+            colorIdx: idx % 3
           }))
         : [],
       legalConsent: (
@@ -1036,24 +1036,20 @@ export class StorageManager {
     return false;
   }
 
-  hireAlly(cost, buildPref = 'auto', callsign = null) {
+  hireAlly(cost, buildPref = 'auto') {
     if (!Array.isArray(this.data.hiredAllies)) this.data.hiredAllies = [];
     if (this.data.hiredAllies.length >= 3) return false;
     if (this.data.coins < cost) return false;
 
-    const usedNames = new Set(this.data.hiredAllies.map(a => a.name));
-    const pool = ['Vanguard', 'Specter', 'Bulwark', 'Viper', 'Aegis', 'Striker'];
-    const pickedName = callsign || pool.find(n => !usedNames.has(n)) || `Ally ${this.data.hiredAllies.length + 1}`;
-    const usedColorIdxs = new Set(this.data.hiredAllies.map(a => a.colorIdx));
-    let colorIdx = 0;
-    while (usedColorIdxs.has(colorIdx) && colorIdx < 3) colorIdx++;
+    const slotIdx = this.data.hiredAllies.length;
+    const pickedName = ALLY_CONFIG.roster?.[slotIdx]?.name || ALLY_CONFIG.callsigns?.[slotIdx] || `Ally ${slotIdx + 1}`;
 
     this.data.coins -= cost;
     this.data.hiredAllies.push({
       id: `ally_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       name: pickedName,
       buildPref: buildPref || 'auto',
-      colorIdx: colorIdx % 3
+      colorIdx: slotIdx % 3
     });
     this.save();
     return true;
@@ -1063,23 +1059,13 @@ export class StorageManager {
     if (!Array.isArray(this.data.hiredAllies)) return false;
     if (slotIndex < 0 || slotIndex >= this.data.hiredAllies.length) return false;
     this.data.hiredAllies.splice(slotIndex, 1);
+    this.data.hiredAllies = this.data.hiredAllies.map((ally, idx) => ({
+      ...ally,
+      name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
+      colorIdx: idx % 3
+    }));
     this.save();
     return true;
-  }
-
-  renameAlly(slotIndex, newName) {
-    if (!Array.isArray(this.data.hiredAllies)) return null;
-    const ally = this.data.hiredAllies[slotIndex];
-    if (!ally) return null;
-    const cleaned = typeof newName === 'string'
-      ? newName.replace(/\s+/g, ' ').trim().slice(0, 18)
-      : '';
-    if (!cleaned) return null;
-    if (ally.name !== cleaned) {
-      ally.name = cleaned;
-      this.save();
-    }
-    return cleaned;
   }
 
   setAllyBuildPreference(slotIndex, buildPref) {
@@ -1147,7 +1133,12 @@ export class StorageManager {
       );
     }
     if (Array.isArray(updates.hiredAllies)) {
-      this.data.hiredAllies = updates.hiredAllies.slice(0, 3);
+      this.data.hiredAllies = updates.hiredAllies.slice(0, 3).map((ally, idx) => ({
+        id: ally?.id || `ally_${idx + 1}`,
+        name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
+        buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
+        colorIdx: idx % 3
+      }));
     }
 
     this.save();

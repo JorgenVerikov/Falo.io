@@ -47,7 +47,7 @@ export const LEGAL_DOCUMENTS = {
       {
         heading: '5. Online Co-op Conduct & Prohibited Behavior',
         paragraphs: [
-          'When choosing a pilot callsign, naming an AI ally or Co-op room, or participating in online Co-op matches, you agree not to:',
+          'When choosing a pilot callsign or Co-op room name, or participating in online Co-op matches, you agree not to:',
           '• Use abusive, hateful, harassing, sexually explicit, defamatory, or impersonating callsigns or room names;',
           '• Deploy cheats, automation bots, memory editors, macros, packet tampering tools, or exploit bugs to gain unfair advantages or disrupt gameplay;',
           '• Interfere with, overload, scrape, or launch denial-of-service attacks against Falo.io servers, WebSocket lobbies, or other players;',

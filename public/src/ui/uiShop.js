@@ -329,9 +329,6 @@ export class ShopPreviewController {
     this.previewMeta = document.getElementById('shop-preview-meta');
     this.previewDesc = document.getElementById('shop-preview-desc');
     this.previewLineage = document.getElementById('shop-preview-lineage');
-    this.previewRenameWrap = document.getElementById('shop-preview-rename-wrap');
-    this.previewRenameInput = document.getElementById('shop-preview-rename-input');
-    this.previewRenameBtn = document.getElementById('shop-preview-rename-btn');
     this.previewBtn = document.getElementById('shop-preview-action-btn');
 
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
@@ -358,6 +355,9 @@ export class ShopPreviewController {
     this.cssWidth = 360;
     this.cssHeight = 320;
     this.dpr = 1;
+
+    this.virtualGrids = [];
+    this.virtualUpdateRafId = null;
 
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
     this.bindEvents();
@@ -391,29 +391,11 @@ export class ShopPreviewController {
       });
     }
 
-    const submitPreviewRename = () => {
-      if (this.currentItem && typeof this.currentItem.onRename === 'function' && this.previewRenameInput) {
-        this.currentItem.onRename(this.previewRenameInput.value);
-      }
-    };
-
-    if (this.previewRenameBtn) {
-      this.previewRenameBtn.addEventListener('click', submitPreviewRename);
-    }
-
-    if (this.previewRenameInput) {
-      this.previewRenameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          submitPreviewRename();
-        }
-      });
-    }
-
     if (this.catalogPane) {
       this.catalogPane.addEventListener('scroll', () => {
         this.syncScrollPivot();
         this.syncSlantedScrollbar();
+        this.scheduleVirtualGridUpdate();
       }, { passive: true });
     }
 
@@ -473,9 +455,225 @@ export class ShopPreviewController {
         this.resizeCanvas();
         this.syncSlantGeometry();
         this.syncScrollPivot();
+        this.updateVirtualGrids({ forceMeasure: true });
         this.syncSlantedScrollbar();
       }
     });
+  }
+
+  getOffsetTopWithinCatalog(el) {
+    if (!el || !this.catalogPane) return 0;
+    let top = 0;
+    let cur = el;
+    while (cur && cur !== this.catalogPane && this.catalogPane.contains(cur)) {
+      top += cur.offsetTop || 0;
+      cur = cur.offsetParent;
+    }
+    if (cur === this.catalogPane) return top;
+    return el.getBoundingClientRect().top - this.catalogPane.getBoundingClientRect().top + this.catalogPane.scrollTop;
+  }
+
+  clearVirtualGrids() {
+    if (this.virtualUpdateRafId !== null) {
+      cancelAnimationFrame(this.virtualUpdateRafId);
+      this.virtualUpdateRafId = null;
+    }
+    for (let i = 0; i < this.virtualGrids.length; i++) {
+      this.virtualGrids[i].cardCache.clear();
+    }
+    this.virtualGrids.length = 0;
+  }
+
+  cullAllVirtualGrids() {
+    if (this.virtualUpdateRafId !== null) {
+      cancelAnimationFrame(this.virtualUpdateRafId);
+      this.virtualUpdateRafId = null;
+    }
+    for (let i = 0; i < this.virtualGrids.length; i++) {
+      const entry = this.virtualGrids[i];
+      if (!entry.gridEl) continue;
+      entry.gridEl.textContent = '';
+      entry.gridEl.style.paddingTop = '0px';
+      entry.gridEl.style.paddingBottom = '0px';
+      if (entry.totalHeight > 0) {
+        entry.gridEl.style.minHeight = `${entry.totalHeight}px`;
+      }
+      entry.mountedStart = -1;
+      entry.mountedEnd = -1;
+      entry.isCulledAll = true;
+    }
+  }
+
+  registerVirtualGrid({ gridEl, items, createCard, syncCardState = null, preferSecondSample = false }) {
+    if (!gridEl || !Array.isArray(items) || items.length === 0) return;
+    gridEl.style.boxSizing = 'border-box';
+    this.virtualGrids.push({
+      gridEl,
+      items,
+      createCard,
+      syncCardState,
+      preferSecondSample,
+      cardCache: new Map(),
+      cols: 0,
+      rowGap: 14,
+      cardHeight: 0,
+      totalHeight: 0,
+      mountedStart: -1,
+      mountedEnd: -1,
+      isCulledAll: false
+    });
+  }
+
+  scheduleVirtualGridUpdate() {
+    if (this.virtualGrids.length === 0 || this.virtualUpdateRafId !== null) return;
+    this.virtualUpdateRafId = requestAnimationFrame(() => {
+      this.virtualUpdateRafId = null;
+      this.updateVirtualGrids({ forceMeasure: false });
+    });
+  }
+
+  updateVirtualGrids({ forceMeasure = false } = {}) {
+    if (!this.catalogPane || this.virtualGrids.length === 0) return;
+    const clientH = this.catalogPane.clientHeight;
+    const clientW = this.catalogPane.clientWidth;
+    if (clientH <= 0 || clientW <= 0) return;
+
+    const scrollTop = this.catalogPane.scrollTop;
+    const OVERSCAN_PX = 380;
+    const MAX_CARD_CACHE = 48;
+    let layoutChanged = false;
+
+    for (let g = 0; g < this.virtualGrids.length; g++) {
+      const entry = this.virtualGrids[g];
+      const { gridEl, items } = entry;
+      if (!gridEl || !gridEl.isConnected || items.length === 0) continue;
+
+      if (forceMeasure || entry.cols <= 0 || entry.cardHeight <= 0) {
+        const cs = getComputedStyle(gridEl);
+        const colTracks = cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none'
+          ? cs.gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
+          : 0;
+        const parsedRowGap = parseFloat(cs.rowGap);
+        const parsedColGap = parseFloat(cs.columnGap);
+        entry.rowGap = Number.isFinite(parsedRowGap) ? parsedRowGap : 14;
+        const colGap = Number.isFinite(parsedColGap) ? parsedColGap : entry.rowGap;
+
+        if (colTracks > 0) {
+          entry.cols = colTracks;
+        } else {
+          const gridW = Math.max(185, gridEl.clientWidth || clientW);
+          entry.cols = Math.max(1, Math.floor((gridW + colGap) / (185 + colGap)));
+        }
+
+        const sampleIdx = (entry.preferSecondSample && items.length > 1) ? 1 : 0;
+        let sampleCard = entry.cardCache.get(sampleIdx);
+        if (!sampleCard) {
+          sampleCard = entry.createCard(items[sampleIdx], sampleIdx);
+          sampleCard.dataset.vIdx = String(sampleIdx);
+          entry.cardCache.set(sampleIdx, sampleCard);
+        }
+
+        const wasMounted = sampleCard.parentElement === gridEl;
+        const prevAutoRows = gridEl.style.gridAutoRows;
+        gridEl.style.gridAutoRows = '';
+        if (!wasMounted) {
+          gridEl.appendChild(sampleCard);
+        }
+        const measuredH = Math.ceil(sampleCard.offsetHeight || 204);
+        entry.cardHeight = Math.max(120, measuredH);
+        gridEl.style.gridAutoRows = `${entry.cardHeight}px`;
+        if (!wasMounted && prevAutoRows) {
+          // Sample card will be removed or kept during the visible-window sync below
+        }
+        layoutChanged = true;
+      }
+
+      const totalRows = Math.ceil(items.length / entry.cols);
+      const rowStride = entry.cardHeight + entry.rowGap;
+      const totalHeight = Math.max(0, totalRows * entry.cardHeight + Math.max(0, totalRows - 1) * entry.rowGap);
+      if (entry.totalHeight !== totalHeight) {
+        entry.totalHeight = totalHeight;
+        layoutChanged = true;
+      }
+
+      const gridTop = this.getOffsetTopWithinCatalog(gridEl);
+      const visTop = scrollTop - gridTop - OVERSCAN_PX;
+      const visBottom = scrollTop + clientH - gridTop + OVERSCAN_PX;
+
+      if (visBottom < 0 || visTop > totalHeight) {
+        if (!entry.isCulledAll || gridEl.childElementCount > 0 || forceMeasure) {
+          gridEl.textContent = '';
+          gridEl.style.paddingTop = '0px';
+          gridEl.style.paddingBottom = '0px';
+          gridEl.style.minHeight = `${totalHeight}px`;
+          entry.mountedStart = -1;
+          entry.mountedEnd = -1;
+          entry.isCulledAll = true;
+        }
+        continue;
+      }
+
+      const startRow = Math.max(0, Math.floor(visTop / rowStride));
+      const endRow = Math.min(totalRows - 1, Math.ceil(visBottom / rowStride));
+      const startIdx = startRow * entry.cols;
+      const endIdx = Math.min(items.length - 1, (endRow + 1) * entry.cols - 1);
+
+      if (!forceMeasure && !entry.isCulledAll && startIdx === entry.mountedStart && endIdx === entry.mountedEnd) {
+        continue;
+      }
+
+      const topPad = startRow * rowStride;
+      const bottomPad = Math.max(0, totalRows - 1 - endRow) * rowStride;
+
+      gridEl.style.minHeight = `${totalHeight}px`;
+      gridEl.style.paddingTop = `${topPad}px`;
+      gridEl.style.paddingBottom = `${bottomPad}px`;
+      gridEl.style.gridAutoRows = `${entry.cardHeight}px`;
+
+      // Remove off-screen cards while keeping already-mounted visible cards untouched
+      for (const child of Array.from(gridEl.children)) {
+        const cIdx = Number(child.dataset.vIdx);
+        if (!Number.isInteger(cIdx) || cIdx < startIdx || cIdx > endIdx) {
+          child.remove();
+        }
+      }
+
+      let cursor = gridEl.firstElementChild;
+      for (let idx = startIdx; idx <= endIdx; idx++) {
+        let card = entry.cardCache.get(idx);
+        if (!card) {
+          card = entry.createCard(items[idx], idx);
+          card.dataset.vIdx = String(idx);
+          entry.cardCache.set(idx, card);
+        }
+        if (entry.syncCardState) {
+          entry.syncCardState(card, items[idx]);
+        }
+        if (cursor === card) {
+          cursor = cursor.nextElementSibling;
+        } else {
+          gridEl.insertBefore(card, cursor);
+        }
+      }
+
+      // Keep detached card cache bounded to save memory on long lists
+      if (entry.cardCache.size > MAX_CARD_CACHE) {
+        for (const cachedIdx of entry.cardCache.keys()) {
+          if (entry.cardCache.size <= MAX_CARD_CACHE) break;
+          if (cachedIdx < startIdx || cachedIdx > endIdx) {
+            entry.cardCache.delete(cachedIdx);
+          }
+        }
+      }
+
+      entry.mountedStart = startIdx;
+      entry.mountedEnd = endIdx;
+      entry.isCulledAll = false;
+    }
+
+    if (layoutChanged) {
+      this.syncSlantedScrollbar();
+    }
   }
 
   syncSlantGeometry() {
@@ -525,10 +723,12 @@ export class ShopPreviewController {
       this.resizeCanvas();
       this.syncSlantGeometry();
       this.syncScrollPivot();
+      this.updateVirtualGrids({ forceMeasure: true });
       this.syncSlantedScrollbar();
       requestAnimationFrame(() => {
         this.syncSlantGeometry();
         this.syncScrollPivot();
+        this.updateVirtualGrids({ forceMeasure: true });
         this.syncSlantedScrollbar();
       });
       this.startLoop();
@@ -551,6 +751,7 @@ export class ShopPreviewController {
       [this.catalogPane, this.previewStage, this.previewInfo].forEach(el => {
         el?.classList.remove(...transitionClasses);
       });
+      this.cullAllVirtualGrids();
       this.stopLoop();
     }
   }
@@ -586,8 +787,39 @@ export class ShopPreviewController {
     }
 
     if (this.previewName) this.previewName.textContent = item.name || '';
-    if (this.previewMeta) this.previewMeta.textContent = item.metaText || '';
-    if (this.previewDesc) this.previewDesc.textContent = item.desc || '';
+    if (this.previewMeta) {
+      const meta = item.metaText || '';
+      this.previewMeta.textContent = meta;
+      this.previewMeta.classList.toggle('hidden', !meta);
+    }
+    if (this.previewDesc) {
+      const storyParagraphs = Array.isArray(item.storyParagraphs) ? item.storyParagraphs.filter(Boolean) : null;
+      const dossier = item.dossier;
+      if (storyParagraphs && storyParagraphs.length > 0) {
+        this.previewDesc.textContent = '';
+        storyParagraphs.forEach((text) => {
+          const block = document.createElement('span');
+          block.className = 'tank-dossier-block';
+          block.textContent = text;
+          this.previewDesc.appendChild(block);
+        });
+      } else if (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse)) {
+        this.previewDesc.textContent = '';
+        const paragraphs = [
+          dossier.creation,
+          dossier.howItWorks,
+          dossier.fieldUse
+        ].filter(Boolean);
+        paragraphs.forEach((text) => {
+          const block = document.createElement('span');
+          block.className = 'tank-dossier-block';
+          block.textContent = text;
+          this.previewDesc.appendChild(block);
+        });
+      } else {
+        this.previewDesc.textContent = item.desc || '';
+      }
+    }
 
     if (this.previewLineage) {
       const parents = item.kind === 'tank' && Array.isArray(item.lineage?.parents) ? item.lineage.parents : [];
@@ -634,14 +866,6 @@ export class ShopPreviewController {
       } else {
         this.previewLineage.classList.add('hidden');
         this.previewLineage.innerHTML = '';
-      }
-    }
-
-    if (this.previewRenameWrap && this.previewRenameInput) {
-      const hasRename = typeof item.onRename === 'function';
-      this.previewRenameWrap.classList.toggle('hidden', !hasRename);
-      if (hasRename) {
-        this.previewRenameInput.value = item.renameValue ?? item.name ?? '';
       }
     }
 
@@ -1084,6 +1308,7 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
   const tabColorsBtn = document.getElementById('tab-colors-btn');
   const shopContainer = document.getElementById('shop-content-grid');
   if (!shopContainer) return;
+  controller.clearVirtualGrids();
   shopContainer.innerHTML = '';
 
   const unifiedPlane = document.createElement('div');
@@ -1107,10 +1332,12 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
 
   controller.syncSlantGeometry();
   controller.syncScrollPivot();
+  controller.updateVirtualGrids({ forceMeasure: true });
   controller.syncSlantedScrollbar();
   requestAnimationFrame(() => {
     controller.syncSlantGeometry();
     controller.syncScrollPivot();
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
   });
 }
@@ -1211,7 +1438,10 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overlord', name: 'Overlord', cost: CONFIG.CHASSIS.overlord?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overlord?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overlord?.desc || 'Four equally spaced spawners deploy up to 12 controllable drones at double the Overseer rate.' },
     { key: 'necromancer', name: 'Necromancer', cost: CONFIG.CHASSIS.necromancer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.necromancer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.necromancer?.desc || 'Underseer evolution adding front and rear spawners on all four square sides with an increased Square Drone limit; spawns one drone at a time in counterclockwise order (right, front, left, back) and clears prior Underseer drones on upgrade.' },
     { key: 'maleficitor', name: 'Maleficitor', cost: CONFIG.CHASSIS.maleficitor?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.maleficitor?.reqLevel ?? 45, desc: CONFIG.CHASSIS.maleficitor?.desc || 'Underseer evolution focusing into a single front spawner with a higher Square Drone limit; both the tank (even while moving, revealing briefly when spawning a drone or taking damage) and its stationary idle drones turn invisible.' },
+    { key: 'autounderseer', name: 'Auto-Underseer', cost: CONFIG.CHASSIS.autounderseer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autounderseer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autounderseer?.desc || 'Underseer crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and wards off nearby flankers while keeping twin Square-converting side spawners.' },
+    { key: 'underdrive', name: 'Underdrive', cost: CONFIG.CHASSIS.underdrive?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.underdrive?.reqLevel ?? 45, desc: CONFIG.CHASSIS.underdrive?.desc || 'Underseer and Directordrive evolution bearing a centered Drive square emblem whose summoned and infected Square Drones each mount an uncontrolled Sentry Auto Turret.' },
     { key: 'infestor', name: 'Infestor', cost: CONFIG.CHASSIS.infestor?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.infestor?.reqLevel ?? 45, desc: CONFIG.CHASSIS.infestor?.desc || 'Underseer evolution with a circular body and four Battleship-style flared side spawners; converts neutral Eggs into Egg Drones and slowly produces them passively (max Egg Drone capacity scales from 30 to 60 with Reload).' },
+    { key: 'pentaseer', name: 'Pentaseer', cost: CONFIG.CHASSIS.pentaseer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.pentaseer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pentaseer?.desc || 'Underseer evolution with a five-sided Pentagon hull and two front-angled flared spawners; deploys starter Pentagon Drones and converts neutral Pentagons into heavy controllable drones.' },
     { key: 'manager', name: 'Manager', cost: CONFIG.CHASSIS.manager?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.manager?.reqLevel ?? 45, desc: CONFIG.CHASSIS.manager?.desc || 'Director evolution with a slightly longer front spawner, faster reload, Overlord-range vision, and up to 8 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning (requires staying Director until Level 45).' },
     { key: 'foreman', name: 'Foreman', cost: CONFIG.CHASSIS.foreman?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.foreman?.reqLevel ?? 45, desc: CONFIG.CHASSIS.foreman?.desc || 'Honcho evolution adding a second massively enlarged opposing spawner to command up to 5 giant, high-durability super-drones with reduced speed and slower spawn rate.' },
     { key: 'overtrapper', name: 'Overtrapper', cost: CONFIG.CHASSIS.overtrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overtrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overtrapper?.desc || 'Front trap launcher paired with two rear spawners maintaining 2 controllable and 2 auto-guided drones.' },
@@ -1250,6 +1480,10 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'megatrapper', name: 'Mega Trapper', cost: CONFIG.CHASSIS.megatrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megatrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megatrapper?.desc || 'Enlarged heavy launcher firing massive, highly durable Mega Traps with stronger recoil at a slower rate and shorter lifespan.' },
     { key: 'autotrapper', name: 'Auto Trapper', cost: CONFIG.CHASSIS.autotrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotrapper?.desc || 'Standard front trap launcher crowned with an uncontrolled, free-rotating top Auto Turret.' },
     { key: 'autotrapguard', name: 'Auto Trap Guard', cost: CONFIG.CHASSIS.autotrapguard?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotrapguard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotrapguard?.desc || 'Trap Guard crowned with an uncontrolled, free-rotating top Auto Turret while keeping its forward Basic cannon and rear defensive Trap launcher.' },
+    { key: 'peashooter', name: 'Peashooter', cost: CONFIG.CHASSIS.peashooter?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.peashooter?.reqLevel ?? 45, desc: CONFIG.CHASSIS.peashooter?.desc || 'Trap Guard and Cruiser evolution mounting an inverted Swarm Spawner directly atop the front Basic cannon to stream Swarm Drones forward while firing bullets ahead and dropping defensive traps behind.' },
+    { key: 'incarcerator', name: 'Incarcerator', cost: CONFIG.CHASSIS.incarcerator?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.incarcerator?.reqLevel ?? 45, desc: CONFIG.CHASSIS.incarcerator?.desc || 'Trap Guard evolution seating a compact inner cannon inside the rear Trap launcher to fire rear harassing rounds alongside defensive traps while keeping a front Basic cannon.' },
+    { key: 'mechguard', name: 'Mech Guard', cost: CONFIG.CHASSIS.mechguard?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.mechguard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.mechguard?.desc || 'Trap Guard evolution upgrading the rear launcher to deploy 3-pointed Mech Traps crowned with autonomous Auto Turrets that track and fire on nearby threats.' },
+    { key: 'tritrapguard', name: 'Tri-Trap Guard', cost: CONFIG.CHASSIS.tritrapguard?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tritrapguard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tritrapguard?.desc || 'Trap Guard and Tri-Trapper evolution pairing a forward Basic cannon with three Trapper launchers mounted to the left, right, and rear for broad defensive coverage.' },
     { key: 'automachinetrapper', name: 'Auto Machine Trapper', cost: CONFIG.CHASSIS.automachinetrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.automachinetrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.automachinetrapper?.desc || 'Machine Trapper crowned with an uncontrolled, free-rotating top Auto Turret to pick off threats and farm shapes while blanketing approaches in rapid scattered traps.' },
     { key: 'scout', name: 'Scout', cost: CONFIG.CHASSIS.scout?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.scout?.reqLevel ?? 45, desc: CONFIG.CHASSIS.scout?.desc || 'Machine Trapper and Trap Guard evolution pairing a flared front Machine Gun cannon with a rear Machine Trapper launcher to suppress ahead while scattering traps behind.' },
     { key: 'encircler', name: 'Encircler', cost: CONFIG.CHASSIS.encircler?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.encircler?.reqLevel ?? 45, desc: CONFIG.CHASSIS.encircler?.desc || 'Machine Trapper evolution combining Machine Trapper\'s wide flared trap launcher with Sprayer\'s straight inner rapid cannon to alternate scattered traps and light forward rounds.' },
@@ -1265,6 +1499,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'coalesce', name: 'Coalesce', cost: CONFIG.CHASSIS.coalesce?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.coalesce?.reqLevel ?? 45, desc: CONFIG.CHASSIS.coalesce?.desc || 'Twin Trapper and Director evolution pairing twin front trap launchers with a rear Hybrid spawner that maintains 2 autonomous drones.' },
     { key: 'autotwintrapper', name: 'Auto Twin Trapper', cost: CONFIG.CHASSIS.autotwintrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotwintrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotwintrapper?.desc || 'Twin Trapper crowned with an uncontrolled, free-rotating top Auto Turret for tracking nearby enemies and shapes while deploying dual trap lanes.' },
     { key: 'fortress', name: 'Fortress', cost: CONFIG.CHASSIS.fortress?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.fortress?.reqLevel ?? 45, desc: CONFIG.CHASSIS.fortress?.desc || 'Alternates three Trapper launchers and three inverted Cruiser swarm spawners every 60 degrees, deploying defensive trap walls alongside rapid Swarm Drones.' },
+    { key: 'tripen', name: 'Tri-Pen', cost: CONFIG.CHASSIS.tripen?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tripen?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tripen?.desc || 'Tri-Trapper evolution seating a straight inner cannon inside each of its three 120-degree trap launchers, alternating three-way bullet volleys with dense defensive traps and nullified recoil.' },
+    { key: 'trimech', name: 'Tri-Mech', cost: CONFIG.CHASSIS.trimech?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.trimech?.reqLevel ?? 45, desc: CONFIG.CHASSIS.trimech?.desc || 'Tri-Trapper evolution upgrading all three 120-degree launchers to Mech Trappers that deploy 3-pointed traps crowned with autonomous Auto Turrets and nullified recoil.' },
+    { key: 'prodigy', name: 'Prodigy', cost: CONFIG.CHASSIS.prodigy?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.prodigy?.reqLevel ?? 45, desc: CONFIG.CHASSIS.prodigy?.desc || 'Tri-Trapper and Underseer hexagonal evolution alternating three Trapper launchers with three Necromancer Square Drone Spawners that deploy starter Square Drones and convert neutral Squares into controllable drones.' },
     { key: 'septatrapper', name: 'Septa-Trapper', cost: CONFIG.CHASSIS.septatrapper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.septatrapper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.septatrapper?.desc || 'Seven evenly spaced trap launchers firing sequentially around the ring by skipping every adjacent launcher, with reduced trap speed, slower individual reload, and halved trap lifespan.' },
     { key: 'architect', name: 'Architect', cost: CONFIG.CHASSIS.architect?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.architect?.reqLevel ?? 45, desc: CONFIG.CHASSIS.architect?.desc || 'Builder, Tri-Trapper, and Auto 3 evolution mounting three smaller rotating Block Launchers on semi-circular bases with Auto Spin; automatically targets and launches 12-second Blocks at enemies and shapes, or switches to manual cursor control via Override (R).' },
     { key: 'constructor', name: 'Constructor', cost: CONFIG.CHASSIS.constructor?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.constructor?.reqLevel ?? 45, desc: CONFIG.CHASSIS.constructor?.desc || 'Destroyer and Builder evolution mounting a massive front Launcher that fires oversized, Destroyer-grade four-pointed Set Traps (Blocks) that anchor to your cursor position.' },
@@ -1272,8 +1509,14 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'engineer', name: 'Engineer', cost: CONFIG.CHASSIS.engineer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.engineer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.engineer?.desc || 'Builder evolution with a bisected Factory-style flared Launcher that deploys up to 6 armed Pillbox Set Traps crowned with autonomous Auto Turrets.' },
     { key: 'boomer', name: 'Boomer', cost: CONFIG.CHASSIS.boomer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.boomer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.boomer?.desc || 'Builder evolution with a tapered, Single-style flared Launcher firing concave pentagonal Boomerang traps that fly out, hover near your cursor distance, rebound, and gravitate back to you; hold right-click to lock Launcher direction.' },
     { key: 'assembler', name: 'Assembler', cost: CONFIG.CHASSIS.assembler?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.assembler?.reqLevel ?? 45, desc: CONFIG.CHASSIS.assembler?.desc || 'Builder evolution with a square-badged Launcher firing Set Traps (Assemblents) that merge together on contact up to Level 10, resetting their lifespan while growing in size, health, and body damage.' },
+    { key: 'stall', name: 'Stall', cost: CONFIG.CHASSIS.stall?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.stall?.reqLevel ?? 45, desc: CONFIG.CHASSIS.stall?.desc || 'Builder evolution pairing a flared Builder Set Trap nozzle with a protruding inner block barrel to fire a quick stacked two-block burst.' },
+    { key: 'fashioner', name: 'Fashioner', cost: CONFIG.CHASSIS.fashioner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.fashioner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.fashioner?.desc || 'Builder evolution pairing a full front Set Trap (Block) launcher with a rear Hybrid-style spawner maintaining 2 autonomous, uncontrollable drones.' },
+    { key: 'charger', name: 'Charger', cost: CONFIG.CHASSIS.charger?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.charger?.reqLevel ?? 45, desc: CONFIG.CHASSIS.charger?.desc || 'Builder evolution firing pentagon-core Square Set Traps that burst into a short-range ring of 6 slightly smaller traps whenever they despawn or are destroyed.' },
     { key: 'hybrid', name: 'Hybrid', cost: CONFIG.CHASSIS.hybrid?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hybrid?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hybrid?.desc || 'Destroyer heavy cannon paired with a rear spawner that maintains 2 autonomous, uncontrollable drones.' },
     { key: 'annihilator', name: 'Annihilator', cost: CONFIG.CHASSIS.annihilator?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.annihilator?.reqLevel ?? 45, desc: CONFIG.CHASSIS.annihilator?.desc || 'Enlarged full-width cannon firing colossal, high-penetration shells with extreme recoil at Destroyer reload.' },
+    { key: 'autodestroyer', name: 'Auto-Destroyer', cost: CONFIG.CHASSIS.autodestroyer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autodestroyer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autodestroyer?.desc || 'Destroyer crowned with an uncontrolled, free-rotating top Auto Turret that clears nearby shapes and pressures flankers while keeping full Destroyer heavy-shell power.' },
+    { key: 'hurler', name: 'Hurler', cost: CONFIG.CHASSIS.hurler?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hurler?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hurler?.desc || 'Destroyer evolution stacking a protruding heavy bore inside a wide Destroyer sleeve to fire a punishing two-shell heavy burst with strong combined recoil.' },
+    { key: 'slinker', name: 'Slinker', cost: CONFIG.CHASSIS.slinker?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.slinker?.reqLevel ?? 45, desc: CONFIG.CHASSIS.slinker?.desc || 'Tapered stealth Destroyer that fades to invisibility even while moving like Stalker, revealing itself when loosing a heavy Destroyer shell or taking damage.' },
     { key: 'skimmer', name: 'Skimmer', cost: CONFIG.CHASSIS.skimmer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.skimmer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.skimmer?.desc || 'Deployer launcher firing slower spinning missiles with dual side cannons that create a bullet vortex; hold right-click to reverse spin.' },
     { key: 'rocketeer', name: 'Rocketeer', cost: CONFIG.CHASSIS.rocketeer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.rocketeer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.rocketeer?.desc || 'Modified Launcher firing ultra-high-penetration missiles propelled forward by a rear Machine Gun thruster.' },
     { key: 'glider', name: 'Glider', cost: CONFIG.CHASSIS.glider?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.glider?.reqLevel ?? 45, desc: CONFIG.CHASSIS.glider?.desc || 'Launcher firing slower missiles propelled by two rear side thrusters angled 35 degrees apart.' },
@@ -1307,12 +1550,30 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'autotank', name: 'Auto Tank', cost: CONFIG.CHASSIS.autotank?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotank?.desc || 'Basic Tank fitted with an auxiliary uncontrolled Auto Turret mounted on top for secondary defense (requires staying Basic Tank until Level 45).' },
     { key: 'factory', name: 'Factory', cost: CONFIG.CHASSIS.factory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.factory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.factory?.desc || 'Circular chassis with a grooved front spawner deploying up to 6 armed Minions.' },
     { key: 'autofactory', name: 'Auto Factory', cost: CONFIG.CHASSIS.autofactory?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autofactory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autofactory?.desc || 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.' },
+    { key: 'megaspawner', name: 'Mega Spawner', cost: CONFIG.CHASSIS.megaspawner?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megaspawner?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megaspawner?.desc || 'Spawner evolution with an enlarged heavy grooved bay deploying up to 4 tougher Minions armed with Pounder cannons firing large, high-impact shells.' },
+    { key: 'spawnerdrive', name: 'Spawnerdrive', cost: CONFIG.CHASSIS.spawnerdrive?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.spawnerdrive?.reqLevel ?? 45, desc: CONFIG.CHASSIS.spawnerdrive?.desc || 'Spawner and Directordrive evolution bearing a centered Drive square emblem whose 5 controllable armed Minions each mount an additional uncontrolled Sentry Auto Turret.' },
+    { key: 'captain', name: 'Captain', cost: CONFIG.CHASSIS.captain?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.captain?.reqLevel ?? 45, desc: CONFIG.CHASSIS.captain?.desc || 'Overseer and Spawner hybrid mounting two opposing grooved Minion Spawners that deploy and command up to 6 armed Minions from both flanks.' },
+    { key: 'productionist', name: 'Productionist', cost: CONFIG.CHASSIS.productionist?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.productionist?.reqLevel ?? 45, desc: CONFIG.CHASSIS.productionist?.desc || 'Cruiser and Spawner hybrid mounting two small side-by-side grooved Minion Spawners on the front that deploy and command up to 8 smaller, agile armed Minions.' },
+    { key: 'baltimore', name: 'Baltimore', cost: CONFIG.CHASSIS.baltimore?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.baltimore?.reqLevel ?? 45, desc: CONFIG.CHASSIS.baltimore?.desc || 'Cruiser evolution widening both parallel front Swarm Spawners into heavier chutes that launch larger, tougher, harder-hitting Swarm Drones.' },
+    { key: 'hangar', name: 'Hangar', cost: CONFIG.CHASSIS.hangar?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.hangar?.reqLevel ?? 45, desc: CONFIG.CHASSIS.hangar?.desc || 'Spawner and Cruiser hybrid pairing a central grooved Minion Spawner maintaining up to 4 armed Minions with two flanking Swarm Spawners streaming rapid Swarm Drones.' },
+    { key: 'laborer', name: 'Laborer', cost: CONFIG.CHASSIS.laborer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.laborer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.laborer?.desc || 'Spawner evolution with a flared stealth-tuned fabrication bay deploying up to 6 armed Minions that hold position when idle and fade to invisibility while stationary.' },
+    { key: 'foundry', name: 'Foundry', cost: CONFIG.CHASSIS.foundry?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.foundry?.reqLevel ?? 45, desc: CONFIG.CHASSIS.foundry?.desc || 'Spawner evolution forging up to 6 heavy-plated Minions with increased Drone Health, stronger bullet damage, and higher bullet penetration in exchange for slower spawner and cannon reload.' },
+    { key: 'cruiserdrive', name: 'Cruiserdrive', cost: CONFIG.CHASSIS.cruiserdrive?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.cruiserdrive?.reqLevel ?? 45, desc: CONFIG.CHASSIS.cruiserdrive?.desc || 'Cruiser and Directordrive hybrid bearing a centered forward-pointing triangle emblem whose twin front Swarm Spawners stream rapid Swarm Drones topped with miniature autonomous Sentry Auto Turrets.' },
+    { key: 'guster', name: 'Guster', cost: CONFIG.CHASSIS.guster?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.guster?.reqLevel ?? 45, desc: CONFIG.CHASSIS.guster?.desc || 'Directordrive evolution replacing its drones\' standard Auto Turrets with twin-chute Overseer Auto Turrets that aim toward nearby targets and launch homing Swarm Drones.' },
+    { key: 'brisker', name: 'Brisker', cost: CONFIG.CHASSIS.brisker?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.brisker?.reqLevel ?? 45, desc: CONFIG.CHASSIS.brisker?.desc || 'Doper evolution tuning the center accelerator needle for maximum propulsion, launching up to 6 ultra-fast, low-inertia drones with sharper steering and quicker replenishment.' },
+    { key: 'dopeseer', name: 'Dopeseer', cost: CONFIG.CHASSIS.dopeseer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.dopeseer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.dopeseer?.desc || 'Doper and Overseer evolution pairing two opposing needle-fitted spawners to deploy and command up to 8 high-speed controllable drones.' },
+    { key: 'mosey', name: 'Mosey', cost: CONFIG.CHASSIS.mosey?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.mosey?.reqLevel ?? 45, desc: CONFIG.CHASSIS.mosey?.desc || 'Doper and Cruiser evolution fitting a tapered accelerator needle down each of its twin parallel front Swarm Spawners to stream much faster Swarm Drones.' },
+    { key: 'issuer', name: 'Issuer', cost: CONFIG.CHASSIS.issuer?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.issuer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.issuer?.desc || 'Doper and Spawner evolution fitting Doper\'s center accelerator needle onto a grooved Minion bay to deploy up to 6 faster, more agile armed Minions.' },
+    { key: 'junkie', name: 'Junkie', cost: CONFIG.CHASSIS.junkie?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.junkie?.reqLevel ?? 45, desc: CONFIG.CHASSIS.junkie?.desc || 'Doper and Honcho evolution fitting an enlarged accelerator needle down its oversized front bay to launch up to 3 noticeably faster giant super-drones.' },
+    { key: 'overdose', name: 'Overdose', cost: CONFIG.CHASSIS.overdose?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.overdose?.reqLevel ?? 45, desc: CONFIG.CHASSIS.overdose?.desc || 'Doper and Underseer evolution mounting two opposing needle-fitted Square spawners on a square hull; deploys up to 4 starter Square Drones and converts neutral Squares into much faster controllable drones.' },
+    { key: 'doperdrive', name: 'Doperdrive', cost: CONFIG.CHASSIS.doperdrive?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.doperdrive?.reqLevel ?? 45, desc: CONFIG.CHASSIS.doperdrive?.desc || 'Doper and Directordrive evolution bearing a centered Drive square emblem and needle-fitted spawner whose 6 faster controllable drones each mount an uncontrolled Sentry Auto Turret.' },
+    { key: 'autodoper', name: 'Auto-Doper', cost: CONFIG.CHASSIS.autodoper?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.autodoper?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autodoper?.desc || 'Doper crowned with an uncontrolled, free-rotating top Auto Turret that clears nearby shapes and pressures flankers while commanding up to 6 high-speed controllable drones.' },
     { key: 'megatornado', name: 'Mega Tornado', cost: CONFIG.CHASSIS.megatornado?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.megatornado?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megatornado?.desc || 'Tornado Tier 4 evolution bearing a spinning diamond core that maintains two slightly larger, high-impact orbiting satellites.' },
     { key: 'tempest', name: 'Tempest', cost: CONFIG.CHASSIS.tempest?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.tempest?.reqLevel ?? 45, desc: CONFIG.CHASSIS.tempest?.desc || 'Dual-ring Tornado Tier 4 evolution uniting 3 clockwise satellites with 3 opposing counter-clockwise satellites that expand and contract inversely.' },
     { key: 'thunderbolt', name: 'Thunderbolt', cost: CONFIG.CHASSIS.thunderbolt?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.thunderbolt?.reqLevel ?? 45, desc: CONFIG.CHASSIS.thunderbolt?.desc || 'High-RPM Tornado Tier 4 evolution whose 4 satellites orbit faster within a tighter maximum range.' },
     { key: 'typhoon', name: 'Typhoon', cost: CONFIG.CHASSIS.typhoon?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.typhoon?.reqLevel ?? 45, desc: CONFIG.CHASSIS.typhoon?.desc || 'Hurricane Tier 4 evolution featuring a spinning decagon core that deploys 10 fast-orbiting satellites for maximum perimeter saturation.' },
     { key: 'blizzard', name: 'Blizzard', cost: CONFIG.CHASSIS.blizzard?.shopCost ?? 1500, reqLvl: CONFIG.CHASSIS.blizzard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.blizzard?.desc || 'Dual-ring Hurricane Tier 4 evolution uniting 5 clockwise satellites with 5 opposing counter-clockwise satellites beneath dual spinning pentagons.' },
-    { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Annihilator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
+    { key: 'gustav', name: 'Gustav', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Decimator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 2500, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
     { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
     { key: 'tripleflanktwin', name: 'Triple Flank Twin', cost: CONFIG.CHASSIS.tripleflanktwin?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tripleflanktwin?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripleflanktwin?.desc || 'Hexa Tank and Triple Flank Tier 5 evolution adding three single cannons tucked between three twin pairs, cycling alternating three-way volleys with nullified recoil.' },
@@ -1342,7 +1603,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overdoubletwin', name: 'Overdouble Twin', cost: CONFIG.CHASSIS.overdoubletwin?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.overdoubletwin?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overdoubletwin?.desc || 'Twin Flank and Overseer Tier 5 evolution pairing opposing front and rear Twin cannons with two side-mounted Drone Spawners maintaining up to 8 controllable drones.' },
     { key: 'threefold', name: 'Threefold', cost: CONFIG.CHASSIS.threefold?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.threefold?.reqLevel ?? 60, desc: CONFIG.CHASSIS.threefold?.desc || 'Triple Shot and Dual Tier 5 evolution replacing all three fanned barrels with stacked Hunter-style burst pairs that fire simultaneous rapid two-round bursts with Sniper vision.' },
     { key: 'flintlock', name: 'Flintlock', cost: CONFIG.CHASSIS.flintlock?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.flintlock?.reqLevel ?? 60, desc: CONFIG.CHASSIS.flintlock?.desc || 'Triple Shot and Musket Tier 5 evolution mounting three fanned Rifle barrels over wide Musket recoil collars, firing simultaneous high-velocity rounds with Sniper vision.' },
-    { key: 'condor', name: 'Condor', cost: CONFIG.CHASSIS.condor?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.condor?.reqLevel ?? 60, desc: CONFIG.CHASSIS.condor?.desc || 'Eagle Tier 5 evolution pairing a right-click Destroyer front cannon with a rear center Pounder cannon and twin angled thrusters on left-click.' },
+    { key: 'condor', name: 'Condor', cost: CONFIG.CHASSIS.condor?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.condor?.reqLevel ?? 60, desc: CONFIG.CHASSIS.condor?.desc || 'Eagle and Surfer Tier 5 evolution pairing a right-click front Pounder cannon and three normal rear propulsion thrusters (left-click or Autofire) with two side Swarm Spawners at 90 degrees.' },
     { key: 'avian', name: 'Avian', cost: CONFIG.CHASSIS.avian?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.avian?.reqLevel ?? 60, desc: CONFIG.CHASSIS.avian?.desc || 'Tri-Angle and Single Tier 5 evolution pairing a collared rapid-cycling Single cannon fired on right-click against three rear propulsion thrusters fired by left-click or Autofire (E).' },
     { key: 'raven', name: 'Raven', cost: CONFIG.CHASSIS.raven?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.raven?.reqLevel ?? 60, desc: CONFIG.CHASSIS.raven?.desc || 'Tri-Angle and Railgun Tier 5 evolution pairing a high-velocity railed accelerator cannon fired on right-click against three rear propulsion thrusters fired by left-click or Autofire (E).' },
     { key: 'shoebill', name: 'Shoebill', cost: CONFIG.CHASSIS.shoebill?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.shoebill?.reqLevel ?? 60, desc: CONFIG.CHASSIS.shoebill?.desc || 'Tri-Angle and Mega Trapper Tier 5 evolution pairing an enlarged front Mega Trap launcher fired on right-click against three rear propulsion thrusters fired by left-click or Autofire (E).' },
@@ -1355,6 +1616,36 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'butcher', name: 'Butcher', cost: CONFIG.CHASSIS.butcher?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.butcher?.reqLevel ?? 60, desc: CONFIG.CHASSIS.butcher?.desc || 'Hunter and Bushwhacker Tier 5 evolution pairing Hunter\'s stacked dual burst cannons in front with a reinforced rear Trap launcher for long-range burst fire and defensive caltrops.' },
     { key: 'reverberator', name: 'Reverberator', cost: CONFIG.CHASSIS.reverberator?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.reverberator?.reqLevel ?? 60, desc: CONFIG.CHASSIS.reverberator?.desc || 'Hunter and Railgun Tier 5 evolution pairing narrow twin-stacked accelerator barrels framed by side rails above a sloped base, firing high-speed, high-penetration compact bursts.' },
     { key: 'machgun', name: 'Machgun', cost: CONFIG.CHASSIS.machgun?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.machgun?.reqLevel ?? 60, desc: CONFIG.CHASSIS.machgun?.desc || 'Railgun and Minigun Tier 5 evolution stacking three compact Minigun barrels between Railgun accelerator side rails over a sloped breech base to stream rapid, high-speed, high-penetration compact rounds.' },
+    { key: 'ransacker', name: 'Ransacker', cost: CONFIG.CHASSIS.ransacker?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.ransacker?.reqLevel ?? 60, desc: CONFIG.CHASSIS.ransacker?.desc || 'Rifle and Bushwhacker Tier 5 evolution pairing a high-velocity front Rifle cannon with a rear defensive Trap launcher while keeping Sniper vision.' },
+    { key: 'thunderclap', name: 'Thunderclap', cost: CONFIG.CHASSIS.thunderclap?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.thunderclap?.reqLevel ?? 60, desc: CONFIG.CHASSIS.thunderclap?.desc || 'Rifle and Railgun Tier 5 evolution flanking the long center barrel with twin pairs of accelerator side rails over a sloped breech base to fire ultra-high-velocity piercing rounds faster than Rifle.' },
+    { key: 'blare', name: 'Blare', cost: CONFIG.CHASSIS.blare?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.blare?.reqLevel ?? 60, desc: CONFIG.CHASSIS.blare?.desc || 'Artillery and Shotgun Tier 5 evolution pairing a collared central Shotgun cannon firing a dense multi-pellet spread blast with two flanking angled rapid-fire Artillery cheek cannons.' },
+    { key: 'erne', name: 'Erne', cost: CONFIG.CHASSIS.erne?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.erne?.reqLevel ?? 60, desc: CONFIG.CHASSIS.erne?.desc || 'Artillery and Tri-Angle Tier 5 evolution pairing a front Pounder cannon and twin angled rapid-fire cheek guns on right-click against three rear propulsion thrusters fired by left-click or Autofire (E).' },
+    { key: 'outrider', name: 'Outrider', cost: CONFIG.CHASSIS.outrider?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.outrider?.reqLevel ?? 60, desc: CONFIG.CHASSIS.outrider?.desc || 'Artillery and Trap Guard Tier 5 evolution pairing a front Pounder main cannon and twin angled rapid-fire cheek guns with a rear defensive Trap launcher.' },
+    { key: 'unity', name: 'Unity', cost: CONFIG.CHASSIS.unity?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.unity?.reqLevel ?? 60, desc: CONFIG.CHASSIS.unity?.desc || 'Artillery and Mingler Tier 5 evolution mounting six equidistant Pounder cannons around the hull with six smaller rapid Artillery cannons tucked between them, cycling alternating three-way volleys with nullified recoil.' },
+    { key: 'machinemegatrapper', name: 'Machine Mega Trapper', cost: CONFIG.CHASSIS.machinemegatrapper?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.machinemegatrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.machinemegatrapper?.desc || 'Machine Trapper and Mega Trapper Tier 5 evolution scaling the flared spray chute to Mega caliber to scatter massive, highly durable Mega Traps rapidly across a wide cone.' },
+    { key: 'gadgetgun', name: 'Gadget Gun', cost: CONFIG.CHASSIS.gadgetgun?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.gadgetgun?.reqLevel ?? 60, desc: CONFIG.CHASSIS.gadgetgun?.desc || 'Machine Gun and Single Tier 5 evolution pairing a Single trapezoid breech collar with a flared Machine Gun muzzle, firing faster, harder-hitting, higher-penetration rapid scatter streams.' },
+    { key: 'garrison', name: 'Garrison', cost: CONFIG.CHASSIS.garrison?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.garrison?.reqLevel ?? 60, desc: CONFIG.CHASSIS.garrison?.desc || 'Trap Guard and Mega Trapper Tier 5 evolution pairing a reinforced front Basic cannon with an enlarged rear Mega Trapper launcher firing massive, highly durable Mega Traps.' },
+    { key: 'overtrapguard', name: 'Overtrap Guard', cost: CONFIG.CHASSIS.overtrapguard?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.overtrapguard?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overtrapguard?.desc || 'Trap Guard and Overseer Tier 5 evolution pairing a forward Basic cannon and rear Trap launcher with two side-mounted Overseer Drone Spawners maintaining up to 8 controllable drones.' },
+    { key: 'custodian', name: 'Custodian', cost: CONFIG.CHASSIS.custodian?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.custodian?.reqLevel ?? 60, desc: CONFIG.CHASSIS.custodian?.desc || 'Trap Guard and Single Tier 5 evolution upgrading the forward barrel into a collared rapid-cycling Single cannon while keeping a reinforced rear Trap launcher.' },
+    { key: 'trimegatrapper', name: 'Tri-Mega Trapper', cost: CONFIG.CHASSIS.trimegatrapper?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.trimegatrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.trimegatrapper?.desc || 'Tri-Trapper and Mega Trapper Tier 5 evolution mounting three oversized Mega Trapper launchers spaced 120 degrees apart to project heavy, high-durability Mega Trap walls in every direction with nullified recoil.' },
+    { key: 'tripletwintrapper', name: 'Triple Twin Trapper', cost: CONFIG.CHASSIS.tripletwintrapper?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tripletwintrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripletwintrapper?.desc || 'Tri-Trapper and Twin Trapper Tier 5 evolution mounting three splayed Twin Trapper pairs spaced 120 degrees apart to weave alternating six-lane trap barriers with nullified recoil.' },
+    { key: 'tension', name: 'Tension', cost: CONFIG.CHASSIS.tension?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.tension?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tension?.desc || 'Flank Guard and Single Tier 5 evolution mounting three collared, rapid-cycling Single cannons spaced 120 degrees apart for balanced omnidirectional firepower with nullified recoil.' },
+    { key: 'leader', name: 'Leader', cost: CONFIG.CHASSIS.leader?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.leader?.reqLevel ?? 60, desc: CONFIG.CHASSIS.leader?.desc || 'Manager Tier 5 evolution with an extended front spawner, faster single-bay reload, and up to 12 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.' },
+    { key: 'inspector', name: 'Inspector', cost: CONFIG.CHASSIS.inspector?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.inspector?.reqLevel ?? 60, desc: CONFIG.CHASSIS.inspector?.desc || 'Manager and Overseer Tier 5 evolution pairing two opposing compact stealth spawners with up to 10 controllable drones and faster replenishment; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.' },
+    { key: 'superintendent', name: 'Superintendent', cost: CONFIG.CHASSIS.superintendent?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.superintendent?.reqLevel ?? 60, desc: CONFIG.CHASSIS.superintendent?.desc || 'Manager and Cruiser Tier 5 evolution pairing twin slightly shorter parallel front Swarm Spawners with a 2-second stationary cloak that stays concealed while streaming rapid Swarm Drones.' },
+    { key: 'conductor', name: 'Conductor', cost: CONFIG.CHASSIS.conductor?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.conductor?.reqLevel ?? 60, desc: CONFIG.CHASSIS.conductor?.desc || 'Manager and Underseer Tier 5 evolution pairing two opposing stealth Square spawners with a 2-second stationary cloak that stays concealed while converting neutral Squares or passively deploying Square Drones.' },
+    { key: 'handler', name: 'Handler', cost: CONFIG.CHASSIS.handler?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.handler?.reqLevel ?? 60, desc: CONFIG.CHASSIS.handler?.desc || 'Manager and Spawner Tier 5 evolution pairing a 2-second stationary cloak with an inward-tapered stealth shroud spawner; stays concealed while deploying up to 6 visible armed Minions.' },
+    { key: 'minister', name: 'Minister', cost: CONFIG.CHASSIS.minister?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.minister?.reqLevel ?? 60, desc: CONFIG.CHASSIS.minister?.desc || 'Manager and Honcho Tier 5 evolution pairing a 2-second stationary cloak with a massively enlarged front spawner that stays concealed while deploying up to 4 giant, high-durability super-drones.' },
+    { key: 'managerdrive', name: 'Managerdrive', cost: CONFIG.CHASSIS.managerdrive?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.managerdrive?.reqLevel ?? 60, desc: CONFIG.CHASSIS.managerdrive?.desc || 'Manager and Directordrive Tier 5 evolution pairing a 2-second stationary cloak and centered Drive square emblem with a stealth spawner whose 8 controllable drones each mount an uncontrolled Sentry Auto Turret.' },
+    { key: 'automanager', name: 'Auto-Manager', cost: CONFIG.CHASSIS.automanager?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.automanager?.reqLevel ?? 60, desc: CONFIG.CHASSIS.automanager?.desc || 'Manager Tier 5 evolution crowned with an uncontrolled, free-rotating top Auto Turret that clears nearby threats while the stealth bay stays cloaked deploying up to 8 controllable drones.' },
+    { key: 'controller', name: 'Controller', cost: CONFIG.CHASSIS.controller?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.controller?.reqLevel ?? 60, desc: CONFIG.CHASSIS.controller?.desc || 'Manager and Doper Tier 5 evolution pairing a 2-second stationary cloak with a slightly longer needle-fitted spawner; stays concealed while launching up to 8 high-speed controllable drones.' },
+    { key: 'coordinator', name: 'Coordinator', cost: CONFIG.CHASSIS.coordinator?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.coordinator?.reqLevel ?? 60, desc: CONFIG.CHASSIS.coordinator?.desc || 'Director and Single Tier 5 evolution pairing a Single trapezoid breech collar with a flared front drone spawner, launching up to 8 controllable drones with noticeably higher Drone Health and Drone Damage.' },
+    { key: 'decimator', name: 'Decimator', cost: CONFIG.CHASSIS.decimator?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.decimator?.reqLevel ?? 60, desc: CONFIG.CHASSIS.decimator?.desc || 'Annihilator Tier 5 evolution mounting an ultra-wide bore supported by a flush beveled rear cradle, firing colossal shells with higher damage, penetration, and extreme recoil.' },
+    { key: 'harrier', name: 'Harrier', cost: CONFIG.CHASSIS.harrier?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.harrier?.reqLevel ?? 60, desc: CONFIG.CHASSIS.harrier?.desc || 'Destroyer and Eagle Tier 5 evolution pairing a massive front Destroyer cannon fired with right-click against three high-recoil rear Triple-Shot propulsion thrusters fired by left-click or Autofire (E).' },
+    { key: 'toppler', name: 'Toppler', cost: CONFIG.CHASSIS.toppler?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.toppler?.reqLevel ?? 60, desc: CONFIG.CHASSIS.toppler?.desc || 'Destroyer and Minigun Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with strong recoil.' },
+    { key: 'orbitalstrike', name: 'Orbital Strike', cost: CONFIG.CHASSIS.orbitalstrike?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.orbitalstrike?.reqLevel ?? 60, desc: CONFIG.CHASSIS.orbitalstrike?.desc || 'Destroyer and Hexa Tank Tier 5 evolution mounting six full-size Destroyer cannons spaced 60 degrees apart in a Hexa Tank ring, firing alternating 3-way heavy salvos in every direction with nullified recoil.' },
+    { key: 'boomstick', name: 'Boomstick', cost: CONFIG.CHASSIS.boomstick?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.boomstick?.reqLevel ?? 60, desc: CONFIG.CHASSIS.boomstick?.desc || 'Destroyer and Single Tier 5 evolution pairing a reinforced Single trapezoid breech collar with an enlarged Destroyer bore for faster reload, brisker shell velocity, and higher heavy-shell damage and penetration.' },
+    { key: 'conjurer', name: 'Conjurer', cost: CONFIG.CHASSIS.conjurer?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.conjurer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.conjurer?.desc || 'Necromancer and Cruiser Tier 5 evolution uniting a hexagonal hull with three Square-converting bays and three interleaved Cruiser chutes that stream rapid Swarm Drones.' },
     { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 2000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
@@ -1367,6 +1658,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'spawner', name: 'Spawner', cost: CONFIG.CHASSIS.spawner?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.spawner?.reqLevel ?? 30, desc: CONFIG.CHASSIS.spawner?.desc || 'Director evolution replacing its Drone Spawner with a grooved Minion Spawner that deploys up to 4 Basic-like Minions at roughly half the Director spawn rate.' },
     { key: 'honcho', name: 'Honcho', cost: CONFIG.CHASSIS.honcho?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.honcho?.reqLevel ?? 30, desc: CONFIG.CHASSIS.honcho?.desc || 'Director evolution replacing the standard chute with a single massively enlarged front spawner that deploys up to 3 giant, high-durability super-drones with slower speed and spawn rate.' },
     { key: 'directordrive', name: 'Directordrive', cost: CONFIG.CHASSIS.directordrive?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.directordrive?.reqLevel ?? 30, desc: CONFIG.CHASSIS.directordrive?.desc || 'Director evolution bearing a centered Drive square emblem whose 6 controllable drones each mount an uncontrolled Auto Turret firing Sentry-like rounds at nearby threats.' },
+    { key: 'doper', name: 'Doper', cost: CONFIG.CHASSIS.doper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.doper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.doper?.desc || 'Director evolution fitting a tapered center accelerator needle down its front spawner to launch up to 6 noticeably faster controllable drones.' },
     { key: 'overseer', name: 'Overseer', cost: CONFIG.CHASSIS.overseer?.shopCost ?? 1000, reqLvl: 30, desc: CONFIG.CHASSIS.overseer?.desc || 'Dual side spawners deploy up to 8 controllable drones that attack or repel on command.' },
     { key: 'trapguard', name: 'Trap Guard', cost: CONFIG.CHASSIS.trapguard?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.trapguard?.reqLevel ?? 30, desc: CONFIG.CHASSIS.trapguard?.desc || 'Replaces Flank Guard rear cannons with a rear Trap launcher while keeping a front Basic cannon; both weapons fire at standard Basic and Trapper paces.' },
     { key: 'tritrapper', name: 'Tri-Trapper', cost: CONFIG.CHASSIS.tritrapper?.shopCost ?? 1000, reqLvl: CONFIG.CHASSIS.tritrapper?.reqLevel ?? 30, desc: CONFIG.CHASSIS.tritrapper?.desc || 'Three 120-degree trap launchers with faster reload and nullified recoil, trading trap lifespan and damage for dense defensive walls.' },
@@ -1700,6 +1992,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       name: tank.name,
       metaText: [tierLabel, parentSummary, `Evolves at Level ${tank.reqLvl || 1}`].filter(Boolean).join(' · '),
       desc: tank.desc,
+      dossier: CONFIG.CHASSIS[tank.key]?.dossier || null,
       color: playerPaintColor,
       stroke: playerPaintStroke,
       btnClass: isUnlocked ? 'unlocked' : (canAfford ? '' : 'disabled'),
@@ -1714,6 +2007,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
   };
 
   renderTankResults = ({ updatePreview = false, animate = false } = {}) => {
+    const controller = ensureShopController(ui);
+    controller.clearVirtualGrids();
     resultsContainer.innerHTML = '';
 
     const rawQuery = (ui.shopTankSearch || '').trim();
@@ -1764,7 +2059,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     let fallbackSelectFn = null;
     let matchedSelectFn = null;
 
-    const appendTankCard = (gridEl, tank, { showParentHint = false } = {}) => {
+    const buildTankCard = (tank, { showParentHint = false } = {}) => {
       const lineage = getLineageForTank(tank.key);
       const card = createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, {
         lineage,
@@ -1772,12 +2067,50 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         showParentHint,
         onDrill: (targetKey) => drillToTank(targetKey, { selectKey: targetKey, animate: true })
       });
-      if (savedKey && tank.key === savedKey) {
+      const activeTankKey = ui.selectedShopItemByTab?.tanks;
+      if (activeTankKey && tank.key === activeTankKey) {
         card.classList.add('is-preview-active');
       }
+      return card;
+    };
+
+    const selectTankPreviewDirect = (tank) => ({ animate: anim = true } = {}) => {
+      const lineage = getLineageForTank(tank.key);
+      const previewData = buildPreviewPayload(tank, lineage);
+      if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
+      ui.selectedShopItemByTab.tanks = tank.key;
+      const shopContainer = document.getElementById('shop-content-grid');
+      shopContainer?.querySelectorAll('.is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+      const mountedCard = resultsContainer.querySelector(`[data-tank-key="${tank.key}"]`);
+      if (mountedCard) mountedCard.classList.add('is-preview-active');
+      controller.setPreviewItem(previewData, { animate: anim });
+    };
+
+    const appendTankCard = (gridEl, tank, { showParentHint = false } = {}) => {
+      const card = buildTankCard(tank, { showParentHint });
       gridEl.appendChild(card);
       if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
       if (savedKey && tank.key === savedKey && card._selectForPreview) matchedSelectFn = card._selectForPreview;
+    };
+
+    const registerVirtualizedTankGrid = (gridEl, list, { showParentHint = false } = {}) => {
+      if (list.length === 0) return;
+      if (!fallbackSelectFn) {
+        fallbackSelectFn = selectTankPreviewDirect(list[0]);
+      }
+      if (!matchedSelectFn && savedKey) {
+        const hit = list.find(t => t.key === savedKey);
+        if (hit) matchedSelectFn = selectTankPreviewDirect(hit);
+      }
+      controller.registerVirtualGrid({
+        gridEl,
+        items: list,
+        preferSecondSample: showParentHint,
+        createCard: (tank) => buildTankCard(tank, { showParentHint }),
+        syncCardState: (card, tank) => {
+          card.classList.toggle('is-preview-active', ui.selectedShopItemByTab?.tanks === tank.key);
+        }
+      });
     };
 
     const isFlatMode = Boolean(query) || currentStatus !== 'all' || currentTierNum !== null;
@@ -1866,7 +2199,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
             <span class="falo-drill-parent-name">${escapeHtml(parentTank.name)}</span>
             <span class="falo-drill-parent-meta">Tier ${parentTank.tier} · Lv ${parentTank.reqLvl || 1} · ${childCountLabel}</span>
           </div>
-          <div class="falo-drill-parent-desc">${escapeHtml(parentTank.desc)}</div>
+          <div class="falo-drill-parent-desc">${escapeHtml(CONFIG.CHASSIS[parentTank.key]?.shortDesc || parentTank.desc)}</div>
         </div>
         <div class="falo-drill-parent-status">
           ${parentIsOwned
@@ -1972,9 +2305,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
           `;
           const grid = document.createElement('div');
           grid.className = 'falo-items-grid';
-          tierTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
           tierSection.appendChild(grid);
           resultsContainer.appendChild(tierSection);
+          registerVirtualizedTankGrid(grid, tierTanks, { showParentHint: true });
         });
       } else {
         sortShopItems(filteredTanks, ui.shopSort);
@@ -2010,9 +2343,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         `;
         const grid = document.createElement('div');
         grid.className = 'falo-items-grid';
-        filteredTanks.forEach(tank => appendTankCard(grid, tank, { showParentHint: true }));
         flatSection.appendChild(grid);
         resultsContainer.appendChild(flatSection);
+        registerVirtualizedTankGrid(grid, filteredTanks, { showParentHint: true });
       }
     }
 
@@ -2020,9 +2353,12 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       (matchedSelectFn || fallbackSelectFn)?.({ animate });
     }
 
-    const controller = ensureShopController(ui);
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
-    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+    requestAnimationFrame(() => {
+      controller.updateVirtualGrids({ forceMeasure: false });
+      controller.syncSlantedScrollbar();
+    });
   };
 
   searchInput.addEventListener('input', () => {
@@ -2054,6 +2390,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     btn.addEventListener('click', () => {
       ui.shopTankStatus = btn.dataset.status || 'all';
       syncFilterControlsUI();
+      scrollCatalogTop();
       renderTankResults({ updatePreview: true, animate: true });
     });
   });
@@ -2063,6 +2400,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       const nextTier = btn.dataset.tier || 'all';
       ui.shopTankTier = (nextTier !== 'all' && ui.shopTankTier === nextTier) ? 'all' : nextTier;
       syncFilterControlsUI();
+      scrollCatalogTop();
       renderTankResults({ updatePreview: true, animate: true });
     });
   });
@@ -2073,6 +2411,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
 export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, playerPaintStroke, options = {}) {
   const card = document.createElement('div');
   card.className = 'falo-card falo-shop-tilt-card';
+  card.dataset.tankKey = tank.key;
 
   const isUnlocked = unlocked.includes(tank.key);
   const canAfford = coins >= tank.cost;
@@ -2158,6 +2497,7 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
     name: tank.name,
     metaText: `${tierLabel} · Evolves at Level ${tank.reqLvl || 1}`,
     desc: tank.desc,
+    dossier: CONFIG.CHASSIS[tank.key]?.dossier || null,
     color: playerPaintColor,
     stroke: playerPaintStroke,
     btnClass: isUnlocked ? 'unlocked' : (canAfford ? '' : 'disabled'),
@@ -2209,14 +2549,25 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
   let fallbackSelectFn = null;
   let matchedSelectFn = null;
 
-  const hireSquadmateDesc = 'Hire a squadmate that decides its own evolutions, fights alongside you, and revives downed teammates.';
-  const hiredSquadmateDesc = 'A squadmate that decides its own evolutions, fights alongside you, and revives downed teammates.';
+  const allyRoster = Array.isArray(CONFIG.ALLIES?.roster) ? CONFIG.ALLIES.roster : [];
 
   for (let slotIdx = 0; slotIdx < maxAllies; slotIdx++) {
     const hired = hiredAllies[slotIdx] || null;
     const isNextHireSlot = !hired && slotIdx === hiredAllies.length;
     const cost = slotCosts[slotIdx] || 1200;
     const canAfford = coins >= cost;
+
+    const profile = allyRoster[slotIdx] || {
+      slot: slotIdx + 1,
+      name: CONFIG.ALLIES?.callsigns?.[slotIdx] || `Unit ${slotIdx + 1}`,
+      cardDesc: 'An armored squadmate serving with the 31st Gestaldian Armored Team.',
+      storyParagraphs: [
+        'Assigned to independent patrol duty alongside the 31st Gestaldian Armored Team.'
+      ]
+    };
+    const safeName = escapeHtml(profile.name);
+    const safeCardDesc = escapeHtml(profile.cardDesc);
+    const prevName = escapeHtml(allyRoster[slotIdx - 1]?.name || `Previous Teammate`);
 
     const card = document.createElement('div');
     card.className = 'falo-card falo-shop-tilt-card falo-ally-card';
@@ -2225,108 +2576,35 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
     }
 
     if (hired) {
-      const safeName = escapeHtml(hired.name);
       card.innerHTML = `
         <div class="falo-card-preview-stage">
           ${generateTankSvg('basic', playerPaintColor, playerPaintStroke, 100)}
         </div>
         <div class="falo-card-footer">
           <div class="falo-card-details-row">
-            <span class="falo-card-title">Slot ${slotIdx + 1}: ${safeName}</span>
+            <span class="falo-card-title">${safeName}</span>
             <span class="falo-card-rarity-label" style="color: #059669; font-weight: 900;">Active</span>
           </div>
-          <div class="falo-card-subdesc">${hiredSquadmateDesc}</div>
-          <div class="falo-ally-rename-inline hidden">
-            <input
-              type="text"
-              class="falo-ally-rename-input"
-              maxlength="18"
-              value="${safeName}"
-              placeholder="Ally name..."
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button type="button" class="falo-ally-rename-save-btn">SAVE</button>
-            <button type="button" class="falo-ally-rename-cancel-btn" title="Cancel">✕</button>
-          </div>
+          <div class="falo-card-subdesc">${safeCardDesc}</div>
           <div class="falo-card-status-row">
             <span class="falo-card-status-label is-unlocked">HIRED</span>
-            <div class="falo-ally-btn-group">
-              <button type="button" class="falo-ally-rename-btn">RENAME</button>
-              <button type="button" class="falo-ally-dismiss-btn">DISMISS</button>
-            </div>
+            <button type="button" class="falo-ally-dismiss-btn">DISMISS</button>
           </div>
         </div>
       `;
 
-      const renameAction = (nextName) => {
-        const savedName = ui.storage.renameAlly(slotIdx, nextName);
-        if (!savedName) {
-          ui.showToast('ENTER A VALID ALLY NAME');
-          return false;
-        }
-        if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
-        ui.selectedShopItemByTab.crew = `ally_slot_${slotIdx}`;
-        ui.showToast(`RENAMED SLOT ${slotIdx + 1} TO ${savedName.toUpperCase()}`);
-        renderShopContent(ui);
-        return true;
-      };
-
       const dismissAction = () => {
         if (ui.storage.dismissAlly(slotIdx)) {
-          ui.showToast(`DISMISSED ALLY ${hired.name.toUpperCase()}`);
+          ui.showToast(`DISMISSED ${profile.name.toUpperCase()}`);
           renderShopContent(ui);
         }
       };
 
-      const subdescEl = card.querySelector('.falo-card-subdesc');
-      const renameInlineEl = card.querySelector('.falo-ally-rename-inline');
-      const renameInput = card.querySelector('.falo-ally-rename-input');
-      const renameSaveBtn = card.querySelector('.falo-ally-rename-save-btn');
-      const renameCancelBtn = card.querySelector('.falo-ally-rename-cancel-btn');
-      const renameOpenBtn = card.querySelector('.falo-ally-rename-btn');
       const dismissBtn = card.querySelector('.falo-ally-dismiss-btn');
-
-      const setInlineEditing = (editing) => {
-        renameInlineEl.classList.toggle('hidden', !editing);
-        subdescEl.classList.toggle('hidden', editing);
-        if (editing) {
-          renameInput.value = hired.name;
-          renameInput.focus();
-          renameInput.select();
-        }
-      };
-
-      [renameInput, renameSaveBtn, renameCancelBtn, renameOpenBtn, dismissBtn].forEach(el => {
-        ['mousedown', 'pointerdown', 'click'].forEach(evt => {
-          el?.addEventListener(evt, (e) => e.stopPropagation());
-        });
+      ['mousedown', 'pointerdown', 'click'].forEach(evt => {
+        dismissBtn?.addEventListener(evt, (e) => e.stopPropagation());
       });
-
-      renameOpenBtn.addEventListener('click', () => {
-        const willOpen = renameInlineEl.classList.contains('hidden');
-        setInlineEditing(willOpen);
-      });
-
-      renameSaveBtn.addEventListener('click', () => {
-        renameAction(renameInput.value);
-      });
-
-      renameCancelBtn.addEventListener('click', () => {
-        setInlineEditing(false);
-      });
-
-      renameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          renameAction(renameInput.value);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          setInlineEditing(false);
-        }
-      });
-
-      dismissBtn.addEventListener('click', () => {
+      dismissBtn?.addEventListener('click', () => {
         dismissAction();
       });
 
@@ -2334,17 +2612,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         kind: 'tank',
         key: 'basic',
         selectionKey: `ally_slot_${slotIdx}`,
-        name: hired.name,
-        renameValue: hired.name,
-        metaText: `Ally Slot ${slotIdx + 1} · Autonomous Adaptive Build`,
-        desc: hiredSquadmateDesc,
+        name: profile.name,
+        metaText: '',
+        desc: profile.cardDesc,
+        storyParagraphs: profile.storyParagraphs,
         color: playerPaintColor,
         stroke: playerPaintStroke,
         btnClass: 'unlocked',
-        btnHtml: 'DISMISS ALLY',
+        btnHtml: 'DISMISS SQUADMATE',
         btnDisabled: false,
-        onAction: dismissAction,
-        onRename: renameAction
+        onAction: dismissAction
       };
 
       const selectForPreview = attachCardDynamicInteractions(ui, card, previewData);
@@ -2354,12 +2631,12 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
     } else {
       const hireAction = () => {
         if (!isNextHireSlot) {
-          ui.showToast(`HIRE ALLY SLOT ${hiredAllies.length + 1} FIRST`);
+          ui.showToast(`RECRUIT ${prevName.toUpperCase()} FIRST`);
           return;
         }
         if (canAfford) {
           if (ui.storage.hireAlly(cost, 'auto')) {
-            ui.showToast(`HIRED ALLIED TANK (SLOT ${slotIdx + 1})`);
+            ui.showToast(`RECRUITED ${profile.name.toUpperCase()}`);
             if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
             ui.selectedShopItemByTab.crew = `ally_slot_${slotIdx}`;
             renderShopContent(ui);
@@ -2378,16 +2655,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         </div>
         <div class="falo-card-footer">
           <div class="falo-card-details-row">
-            <span class="falo-card-title">Ally Slot ${slotIdx + 1}</span>
+            <span class="falo-card-title">${safeName}</span>
             <span class="falo-card-rarity-label" style="color: ${isNextHireSlot ? '#0284c7' : '#64748b'}; font-weight: 900;">${isNextHireSlot ? 'Available' : 'Locked'}</span>
           </div>
-          <div class="falo-card-subdesc">${isNextHireSlot ? hireSquadmateDesc : `Requires hiring Slot ${slotIdx} first.`}</div>
+          <div class="falo-card-subdesc">${isNextHireSlot ? safeCardDesc : `${safeCardDesc} Requires recruiting ${prevName} first.`}</div>
           <div class="falo-card-status-row">
             ${isNextHireSlot
               ? `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
                   <span class="falo-coin-icon"></span>${cost.toLocaleString()}
                  </span>`
-              : `<span class="falo-card-status-label is-unaffordable">SLOT ${slotIdx} REQ</span>`
+              : `<span class="falo-card-status-label is-unaffordable">RECRUIT ${prevName.toUpperCase()}</span>`
             }
           </div>
         </div>
@@ -2397,15 +2674,16 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         kind: 'tank',
         key: 'basic',
         selectionKey: `ally_slot_${slotIdx}`,
-        name: `Hire Ally Slot ${slotIdx + 1}`,
-        metaText: `Squad Cap: ${hiredAllies.length} / ${maxAllies} · Total Squad Size: ${hiredAllies.length + 1} / 4`,
-        desc: hireSquadmateDesc,
+        name: profile.name,
+        metaText: '',
+        desc: profile.cardDesc,
+        storyParagraphs: profile.storyParagraphs,
         color: slotColor,
         stroke: slotStroke,
         btnClass: (isNextHireSlot && canAfford) ? '' : 'disabled',
         btnHtml: isNextHireSlot
           ? `HIRE <span class="falo-coin-icon"></span>${cost.toLocaleString()}`
-          : `FILL SLOT ${slotIdx} FIRST`,
+          : `RECRUIT ${prevName.toUpperCase()} FIRST`,
         btnDisabled: !isNextHireSlot,
         onAction: hireAction
       };
@@ -2740,7 +3018,13 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
   const allGrid = allSection.querySelector('#all-colors-grid');
 
   const renderColorResults = ({ updatePreview = false, animate = false } = {}) => {
+    const controller = ensureShopController(ui);
+    controller.clearVirtualGrids();
     allGrid.innerHTML = '';
+    allGrid.style.paddingTop = '0px';
+    allGrid.style.paddingBottom = '0px';
+    allGrid.style.minHeight = '';
+    allGrid.style.gridAutoRows = '';
 
     const currentRarityFilter = ui.shopFilter || 'all';
     const rawQuery = (ui.shopColorSearch || '').trim();
@@ -2773,15 +3057,34 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       }
       allGrid.appendChild(emptyEl);
     } else {
-      displayThemes.forEach(t => {
+      const buildColorCard = (t) => {
         const card = createColorCard(ui, t, coins, unlockedColors, activeColor, null);
-        if (savedKey && t.key === savedKey && !preferFeatured) {
+        const curSaved = ui.selectedShopItemByTab?.colors;
+        if (curSaved && t.key === curSaved && ui.selectedColorWasFeatured === false) {
           card.classList.add('is-preview-active');
         }
-        allGrid.appendChild(card);
-        if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-        if (savedKey && t.key === savedKey && card._selectForPreview && (!matchedSelectFn || !preferFeatured)) {
-          matchedSelectFn = card._selectForPreview;
+        return card;
+      };
+
+      if (!fallbackSelectFn) {
+        const firstCard = buildColorCard(displayThemes[0]);
+        if (firstCard._selectForPreview) fallbackSelectFn = firstCard._selectForPreview;
+      }
+      if (savedKey && (!matchedSelectFn || !preferFeatured)) {
+        const hitTheme = displayThemes.find(t => t.key === savedKey);
+        if (hitTheme) {
+          const hitCard = buildColorCard(hitTheme);
+          if (hitCard._selectForPreview) matchedSelectFn = hitCard._selectForPreview;
+        }
+      }
+
+      controller.registerVirtualGrid({
+        gridEl: allGrid,
+        items: displayThemes,
+        createCard: (t) => buildColorCard(t),
+        syncCardState: (card, t) => {
+          const isMatch = ui.selectedShopItemByTab?.colors === t.key && ui.selectedColorWasFeatured === false;
+          card.classList.toggle('is-preview-active', isMatch);
         }
       });
     }
@@ -2790,9 +3093,12 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       (matchedSelectFn || fallbackSelectFn)?.({ animate });
     }
 
-    const controller = ensureShopController(ui);
+    controller.updateVirtualGrids({ forceMeasure: true });
     controller.syncSlantedScrollbar();
-    requestAnimationFrame(() => controller.syncSlantedScrollbar());
+    requestAnimationFrame(() => {
+      controller.updateVirtualGrids({ forceMeasure: false });
+      controller.syncSlantedScrollbar();
+    });
   };
 
   const themeSortDropdown = createCustomSelect({

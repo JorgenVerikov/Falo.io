@@ -6,6 +6,7 @@ import {
   normalizeMobileAimAssist
 } from '../core/storage.js';
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
+import { drawWorldTerrain } from '../core/terrainRenderer.js';
 
 const SETTINGS_TAB_ORDER = ['display', 'controls'];
 
@@ -480,6 +481,9 @@ export class SettingsPreviewController {
     this.cssWidth = cssW;
     this.cssHeight = cssH;
     this.dpr = dpr;
+    if (canvasRect.width > 0 && canvasRect.height > 0) {
+      this._cachedCanvasRect = { left: canvasRect.left, top: canvasRect.top, width: canvasRect.width, height: canvasRect.height };
+    }
   }
 
   setPreviewItem(item, { animate = true } = {}) {
@@ -550,13 +554,32 @@ export class SettingsPreviewController {
     ctx.roundRect(x, y, cardW, cardH, r);
     ctx.clip();
 
-    ctx.fillStyle = isLight ? '#cdcdcd' : '#1a1c23';
+    ctx.fillStyle = isLight ? '#8aa968' : '#233024';
     ctx.fillRect(x, y, cardW, cardH);
+
+    // Terrain ground behind grid lines
+    const previewScale = 0.65;
+    const panWorldX = this.swayTime * 15;
+    const viewHalfW = (cardW * 0.5) / previewScale + 30;
+    const viewHalfH = (cardH * 0.5) / previewScale + 30;
+    ctx.save();
+    ctx.translate(x + cardW * 0.5, y + cardH * 0.5);
+    ctx.scale(previewScale, previewScale);
+    ctx.translate(-panWorldX, 0);
+    drawWorldTerrain(
+      ctx,
+      isLight ? 'light' : 'dark',
+      panWorldX - viewHalfW,
+      -viewHalfH,
+      panWorldX + viewHalfW,
+      viewHalfH
+    );
+    ctx.restore();
 
     // Arena grid lines
     const gridStep = 22;
     const panX = ((this.swayTime * 10) % gridStep);
-    ctx.strokeStyle = isLight ? 'rgba(0, 0, 0, 0.085)' : 'rgba(255, 255, 255, 0.065)';
+    ctx.strokeStyle = isLight ? 'rgba(24, 34, 18, 0.10)' : 'rgba(220, 235, 210, 0.07)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let gx = x - gridStep + panX; gx <= x + cardW + gridStep; gx += gridStep) {
@@ -638,22 +661,53 @@ export class SettingsPreviewController {
       const sy = 6 * dpr;
       const by = 7 * dpr;
       const br = 12 * dpr;
-      if (typeof ctx.filter === 'string') {
-        ctx.filter = `drop-shadow(${sx.toFixed(1)}px ${sy.toFixed(1)}px 0px rgba(0, 0, 0, 0.42)) drop-shadow(0px ${by.toFixed(1)}px ${br.toFixed(1)}px rgba(0, 0, 0, 0.28))`;
-        ctx.drawImage(this._previewEntityCanvas, 0, 0);
-        ctx.filter = 'none';
-      } else {
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-        ctx.shadowBlur = br;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = by;
-        ctx.drawImage(this._previewEntityCanvas, 0, 0);
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetX = sx;
-        ctx.shadowOffsetY = sy;
-        ctx.drawImage(this._previewEntityCanvas, 0, 0);
+      const ds = 0.25;
+      const sw = Math.max(1, Math.ceil(pw * ds));
+      const sh = Math.max(1, Math.ceil(ph * ds));
+      if (!this._previewShadowSrcCanvas) {
+        this._previewShadowSrcCanvas = document.createElement('canvas');
+        this._previewShadowSrcCtx = this._previewShadowSrcCanvas.getContext('2d');
       }
+      if (this._previewShadowSrcCanvas.width !== sw || this._previewShadowSrcCanvas.height !== sh) {
+        this._previewShadowSrcCanvas.width = sw;
+        this._previewShadowSrcCanvas.height = sh;
+      }
+      const sctx = this._previewShadowSrcCtx;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'copy';
+      sctx.drawImage(this._previewEntityCanvas, 0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      sctx.fillRect(0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-over';
+
+      if (!this._previewShadowBlurCanvas) {
+        this._previewShadowBlurCanvas = document.createElement('canvas');
+        this._previewShadowBlurCtx = this._previewShadowBlurCanvas.getContext('2d');
+      }
+      if (this._previewShadowBlurCanvas.width !== sw || this._previewShadowBlurCanvas.height !== sh) {
+        this._previewShadowBlurCanvas.width = sw;
+        this._previewShadowBlurCanvas.height = sh;
+      }
+      const bctx = this._previewShadowBlurCtx;
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.clearRect(0, 0, sw, sh);
+      const scaledBlur = Math.max(1.2, br * ds);
+      if (typeof bctx.filter === 'string') {
+        bctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+        bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
+        bctx.filter = 'none';
+      } else {
+        bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this._previewShadowBlurCanvas, 0, by, pw, ph);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = sx;
+      ctx.shadowOffsetY = sy;
+      ctx.drawImage(this._previewEntityCanvas, 0, 0);
       ctx.restore();
     } else {
       drawArenaEntities(ctx);
@@ -828,7 +882,10 @@ export class SettingsPreviewController {
         this.resizeCanvas();
       }
       if (this.previewCanvas) {
-        const rect = this.previewCanvas.getBoundingClientRect();
+        const rect = this._cachedCanvasRect || this.previewCanvas.getBoundingClientRect();
+        if (!this._cachedCanvasRect && rect.width > 0) {
+          this._cachedCanvasRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+        }
         const cx = rect.left + rect.width * 0.52;
         const cy = rect.top + rect.height * 0.5;
         const idleAngle = 2.35 + Math.sin(this.swayTime * (swayCfg.idleAimSpeed ?? 0.75)) * (swayCfg.idleAimAmplitude ?? 0.18);

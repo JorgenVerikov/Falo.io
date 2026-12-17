@@ -485,7 +485,7 @@ export class AllyTank {
     this.isAlly = true;
     this.slotIndex = slotIndex;
     this.id = slotConfig?.id || `ally_${slotIndex + 1}`;
-    this.name = slotConfig?.name || CONFIG.ALLIES.callsigns[slotIndex % CONFIG.ALLIES.callsigns.length] || `Ally ${slotIndex + 1}`;
+    this.name = CONFIG.ALLIES.roster?.[slotIndex]?.name || slotConfig?.name || CONFIG.ALLIES.callsigns[slotIndex % CONFIG.ALLIES.callsigns.length] || `Ally ${slotIndex + 1}`;
 
     // Always match the player's color theme
     this.fillColor = playerColor?.fill || '#00b2e1';
@@ -1775,7 +1775,7 @@ export class AllyTank {
       : shapes;
     for (let i = 0; i < evalShapeSource.length; i++) {
       const s = evalShapeSource[i];
-      if (!s || s.dead || s.isDying || s.destroyed) continue;
+      if (!s || s.dead || s.isDying || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
       const adx = s.x - anchorX;
       if (adx > 880 || adx < -880) continue;
       const ady = s.y - anchorY;
@@ -2284,12 +2284,13 @@ export class AllyTank {
       for (let i = 0; i < repShapeSource.length; i++) {
         const s = repShapeSource[i];
         if (!s || s.dead || s.destroyed) continue;
-        // Rammers at healthy HP intentionally collide with shapes they're targeting or minor shapes
-        if (!shouldAvoidContact && canSafelyRam(s)) continue;
+        const isSolidWall = Boolean(s.isSolidWall || s.config?.isSolidWall);
+        // Rammers at healthy HP intentionally collide with shapes they're targeting or minor shapes (never solid walls)
+        if (!isSolidWall && !shouldAvoidContact && canSafelyRam(s)) continue;
         if (s.type === 'egg' && !this.isRetreatingToHeal) continue;
 
-        const isHeavyShape = (s.type === 'alpha_pentagon' || s.type === 'pentagon');
-        const baseMargin = isHeavyShape ? 82 : 52;
+        const isHeavyShape = isSolidWall || (s.type === 'alpha_pentagon' || s.type === 'pentagon');
+        const baseMargin = isSolidWall ? 60 : (isHeavyShape ? 82 : 52);
         const safeMargin = this.isRetreatingToHeal ? (baseMargin + 30) : baseMargin;
         const safeDist = this.radius + (s.radius || 16) + safeMargin;
 
@@ -3280,9 +3281,10 @@ export class AllyTank {
     ctx.arcTo(-halfW, -halfH, -halfW + r, -halfH, r);
     ctx.closePath();
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -2;
+    ctx.shadowOffsetY = 3;
 
     let bubbleBg = 'rgba(16, 26, 38, 0.94)';
     const baseHex = resolveSolidColor(this.fillColor, '#38bdf8');
@@ -3305,7 +3307,7 @@ export class AllyTank {
     ctx.fill();
 
     ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
 
     ctx.lineWidth = 2.6;

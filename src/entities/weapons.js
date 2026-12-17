@@ -58,7 +58,7 @@ function findAutoTurretTarget(mx, my, mountAngle, isFullRot, fovHalf, range, ran
     let bestShapeScore = -Infinity;
     for (let j = 0; j < sList.length; j++) {
       const s = sList[j];
-      if (!s || s.dead || s.destroyed) continue;
+      if (!s || s.dead || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
       const dx = s.x - mx;
       const dy = s.y - my;
       const dSq = dx * dx + dy * dy;
@@ -619,7 +619,7 @@ export class Projectile {
       if (shapes && shapes.length > 0) {
         for (let i = 0; i < shapes.length; i++) {
           const s = shapes[i];
-          if (!s || s.dead || s.destroyed || s === lastTarget) continue;
+          if (!s || s.dead || s.destroyed || s === lastTarget || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
           if (!allowAlreadyHit && hitSet.has(s)) continue;
           const dx = s.x - originX;
           const dy = s.y - originY;
@@ -1029,7 +1029,7 @@ export class Projectile {
                 : autoShapes;
               for (let j = 0; j < sList.length; j++) {
                 const s = sList[j];
-                if (!s || s.dead || s.destroyed) continue;
+                if (!s || s.dead || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
                 const dx = s.x - this.x;
                 const dy = s.y - this.y;
                 const dSq = dx * dx + dy * dy;
@@ -3814,7 +3814,7 @@ export class WeaponSystem {
                 : shapes;
               for (let j = 0; j < sList.length; j++) {
                 const s = sList[j];
-                if (s.dead || s.destroyed) continue;
+                if (s.dead || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
                 const spDx = s.x - player.x;
                 const spDy = s.y - player.y;
                 if (spDx * spDx + spDy * spDy > guardRangeSq) continue;
@@ -4483,11 +4483,25 @@ export class WeaponSystem {
     return impulse;
   }
 
-  draw(ctx) {
-    for (const p of this.projectiles) {
+  draw(ctx, bounds = null) {
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (bounds) {
+        const pad = (p.radius || 16) * 2.5 + 48;
+        if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
       p.draw(ctx);
     }
-    for (const d of this.drones) {
+    for (let i = 0; i < this.drones.length; i++) {
+      const d = this.drones[i];
+      if (bounds) {
+        const pad = (d.radius || 18) * 3.0 + 64;
+        if (d.x + pad < bounds.minX || d.x - pad > bounds.maxX || d.y + pad < bounds.minY || d.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
       d.draw(ctx);
     }
   }

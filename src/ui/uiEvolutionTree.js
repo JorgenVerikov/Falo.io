@@ -438,6 +438,7 @@ function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
   const y1 = fromPos.y;
   const x2 = toPos.x - toPos.cardW / 2;
   const y2 = toPos.y;
+  const pad = 18;
 
   // Root (Basic Tank) branching out to Left/Right wing vertical spines in All-Branches overview
   if (fromPos.tier === 1 && wingGeom && !wingGeom.isolated) {
@@ -448,7 +449,13 @@ function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
       const r1 = Math.min(14, Math.abs(startX - spineX) * 0.45, Math.abs(dy1) * 0.45);
       const r2 = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
       const sy = dy1 >= 0 ? 1 : -1;
-      return `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(spineX + r1).toFixed(1)} ${y1.toFixed(1)} Q ${spineX.toFixed(1)} ${y1.toFixed(1)} ${spineX.toFixed(1)} ${(y1 + sy * r1).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy * r2).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + r2).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      return {
+        d: `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(spineX + r1).toFixed(1)} ${y1.toFixed(1)} Q ${spineX.toFixed(1)} ${y1.toFixed(1)} ${spineX.toFixed(1)} ${(y1 + sy * r1).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy * r2).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + r2).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        minX: Math.min(startX, spineX, x2) - pad,
+        maxX: Math.max(startX, spineX, x2) + pad,
+        minY: Math.min(y1, y2) - pad,
+        maxY: Math.max(y1, y2) + pad
+      };
     }
     const startX = fromPos.x + fromPos.cardW / 2;
     const dropY = y1 + 48;
@@ -457,12 +464,24 @@ function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
     const sy2 = dy1 >= 0 ? 1 : -1;
     const rTurn = 10;
     const rSpine = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
-    return `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(midX - rTurn).toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${y1.toFixed(1)} ${midX.toFixed(1)} ${(y1 + rTurn).toFixed(1)} L ${midX.toFixed(1)} ${(dropY - rTurn).toFixed(1)} Q ${midX.toFixed(1)} ${dropY.toFixed(1)} ${(midX + rTurn).toFixed(1)} ${dropY.toFixed(1)} L ${(spineX - rTurn).toFixed(1)} ${dropY.toFixed(1)} Q ${spineX.toFixed(1)} ${dropY.toFixed(1)} ${spineX.toFixed(1)} ${(dropY + sy2 * rTurn).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * rSpine).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + rSpine).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    return {
+      d: `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(midX - rTurn).toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${y1.toFixed(1)} ${midX.toFixed(1)} ${(y1 + rTurn).toFixed(1)} L ${midX.toFixed(1)} ${(dropY - rTurn).toFixed(1)} Q ${midX.toFixed(1)} ${dropY.toFixed(1)} ${(midX + rTurn).toFixed(1)} ${dropY.toFixed(1)} L ${(spineX - rTurn).toFixed(1)} ${dropY.toFixed(1)} Q ${spineX.toFixed(1)} ${dropY.toFixed(1)} ${spineX.toFixed(1)} ${(dropY + sy2 * rTurn).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * rSpine).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + rSpine).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      minX: Math.min(startX, midX, spineX, x2) - pad,
+      maxX: Math.max(startX, midX, spineX, x2) + pad,
+      minY: Math.min(y1, dropY, y2) - pad,
+      maxY: Math.max(y1, dropY, y2) + pad
+    };
   }
 
   const dy = y2 - y1;
   if (Math.abs(dy) < 1) {
-    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    return {
+      d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      minX: Math.min(x1, x2) - pad,
+      maxX: Math.max(x1, x2) + pad,
+      minY: Math.min(y1, y2) - pad,
+      maxY: Math.max(y1, y2) + pad
+    };
   }
 
   // Find the next populated column left edge after fromPos.tier for clean gutter bus alignment
@@ -479,7 +498,13 @@ function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
   const sy = dy > 0 ? 1 : -1;
   const r = Math.min(10, Math.abs(busX - x1) * 0.55, Math.abs(dy) * 0.45, Math.abs(x2 - busX) * 0.55);
 
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${(busX - r).toFixed(1)} ${y1.toFixed(1)} Q ${busX.toFixed(1)} ${y1.toFixed(1)} ${busX.toFixed(1)} ${(y1 + sy * r).toFixed(1)} L ${busX.toFixed(1)} ${(y2 - sy * r).toFixed(1)} Q ${busX.toFixed(1)} ${y2.toFixed(1)} ${(busX + r).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  return {
+    d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${(busX - r).toFixed(1)} ${y1.toFixed(1)} Q ${busX.toFixed(1)} ${y1.toFixed(1)} ${busX.toFixed(1)} ${(y1 + sy * r).toFixed(1)} L ${busX.toFixed(1)} ${(y2 - sy * r).toFixed(1)} Q ${busX.toFixed(1)} ${y2.toFixed(1)} ${(busX + r).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    minX: Math.min(x1, busX, x2) - pad,
+    maxX: Math.max(x1, busX, x2) + pad,
+    minY: Math.min(y1, y2) - pad,
+    maxY: Math.max(y1, y2) + pad
+  };
 }
 
 function createHybridArcPath(fromPos, toPos) {
@@ -488,8 +513,8 @@ function createHybridArcPath(fromPos, toPos) {
   const y1 = fromPos.y;
   const x2 = toPos.x - toPos.cardW / 2;
   const y2 = toPos.y;
+  const pad = 18;
 
-  const dx = x2 - x1;
   const dy = y2 - y1;
 
   if (!sameWing) {
@@ -508,7 +533,11 @@ function createHybridArcPath(fromPos, toPos) {
       d: `M ${exitX.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${enterX.toFixed(1)} ${y2.toFixed(1)}`,
       endX: enterX,
       endY: y2,
-      endAngle: Number.isFinite(angle) ? angle : (toPos.wing === 'right' ? 0 : Math.PI)
+      endAngle: Number.isFinite(angle) ? angle : (toPos.wing === 'right' ? 0 : Math.PI),
+      minX: Math.min(exitX, c1x, c2x, enterX) - pad,
+      maxX: Math.max(exitX, c1x, c2x, enterX) + pad,
+      minY: Math.min(y1, c1y, c2y, y2) - pad,
+      maxY: Math.max(y1, c1y, c2y, y2) + pad
     };
   }
 
@@ -522,7 +551,11 @@ function createHybridArcPath(fromPos, toPos) {
     d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
     endX: x2,
     endY: y2,
-    endAngle: Math.atan2(y2 - c2y, x2 - c2x)
+    endAngle: Math.atan2(y2 - c2y, x2 - c2x),
+    minX: Math.min(x1, c1x, c2x, x2) - pad,
+    maxX: Math.max(x1, c1x, c2x, x2) + pad,
+    minY: Math.min(y1, c1y, c2y, y2) - pad,
+    maxY: Math.max(y1, c1y, c2y, y2) + pad
   };
 }
 
@@ -988,14 +1021,29 @@ export class EvolutionTreeController {
     this.lastPinchDist = null;
     this.lastPinchMid = null;
     this.nodeElements = new Map();
+    this.mountedNodeKeys = new Set();
     this.edgeElements = [];
     this.spotlightActive = false;
+    this.spotlightState = {
+      active: false,
+      focusKey: null,
+      selectedKey: null,
+      activeTierNum: null,
+      ancestors: null,
+      descendants: null,
+      activeNodes: null
+    };
     this.treeCssWidth = 0;
     this.treeCssHeight = 0;
     this.treeDpr = 1;
     this.cladeFilterButtons = new Map();
     this.tierFilterButtons = new Map();
     this.tierHeaderElements = [];
+    this.tierHeaderMeta = [];
+    this.swimlaneHeaderMeta = [];
+    this.diagramKeyMeta = null;
+    this.activeFillColor = '#00b2e1';
+    this.activeStrokeColor = '#0083a8';
     this.renderedTreeSignature = null;
     this.viewportRect = null;
     this.transformRafId = null;
@@ -1113,6 +1161,7 @@ export class EvolutionTreeController {
     window.addEventListener('resize', () => {
       if (this.modalOpen) {
         this.syncSlantGeometry();
+        this.updateVisibleDom();
         this.drawTreeCanvas();
         if (this.selectedKey) {
           this.resizeCanvas();
@@ -1289,7 +1338,7 @@ export class EvolutionTreeController {
 
       if (nextKey && this.positions[nextKey]) {
         this.selectTank(nextKey, { forceSelect: true, centerNode: this.zoom < 0.55, zoomToReadable: this.zoom < 0.55 });
-        this.nodeElements.get(nextKey)?.focus({ preventScroll: true });
+        this.ensureNodeMounted(nextKey)?.focus({ preventScroll: true });
       }
     });
   }
@@ -1408,7 +1457,7 @@ export class EvolutionTreeController {
       this.fitToViewport(false);
     }
     this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: this.activeClade === 'all' });
-    this.nodeElements.get(key)?.focus({ preventScroll: true });
+    this.ensureNodeMounted(key)?.focus({ preventScroll: true });
   }
 
   jumpToTank(key) {
@@ -1698,6 +1747,249 @@ export class EvolutionTreeController {
     this.applySpotlight();
   }
 
+  getVisibleWorldBounds(screenPad = 180) {
+    const vw = Math.max(1, this.viewport?.clientWidth || window.innerWidth || 1);
+    const vh = Math.max(1, this.viewport?.clientHeight || window.innerHeight || 1);
+    const invZoom = 1 / Math.max(0.05, this.zoom);
+    const padWorld = screenPad * invZoom;
+    return {
+      minX: -this.panX * invZoom - padWorld,
+      maxX: (vw - this.panX) * invZoom + padWorld,
+      minY: -this.panY * invZoom - padWorld,
+      maxY: (vh - this.panY) * invZoom + padWorld
+    };
+  }
+
+  syncNodeSpotlightClasses(key, nodeEl) {
+    if (!nodeEl) return;
+    const st = this.spotlightState;
+    const isTierMatch = st.activeTierNum !== null && this.positions[key]?.tier === st.activeTierNum;
+    nodeEl.classList.toggle('is-tier-match', isTierMatch);
+
+    if (st.active) {
+      const isFocus = key === st.focusKey;
+      const isSelected = key === st.selectedKey;
+      const isAncestor = Boolean(st.ancestors && st.ancestors.has(key));
+      const isDescendant = Boolean(st.descendants && st.descendants.has(key));
+      const isActive = Boolean(st.activeNodes && st.activeNodes.has(key));
+      nodeEl.classList.toggle('is-spotlight-active', isActive);
+      nodeEl.classList.toggle('is-spotlight-focus', isFocus);
+      nodeEl.classList.toggle('selected', isSelected);
+      nodeEl.classList.toggle('is-parent-highlight', isAncestor);
+      nodeEl.classList.toggle('is-child-highlight', isDescendant);
+      nodeEl.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    } else {
+      nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
+      nodeEl.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  getOrCreateNodeElement(key) {
+    const existing = this.nodeElements.get(key);
+    if (existing) return existing;
+
+    const cfg = CONFIG.CHASSIS[key];
+    const pos = this.positions[key];
+    if (!cfg || !pos) return null;
+
+    const cladeInfo = CLADES[pos.clade] || CLADES.origin;
+    const iconSize = pos.tier === 1 || pos.tier >= 5 ? 42 : 36;
+    const parentKeys = this.allParentsMap[key] || this.parentsMap[key] || [];
+    const isHybrid = parentKeys.length > 1;
+    const lvlText = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
+
+    const parentNames = parentKeys.map(pk => CONFIG.CHASSIS[pk]?.name || pk).join(' or ');
+    const ariaDesc = parentKeys.length > 0
+      ? `${cfg.name}, Tier ${pos.tier}, ${lvlText}, evolves from ${parentNames}`
+      : `${cfg.name}, Tier ${pos.tier}, ${lvlText}, starter chassis`;
+
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = `evo-tree-node evo-node-card tier-${pos.tier}${isHybrid ? ' is-hybrid' : ''}`;
+    node.dataset.chassis = key;
+    node.dataset.clade = pos.clade;
+    node.setAttribute('aria-label', ariaDesc);
+    node.setAttribute('aria-pressed', 'false');
+    node.style.left = `${pos.x}px`;
+    node.style.top = `${pos.y}px`;
+    node.style.width = `${pos.cardW}px`;
+    node.style.height = `${pos.cardH}px`;
+    node.style.setProperty('--evo-clade-color', cladeInfo.color);
+    node.style.setProperty('--evo-clade-bright', cladeInfo.bright);
+
+    const iconSrc = generateTankPreviewDataUrl(key, this.activeFillColor, this.activeStrokeColor, iconSize);
+    const subText = isHybrid ? `${lvlText} · Hybrid` : lvlText;
+
+    node.innerHTML = `
+      <span class="evo-node-medallion">
+        <img class="evo-node-tank-img" src="${iconSrc}" alt="" width="${iconSize}" height="${iconSize}" decoding="async" draggable="false" />
+      </span>
+      <span class="evo-node-text">
+        <span class="evo-node-name">${cfg.name}</span>
+        <span class="evo-node-sub">${subText}</span>
+      </span>
+    `;
+
+    node.addEventListener('pointerenter', () => {
+      if (!this.isDragging) {
+        this.scheduleHoverEnter(key);
+      }
+    });
+    node.addEventListener('pointerleave', () => {
+      this.scheduleHoverLeave(key);
+    });
+    node.addEventListener('focus', () => {
+      if (this.modalOpen && !this.selectedKey) {
+        this.setHoveredNode(key);
+      }
+    });
+    node.addEventListener('blur', () => {
+      if (this.hoveredKey === key) {
+        this.setHoveredNode(null);
+      }
+    });
+    // Handle keyboard activation (Enter/Space on <button>); mouse taps are handled by viewport pointerup
+    node.addEventListener('click', (e) => {
+      if (e.detail === 0) {
+        e.stopPropagation();
+        this.selectTank(key, { forceSelect: true });
+      }
+    });
+
+    this.nodeElements.set(key, node);
+    return node;
+  }
+
+  ensureNodeMounted(key) {
+    if (!key || !this.nodesLayer || !this.positions[key]) return null;
+    const node = this.getOrCreateNodeElement(key);
+    if (!node) return null;
+    this.syncNodeSpotlightClasses(key, node);
+    if (!this.mountedNodeKeys.has(key)) {
+      this.nodesLayer.appendChild(node);
+      this.mountedNodeKeys.add(key);
+    }
+    return node;
+  }
+
+  cullAllDom() {
+    if (!this.nodesLayer) return;
+    this.nodesLayer.textContent = '';
+    this.mountedNodeKeys.clear();
+    for (let i = 0; i < this.tierHeaderMeta.length; i++) {
+      this.tierHeaderMeta[i].mounted = false;
+    }
+    for (let i = 0; i < this.swimlaneHeaderMeta.length; i++) {
+      this.swimlaneHeaderMeta[i].mounted = false;
+    }
+    if (this.diagramKeyMeta) {
+      this.diagramKeyMeta.mounted = false;
+    }
+  }
+
+  updateVisibleDom() {
+    if (!this.modalOpen || !this.nodesLayer || !this.viewport) return;
+    if (!this.orderedKeys || this.orderedKeys.length === 0) return;
+
+    const bounds = this.getVisibleWorldBounds(220);
+    const focusedKey = document.activeElement?.closest?.('.evo-tree-node')?.dataset?.chassis || null;
+    const toMountFrag = document.createDocumentFragment();
+    let hasMounts = false;
+
+    // 1. Cull / mount tank node cards
+    for (let i = 0; i < this.orderedKeys.length; i++) {
+      const key = this.orderedKeys[i];
+      const pos = this.positions[key];
+      if (!pos) continue;
+
+      const isPinned = key === this.selectedKey || key === this.hoveredKey || key === focusedKey;
+      const halfW = pos.cardW * 0.5;
+      const halfH = pos.cardH * 0.5;
+      const isVisible = isPinned || (
+        pos.x + halfW >= bounds.minX &&
+        pos.x - halfW <= bounds.maxX &&
+        pos.y + halfH >= bounds.minY &&
+        pos.y - halfH <= bounds.maxY
+      );
+
+      const isMounted = this.mountedNodeKeys.has(key);
+      if (isVisible && !isMounted) {
+        const node = this.getOrCreateNodeElement(key);
+        if (node) {
+          this.syncNodeSpotlightClasses(key, node);
+          toMountFrag.appendChild(node);
+          this.mountedNodeKeys.add(key);
+          hasMounts = true;
+        }
+      } else if (!isVisible && isMounted) {
+        const node = this.nodeElements.get(key);
+        if (node) node.remove();
+        this.mountedNodeKeys.delete(key);
+      }
+    }
+
+    // 2. Cull / mount tier column headers
+    for (let i = 0; i < this.tierHeaderMeta.length; i++) {
+      const meta = this.tierHeaderMeta[i];
+      const isVisible = (
+        meta.maxX >= bounds.minX &&
+        meta.minX <= bounds.maxX &&
+        meta.maxY >= bounds.minY &&
+        meta.minY <= bounds.maxY
+      );
+      if (isVisible && !meta.mounted) {
+        toMountFrag.appendChild(meta.el);
+        meta.mounted = true;
+        hasMounts = true;
+      } else if (!isVisible && meta.mounted) {
+        meta.el.remove();
+        meta.mounted = false;
+      }
+    }
+
+    // 3. Cull / mount swimlane headers
+    for (let i = 0; i < this.swimlaneHeaderMeta.length; i++) {
+      const meta = this.swimlaneHeaderMeta[i];
+      const isVisible = (
+        meta.maxX >= bounds.minX &&
+        meta.minX <= bounds.maxX &&
+        meta.maxY >= bounds.minY &&
+        meta.minY <= bounds.maxY
+      );
+      if (isVisible && !meta.mounted) {
+        toMountFrag.appendChild(meta.el);
+        meta.mounted = true;
+        hasMounts = true;
+      } else if (!isVisible && meta.mounted) {
+        meta.el.remove();
+        meta.mounted = false;
+      }
+    }
+
+    // 4. Cull / mount diagram key
+    if (this.diagramKeyMeta) {
+      const meta = this.diagramKeyMeta;
+      const isVisible = (
+        meta.maxX >= bounds.minX &&
+        meta.minX <= bounds.maxX &&
+        meta.maxY >= bounds.minY &&
+        meta.minY <= bounds.maxY
+      );
+      if (isVisible && !meta.mounted) {
+        toMountFrag.appendChild(meta.el);
+        meta.mounted = true;
+        hasMounts = true;
+      } else if (!isVisible && meta.mounted) {
+        meta.el.remove();
+        meta.mounted = false;
+      }
+    }
+
+    if (hasMounts) {
+      this.nodesLayer.appendChild(toMountFrag);
+    }
+  }
+
   applySpotlight() {
     if (!this.stage) return;
     const focusKey = this.hoveredKey || this.selectedKey;
@@ -1715,22 +2007,19 @@ export class EvolutionTreeController {
     if (focusKey && this.positions[focusKey]) {
       const { ancestors, descendants, activeNodes } = this.getLineageSets(focusKey);
       this.spotlightActive = true;
+      this.spotlightState = {
+        active: true,
+        focusKey,
+        selectedKey: this.selectedKey,
+        activeTierNum,
+        ancestors,
+        descendants,
+        activeNodes
+      };
       this.stage.classList.add('has-spotlight');
 
-      this.nodeElements.forEach((nodeEl, key) => {
-        const isFocus = key === focusKey;
-        const isSelected = key === this.selectedKey;
-        const isAncestor = ancestors.has(key);
-        const isDescendant = descendants.has(key);
-        const isActive = activeNodes.has(key);
-        const isTierMatch = activeTierNum !== null && this.positions[key]?.tier === activeTierNum;
-        nodeEl.classList.toggle('is-tier-match', isTierMatch);
-        nodeEl.classList.toggle('is-spotlight-active', isActive);
-        nodeEl.classList.toggle('is-spotlight-focus', isFocus);
-        nodeEl.classList.toggle('selected', isSelected);
-        nodeEl.classList.toggle('is-parent-highlight', isAncestor);
-        nodeEl.classList.toggle('is-child-highlight', isDescendant);
-        nodeEl.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      this.mountedNodeKeys.forEach((key) => {
+        this.syncNodeSpotlightClasses(key, this.nodeElements.get(key));
       });
 
       this.edgeElements.forEach((edge) => {
@@ -1743,12 +2032,18 @@ export class EvolutionTreeController {
     }
 
     this.spotlightActive = false;
+    this.spotlightState = {
+      active: false,
+      focusKey: null,
+      selectedKey: null,
+      activeTierNum,
+      ancestors: null,
+      descendants: null,
+      activeNodes: null
+    };
     this.stage.classList.remove('has-spotlight');
-    this.nodeElements.forEach((nodeEl, key) => {
-      const isTierMatch = activeTierNum !== null && this.positions[key]?.tier === activeTierNum;
-      nodeEl.classList.toggle('is-tier-match', isTierMatch);
-      nodeEl.classList.remove('is-spotlight-active', 'is-spotlight-focus', 'selected', 'is-parent-highlight', 'is-child-highlight');
-      nodeEl.setAttribute('aria-pressed', 'false');
+    this.mountedNodeKeys.forEach((key) => {
+      this.syncNodeSpotlightClasses(key, this.nodeElements.get(key));
     });
     this.edgeElements.forEach((edge) => {
       edge.highlighted = false;
@@ -1800,6 +2095,9 @@ export class EvolutionTreeController {
       ctx.closePath();
     };
 
+    const viewBounds = this.getVisibleWorldBounds(120);
+    const { minX: viewMinX, maxX: viewMaxX, minY: viewMinY, maxY: viewMaxY } = viewBounds;
+
     // 1. Vertical Tier Column Guides
     const activeTierNum = this.activeTier === 'all' ? null : Number(this.activeTier);
     const activeTierAccent = activeTierNum !== null
@@ -1816,9 +2114,12 @@ export class EvolutionTreeController {
 
       ctx.save();
       wingsList.forEach(({ geom, topY, bottomY, tiers }) => {
+        if (bottomY < viewMinY || topY > viewMaxY) return;
+        const drawTopY = Math.max(topY, viewMinY);
+        const drawBotY = Math.min(bottomY, viewMaxY);
         tiers.forEach(t => {
           const cx = geom.colCenters[t];
-          if (!Number.isFinite(cx)) return;
+          if (!Number.isFinite(cx) || cx < viewMinX || cx > viewMaxX) return;
           const isActiveCol = activeTierNum !== null && t === activeTierNum;
           ctx.setLineDash(isActiveCol ? [10, 6] : [7, 8]);
           ctx.lineWidth = isActiveCol ? 2.8 : 1.6;
@@ -1827,8 +2128,8 @@ export class EvolutionTreeController {
             : (isLight ? 'rgba(15, 23, 42, 0.11)' : 'rgba(148, 163, 184, 0.12)');
           ctx.globalAlpha = isActiveCol ? 0.65 : (activeTierNum !== null ? 0.45 : 1.0);
           ctx.beginPath();
-          ctx.moveTo(cx, topY);
-          ctx.lineTo(cx, bottomY);
+          ctx.moveTo(cx, drawTopY);
+          ctx.lineTo(cx, drawBotY);
           ctx.stroke();
         });
       });
@@ -1838,6 +2139,15 @@ export class EvolutionTreeController {
     // 2. Clade Swimlane Panels
     for (let i = 0; i < this.swimlanes.length; i++) {
       const lane = this.swimlanes[i];
+      if (
+        lane.x + lane.w < viewMinX ||
+        lane.x > viewMaxX ||
+        lane.y + lane.h < viewMinY ||
+        lane.y > viewMaxY
+      ) {
+        continue;
+      }
+
       const isFocusedLane = this.isIsolated || (!focusKey && this.activeClade === lane.clade);
       const dimLane = false;
 
@@ -1910,6 +2220,15 @@ export class EvolutionTreeController {
         const isHi = Boolean(hasSpotlight && edge.highlighted);
         if (onlyHighlighted !== isHi) continue;
 
+        if (
+          edge.maxX < viewMinX ||
+          edge.minX > viewMaxX ||
+          edge.maxY < viewMinY ||
+          edge.minY > viewMaxY
+        ) {
+          continue;
+        }
+
         const touchesActiveTier = hasTierDimming && (
           this.positions[edge.from]?.tier === activeTierNum ||
           this.positions[edge.to]?.tier === activeTierNum
@@ -1963,10 +2282,12 @@ export class EvolutionTreeController {
     ctx.restore();
   }
 
-  renderTree() {
+  renderTree({ deferVisibleUpdate = false } = {}) {
     if (!this.stage || !this.nodesLayer) return;
 
     const { fillColor, strokeColor } = this.getActiveColors();
+    this.activeFillColor = fillColor;
+    this.activeStrokeColor = strokeColor;
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
     const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}|${this.activeClade}`;
 
@@ -1978,9 +2299,12 @@ export class EvolutionTreeController {
     }
     this.syncHybridToggleButton();
 
-    if (this.renderedTreeSignature === signature && this.nodeElements.size > 0) {
+    if (this.renderedTreeSignature === signature && this.orderedKeys.length > 0) {
       this.syncTierButtons();
       this.applySpotlight();
+      if (!deferVisibleUpdate) {
+        this.updateVisibleDom();
+      }
       return;
     }
 
@@ -2004,14 +2328,16 @@ export class EvolutionTreeController {
     this.stage.style.width = `${this.worldWidth}px`;
     this.stage.style.height = `${this.worldHeight}px`;
 
-    this.nodesLayer.innerHTML = '';
+    this.nodesLayer.textContent = '';
     this.nodeElements.clear();
+    this.mountedNodeKeys.clear();
     this.edgeElements = [];
     this.tierHeaderElements = [];
+    this.tierHeaderMeta = [];
+    this.swimlaneHeaderMeta = [];
+    this.diagramKeyMeta = null;
 
-    const nodesFrag = document.createDocumentFragment();
-
-    // 1. Tier Column Headers & Origin Banner (clickable to toggle Tier filter)
+    // 1. Tier Column Headers & Origin Banner (mounted lazily only when in viewport)
     layout.topColHeaders.forEach(({ x, y, tier, label, isOrigin }) => {
       const colTag = document.createElement('button');
       colTag.type = 'button';
@@ -2028,16 +2354,25 @@ export class EvolutionTreeController {
         this.setTierFilter(this.activeTier === tier ? 'all' : tier, true);
       });
       this.tierHeaderElements.push(colTag);
-      nodesFrag.appendChild(colTag);
+      this.tierHeaderMeta.push({
+        el: colTag,
+        minX: x - 120,
+        maxX: x + 120,
+        minY: y - 28,
+        maxY: y + 28,
+        mounted: false
+      });
     });
 
-    // 2. Swimlane Header Titles & Counts
+    // 2. Swimlane Header Titles & Counts (mounted lazily only when in viewport)
     this.swimlanes.forEach(lane => {
       const hdr = document.createElement('button');
       hdr.type = 'button';
       hdr.className = 'evo-swimlane-header';
-      hdr.style.left = `${lane.x + 16}px`;
-      hdr.style.top = `${lane.y + lane.headerH / 2}px`;
+      const hx = lane.x + 16;
+      const hy = lane.y + lane.headerH / 2;
+      hdr.style.left = `${hx}px`;
+      hdr.style.top = `${hy}px`;
       hdr.style.setProperty('--evo-clade-color', lane.color);
       const backLabel = this.isIsolated ? ' · All Branches' : '';
       hdr.innerHTML = `
@@ -2049,10 +2384,17 @@ export class EvolutionTreeController {
         e.stopPropagation();
         this.setCladeFilter(this.activeClade === lane.clade ? 'all' : lane.clade, true);
       });
-      nodesFrag.appendChild(hdr);
+      this.swimlaneHeaderMeta.push({
+        el: hdr,
+        minX: lane.x,
+        maxX: lane.x + Math.min(lane.w, 420),
+        minY: lane.y,
+        maxY: lane.y + lane.headerH,
+        mounted: false
+      });
     });
 
-    // 3. Cache Path2D Branch Curves (Secondary underneath Primary)
+    // 3. Cache Path2D Branch Curves with precomputed world AABBs (Secondary underneath Primary)
     const orderedEdges = [
       ...this.edges.filter(e => !e.isPrimary),
       ...this.edges.filter(e => e.isPrimary)
@@ -2067,7 +2409,7 @@ export class EvolutionTreeController {
         const wingGeom = this.wings.isolated
           ? this.wings.isolated
           : (toPos.wing === 'left' ? this.wings.left : this.wings.right);
-        const d = createOrthogonalBusPath(fromPos, toPos, wingGeom);
+        const bus = createOrthogonalBusPath(fromPos, toPos, wingGeom);
         this.edgeElements.push({
           from: edge.from,
           to: edge.to,
@@ -2076,7 +2418,11 @@ export class EvolutionTreeController {
           color: edge.color,
           bright: edge.bright,
           isPrimary: true,
-          path2d: new Path2D(d),
+          path2d: new Path2D(bus.d),
+          minX: bus.minX,
+          maxX: bus.maxX,
+          minY: bus.minY,
+          maxY: bus.maxY,
           highlighted: false
         });
       } else {
@@ -2093,12 +2439,16 @@ export class EvolutionTreeController {
           endX: arc.endX,
           endY: arc.endY,
           endAngle: arc.endAngle,
+          minX: arc.minX,
+          maxX: arc.maxX,
+          minY: arc.minY,
+          maxY: arc.maxY,
           highlighted: false
         });
       }
     });
 
-    // 5. Compact Diagram Key placed cleanly in open space below shorter wing
+    // 4. Compact Diagram Key placed cleanly in open space below shorter wing (culled when offscreen)
     const keyEl = document.createElement('div');
     keyEl.className = 'evo-diagram-key';
     keyEl.style.left = `${layout.legendPos.x}px`;
@@ -2117,87 +2467,22 @@ export class EvolutionTreeController {
         <span class="evo-key-meta">Arrow keys navigate tree · Enter opens details · Home jumps to Basic Tank</span>
       </div>
     `;
-    nodesFrag.appendChild(keyEl);
+    this.diagramKeyMeta = {
+      el: keyEl,
+      minX: layout.legendPos.x,
+      maxX: layout.legendPos.x + layout.legendPos.w,
+      minY: layout.legendPos.y,
+      maxY: layout.legendPos.y + 180,
+      mounted: false
+    };
 
-    // 6. Render Accessible Horizontal Tank Cards
-    Object.keys(this.positions).forEach(key => {
-      const cfg = CONFIG.CHASSIS[key];
-      const pos = this.positions[key];
-      if (!cfg) return;
-
-      const cladeInfo = CLADES[pos.clade] || CLADES.origin;
-      const iconSize = pos.tier === 1 || pos.tier >= 5 ? 42 : 36;
-      const parentKeys = this.allParentsMap[key] || this.parentsMap[key] || [];
-      const isHybrid = parentKeys.length > 1;
-      const lvlText = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
-
-      const parentNames = parentKeys.map(pk => CONFIG.CHASSIS[pk]?.name || pk).join(' or ');
-      const ariaDesc = parentKeys.length > 0
-        ? `${cfg.name}, Tier ${pos.tier}, ${lvlText}, evolves from ${parentNames}`
-        : `${cfg.name}, Tier ${pos.tier}, ${lvlText}, starter chassis`;
-
-      const node = document.createElement('button');
-      node.type = 'button';
-      node.className = `evo-tree-node evo-node-card tier-${pos.tier}${isHybrid ? ' is-hybrid' : ''}`;
-      node.dataset.chassis = key;
-      node.dataset.clade = pos.clade;
-      node.setAttribute('aria-label', ariaDesc);
-      node.setAttribute('aria-pressed', 'false');
-      node.style.left = `${pos.x}px`;
-      node.style.top = `${pos.y}px`;
-      node.style.width = `${pos.cardW}px`;
-      node.style.height = `${pos.cardH}px`;
-      node.style.setProperty('--evo-clade-color', cladeInfo.color);
-      node.style.setProperty('--evo-clade-bright', cladeInfo.bright);
-
-      const iconSrc = generateTankPreviewDataUrl(key, fillColor, strokeColor, iconSize);
-      const subText = isHybrid ? `${lvlText} · Hybrid` : lvlText;
-
-      node.innerHTML = `
-        <span class="evo-node-medallion">
-          <img class="evo-node-tank-img" src="${iconSrc}" alt="" width="${iconSize}" height="${iconSize}" decoding="async" draggable="false" />
-        </span>
-        <span class="evo-node-text">
-          <span class="evo-node-name">${cfg.name}</span>
-          <span class="evo-node-sub">${subText}</span>
-        </span>
-      `;
-
-      node.addEventListener('pointerenter', () => {
-        if (!this.isDragging) {
-          this.scheduleHoverEnter(key);
-        }
-      });
-      node.addEventListener('pointerleave', () => {
-        this.scheduleHoverLeave(key);
-      });
-      node.addEventListener('focus', () => {
-        if (this.modalOpen && !this.selectedKey) {
-          this.setHoveredNode(key);
-        }
-      });
-      node.addEventListener('blur', () => {
-        if (this.hoveredKey === key) {
-          this.setHoveredNode(null);
-        }
-      });
-      // Handle keyboard activation (Enter/Space on <button>); mouse taps are handled by viewport pointerup
-      node.addEventListener('click', (e) => {
-        if (e.detail === 0) {
-          e.stopPropagation();
-          this.selectTank(key, { forceSelect: true });
-        }
-      });
-
-      nodesFrag.appendChild(node);
-      this.nodeElements.set(key, node);
-    });
-
-    this.nodesLayer.appendChild(nodesFrag);
     this.renderedTreeSignature = signature;
 
     this.syncTierButtons();
     this.applySpotlight();
+    if (!deferVisibleUpdate) {
+      this.updateVisibleDom();
+    }
     this.updatePreviewWindow(false);
   }
 
@@ -2214,6 +2499,7 @@ export class EvolutionTreeController {
     }
 
     this.applySpotlight();
+    this.updateVisibleDom();
     this.updatePreviewWindow(prevKey !== this.selectedKey);
 
     if (this.selectedKey) {
@@ -2818,6 +3104,7 @@ export class EvolutionTreeController {
         this.stage.classList.toggle('is-zoom-mid', nextBand === 'mid');
       }
     }
+    this.updateVisibleDom();
     this.drawTreeCanvas();
     if (this.zoomLabel) {
       const pctText = `${Math.round(this.zoom * 100)}%`;
@@ -2858,7 +3145,7 @@ export class EvolutionTreeController {
     this.targetNx = 0;
     this.targetNy = 0;
     this.modalOpen = true;
-    this.renderTree();
+    this.renderTree({ deferVisibleUpdate: true });
     this.syncCladeButtons();
     this.syncTierButtons();
     this.ui.openModal(this.modal);
@@ -2889,6 +3176,9 @@ export class EvolutionTreeController {
     }
     this.ui.closeModal(this.modal, () => {
       this.modal?.classList.remove('ingame-translucent');
+      if (!this.modalOpen) {
+        this.cullAllDom();
+      }
     });
   }
 }

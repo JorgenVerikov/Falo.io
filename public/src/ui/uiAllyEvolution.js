@@ -120,7 +120,7 @@ export class AllyEvolutionController {
         cladeKey,
         cladeLabel: cladeMeta.short || cladeMeta.label || 'Specials',
         cladeColor: cladeMeta.bright || cladeMeta.color || '#38bdf8',
-        description: cfg.description || '',
+        description: cfg.shortDesc || cfg.desc || '',
         orderIdx: idx
       };
     });

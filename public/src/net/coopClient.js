@@ -1617,6 +1617,10 @@ export class CoopClient {
     this._send({ type: 'self_destruct' });
   }
 
+  skipOverwatch() {
+    this._send({ type: 'skip_overwatch' });
+  }
+
   sendAdminAction(action, payload = {}) {
     return this._send({ type: 'admin_action', action, ...payload });
   }

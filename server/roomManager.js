@@ -567,6 +567,11 @@ export class RoomManager {
       }
     } else if (type === 'self_destruct') {
       room.world.handleSelfDestruct(client.id);
+    } else if (type === 'skip_overwatch') {
+      const ok = room.world.handleSkipOverwatch(client.id);
+      if (ok && !room.world.isGameOver) {
+        this._emitRoomSnapshot(room);
+      }
     } else if (type === 'admin_action') {
       const ok = room.world.handleAdminAction(client.id, msg);
       if (ok && !room.world.isGameOver) {

@@ -260,9 +260,9 @@ export function syncUnitChassisAndStats({
   }
 
   if (weaponSys.infectSquares) {
-    const profile = chassisConfig.droneProfile || { damage: 1.68, penetration: 2.0, bulletSpeed: 0.76, radius: 15 };
+    const profile = chassisConfig.droneProfile || { damage: 1.68, penetration: 1.45, bulletSpeed: 0.76, radius: 15 };
     const nDmg = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * (profile.damage ?? 1.68) * gunnerCrewMult;
-    const nPen = (baseCfg.penetration + (penStat * inc.shellPenMult)) * (profile.penetration ?? 2.0) * gunnerCrewMult;
+    const nPen = (baseCfg.penetration + (penStat * inc.shellPenMult)) * (profile.penetration ?? 1.45) * gunnerCrewMult;
     const droneSpeedCrewMult = Math.min(1.35, 1.0 + (gunnerCrewLvl * 0.015));
     const playerDroneSpdMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneSpeedMultiplier !== undefined)
       ? CONFIG.WEAPONS.playerDroneSpeedMultiplier
@@ -320,7 +320,7 @@ export function syncUnitChassisAndStats({
         : 520;
       for (let i = 0; i < weaponSys.drones.length; i++) {
         const d = weaponSys.drones[i];
-        if (useNecroStats && !d.isSatellite) {
+        if (useNecroStats && !d.isSatellite && (d.isNecromancerDrone || !weaponSys._hasNonSatDroneSpawners)) {
           d.speed = Math.min(playerDroneHardCap, nStats.speed * (d.speedMultiplier ?? 1.0));
           d.damage = nStats.damage;
           if (nStats.penetration > d.maxPenetration) {
