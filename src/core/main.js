@@ -7,6 +7,7 @@ import {
   StorageManager,
   normalizeRefreshRate,
   normalizeMusicVolume,
+  normalizeSfxVolume,
   normalizeMobileAimAssist
 } from './storage.js';
 import {
@@ -42,6 +43,7 @@ import {
 } from './worldRenderer.js';
 import {
   renderCoopEntities,
+  renderCoopParticles,
   renderCoopOverlays,
   drawOffscreenTeammatePointers,
   drawOffscreenBossPointers,
@@ -595,9 +597,12 @@ async function initGame() {
   };
   waveMgr.onAchievementsUnlocked = handleAchievementsUnlocked;
   const initialMusicVolume = normalizeMusicVolume(storageMgr.data?.settings?.musicVolume);
+  const initialSfxVolume = normalizeSfxVolume(storageMgr.data?.settings?.sfxVolume);
   bossMusicMgr.setMusicVolume(initialMusicVolume);
   combatMusicMgr.setMusicVolume(initialMusicVolume);
   menuMusicMgr.setMusicVolume(initialMusicVolume);
+  aresSpeechMgr.setSfxVolume(initialSfxVolume);
+  overwatchSpeechMgr.setSfxVolume(initialSfxVolume);
   if (!audioUnlockBound && typeof window !== 'undefined') {
     audioUnlockBound = true;
     const handlePreUnlock = () => {
@@ -688,9 +693,12 @@ async function initGame() {
   uiMgr.onSettingsApplied = (settings) => {
     mobileControls?.setSettings(settings);
     const vol = normalizeMusicVolume(settings?.musicVolume);
+    const sfxVol = normalizeSfxVolume(settings?.sfxVolume);
     bossMusicMgr.setMusicVolume(vol);
     combatMusicMgr.setMusicVolume(vol);
     menuMusicMgr.setMusicVolume(vol);
+    aresSpeechMgr.setSfxVolume(sfxVol);
+    overwatchSpeechMgr.setSfxVolume(sfxVol);
   };
 
   setupInputs();
@@ -838,9 +846,12 @@ async function initGame() {
     storageMgr.onDataChanged = (newData) => {
       applyCrewAndStatModifiers();
       const vol = normalizeMusicVolume(newData?.settings?.musicVolume);
+      const sfxVol = normalizeSfxVolume(newData?.settings?.sfxVolume);
       bossMusicMgr.setMusicVolume(vol);
       combatMusicMgr.setMusicVolume(vol);
       menuMusicMgr.setMusicVolume(vol);
+      aresSpeechMgr.setSfxVolume(sfxVol);
+      overwatchSpeechMgr.setSfxVolume(sfxVol);
       if (state.inMenu && newData && newData.activeChassis) {
         setActiveChassis(newData.activeChassis);
       }
@@ -3478,11 +3489,15 @@ function gameLoop(timestamp) {
         drawEntities: (cm) => {
           renderCoopEntities(cm, coopSnap);
         },
+        drawParticles: (cm) => {
+          renderCoopParticles(cm, coopClient.particles);
+        },
         drawOverlays: (cm) => {
           renderCoopOverlays(cm, coopSnap, coopClient.particles, state.coopSelfId, {
             debugMode: state.debugMode,
             selfWeaponHud: coopSelfWeaponHud,
-            mouseWorld
+            mouseWorld,
+            skipParticles: true
           });
           if (state.isPlaying && !state.isGameOver && !coopClient.selfState?.isSpectating) {
             drawMobileAimReticle(cm.ctx, player, mobileControls, state);
@@ -3585,8 +3600,11 @@ function gameLoop(timestamp) {
             drawTankChassis(cm, player, { showOverlays: false });
           }
         },
+        drawParticles: (cm) => {
+          waveMgr.drawParticles(cm);
+        },
         drawOverlays: (cm) => {
-          waveMgr.drawOverlays(cm);
+          waveMgr.drawOverlays(cm, { skipParticles: true });
           if (!state.isGameOver || player.isDying) {
             drawTankOverlays(cm, player, {
               isHuman: true,

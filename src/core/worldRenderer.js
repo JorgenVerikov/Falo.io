@@ -618,8 +618,8 @@ export function drawMobileAimReticle(ctx, player, mobileControls, state) {
 
 /**
  * Unified Singleplayer & Co-op arena rendering pipeline.
- * Runs the exact same Terrain/Grid -> Shadow Entity Pass -> Overlay Pass -> Screen-Space Pointers
- * sequence for every game mode.
+ * Runs the exact same Terrain/Grid -> Shadow Entity Pass -> Particles -> Bloom Post-Process
+ * -> Overlay Pass -> Screen-Space Pointers sequence for every game mode.
  */
 export function renderArenaScene(canvasMgr, camera, callbacks) {
   canvasMgr.clear();
@@ -631,17 +631,32 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
     canvasMgr.endCamera();
   }
 
-  if (canvasMgr.shadowsEnabled) {
+  if (canvasMgr.shadowsEnabled || canvasMgr.bloomEnabled) {
     canvasMgr.beginShadowEntityPass(camera);
     callbacks.drawEntities(canvasMgr);
     canvasMgr.endShadowEntityPass(camera);
-
-    canvasMgr.beginCamera(camera);
-    callbacks.drawOverlays(canvasMgr);
-    canvasMgr.endCamera();
   } else {
     canvasMgr.beginCamera(camera);
     callbacks.drawEntities(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (typeof callbacks.drawParticles === 'function') {
+    canvasMgr.beginCamera(camera);
+    callbacks.drawParticles(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (typeof canvasMgr.drawCloudShadows === 'function') {
+    canvasMgr.drawCloudShadows(camera);
+  }
+
+  if (typeof canvasMgr.applyBloomPostProcess === 'function') {
+    canvasMgr.applyBloomPostProcess(camera);
+  }
+
+  if (typeof callbacks.drawOverlays === 'function') {
+    canvasMgr.beginCamera(camera);
     callbacks.drawOverlays(canvasMgr);
     canvasMgr.endCamera();
   }

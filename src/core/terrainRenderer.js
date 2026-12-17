@@ -8,7 +8,7 @@
 const CHUNK_SIZE = 512;      // World units per chunk
 const NOISE_RES = 128;       // Noise grid samples per chunk (4 world units / sample)
 const MAX_CACHED_CHUNKS = 56;
-const DETAIL_CELL = 72;      // World-space cell size for grass tufts & dirt pebbles
+const DETAIL_CELL = 52;      // World-space cell size for grass tufts & dirt pebbles
 
 const TERRAIN_PALETTES = {
   light: {
@@ -18,16 +18,21 @@ const TERRAIN_PALETTES = {
     soilRim: [166, 146, 109],    // #a6926d grass-to-dirt transition rim
     dirt: [194, 173, 134],       // #c2ad86 compacted warm earth
     lightDirt: [208, 189, 151],  // #d0bd97 dry sandy trail center
-    tuftDark: 'rgba(80, 108, 52, 0.48)',
-    tuftLight: 'rgba(184, 214, 142, 0.50)',
+    tuftDark: 'rgba(74, 102, 46, 0.54)',
+    tuftLight: 'rgba(188, 220, 146, 0.56)',
     pebbleDark: 'rgba(124, 102, 70, 0.44)',
     pebbleLight: 'rgba(224, 208, 176, 0.48)',
     speckleDirt: 'rgba(138, 114, 80, 0.24)',
     mudBank: [132, 116, 84],       // #847454 damp dark earthen shoreline
-    shallowWater: [98, 170, 200],  // #62aac8 translucent shallow stream edge
-    deepWater: [68, 142, 182],     // #448eb6 calm river channel blue
-    rippleHighlight: 'rgba(224, 246, 255, 0.34)',
-    rippleShadow: 'rgba(38, 96, 134, 0.24)',
+    shallowWater: [100, 186, 222], // #64bade airy sky-cerulean shallow edge
+    deepWater: [54, 144, 194],     // #3690c2 smooth cerulean river channel
+    rippleHighlight: 'rgba(232, 248, 255, 0.36)',
+    rippleShadow: 'rgba(30, 102, 148, 0.16)',
+    waterShimmer: 'rgba(210, 242, 255, 0.14)',
+    bankFoam: 'rgba(234, 250, 255, 0.28)',
+    glareHalo: 'rgba(255, 251, 226, 0.34)',
+    glareStreak: 'rgba(254, 249, 195, 0.78)',
+    glareCore: 'rgba(255, 255, 250, 0.96)',
     flowerPatchTint: 'rgba(102, 146, 66, 0.28)',
     flowerLeaf: 'rgba(64, 102, 42, 0.58)',
     flowerCenter: '#f59e0b',
@@ -47,16 +52,21 @@ const TERRAIN_PALETTES = {
     soilRim: [45, 40, 33],       // #2d2821 dark soil edge
     dirt: [56, 49, 40],          // #383128 dark loam
     lightDirt: [66, 58, 47],     // #423a2f worn earth center
-    tuftDark: 'rgba(14, 21, 15, 0.58)',
-    tuftLight: 'rgba(78, 106, 74, 0.36)',
+    tuftDark: 'rgba(12, 19, 13, 0.62)',
+    tuftLight: 'rgba(84, 114, 78, 0.42)',
     pebbleDark: 'rgba(24, 19, 15, 0.58)',
     pebbleLight: 'rgba(92, 81, 66, 0.40)',
     speckleDirt: 'rgba(20, 16, 12, 0.28)',
     mudBank: [36, 35, 29],         // #24231d wet dark bank loam
-    shallowWater: [36, 76, 102],   // #244c66 twilight shallow edge
-    deepWater: [24, 56, 80],       // #183850 deep dusk river blue
-    rippleHighlight: 'rgba(138, 196, 232, 0.24)',
-    rippleShadow: 'rgba(10, 26, 40, 0.28)',
+    shallowWater: [32, 78, 108],   // #204e6c twilight shallow edge
+    deepWater: [18, 50, 76],       // #12324c deep dusk river blue
+    rippleHighlight: 'rgba(164, 220, 250, 0.34)',
+    rippleShadow: 'rgba(6, 20, 34, 0.30)',
+    waterShimmer: 'rgba(110, 175, 218, 0.12)',
+    bankFoam: 'rgba(164, 220, 250, 0.22)',
+    glareHalo: 'rgba(186, 230, 253, 0.34)',
+    glareStreak: 'rgba(219, 234, 254, 0.74)',
+    glareCore: 'rgba(240, 249, 255, 0.94)',
     flowerPatchTint: 'rgba(20, 35, 22, 0.34)',
     flowerLeaf: 'rgba(20, 38, 21, 0.70)',
     flowerCenter: '#d97706',
@@ -77,7 +87,17 @@ const chunkCanvasPool = [];
 let sharedNoiseCanvas = null;
 let sharedNoiseCtx = null;
 let sharedNoiseImg = null;
+let sharedMaskCanvas = null;
+let sharedMaskCtx = null;
+let sharedMaskImg = null;
+let riverOverlayCanvas = null;
+let riverOverlayCtx = null;
+let riverMaskOverlayCanvas = null;
+let riverMaskOverlayCtx = null;
 let frameUseCounter = 0;
+const glareSpriteCache = new Map();
+const waterPatternCache = new Map();
+const cloudShadowCache = new Map();
 
 export function generateRandomTerrainSeed() {
   return (Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0 || 1337;
@@ -184,8 +204,8 @@ export function sampleTerrainField(wx, wy, seed = activeTerrainSeed) {
   const fine = valueNoise2D(wx * 0.0155, wy * 0.0155, s5);
 
   const raw = macro * 0.46 + mid * 0.30 + detail * 0.16 + fine * 0.08;
-  // Stretch mid-range contrast so grass (~67%) and dirt (~33%) form rich organic zones
-  return clamp01(0.5 + (raw - 0.488) * 2.45);
+  // Bias toward lush meadows (~82% grass) with smaller scattered dirt patches (~18%)
+  return clamp01(0.5 + (raw - 0.435) * 2.55);
 }
 
 const _riverOut = { water: 0, bank: 0, flowAngle: 0 };
@@ -278,31 +298,35 @@ function mixRgb(cA, cB, t) {
 }
 
 function drawGrassTuft(ctx, x, y, scale, seedVal, variant, palette) {
-  const h = (5.8 + variant * 1.4) * scale;
-  const lean = (seedVal - 0.5) * 3.8;
+  const h = (7.2 + variant * 2.2) * scale;
+  const lean = (seedVal - 0.5) * 4.4;
 
   ctx.lineCap = 'round';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.85;
   ctx.strokeStyle = palette.tuftDark;
   ctx.beginPath();
-  ctx.moveTo(x - 2.5 * scale, y + 1);
-  ctx.quadraticCurveTo(x - 3.5 * scale, y - h * 0.55, x - 4.7 * scale + lean, y - h * 0.80);
-  ctx.moveTo(x + 0.3 * scale, y + 1);
-  ctx.quadraticCurveTo(x + 0.8 * scale, y - h * 0.65, x + 0.3 * scale + lean, y - h);
-  if (variant > 0.32) {
-    ctx.moveTo(x + 2.8 * scale, y + 1);
-    ctx.quadraticCurveTo(x + 3.8 * scale, y - h * 0.5, x + 4.9 * scale + lean, y - h * 0.74);
+  ctx.moveTo(x - 3.0 * scale, y + 1);
+  ctx.quadraticCurveTo(x - 4.4 * scale, y - h * 0.56, x - 5.9 * scale + lean, y - h * 0.80);
+  ctx.moveTo(x - 0.4 * scale, y + 1);
+  ctx.quadraticCurveTo(x - 0.6 * scale, y - h * 0.68, x - 1.1 * scale + lean, y - h * 1.02);
+  ctx.moveTo(x + 2.1 * scale, y + 1);
+  ctx.quadraticCurveTo(x + 3.0 * scale, y - h * 0.60, x + 3.4 * scale + lean, y - h * 0.90);
+  if (variant > 0.24) {
+    ctx.moveTo(x + 4.1 * scale, y + 1);
+    ctx.quadraticCurveTo(x + 5.3 * scale, y - h * 0.48, x + 6.4 * scale + lean, y - h * 0.70);
   }
   ctx.stroke();
 
   ctx.strokeStyle = palette.tuftLight;
-  ctx.lineWidth = 1.05;
+  ctx.lineWidth = 1.20;
   ctx.beginPath();
-  ctx.moveTo(x + 0.3 * scale, y - h * 0.28);
-  ctx.lineTo(x + 0.3 * scale + lean, y - h * 0.98);
-  if (variant > 0.32) {
-    ctx.moveTo(x + 2.8 * scale, y - h * 0.24);
-    ctx.lineTo(x + 4.6 * scale + lean, y - h * 0.72);
+  ctx.moveTo(x - 0.4 * scale, y - h * 0.24);
+  ctx.lineTo(x - 1.0 * scale + lean, y - h * 0.98);
+  ctx.moveTo(x + 2.1 * scale, y - h * 0.22);
+  ctx.lineTo(x + 3.2 * scale + lean, y - h * 0.86);
+  if (variant > 0.48) {
+    ctx.moveTo(x - 3.0 * scale, y - h * 0.18);
+    ctx.lineTo(x - 5.4 * scale + lean, y - h * 0.75);
   }
   ctx.stroke();
 }
@@ -331,7 +355,13 @@ function drawDirtPebble(ctx, x, y, scale, seedVal, palette) {
   ctx.restore();
 }
 
-function drawFlowerPatch(ctx, lx, ly, fx, fy, palette, seed) {
+function isGrassSuitableForFlower(wx, wy, seed) {
+  const river = sampleRiverField(wx, wy, seed);
+  if (river.water > 0.04 || river.bank > 0.18) return false;
+  return sampleTerrainField(wx, wy, seed) >= 0.38;
+}
+
+function drawFlowerPatch(ctx, lx, ly, wx, wy, fx, fy, palette, seed, bloomCtx = null) {
   const colors = palette.flowerColors;
   if (!Array.isArray(colors) || colors.length === 0) return;
 
@@ -340,30 +370,86 @@ function drawFlowerPatch(ctx, lx, ly, fx, fy, palette, seed) {
   const subSeedB = (seed + 5317) | 0;
   const isMixed = hash2D(fx + 31, fy - 19, variantSeed) >= 0.48;
   const baseColorIdx = Math.floor(hash2D(fx - 7, fy + 13, subSeedA) * colors.length) % colors.length;
-  const count = 6 + Math.floor(hash2D(fx + 5, fy - 9, subSeedB) * 6);
-  const patchScale = 0.85 + hash2D(fx - 13, fy + 27, variantSeed) * 0.45;
+
+  // Vary flower patch sizes across small clusters, medium beds, large clearings, and vast meadows
+  const sizeRoll = hash2D(fx - 13, fy + 27, variantSeed);
+  const subSize = hash2D(fx + 43, fy - 37, subSeedB);
+  const densityJitter = hash2D(fx + 5, fy - 9, subSeedB);
+
+  let patchScale;
+  let count;
+  if (sizeRoll < 0.34) {
+    // Small cluster
+    patchScale = 0.48 + subSize * 0.34;
+    count = 3 + Math.floor(densityJitter * 4);
+  } else if (sizeRoll < 0.72) {
+    // Medium patch
+    patchScale = 0.88 + subSize * 0.67;
+    count = 7 + Math.floor(densityJitter * 8);
+  } else if (sizeRoll < 0.90) {
+    // Large meadow bed
+    patchScale = 1.70 + subSize * 1.10;
+    count = 16 + Math.floor(densityJitter * 12);
+  } else {
+    // Vast wildflower expanse
+    patchScale = 3.15 + subSize * 1.85;
+    count = 30 + Math.floor(densityJitter * 22);
+  }
+
   const patchRx = 26 * patchScale;
   const patchRy = 20 * patchScale;
   const patchRot = hash2D(fx + 19, fy + 41, subSeedA) * Math.PI;
+  const checkFlowerTerrain = patchScale > 1.35;
 
   ctx.save();
   ctx.translate(lx, ly);
 
   // Subtle lush mossy patch base beneath the flower cluster
-  ctx.save();
-  ctx.rotate(patchRot);
-  ctx.fillStyle = palette.flowerPatchTint;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, patchRx, patchRy, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  if (patchScale <= 1.55) {
+    ctx.save();
+    ctx.rotate(patchRot);
+    ctx.fillStyle = palette.flowerPatchTint;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, patchRx, patchRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // Compose large/vast patches from soft overlapping mossy sub-lobes that respect river/dirt edges
+    const lobeCount = patchScale > 3.0 ? 5 : 3;
+    const cosR = Math.cos(patchRot);
+    const sinR = Math.sin(patchRot);
+    ctx.fillStyle = palette.flowerPatchTint;
+    for (let l = 0; l < lobeCount; l++) {
+      const la = hash2D(fx * 13 + l * 7, fy * 11 - l * 5, subSeedA) * Math.PI * 2;
+      const ld = l === 0 ? 0 : (0.34 + hash2D(fx - l * 3, fy + l * 9, subSeedB) * 0.30);
+      const localX = Math.cos(la) * patchRx * ld;
+      const localY = Math.sin(la) * patchRy * ld;
+      const ox = localX * cosR - localY * sinR;
+      const oy = localX * sinR + localY * cosR;
+      if (!isGrassSuitableForFlower(wx + ox, wy + oy, seed)) continue;
+      const lobeScale = l === 0 ? 0.68 : (0.48 + hash2D(fx + l * 19, fy - l * 13, variantSeed) * 0.24);
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(patchRot + (l - 1) * 0.45);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, patchRx * lobeScale, patchRy * lobeScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   for (let i = 0; i < count; i++) {
     const hAngle = hash2D(fx * 17 + i * 3, fy * 19 - i * 5, subSeedA) * Math.PI * 2;
     const hDist = Math.sqrt(hash2D(fx * 23 - i * 7, fy * 11 + i * 13, subSeedB)) * (25 * patchScale);
     const px = Math.cos(hAngle) * hDist;
     const py = Math.sin(hAngle) * hDist * 0.84;
-    const petalR = (2.4 + hash2D(fx + i * 11, fy - i * 3, variantSeed) * 1.55) * (0.92 + patchScale * 0.12);
+
+    if (checkFlowerTerrain && !isGrassSuitableForFlower(wx + px, wy + py, seed)) {
+      continue;
+    }
+
+    const petalScale = 0.88 + Math.min(patchScale, 3.2) * 0.08;
+    const petalR = (2.35 + hash2D(fx + i * 11, fy - i * 3, variantSeed) * 1.50) * petalScale;
     const rot = hash2D(fx - i * 9, fy + i * 17, subSeedA) * Math.PI * 2;
 
     let colorIdx = baseColorIdx;
@@ -372,6 +458,13 @@ function drawFlowerPatch(ctx, lx, ly, fx, fy, palette, seed) {
       colorIdx = (baseColorIdx + mixStep) % colors.length;
     }
     const [petalMain, petalEdge] = colors[colorIdx];
+
+    if (bloomCtx) {
+      bloomCtx.fillStyle = petalMain;
+      bloomCtx.beginPath();
+      bloomCtx.arc(lx + px, ly + py, petalR * 1.32, 0, Math.PI * 2);
+      bloomCtx.fill();
+    }
 
     ctx.save();
     ctx.translate(px, py);
@@ -398,7 +491,7 @@ function drawFlowerPatch(ctx, lx, ly, fx, fy, palette, seed) {
     for (let p = 0; p < 5; p++) {
       const pa = (p * Math.PI * 2) / 5;
       ctx.beginPath();
-      ctx.arc(Math.cos(pa) * petalR * 0.72, Math.sin(pa) * petalR * 0.72, petalR * 0.50, 0, Math.PI * 2);
+      ctx.arc(Math.cos(pa) * petalR * 0.72, Math.sin(pa) * petalR * 0.72, petalR * 0.52, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -431,6 +524,18 @@ function ensureSharedNoiseBuffer() {
   return { gridDim, canvas: sharedNoiseCanvas, ctx: sharedNoiseCtx, img: sharedNoiseImg };
 }
 
+function ensureSharedMaskBuffer() {
+  const gridDim = NOISE_RES + 2;
+  if (!sharedMaskCanvas) {
+    sharedMaskCanvas = document.createElement('canvas');
+    sharedMaskCanvas.width = gridDim;
+    sharedMaskCanvas.height = gridDim;
+    sharedMaskCtx = sharedMaskCanvas.getContext('2d');
+    sharedMaskImg = sharedMaskCtx.createImageData(gridDim, gridDim);
+  }
+  return { gridDim, canvas: sharedMaskCanvas, ctx: sharedMaskCtx, img: sharedMaskImg };
+}
+
 function acquireChunkCanvas() {
   const reused = chunkCanvasPool.pop();
   if (reused) {
@@ -450,6 +555,10 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   const palette = TERRAIN_PALETTES[themeName === 'dark' ? 'dark' : 'light'];
   const { gridDim, canvas: noiseCanvas, ctx: nctx, img } = ensureSharedNoiseBuffer();
   const data = img.data;
+  const { ctx: mctx, canvas: maskSrcCanvas, img: maskImg } = ensureSharedMaskBuffer();
+  const maskData = maskImg.data;
+  let maxWater = 0;
+  const depthSeed = (seed ^ 0x45d9f3b) | 0;
 
   const worldOriginX = cx * CHUNK_SIZE;
   const worldOriginY = cy * CHUNK_SIZE;
@@ -469,10 +578,10 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
         rgb = mixRgb(palette.dirt, palette.soilRim, smoothstep(0.21, 0.27, val));
       } else if (val < 0.34) {
         rgb = mixRgb(palette.soilRim, palette.base, smoothstep(0.27, 0.34, val));
-      } else if (val < 0.58) {
-        rgb = mixRgb(palette.base, palette.sunGrass, smoothstep(0.42, 0.58, val));
+      } else if (val < 0.64) {
+        rgb = mixRgb(palette.base, palette.sunGrass, smoothstep(0.44, 0.64, val));
       } else {
-        rgb = mixRgb(palette.sunGrass, palette.lushGrass, smoothstep(0.58, 0.80, val));
+        rgb = mixRgb(palette.sunGrass, palette.lushGrass, smoothstep(0.64, 0.88, val));
       }
 
       const river = sampleRiverField(wx, wy, seed);
@@ -480,7 +589,10 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
         rgb = mixRgb(rgb, palette.mudBank, river.bank * 0.84);
       }
       if (river.water > 0.01) {
-        const waterRgb = mixRgb(palette.shallowWater, palette.deepWater, smoothstep(0.22, 0.88, river.water));
+        if (river.water > maxWater) maxWater = river.water;
+        const poolVar = valueNoise2D(wx * 0.0085, wy * 0.0085, depthSeed);
+        const depthT = clamp01(smoothstep(0.20, 0.86, river.water) * (0.72 + poolVar * 0.42));
+        const waterRgb = mixRgb(palette.shallowWater, palette.deepWater, depthT);
         rgb = mixRgb(rgb, waterRgb, river.water);
       }
 
@@ -489,9 +601,26 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
       data[idx + 1] = rgb[1];
       data[idx + 2] = rgb[2];
       data[idx + 3] = 255;
+
+      const maskAlpha = river.water > 0.04 ? Math.round(smoothstep(0.04, 0.42, river.water) * 255) : 0;
+      maskData[idx] = 255;
+      maskData[idx + 1] = 255;
+      maskData[idx + 2] = 255;
+      maskData[idx + 3] = maskAlpha;
     }
   }
   nctx.putImageData(img, 0, 0);
+
+  let riverMaskCanvas = null;
+  if (maxWater > 0.04) {
+    mctx.putImageData(maskImg, 0, 0);
+    riverMaskCanvas = document.createElement('canvas');
+    riverMaskCanvas.width = NOISE_RES;
+    riverMaskCanvas.height = NOISE_RES;
+    const rmCtx = riverMaskCanvas.getContext('2d');
+    rmCtx.imageSmoothingEnabled = true;
+    rmCtx.drawImage(maskSrcCanvas, 1, 1, NOISE_RES, NOISE_RES, 0, 0, NOISE_RES, NOISE_RES);
+  }
 
   const chunkCanvas = acquireChunkCanvas();
   const ctx = chunkCanvas.getContext('2d');
@@ -503,7 +632,7 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   );
 
   // Scatter world-space seeded grass tufts, dirt pebbles & water flow ripples
-  const margin = 24;
+  const margin = 32;
   const gx0 = Math.floor((worldOriginX - margin) / DETAIL_CELL);
   const gx1 = Math.floor((worldOriginX + CHUNK_SIZE + margin) / DETAIL_CELL);
   const gy0 = Math.floor((worldOriginY - margin) / DETAIL_CELL);
@@ -517,7 +646,7 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   for (let gy = gy0; gy <= gy1; gy++) {
     for (let gx = gx0; gx <= gx1; gx++) {
       const spawnRoll = hash2D(gx, gy, seedA);
-      if (spawnRoll < 0.36) continue;
+      if (spawnRoll < 0.14) continue;
 
       const wx = (gx + 0.14 + hash2D(gx, gy, seedB) * 0.72) * DETAIL_CELL;
       const wy = (gy + 0.14 + hash2D(gx, gy, seedC) * 0.72) * DETAIL_CELL;
@@ -531,38 +660,32 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
       const s = hash2D(gx, gy, seedD);
       const variant = hash2D(gx + 17, gy - 23, seedA);
 
-      if (river.water > 0.42) {
-        // Flow-aligned current ripple streak inside rivers
-        const len = 14 + s * 22;
-        ctx.save();
-        ctx.translate(lx, ly);
-        ctx.rotate(river.flowAngle);
-        ctx.lineCap = 'round';
-        ctx.lineWidth = 1.9;
-        ctx.strokeStyle = variant > 0.38 ? palette.rippleHighlight : palette.rippleShadow;
-        ctx.beginPath();
-        ctx.moveTo(-len * 0.5, 0);
-        ctx.quadraticCurveTo(0, (s - 0.5) * 5.5, len * 0.5, 0);
-        ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-
       if (river.water > 0.08) continue;
 
       if (river.bank > 0.36) {
-        // Smooth damp riverstones along the muddy edge
-        drawDirtPebble(ctx, lx, ly, 0.72 + s * 0.55, s, palette);
+        if (spawnRoll >= 0.44) {
+          // Smooth damp riverstones along the muddy edge
+          drawDirtPebble(ctx, lx, ly, 0.72 + s * 0.55, s, palette);
+        }
         continue;
       }
 
-      if (spawnRoll < 0.42) continue;
-
       const val = sampleTerrainField(wx, wy, seed);
-      if (val >= 0.36) {
-        const scale = 0.76 + s * 0.48;
+      if (val >= 0.35) {
+        const scale = 0.94 + s * 0.54;
         drawGrassTuft(ctx, lx, ly, scale, s, variant, palette);
-      } else if (val <= 0.26) {
+
+        // Occasional companion tuft nearby for richer meadow volume and organic clustering
+        if (variant > 0.56) {
+          const cAngle = hash2D(gx + 31, gy - 11, seedB) * Math.PI * 2;
+          const cDist = 9 + hash2D(gx - 19, gy + 29, seedC) * 9;
+          const cx2 = lx + Math.cos(cAngle) * cDist;
+          const cy2 = ly + Math.sin(cAngle) * cDist;
+          if (sampleTerrainField(wx + Math.cos(cAngle) * cDist, wy + Math.sin(cAngle) * cDist, seed) >= 0.35) {
+            drawGrassTuft(ctx, cx2, cy2, scale * 0.76, 1 - s, (variant + 0.35) % 1, palette);
+          }
+        }
+      } else if (val <= 0.26 && spawnRoll >= 0.48) {
         if (variant > 0.36) {
           const scale = 0.70 + s * 0.55;
           drawDirtPebble(ctx, lx, ly, scale, s, palette);
@@ -579,7 +702,7 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
 
   // Scatter seeded mixed and single-color flower patches across grassy meadows
   const FLOWER_CELL = 216;
-  const flowerMargin = 56;
+  const flowerMargin = 155;
   const fx0 = Math.floor((worldOriginX - flowerMargin) / FLOWER_CELL);
   const fx1 = Math.floor((worldOriginX + CHUNK_SIZE + flowerMargin) / FLOWER_CELL);
   const fy0 = Math.floor((worldOriginY - flowerMargin) / FLOWER_CELL);
@@ -587,6 +710,9 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   const fSeedA = (seed ^ 0x517cc1b7) | 0;
   const fSeedB = (seed ^ 0x2f6e2b1) | 0;
   const fSeedC = (seed ^ 0x4cf5ad43) | 0;
+
+  let flowerBloomCanvas = null;
+  let flowerBloomCtx = null;
 
   for (let fy = fy0; fy <= fy1; fy++) {
     for (let fx = fx0; fx <= fx1; fx++) {
@@ -606,11 +732,747 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
       const val = sampleTerrainField(wx, wy, seed);
       if (val < 0.40) continue;
 
-      drawFlowerPatch(ctx, lx, ly, fx, fy, palette, seed);
+      if (!flowerBloomCanvas) {
+        flowerBloomCanvas = document.createElement('canvas');
+        flowerBloomCanvas.width = CHUNK_SIZE * 0.5;
+        flowerBloomCanvas.height = CHUNK_SIZE * 0.5;
+        flowerBloomCtx = flowerBloomCanvas.getContext('2d');
+        flowerBloomCtx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      }
+
+      drawFlowerPatch(ctx, lx, ly, wx, wy, fx, fy, palette, seed, flowerBloomCtx);
     }
   }
 
-  return chunkCanvas;
+  const riverData = maxWater > 0.04 ? buildChunkRiverData(worldOriginX, worldOriginY, seed) : null;
+
+  return { canvas: chunkCanvas, riverData, riverMaskCanvas, flowerBloomCanvas };
+}
+
+function buildChunkRiverData(worldOriginX, worldOriginY, seed) {
+  const streams = [];
+  const shimmers = [];
+  const shores = [];
+  const glares = [];
+
+  const RIVER_CELL = 52;
+  const rx0 = Math.floor(worldOriginX / RIVER_CELL);
+  const rx1 = Math.floor((worldOriginX + CHUNK_SIZE - 0.001) / RIVER_CELL);
+  const ry0 = Math.floor(worldOriginY / RIVER_CELL);
+  const ry1 = Math.floor((worldOriginY + CHUNK_SIZE - 0.001) / RIVER_CELL);
+
+  const rSeedA = (seed ^ 0x243f6a88) | 0;
+  const rSeedB = (seed ^ 0x85a308d3) | 0;
+  const rSeedC = (seed ^ 0x13198a2e) | 0;
+  const rSeedD = (seed ^ 0x03707344) | 0;
+
+  for (let ry = ry0; ry <= ry1; ry++) {
+    for (let rx = rx0; rx <= rx1; rx++) {
+      const wx = (rx + 0.14 + hash2D(rx, ry, rSeedB) * 0.72) * RIVER_CELL;
+      const wy = (ry + 0.14 + hash2D(rx, ry, rSeedC) * 0.72) * RIVER_CELL;
+      if (wx < worldOriginX || wx >= worldOriginX + CHUNK_SIZE || wy < worldOriginY || wy >= worldOriginY + CHUNK_SIZE) {
+        continue;
+      }
+
+      const river = sampleRiverField(wx, wy, seed);
+      if (river.water <= 0.15) continue;
+
+      const water = river.water;
+      const angle = river.flowAngle;
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      const s = hash2D(rx + 7, ry - 11, rSeedD);
+      const variant = hash2D(rx + 17, ry - 23, rSeedA);
+      const phase = hash2D(rx + 29, ry - 31, rSeedC);
+
+      if (water > 0.34) {
+        const spawnRoll = hash2D(rx, ry, rSeedA);
+        if (spawnRoll >= 0.36) {
+          let travel = 28 + variant * 24;
+          const halfT = travel * 0.5;
+          const aheadWater = sampleRiverField(wx + cosA * halfT, wy + sinA * halfT, seed).water;
+          const behindWater = sampleRiverField(wx - cosA * halfT, wy - sinA * halfT, seed).water;
+          if (aheadWater <= 0.20 || behindWater <= 0.20) {
+            travel *= 0.45;
+          }
+
+          const isHighlight = variant > 0.34;
+          streams.push({
+            wx,
+            wy,
+            cosA,
+            sinA,
+            len: 16 + s * 22,
+            travel,
+            speed: 0.38 + hash2D(rx - 5, ry + 13, rSeedB) * 0.24,
+            phase,
+            curveAmp: (s - 0.5) * 7.5,
+            isHighlight,
+            lineWidth: isHighlight ? (2.0 + s * 0.8) : (1.7 + s * 0.6)
+          });
+        }
+
+        if (water > 0.44 && hash2D(rx - 19, ry + 23, rSeedD) > 0.60) {
+          shimmers.push({
+            wx,
+            wy,
+            cosA,
+            sinA,
+            angle,
+            rx: 12 + s * 14,
+            ry: 4.5 + variant * 3.5,
+            travel: 20 + variant * 16,
+            speed: 0.24 + hash2D(rx + 31, ry - 13, rSeedD) * 0.14,
+            phase: hash2D(rx - 21, ry + 37, rSeedA)
+          });
+        }
+
+        // Balanced Diep.io stylized water light glares & specular wave sparkles
+        const glareRoll = hash2D(rx + 43, ry - 29, rSeedB);
+        const sunPatch = valueNoise2D(wx * 0.0020, wy * 0.0020, rSeedD);
+        if (water > 0.34 && sunPatch > 0.28 && glareRoll > 0.68) {
+          const sunAngle = -0.24 + (s - 0.5) * 0.14;
+          const isCaustic = water > 0.42 && glareRoll > 0.81;
+          const hasStar = water > 0.38 && hash2D(rx - 13, ry + 41, rSeedC) > 0.56;
+          glares.push({
+            wx,
+            wy,
+            cosA,
+            sinA,
+            glareAngle: sunAngle,
+            isCaustic,
+            hasStar,
+            causticW: 19 + s * 15,
+            causticH: 9 + variant * 8,
+            barW: 14 + variant * 14,
+            barH: 2.9 + s * 1.9,
+            starSize: hasStar ? (8.5 + s * 6.0) : 0,
+            travel: 16 + variant * 18,
+            speed: 0.20 + hash2D(rx - 37, ry + 19, rSeedC) * 0.18,
+            sparkleSpeed: 1.9 + hash2D(rx + 11, ry + 47, rSeedD) * 2.4,
+            rippleSpeed: 1.4 + hash2D(rx + 23, ry - 31, rSeedB) * 1.4,
+            phase: hash2D(rx - 41, ry - 17, rSeedA)
+          });
+        }
+      } else if (water > 0.16 && hash2D(rx + 13, ry - 17, rSeedA) > 0.48) {
+        shores.push({
+          wx,
+          wy,
+          cosA,
+          sinA,
+          len: 11 + s * 13,
+          travel: 14 + variant * 10,
+          speed: 0.28 + s * 0.16,
+          phase
+        });
+      }
+    }
+  }
+
+  return { streams, shimmers, shores, glares };
+}
+
+function getWaterPatternMaps(themeName) {
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  let cached = waterPatternCache.get(safeTheme);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const isDark = safeTheme === 'dark';
+  const twoPi = Math.PI * 2;
+
+  // Stylized, horizontally-elongated flowing wave bands & clean pastel sheen ribbons (320x320 seamless)
+  const size = 320;
+  const silkBodyCanvas = document.createElement('canvas');
+  silkBodyCanvas.width = size;
+  silkBodyCanvas.height = size;
+  const sbCtx = silkBodyCanvas.getContext('2d');
+  const sbImg = sbCtx.createImageData(size, size);
+  const sbData = sbImg.data;
+
+  const silkSheenCanvas = document.createElement('canvas');
+  silkSheenCanvas.width = size;
+  silkSheenCanvas.height = size;
+  const ssCtx = silkSheenCanvas.getContext('2d');
+  const ssImg = ssCtx.createImageData(size, size);
+  const ssData = ssImg.data;
+
+  const invSize = 1 / size;
+  const troughRgb = isDark ? [20, 56, 84] : [64, 152, 200];
+  const midRgb = isDark ? [30, 74, 106] : [88, 174, 218];
+  const crestRgb = isDark ? [48, 106, 146] : [132, 204, 238];
+  const sheenEdgeRgb = isDark ? [116, 178, 214] : [188, 232, 252];
+  const sheenCoreRgb = isDark ? [174, 222, 246] : [228, 247, 255];
+
+  for (let py = 0; py < size; py++) {
+    const v = py * invSize;
+    for (let px = 0; px < size; px++) {
+      const u = px * invSize;
+      const wu = u
+        + 0.056 * Math.sin(twoPi * (1 * u + 2 * v + 0.14))
+        + 0.022 * Math.cos(twoPi * (2 * u - 3 * v + 0.58));
+      const wv = v
+        + 0.042 * Math.sin(twoPi * (2 * u + 1 * v + 0.42))
+        + 0.018 * Math.cos(twoPi * (1 * u - 3 * v + 0.81));
+
+      const s1 = Math.sin(twoPi * (1 * wu + 4 * wv + 0.11));
+      const s2 = Math.sin(twoPi * (2 * wu - 5 * wv + 0.47));
+      const s3 = Math.sin(twoPi * (2 * wu + 7 * wv + 0.79));
+      const s4 = Math.sin(twoPi * (3 * wu - 9 * wv + 0.28));
+
+      const liquid = 0.5 + 0.5 * (s1 * 0.46 + s2 * 0.30 + s3 * 0.16 + s4 * 0.08);
+      const contour = 0.5 + 0.5 * Math.sin(twoPi * (1 * wu + 3 * wv + liquid * 0.95));
+
+      const idx = (py * size + px) * 4;
+
+      // Semi-cel stylized wave bands (blend smooth tone with soft stepped bands to keep it clean and vector-friendly)
+      const rawBody = smoothstep(0.20, 0.84, liquid * 0.80 + contour * 0.20);
+      const bandLow = smoothstep(0.32, 0.44, rawBody) * 0.5;
+      const bandHigh = smoothstep(0.62, 0.76, rawBody) * 0.5;
+      const bodyT = lerp(rawBody, bandLow + bandHigh, 0.48);
+
+      let bR;
+      let bG;
+      let bB;
+      if (bodyT < 0.5) {
+        const t = bodyT * 2;
+        bR = Math.round(lerp(troughRgb[0], midRgb[0], t));
+        bG = Math.round(lerp(troughRgb[1], midRgb[1], t));
+        bB = Math.round(lerp(troughRgb[2], midRgb[2], t));
+      } else {
+        const t = (bodyT - 0.5) * 2;
+        bR = Math.round(lerp(midRgb[0], crestRgb[0], t));
+        bG = Math.round(lerp(midRgb[1], crestRgb[1], t));
+        bB = Math.round(lerp(midRgb[2], crestRgb[2], t));
+      }
+      const bodyAlpha = isDark
+        ? (0.18 + 0.22 * Math.abs(bodyT - 0.46) * 2)
+        : (0.16 + 0.26 * Math.abs(bodyT - 0.45) * 2);
+      sbData[idx] = bR;
+      sbData[idx + 1] = bG;
+      sbData[idx + 2] = bB;
+      sbData[idx + 3] = Math.round(clamp01(bodyAlpha) * 255);
+
+      // Clean stylized pastel wave ribbon highlights (reduced diffuse cloudiness)
+      const ribbonBand = smoothstep(0.62, 0.82, liquid) * (0.48 + 0.52 * smoothstep(0.42, 0.78, contour));
+      const silkEdge = smoothstep(0.72, 0.92, contour) * smoothstep(0.52, 0.74, liquid) * 0.55;
+      const sheenAlpha = clamp01(Math.max(ribbonBand, silkEdge));
+      if (sheenAlpha > 0.02) {
+        const coreMix = smoothstep(0.45, 0.88, sheenAlpha);
+        ssData[idx] = Math.round(lerp(sheenEdgeRgb[0], sheenCoreRgb[0], coreMix));
+        ssData[idx + 1] = Math.round(lerp(sheenEdgeRgb[1], sheenCoreRgb[1], coreMix));
+        ssData[idx + 2] = Math.round(lerp(sheenEdgeRgb[2], sheenCoreRgb[2], coreMix));
+        ssData[idx + 3] = Math.round(sheenAlpha * 255);
+      }
+    }
+  }
+  sbCtx.putImageData(sbImg, 0, 0);
+  ssCtx.putImageData(ssImg, 0, 0);
+
+  cached = { silkBodyCanvas, silkSheenCanvas };
+  waterPatternCache.set(safeTheme, cached);
+  return cached;
+}
+
+function getRiverGlareSprites(themeName) {
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  let cached = glareSpriteCache.get(safeTheme);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const isDark = safeTheme === 'dark';
+
+  // 1. Soft sunlit / moonlit water glare pool
+  const causticCanvas = document.createElement('canvas');
+  causticCanvas.width = 96;
+  causticCanvas.height = 96;
+  const cCtx = causticCanvas.getContext('2d');
+  const cGrad = cCtx.createRadialGradient(48, 48, 0, 48, 48, 48);
+  if (isDark) {
+    cGrad.addColorStop(0, 'rgba(224, 242, 254, 0.34)');
+    cGrad.addColorStop(0.36, 'rgba(147, 197, 253, 0.18)');
+    cGrad.addColorStop(0.72, 'rgba(96, 165, 250, 0.05)');
+    cGrad.addColorStop(1, 'rgba(96, 165, 250, 0)');
+  } else {
+    cGrad.addColorStop(0, 'rgba(255, 255, 245, 0.38)');
+    cGrad.addColorStop(0.35, 'rgba(254, 249, 195, 0.22)');
+    cGrad.addColorStop(0.70, 'rgba(253, 224, 71, 0.06)');
+    cGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+  }
+  cCtx.fillStyle = cGrad;
+  cCtx.fillRect(0, 0, 96, 96);
+
+  // 2. Clean specular reflection bar
+  const barCanvas = document.createElement('canvas');
+  barCanvas.width = 128;
+  barCanvas.height = 48;
+  const bCtx = barCanvas.getContext('2d');
+  bCtx.save();
+  bCtx.translate(64, 24);
+  bCtx.scale(1, 0.35);
+  const bGrad = bCtx.createRadialGradient(0, 0, 0, 0, 0, 64);
+  if (isDark) {
+    bGrad.addColorStop(0, 'rgba(248, 252, 255, 0.86)');
+    bGrad.addColorStop(0.28, 'rgba(219, 234, 254, 0.46)');
+    bGrad.addColorStop(0.62, 'rgba(147, 197, 253, 0.15)');
+    bGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+  } else {
+    bGrad.addColorStop(0, 'rgba(255, 255, 250, 0.88)');
+    bGrad.addColorStop(0.28, 'rgba(255, 252, 228, 0.48)');
+    bGrad.addColorStop(0.62, 'rgba(254, 240, 138, 0.15)');
+    bGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+  }
+  bCtx.fillStyle = bGrad;
+  bCtx.beginPath();
+  bCtx.arc(0, 0, 64, 0, Math.PI * 2);
+  bCtx.fill();
+  bCtx.restore();
+
+  // 3. Crisp 4-point optical star glint flare
+  const starCanvas = document.createElement('canvas');
+  starCanvas.width = 96;
+  starCanvas.height = 96;
+  const sCtx = starCanvas.getContext('2d');
+  const coreGrad = sCtx.createRadialGradient(48, 48, 0, 48, 48, 34);
+  if (isDark) {
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    coreGrad.addColorStop(0.22, 'rgba(224, 242, 254, 0.42)');
+    coreGrad.addColorStop(0.55, 'rgba(186, 230, 253, 0.10)');
+    coreGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  } else {
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+    coreGrad.addColorStop(0.22, 'rgba(255, 252, 232, 0.44)');
+    coreGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.10)');
+    coreGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+  }
+  sCtx.fillStyle = coreGrad;
+  sCtx.fillRect(0, 0, 96, 96);
+
+  // Tapered diffraction rays
+  for (let pass = 0; pass < 2; pass++) {
+    sCtx.save();
+    sCtx.translate(48, 48);
+    if (pass === 1) sCtx.rotate(Math.PI * 0.5);
+    sCtx.scale(1, 0.06);
+    const rayGrad = sCtx.createRadialGradient(0, 0, 0, 0, 0, 44);
+    rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+    rayGrad.addColorStop(0.45, isDark ? 'rgba(224, 242, 254, 0.28)' : 'rgba(254, 249, 195, 0.28)');
+    rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    sCtx.fillStyle = rayGrad;
+    sCtx.beginPath();
+    sCtx.arc(0, 0, 44, 0, Math.PI * 2);
+    sCtx.fill();
+    sCtx.restore();
+  }
+
+  cached = { causticCanvas, barCanvas, starCanvas };
+  glareSpriteCache.set(safeTheme, cached);
+  return cached;
+}
+
+function getCloudShadowMaps(themeName) {
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  let cached = cloudShadowCache.get(safeTheme);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const isDark = safeTheme === 'dark';
+  const twoPi = Math.PI * 2;
+  const size = 256;
+  const invSize = 1 / size;
+  const shadowRgb = isDark ? [4, 9, 20] : [14, 30, 54];
+
+  const buildLayer = (seedOffset, clusterCols, clusterRows, puffsPerCluster, scaleMul) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const cCtx = canvas.getContext('2d');
+    const img = cCtx.createImageData(size, size);
+    const data = img.data;
+
+    const lobes = [];
+    const sA = activeTerrainSeed ^ seedOffset;
+    const sB = (activeTerrainSeed + 0x9e3779b9) ^ (seedOffset * 3);
+
+    for (let gy = 0; gy < clusterRows; gy++) {
+      for (let gx = 0; gx < clusterCols; gx++) {
+        // Leave occasional open sky clearings for sunlit variety
+        if (hash2D(gx + 11, gy + 7, sA) < 0.20) continue;
+        const baseU = (gx + 0.22 + hash2D(gx * 3 + 1, gy * 5 + 2, sA) * 0.56) / clusterCols;
+        const baseV = (gy + 0.22 + hash2D(gx * 7 + 3, gy * 2 + 9, sB) * 0.56) / clusterRows;
+        const clusterScale = (0.82 + hash2D(gx + 19, gy + 23, sB) * 0.44) * scaleMul;
+
+        for (let p = 0; p < puffsPerCluster; p++) {
+          const ang = hash2D(gx * 13 + p, gy * 17 + p, sA) * twoPi;
+          const dist = Math.sqrt(hash2D(gx * 29 + p, gy * 31 + p, sB)) * 0.115 * clusterScale;
+          const cx = ((baseU + Math.cos(ang) * dist * 1.28) % 1 + 1) % 1;
+          const cy = ((baseV + Math.sin(ang) * dist * 0.92) % 1 + 1) % 1;
+          const rx = (0.068 + hash2D(p * 11 + gx, gy * 13 + p, sA) * 0.062) * clusterScale;
+          const ry = (0.052 + hash2D(p * 17 + gy, gx * 19 + p, sB) * 0.048) * clusterScale;
+          lobes.push({
+            cx,
+            cy,
+            rx,
+            ry,
+            invRx2: 1 / (rx * rx),
+            invRy2: 1 / (ry * ry),
+            strength: 0.78 + hash2D(p + 41, gx + gy * 7, sA) * 0.42
+          });
+        }
+      }
+    }
+
+    for (let py = 0; py < size; py++) {
+      const v = py * invSize;
+      for (let px = 0; px < size; px++) {
+        const u = px * invSize;
+        const wu = u
+          + 0.024 * Math.sin(twoPi * (2 * u + 1 * v + 0.17))
+          + 0.011 * Math.cos(twoPi * (3 * u - 3 * v + 0.53));
+        const wv = v
+          + 0.022 * Math.sin(twoPi * (1 * u - 2 * v + 0.41))
+          + 0.010 * Math.cos(twoPi * (3 * u + 2 * v + 0.79));
+
+        const billow = 0.5 + 0.5 * (
+          Math.sin(twoPi * (3 * wu + 2 * wv + 0.12)) * 0.52 +
+          Math.cos(twoPi * (5 * wu - 4 * wv + 0.64)) * 0.32 +
+          Math.sin(twoPi * (7 * wu + 6 * wv + 0.31)) * 0.16
+        );
+
+        let maxF = 0;
+        let sumF = 0;
+        for (let l = 0; l < lobes.length; l++) {
+          const lobe = lobes[l];
+          let dx = wu - lobe.cx;
+          if (dx > 0.5) dx -= 1;
+          else if (dx < -0.5) dx += 1;
+          if (dx > lobe.rx || dx < -lobe.rx) continue;
+
+          let dy = wv - lobe.cy;
+          if (dy > 0.5) dy -= 1;
+          else if (dy < -0.5) dy += 1;
+          if (dy > lobe.ry || dy < -lobe.ry) continue;
+
+          const d2 = dx * dx * lobe.invRx2 + dy * dy * lobe.invRy2;
+          if (d2 >= 1) continue;
+          const f = 1 - d2;
+          const puff = f * f * lobe.strength;
+          if (puff > maxF) maxF = puff;
+          sumF += puff * 0.70;
+        }
+
+        const merged = lerp(maxF, 1 - Math.exp(-sumF), 0.34);
+        const density = merged * (0.80 + 0.34 * billow);
+        const alpha = smoothstep(0.22, 0.68, density);
+        if (alpha > 0.008) {
+          const idx = (py * size + px) * 4;
+          data[idx] = shadowRgb[0];
+          data[idx + 1] = shadowRgb[1];
+          data[idx + 2] = shadowRgb[2];
+          data[idx + 3] = Math.round(alpha * 255);
+        }
+      }
+    }
+
+    cCtx.putImageData(img, 0, 0);
+    return canvas;
+  };
+
+  cached = {
+    primaryCanvas: buildLayer(0x3a91c7d5, 3, 2, 9, 1.0),
+    secondaryCanvas: buildLayer(0x74b5e219, 2, 2, 8, 1.15)
+  };
+  cloudShadowCache.set(safeTheme, cached);
+  return cached;
+}
+
+function drawTransformedPattern(ctx, patternCanvas, minX, minY, w, h, tx, ty, rotRad, scaleX, scaleY, alpha, compOp) {
+  const pat = ctx.createPattern(patternCanvas, 'repeat');
+  if (!pat) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = compOp;
+
+  if (typeof pat.setTransform === 'function' && typeof DOMMatrix === 'function') {
+    const m = new DOMMatrix();
+    m.translateSelf(tx, ty);
+    if (rotRad) m.rotateSelf((rotRad * 180) / Math.PI);
+    if (scaleX !== 1 || scaleY !== 1) m.scaleSelf(scaleX, scaleY);
+    pat.setTransform(m);
+    ctx.fillStyle = pat;
+    ctx.fillRect(minX, minY, w, h);
+  } else {
+    ctx.fillStyle = pat;
+    ctx.fillRect(minX, minY, w, h);
+  }
+
+  ctx.restore();
+}
+
+function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY, timeSec, themeName) {
+  const viewW = maxX - minX;
+  const viewH = maxY - minY;
+  if (viewW <= 0 || viewH <= 0) return;
+
+  const isDark = themeName === 'dark';
+  const pad = 48;
+  const cMinX = minX - pad;
+  const cMaxX = maxX + pad;
+  const cMinY = minY - pad;
+  const cMaxY = maxY + pad;
+  const twoPi = Math.PI * 2;
+
+  const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
+  const resScale = Math.max(0.45, Math.min(1.0, worldToPx));
+  const rw = Math.min(1280, Math.max(64, Math.ceil(viewW * resScale)));
+  const rh = Math.min(1280, Math.max(64, Math.ceil(viewH * resScale)));
+
+  if (!riverOverlayCanvas) {
+    riverOverlayCanvas = document.createElement('canvas');
+    riverOverlayCtx = riverOverlayCanvas.getContext('2d');
+  }
+  if (riverOverlayCanvas.width !== rw || riverOverlayCanvas.height !== rh) {
+    riverOverlayCanvas.width = rw;
+    riverOverlayCanvas.height = rh;
+  }
+
+  if (!riverMaskOverlayCanvas) {
+    riverMaskOverlayCanvas = document.createElement('canvas');
+    riverMaskOverlayCtx = riverMaskOverlayCanvas.getContext('2d');
+  }
+  if (riverMaskOverlayCanvas.width !== rw || riverMaskOverlayCanvas.height !== rh) {
+    riverMaskOverlayCanvas.width = rw;
+    riverMaskOverlayCanvas.height = rh;
+  }
+
+  const rctx = riverOverlayCtx;
+  const mctx = riverMaskOverlayCtx;
+  if (!rctx || !mctx) return;
+
+  const sx = rw / viewW;
+  const sy = rh / viewH;
+
+  // Build unified multi-chunk river mask before applying a single destination-in cut
+  mctx.save();
+  mctx.setTransform(1, 0, 0, 1, 0, 0);
+  mctx.clearRect(0, 0, rw, rh);
+  mctx.setTransform(sx, 0, 0, sy, -minX * sx, -minY * sy);
+  mctx.imageSmoothingEnabled = true;
+  mctx.globalCompositeOperation = 'source-over';
+  mctx.globalAlpha = 1;
+  for (let e = 0; e < entries.length; e++) {
+    const entry = entries[e];
+    if (!entry.riverMaskCanvas) continue;
+    mctx.drawImage(entry.riverMaskCanvas, entry.wx, entry.wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+  }
+  mctx.restore();
+
+  rctx.save();
+  rctx.setTransform(1, 0, 0, 1, 0, 0);
+  rctx.clearRect(0, 0, rw, rh);
+  rctx.setTransform(sx, 0, 0, sy, -minX * sx, -minY * sy);
+  rctx.imageSmoothingEnabled = true;
+  rctx.lineCap = 'round';
+
+  const waterPatterns = getWaterPatternMaps(themeName);
+  if (waterPatterns) {
+    // 1. Stylized flowing horizontal wave bands
+    drawTransformedPattern(
+      rctx,
+      waterPatterns.silkBodyCanvas,
+      minX, minY, viewW, viewH,
+      timeSec * 16, timeSec * 5,
+      -0.08, 0.98, 0.86,
+      isDark ? 0.44 : 0.48,
+      'source-over'
+    );
+
+    // 2. Clean drifting pastel sky-aqua ribbon highlights
+    drawTransformedPattern(
+      rctx,
+      waterPatterns.silkSheenCanvas,
+      minX, minY, viewW, viewH,
+      timeSec * 18, timeSec * 6,
+      -0.08, 0.98, 0.86,
+      isDark ? 0.18 : 0.24,
+      'source-over'
+    );
+    drawTransformedPattern(
+      rctx,
+      waterPatterns.silkSheenCanvas,
+      minX, minY, viewW, viewH,
+      -timeSec * 8, timeSec * 8,
+      0.07, 0.78, 0.70,
+      isDark ? 0.08 : 0.11,
+      'source-over'
+    );
+  }
+
+  // 3. Soft drifting surface wave pools
+  rctx.fillStyle = palette.waterShimmer;
+  for (let e = 0; e < entries.length; e++) {
+    const shimmers = entries[e].riverData?.shimmers;
+    if (!shimmers || shimmers.length === 0) continue;
+    for (let i = 0; i < shimmers.length; i++) {
+      const sh = shimmers[i];
+      if (sh.wx < cMinX || sh.wx > cMaxX || sh.wy < cMinY || sh.wy > cMaxY) continue;
+      const rawT = (timeSec * sh.speed + sh.phase) % 1;
+      const t = rawT < 0 ? rawT + 1 : rawT;
+      const fade = Math.sin(t * Math.PI);
+      if (fade <= 0.04) continue;
+      const offset = (t - 0.5) * sh.travel;
+      const px = sh.wx + sh.cosA * offset;
+      const py = sh.wy + sh.sinA * offset;
+      const pulse = 0.86 + 0.14 * Math.sin(timeSec * 1.8 + sh.phase * twoPi);
+      rctx.globalAlpha = fade * 0.38;
+      rctx.beginPath();
+      rctx.ellipse(px, py, sh.rx * pulse, sh.ry * pulse, sh.angle, 0, twoPi);
+      rctx.fill();
+    }
+  }
+
+  // 4. Gentle lapping shoreline foam arcs
+  rctx.strokeStyle = palette.bankFoam;
+  rctx.lineWidth = 1.7;
+  for (let e = 0; e < entries.length; e++) {
+    const shores = entries[e].riverData?.shores;
+    if (!shores || shores.length === 0) continue;
+    for (let i = 0; i < shores.length; i++) {
+      const sr = shores[i];
+      if (sr.wx < cMinX || sr.wx > cMaxX || sr.wy < cMinY || sr.wy > cMaxY) continue;
+      const rawT = (timeSec * sr.speed + sr.phase) % 1;
+      const t = rawT < 0 ? rawT + 1 : rawT;
+      const fade = Math.sin(t * Math.PI);
+      if (fade <= 0.05) continue;
+      const drift = (t - 0.5) * sr.travel;
+      const lap = Math.sin(timeSec * 2.0 + sr.phase * twoPi) * 2.8;
+      const cx = sr.wx + sr.cosA * drift - sr.sinA * lap;
+      const cy = sr.wy + sr.sinA * drift + sr.cosA * lap;
+      const hl = sr.len * (0.42 + 0.08 * fade);
+      rctx.globalAlpha = fade;
+      rctx.beginPath();
+      rctx.moveTo(cx - sr.cosA * hl, cy - sr.sinA * hl);
+      rctx.quadraticCurveTo(
+        cx - sr.sinA * (lap * 0.65),
+        cy + sr.cosA * (lap * 0.65),
+        cx + sr.cosA * hl,
+        cy + sr.sinA * hl
+      );
+      rctx.stroke();
+    }
+  }
+
+  // 5. Soft flow-aligned current ribbons gently conveying downstream velocity
+  for (let pass = 0; pass < 2; pass++) {
+    const wantHighlight = pass === 1;
+    rctx.strokeStyle = wantHighlight ? palette.rippleHighlight : palette.rippleShadow;
+    for (let e = 0; e < entries.length; e++) {
+      const streams = entries[e].riverData?.streams;
+      if (!streams || streams.length === 0) continue;
+      for (let i = 0; i < streams.length; i++) {
+        const st = streams[i];
+        if (st.isHighlight !== wantHighlight) continue;
+        if (st.wx < cMinX || st.wx > cMaxX || st.wy < cMinY || st.wy > cMaxY) continue;
+
+        const rawT = (timeSec * st.speed + st.phase) % 1;
+        const t = rawT < 0 ? rawT + 1 : rawT;
+        const fade = Math.sin(t * Math.PI);
+        if (fade <= 0.04) continue;
+
+        const travelOffset = (t - 0.5) * st.travel;
+        const sway = Math.sin(timeSec * 2.1 + st.phase * twoPi) * 1.6;
+        const cx = st.wx + st.cosA * travelOffset - st.sinA * sway;
+        const cy = st.wy + st.sinA * travelOffset + st.cosA * sway;
+        const hl = st.len * (0.42 + 0.08 * fade);
+        const curve = st.curveAmp * (0.65 + 0.35 * Math.cos(timeSec * 2.7 + st.phase * twoPi));
+
+        rctx.globalAlpha = fade * 0.62;
+        rctx.lineWidth = st.lineWidth;
+        rctx.beginPath();
+        rctx.moveTo(cx - st.cosA * hl, cy - st.sinA * hl);
+        rctx.quadraticCurveTo(
+          cx - st.sinA * curve,
+          cy + st.cosA * curve,
+          cx + st.cosA * hl,
+          cy + st.sinA * hl
+        );
+        rctx.stroke();
+      }
+    }
+  }
+
+  // 6. Balanced sunlit / moonlit water light glares & specular sparkles
+  const glareSprites = getRiverGlareSprites(themeName);
+  if (glareSprites) {
+    rctx.globalCompositeOperation = 'lighter';
+    const { causticCanvas, barCanvas, starCanvas } = glareSprites;
+    for (let e = 0; e < entries.length; e++) {
+      const glares = entries[e].riverData?.glares;
+      if (!glares || glares.length === 0) continue;
+      for (let i = 0; i < glares.length; i++) {
+        const g = glares[i];
+        if (g.wx < cMinX || g.wx > cMaxX || g.wy < cMinY || g.wy > cMaxY) continue;
+
+        const rawT = (timeSec * g.speed + g.phase) % 1;
+        const t = rawT < 0 ? rawT + 1 : rawT;
+        const fade = Math.sin(t * Math.PI);
+        if (fade <= 0.04) continue;
+
+        const offset = (t - 0.5) * g.travel;
+        const sway = Math.sin(timeSec * g.rippleSpeed + g.phase * twoPi) * 2.2;
+        const px = g.wx + g.cosA * offset - g.sinA * sway;
+        const py = g.wy + g.sinA * offset + g.cosA * sway;
+
+        const glintWave = 0.5 + 0.5 * Math.sin(timeSec * g.sparkleSpeed + g.phase * twoPi);
+        const sparkle = glintWave * glintWave * glintWave;
+        const breathe = 0.72 + 0.28 * Math.sin(timeSec * g.rippleSpeed + g.phase * twoPi);
+
+        if (g.isCaustic) {
+          const cw = g.causticW * (0.90 + 0.14 * breathe);
+          const ch = g.causticH * (0.90 + 0.14 * breathe);
+          rctx.save();
+          rctx.translate(px, py);
+          rctx.rotate(g.glareAngle);
+          rctx.globalAlpha = fade * (0.16 + 0.12 * glintWave);
+          rctx.drawImage(causticCanvas, -cw, -ch, cw * 2, ch * 2);
+          rctx.restore();
+        }
+
+        const bw = g.barW * (0.82 + 0.26 * glintWave);
+        const bh = g.barH * (0.85 + 0.22 * sparkle);
+        rctx.save();
+        rctx.translate(px, py);
+        rctx.rotate(g.glareAngle + Math.sin(timeSec * 1.3 + g.phase * twoPi) * 0.05);
+        rctx.globalAlpha = fade * (0.28 + 0.34 * glintWave);
+        rctx.drawImage(barCanvas, -bw, -bh, bw * 2, bh * 2);
+        rctx.restore();
+
+        if (g.hasStar && sparkle > 0.20) {
+          const ss = g.starSize * (0.68 + 0.58 * sparkle);
+          rctx.save();
+          rctx.translate(px, py);
+          rctx.rotate(g.glareAngle * 0.25 + sparkle * 0.15);
+          rctx.globalAlpha = fade * sparkle * 0.70;
+          rctx.drawImage(starCanvas, -ss, -ss, ss * 2, ss * 2);
+          rctx.restore();
+        }
+      }
+    }
+  }
+
+  // 7. Seamlessly mask the entire river surface texture in a single destination-in pass
+  rctx.setTransform(1, 0, 0, 1, 0, 0);
+  rctx.globalCompositeOperation = 'destination-in';
+  rctx.globalAlpha = 1;
+  rctx.drawImage(riverMaskOverlayCanvas, 0, 0, rw, rh);
+  rctx.restore();
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(riverOverlayCanvas, minX, minY, viewW, viewH);
+  ctx.restore();
 }
 
 function getThemeChunkCache(themeName) {
@@ -623,13 +1485,13 @@ function getThemeChunkCache(themeName) {
   return cache;
 }
 
-function getOrCreateChunk(cx, cy, themeName) {
+function getOrCreateChunkEntry(cx, cy, themeName) {
   const cache = getThemeChunkCache(themeName);
   const key = `${cx},${cy}`;
   let entry = cache.get(key);
   if (entry) {
     entry.lastUsed = ++frameUseCounter;
-    return entry.canvas;
+    return entry;
   }
 
   // Evict least-recently-used chunk if cache is full
@@ -651,10 +1513,18 @@ function getOrCreateChunk(cx, cy, themeName) {
     }
   }
 
-  const canvas = buildTerrainChunk(cx, cy, themeName, activeTerrainSeed);
-  entry = { canvas, lastUsed: ++frameUseCounter };
+  const built = buildTerrainChunk(cx, cy, themeName, activeTerrainSeed);
+  entry = {
+    wx: cx * CHUNK_SIZE,
+    wy: cy * CHUNK_SIZE,
+    canvas: built.canvas,
+    riverData: built.riverData,
+    riverMaskCanvas: built.riverMaskCanvas,
+    flowerBloomCanvas: built.flowerBloomCanvas,
+    lastUsed: ++frameUseCounter
+  };
   cache.set(key, entry);
-  return canvas;
+  return entry;
 }
 
 /**
@@ -666,8 +1536,56 @@ function getOrCreateChunk(cx, cy, themeName) {
  * @param {number} minY
  * @param {number} maxX
  * @param {number} maxY
+ * @param {number} [timeSec]
  */
-export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY) {
+export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec) {
+  if (!ctx || typeof document === 'undefined') return;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w <= 0 || h <= 0) return;
+
+  const palette = TERRAIN_PALETTES[themeName === 'dark' ? 'dark' : 'light'];
+  const cx0 = Math.floor(minX / CHUNK_SIZE);
+  const cx1 = Math.floor(maxX / CHUNK_SIZE);
+  const cy0 = Math.floor(minY / CHUNK_SIZE);
+  const cy1 = Math.floor(maxY / CHUNK_SIZE);
+
+  // Guard against extreme zoom-out iterating too many chunks
+  if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 64) {
+    ctx.fillStyle = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
+    ctx.fillRect(minX, minY, w, h);
+    return;
+  }
+
+  const visibleEntries = [];
+  let hasAnimatedRiver = false;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  for (let cy = cy0; cy <= cy1; cy++) {
+    const wy = cy * CHUNK_SIZE;
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const wx = cx * CHUNK_SIZE;
+      const entry = getOrCreateChunkEntry(cx, cy, themeName);
+      // Slight 0.5px overlap prevents subpixel hairline gaps under fractional DPR/zoom
+      ctx.drawImage(entry.canvas, wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+      if (entry.riverMaskCanvas || entry.riverData) {
+        visibleEntries.push(entry);
+        hasAnimatedRiver = true;
+      }
+    }
+  }
+
+  if (hasAnimatedRiver) {
+    const t = Number.isFinite(timeSec)
+      ? timeSec
+      : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
+    drawAnimatedRiverOverlay(ctx, visibleEntries, palette, minX, minY, maxX, maxY, t, themeName);
+  }
+  ctx.restore();
+}
+
+export function drawWorldFlowerBloom(ctx, themeName, minX, minY, maxX, maxY) {
   if (!ctx || typeof document === 'undefined') return;
   const w = maxX - minX;
   const h = maxY - minY;
@@ -677,26 +1595,61 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY) {
   const cx1 = Math.floor(maxX / CHUNK_SIZE);
   const cy0 = Math.floor(minY / CHUNK_SIZE);
   const cy1 = Math.floor(maxY / CHUNK_SIZE);
+  if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 64) return;
 
-  // Guard against extreme zoom-out iterating too many chunks
-  if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 64) {
-    const palette = TERRAIN_PALETTES[themeName === 'dark' ? 'dark' : 'light'];
-    ctx.fillStyle = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
-    ctx.fillRect(minX, minY, w, h);
-    return;
-  }
-
+  const cache = getThemeChunkCache(themeName);
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   for (let cy = cy0; cy <= cy1; cy++) {
     const wy = cy * CHUNK_SIZE;
     for (let cx = cx0; cx <= cx1; cx++) {
-      const wx = cx * CHUNK_SIZE;
-      const chunkCanvas = getOrCreateChunk(cx, cy, themeName);
-      // Slight 0.5px overlap prevents subpixel hairline gaps under fractional DPR/zoom
-      ctx.drawImage(chunkCanvas, wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+      const entry = cache.get(`${cx},${cy}`);
+      if (!entry || !entry.flowerBloomCanvas) continue;
+      ctx.drawImage(entry.flowerBloomCanvas, cx * CHUNK_SIZE, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
     }
   }
+  ctx.restore();
+}
+
+export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, timeSec) {
+  if (!ctx || typeof document === 'undefined') return;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w <= 0 || h <= 0) return;
+
+  const cloudMaps = getCloudShadowMaps(themeName);
+  if (!cloudMaps) return;
+
+  const isDark = themeName === 'dark';
+  const t = Number.isFinite(timeSec)
+    ? timeSec
+    : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+
+  // Primary cumulus cloud shadow layer drifting slowly across the battlefield
+  drawTransformedPattern(
+    ctx,
+    cloudMaps.primaryCanvas,
+    minX, minY, w, h,
+    t * 17, t * 9.5,
+    -0.18, 5.4, 4.9,
+    isDark ? 0.19 : 0.16,
+    'source-over'
+  );
+
+  // Secondary high-altitude cloud shadow layer moving at a slightly different speed & angle
+  drawTransformedPattern(
+    ctx,
+    cloudMaps.secondaryCanvas,
+    minX, minY, w, h,
+    t * 10.5 + 380, t * 6.0 - 240,
+    0.22, 7.1, 6.4,
+    isDark ? 0.12 : 0.10,
+    'source-over'
+  );
+
   ctx.restore();
 }
 
@@ -705,8 +1658,18 @@ export function releaseTerrainCaches() {
     cache.clear();
   }
   themeChunkCaches.clear();
+  glareSpriteCache.clear();
+  waterPatternCache.clear();
+  cloudShadowCache.clear();
   chunkCanvasPool.length = 0;
   sharedNoiseCanvas = null;
   sharedNoiseCtx = null;
   sharedNoiseImg = null;
+  sharedMaskCanvas = null;
+  sharedMaskCtx = null;
+  sharedMaskImg = null;
+  riverOverlayCanvas = null;
+  riverOverlayCtx = null;
+  riverMaskOverlayCanvas = null;
+  riverMaskOverlayCtx = null;
 }

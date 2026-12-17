@@ -1,5 +1,5 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
-import { drawWorldTerrain } from './terrainRenderer.js';
+import { drawWorldTerrain, drawWorldFlowerBloom, drawWorldCloudShadows } from './terrainRenderer.js';
 
 export class CanvasManager {
   constructor(canvasId) {
@@ -11,6 +11,7 @@ export class CanvasManager {
     this.height = 0;
     this.theme = 'light';
     this.shadowsEnabled = true;
+    this.bloomEnabled = true;
     this._dashArcVisAlpha = 0;
     this._dashArcHoldTimer = 0;
     this._dashArcLastTimeMs = 0;
@@ -36,6 +37,13 @@ export class CanvasManager {
     }
   }
 
+  setBloomEnabled(enabled) {
+    this.bloomEnabled = Boolean(enabled);
+    if (!this.bloomEnabled) {
+      this.releaseBloomBuffers();
+    }
+  }
+
   releaseShadowBuffers() {
     if (this._entityCanvas) {
       this._entityCanvas.width = 1;
@@ -48,6 +56,21 @@ export class CanvasManager {
     if (this._shadowBlurCanvas) {
       this._shadowBlurCanvas.width = 1;
       this._shadowBlurCanvas.height = 1;
+    }
+  }
+
+  releaseBloomBuffers() {
+    if (this._bloomSrcCanvas) {
+      this._bloomSrcCanvas.width = 1;
+      this._bloomSrcCanvas.height = 1;
+    }
+    if (this._bloomBlurCanvas) {
+      this._bloomBlurCanvas.width = 1;
+      this._bloomBlurCanvas.height = 1;
+    }
+    if (this._bloomWideCanvas) {
+      this._bloomWideCanvas.width = 1;
+      this._bloomWideCanvas.height = 1;
     }
   }
 
@@ -68,6 +91,7 @@ export class CanvasManager {
   }
 
   clear() {
+    this._hasEntityBufferThisFrame = false;
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.fillStyle = (this.theme === 'light') ? CONFIG.ARENA.lightBg : CONFIG.ARENA.darkBg;
@@ -174,10 +198,21 @@ export class CanvasManager {
     this.endCamera();
     this.ctx = this._shadowSavedCtx;
     this._shadowSavedCtx = null;
+    this._hasEntityBufferThisFrame = true;
 
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
+
+    if (!this.shadowsEnabled) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+      ctx.restore();
+      return;
+    }
+
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.35, zoom * this.dpr);
     const cartoonyX = -5.5 * s;
@@ -244,6 +279,154 @@ export class CanvasManager {
     ctx.shadowOffsetX = cartoonyX;
     ctx.shadowOffsetY = cartoonyY;
     ctx.drawImage(this._entityCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  drawCloudShadows(camera, timeSec) {
+    if (!this.shadowsEnabled || !camera) return;
+    const zoom = camera.zoom || 0.85;
+    const halfW = (this.width / 2) / zoom + 160;
+    const halfH = (this.height / 2) / zoom + 160;
+    this.beginCamera(camera);
+    drawWorldCloudShadows(
+      this.ctx,
+      this.theme,
+      camera.x - halfW,
+      camera.y - halfH,
+      camera.x + halfW,
+      camera.y + halfH,
+      timeSec
+    );
+    this.endCamera();
+  }
+
+  applyBloomPostProcess(camera) {
+    const hasEntities = Boolean(this._hasEntityBufferThisFrame && this._entityCanvas);
+    this._hasEntityBufferThisFrame = false;
+    if (!this.bloomEnabled) return;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (w < 2 || h < 2) return;
+
+    if (!this._bloomSrcCanvas) {
+      this._bloomSrcCanvas = document.createElement('canvas');
+      this._bloomSrcCtx = this._bloomSrcCanvas.getContext('2d', { alpha: false });
+    }
+    const sctx = this._bloomSrcCtx;
+    if (!sctx || typeof sctx.filter !== 'string') return;
+
+    const ds = 0.5;
+    const sw = Math.max(2, Math.ceil(w * ds));
+    const sh = Math.max(2, Math.ceil(h * ds));
+    if (this._bloomSrcCanvas.width !== sw || this._bloomSrcCanvas.height !== sh) {
+      this._bloomSrcCanvas.width = sw;
+      this._bloomSrcCanvas.height = sh;
+    }
+
+    const isDark = this.theme === 'dark';
+    const terrainBrightFilter = isDark
+      ? 'brightness(0.65) contrast(3.6) brightness(1.55) saturate(1.16)'
+      : 'brightness(0.49) contrast(5.8) brightness(1.76) saturate(1.16)';
+    const entityBrightFilter = isDark
+      ? 'brightness(0.58) contrast(3.5) brightness(1.88) saturate(1.22)'
+      : 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)';
+
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.imageSmoothingEnabled = true;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.fillStyle = '#000000';
+    sctx.fillRect(0, 0, sw, sh);
+    sctx.filter = terrainBrightFilter;
+    sctx.drawImage(this.canvas, 0, 0, sw, sh);
+    sctx.filter = 'none';
+
+    // Flower bright-pass: feeds pure petal colors directly into the post-process bloom
+    // buffer so flowers stay crisp and emit a soft true-colored bloom aura only when bloom is on.
+    if (camera) {
+      const zoom = camera.zoom || 0.85;
+      const halfW = (this.width / 2) / zoom + 80;
+      const halfH = (this.height / 2) / zoom + 80;
+      const rx = sw / w;
+      const ry = sh / h;
+      sctx.save();
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.translate(this.width * 0.5 * this.dpr * rx, this.height * 0.5 * this.dpr * ry);
+      sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
+      sctx.translate(-camera.x, -camera.y);
+      sctx.globalCompositeOperation = 'lighten';
+      sctx.globalAlpha = isDark ? 0.54 : 0.60;
+      drawWorldFlowerBloom(
+        sctx,
+        this.theme,
+        camera.x - halfW,
+        camera.y - halfH,
+        camera.x + halfW,
+        camera.y + halfH
+      );
+      sctx.restore();
+    }
+
+    // Entity bright-pass: captures bright tanks, shapes, and projectiles in true color
+    // without letting ground grass/dirt bloom or turning dark hulls/barrels glowing.
+    if (hasEntities) {
+      sctx.globalCompositeOperation = 'lighten';
+      sctx.filter = entityBrightFilter;
+      sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
+      sctx.filter = 'none';
+      sctx.globalCompositeOperation = 'source-over';
+    }
+
+    if (!this._bloomBlurCanvas) {
+      this._bloomBlurCanvas = document.createElement('canvas');
+      this._bloomBlurCtx = this._bloomBlurCanvas.getContext('2d', { alpha: false });
+    }
+    if (this._bloomBlurCanvas.width !== sw || this._bloomBlurCanvas.height !== sh) {
+      this._bloomBlurCanvas.width = sw;
+      this._bloomBlurCanvas.height = sh;
+    }
+
+    const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
+    const s = Math.max(0.45, zoom * this.dpr);
+    const innerBlur = Math.max(4.5, Math.min(13.5, 7.6 * s));
+
+    const bctx = this._bloomBlurCtx;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.imageSmoothingEnabled = true;
+    bctx.fillStyle = '#000000';
+    bctx.fillRect(0, 0, sw, sh);
+    bctx.filter = `blur(${innerBlur.toFixed(1)}px)`;
+    bctx.drawImage(this._bloomSrcCanvas, 0, 0);
+    bctx.filter = 'none';
+
+    const ww = Math.max(2, Math.ceil(sw * 0.5));
+    const wh = Math.max(2, Math.ceil(sh * 0.5));
+    if (!this._bloomWideCanvas) {
+      this._bloomWideCanvas = document.createElement('canvas');
+      this._bloomWideCtx = this._bloomWideCanvas.getContext('2d', { alpha: false });
+    }
+    if (this._bloomWideCanvas.width !== ww || this._bloomWideCanvas.height !== wh) {
+      this._bloomWideCanvas.width = ww;
+      this._bloomWideCanvas.height = wh;
+    }
+    const wctx = this._bloomWideCtx;
+    const wideBlur = Math.max(9.0, Math.min(26.0, innerBlur * 1.85));
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.imageSmoothingEnabled = true;
+    wctx.fillStyle = '#000000';
+    wctx.fillRect(0, 0, ww, wh);
+    wctx.filter = `blur(${wideBlur.toFixed(1)}px)`;
+    wctx.drawImage(this._bloomBlurCanvas, 0, 0, ww, wh);
+    wctx.filter = 'none';
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = isDark ? 0.45 : 0.36;
+    ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
+    ctx.globalAlpha = isDark ? 0.38 : 0.33;
+    ctx.drawImage(this._bloomWideCanvas, 0, 0, w, h);
     ctx.restore();
   }
 

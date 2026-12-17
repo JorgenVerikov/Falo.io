@@ -2,11 +2,12 @@ import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorIn
 import {
   normalizeRefreshRate,
   normalizeMusicVolume,
+  normalizeSfxVolume,
   normalizeMobileFireMode,
   normalizeMobileAimAssist
 } from '../core/storage.js';
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
-import { drawWorldTerrain } from '../core/terrainRenderer.js';
+import { drawWorldTerrain, drawWorldFlowerBloom } from '../core/terrainRenderer.js';
 
 if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
   CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, radii) {
@@ -245,6 +246,20 @@ function generateControlSvg(key) {
         <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
         <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
         <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">MUSIC MUTED</text>
+      </g>`,
+    'sfx-active': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#10b981" fill-opacity="0.22" stroke="#10b981" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M 24 -22 A 28 28 0 0 1 24 22" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round"/>
+        <path d="M 42 -36 A 46 46 0 0 1 42 36" fill="none" stroke="#10b981" stroke-width="5" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SFX &amp; VOICE ACTIVE</text>
+      </g>`,
+    'sfx-muted': `
+      <g transform="translate(88,88)">
+        <polygon points="-46,-16 -22,-16 8,-40 8,40 -22,16 -46,16" fill="#64748b" fill-opacity="0.2" stroke="#64748b" stroke-width="4.5" stroke-linejoin="round"/>
+        <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SFX &amp; VOICE MUTED</text>
       </g>`
   };
 
@@ -641,6 +656,19 @@ export class SettingsPreviewController {
       drawPreviewPolygon(targetCtx, x + cardW * 0.2, y + cardH * 0.28 + bob1, 13, 4, this.spinAngle * 0.4, '#ffe869', '#bfa642', 2.6);
       drawPreviewPolygon(targetCtx, x + cardW * 0.82, y + cardH * 0.72 + bob2, 14, 3, -this.spinAngle * 0.5, '#fc7677', '#bd5354', 2.6);
 
+      // Animated projectiles fired from tank barrel for clear shadow/bloom preview
+      const shotT = (this.swayTime * 1.35) % 1;
+      for (let s = 0; s < 2; s++) {
+        const pt = (shotT + s * 0.5) % 1;
+        const dist = barrelLen + 10 + pt * 72;
+        const bx = cx + Math.cos(this.tankAngle) * dist;
+        const by = cy + Math.sin(this.tankAngle) * dist;
+        targetCtx.save();
+        targetCtx.globalAlpha = 1 - pt * 0.45;
+        drawPreviewPolygon(targetCtx, bx, by, 7.5, 0, 0, fillColor, strokeColor, 2.4);
+        targetCtx.restore();
+      }
+
       // Tank inside the preview arena
       targetCtx.save();
       targetCtx.translate(cx, cy);
@@ -655,7 +683,11 @@ export class SettingsPreviewController {
       drawPreviewPolygon(targetCtx, cx, cy, tankR, 0, this.tankAngle, fillColor, strokeColor, 3.2);
     };
 
-    if (previewShadows) {
+    const previewBloom = (this.currentItem.kind === 'bloom')
+      ? Boolean(this.currentItem.bloom)
+      : (typeof this.ui.storage?.data?.settings?.bloom === 'boolean' ? this.ui.storage.data.settings.bloom : true);
+
+    if (previewShadows || previewBloom) {
       if (!this._previewEntityCanvas) {
         this._previewEntityCanvas = document.createElement('canvas');
         this._previewEntityCtx = this._previewEntityCanvas.getContext('2d');
@@ -674,60 +706,178 @@ export class SettingsPreviewController {
 
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const sx = -5 * dpr;
-      const sy = 6 * dpr;
-      const by = 7 * dpr;
-      const br = 12 * dpr;
-      const ds = 0.25;
-      const sw = Math.max(1, Math.ceil(pw * ds));
-      const sh = Math.max(1, Math.ceil(ph * ds));
-      if (!this._previewShadowSrcCanvas) {
-        this._previewShadowSrcCanvas = document.createElement('canvas');
-        this._previewShadowSrcCtx = this._previewShadowSrcCanvas.getContext('2d');
-      }
-      if (this._previewShadowSrcCanvas.width !== sw || this._previewShadowSrcCanvas.height !== sh) {
-        this._previewShadowSrcCanvas.width = sw;
-        this._previewShadowSrcCanvas.height = sh;
-      }
-      const sctx = this._previewShadowSrcCtx;
-      sctx.setTransform(1, 0, 0, 1, 0, 0);
-      sctx.globalCompositeOperation = 'copy';
-      sctx.drawImage(this._previewEntityCanvas, 0, 0, sw, sh);
-      sctx.globalCompositeOperation = 'source-in';
-      sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-      sctx.fillRect(0, 0, sw, sh);
-      sctx.globalCompositeOperation = 'source-over';
-
-      if (!this._previewShadowBlurCanvas) {
-        this._previewShadowBlurCanvas = document.createElement('canvas');
-        this._previewShadowBlurCtx = this._previewShadowBlurCanvas.getContext('2d');
-      }
-      if (this._previewShadowBlurCanvas.width !== sw || this._previewShadowBlurCanvas.height !== sh) {
-        this._previewShadowBlurCanvas.width = sw;
-        this._previewShadowBlurCanvas.height = sh;
-      }
-      const bctx = this._previewShadowBlurCtx;
-      bctx.setTransform(1, 0, 0, 1, 0, 0);
-      bctx.clearRect(0, 0, sw, sh);
-      const scaledBlur = Math.max(1.2, br * ds);
-      if (typeof bctx.filter === 'string') {
-        bctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
-        bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
-        bctx.filter = 'none';
-      } else {
-        bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
-      }
-
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this._previewShadowBlurCanvas, 0, by, pw, ph);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = sx;
-      ctx.shadowOffsetY = sy;
+
+      if (previewShadows) {
+        const sx = -5 * dpr;
+        const sy = 6 * dpr;
+        const by = 7 * dpr;
+        const br = 12 * dpr;
+        const ds = 0.25;
+        const sw = Math.max(1, Math.ceil(pw * ds));
+        const sh = Math.max(1, Math.ceil(ph * ds));
+        if (!this._previewShadowSrcCanvas) {
+          this._previewShadowSrcCanvas = document.createElement('canvas');
+          this._previewShadowSrcCtx = this._previewShadowSrcCanvas.getContext('2d');
+        }
+        if (this._previewShadowSrcCanvas.width !== sw || this._previewShadowSrcCanvas.height !== sh) {
+          this._previewShadowSrcCanvas.width = sw;
+          this._previewShadowSrcCanvas.height = sh;
+        }
+        const sctx = this._previewShadowSrcCtx;
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.globalCompositeOperation = 'copy';
+        sctx.drawImage(this._previewEntityCanvas, 0, 0, sw, sh);
+        sctx.globalCompositeOperation = 'source-in';
+        sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        sctx.fillRect(0, 0, sw, sh);
+        sctx.globalCompositeOperation = 'source-over';
+
+        if (!this._previewShadowBlurCanvas) {
+          this._previewShadowBlurCanvas = document.createElement('canvas');
+          this._previewShadowBlurCtx = this._previewShadowBlurCanvas.getContext('2d');
+        }
+        if (this._previewShadowBlurCanvas.width !== sw || this._previewShadowBlurCanvas.height !== sh) {
+          this._previewShadowBlurCanvas.width = sw;
+          this._previewShadowBlurCanvas.height = sh;
+        }
+        const bctx = this._previewShadowBlurCtx;
+        bctx.setTransform(1, 0, 0, 1, 0, 0);
+        bctx.clearRect(0, 0, sw, sh);
+        const scaledBlur = Math.max(1.2, br * ds);
+        if (typeof bctx.filter === 'string') {
+          bctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+          bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
+          bctx.filter = 'none';
+        } else {
+          bctx.drawImage(this._previewShadowSrcCanvas, 0, 0);
+        }
+
+        ctx.drawImage(this._previewShadowBlurCanvas, 0, by, pw, ph);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = sx;
+        ctx.shadowOffsetY = sy;
+      }
+
       ctx.drawImage(this._previewEntityCanvas, 0, 0);
       ctx.restore();
     } else {
       drawArenaEntities(ctx);
+    }
+
+    if (previewBloom) {
+      const pw = this.previewCanvas.width;
+      const ph = this.previewCanvas.height;
+      if (pw > 1 && ph > 1) {
+        if (!this._previewBloomSrcCanvas) {
+          this._previewBloomSrcCanvas = document.createElement('canvas');
+          this._previewBloomSrcCtx = this._previewBloomSrcCanvas.getContext('2d', { alpha: false });
+        }
+        const bsCtx = this._previewBloomSrcCtx;
+        if (bsCtx && typeof bsCtx.filter === 'string') {
+          const ds = 0.5;
+          const bsw = Math.max(2, Math.ceil(pw * ds));
+          const bsh = Math.max(2, Math.ceil(ph * ds));
+          if (this._previewBloomSrcCanvas.width !== bsw || this._previewBloomSrcCanvas.height !== bsh) {
+            this._previewBloomSrcCanvas.width = bsw;
+            this._previewBloomSrcCanvas.height = bsh;
+          }
+          bsCtx.setTransform(1, 0, 0, 1, 0, 0);
+          bsCtx.imageSmoothingEnabled = true;
+          bsCtx.globalCompositeOperation = 'source-over';
+          bsCtx.fillStyle = '#000000';
+          bsCtx.fillRect(0, 0, bsw, bsh);
+          bsCtx.filter = isLight
+            ? 'brightness(0.49) contrast(5.8) brightness(1.76) saturate(1.16)'
+            : 'brightness(0.65) contrast(3.6) brightness(1.55) saturate(1.16)';
+          bsCtx.drawImage(this.previewCanvas, 0, 0, bsw, bsh);
+          bsCtx.filter = 'none';
+
+          bsCtx.save();
+          const pRx = (bsw / pw) * dpr;
+          const pRy = (bsh / ph) * dpr;
+          bsCtx.setTransform(pRx, 0, 0, pRy, 0, 0);
+          bsCtx.beginPath();
+          if (typeof bsCtx.roundRect === 'function') {
+            bsCtx.roundRect(x, y, cardW, cardH, r);
+          } else {
+            bsCtx.rect(x, y, cardW, cardH);
+          }
+          bsCtx.clip();
+          bsCtx.translate(x + cardW * 0.5, y + cardH * 0.5);
+          bsCtx.scale(previewScale, previewScale);
+          bsCtx.translate(-panWorldX, 0);
+          bsCtx.globalCompositeOperation = 'lighten';
+          bsCtx.globalAlpha = isLight ? 0.60 : 0.54;
+          drawWorldFlowerBloom(
+            bsCtx,
+            isLight ? 'light' : 'dark',
+            panWorldX - viewHalfW,
+            -viewHalfH,
+            panWorldX + viewHalfW,
+            viewHalfH
+          );
+          bsCtx.restore();
+
+          if (this._previewEntityCanvas) {
+            bsCtx.globalCompositeOperation = 'lighten';
+            bsCtx.filter = isLight
+              ? 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)'
+              : 'brightness(0.58) contrast(3.5) brightness(1.88) saturate(1.22)';
+            bsCtx.drawImage(this._previewEntityCanvas, 0, 0, bsw, bsh);
+            bsCtx.filter = 'none';
+            bsCtx.globalCompositeOperation = 'source-over';
+          }
+
+          if (!this._previewBloomBlurCanvas) {
+            this._previewBloomBlurCanvas = document.createElement('canvas');
+            this._previewBloomBlurCtx = this._previewBloomBlurCanvas.getContext('2d', { alpha: false });
+          }
+          if (this._previewBloomBlurCanvas.width !== bsw || this._previewBloomBlurCanvas.height !== bsh) {
+            this._previewBloomBlurCanvas.width = bsw;
+            this._previewBloomBlurCanvas.height = bsh;
+          }
+          const bbCtx = this._previewBloomBlurCtx;
+          const innerBlur = Math.max(4.5, Math.min(13.5, 6.8 * dpr));
+          bbCtx.setTransform(1, 0, 0, 1, 0, 0);
+          bbCtx.imageSmoothingEnabled = true;
+          bbCtx.fillStyle = '#000000';
+          bbCtx.fillRect(0, 0, bsw, bsh);
+          bbCtx.filter = `blur(${innerBlur.toFixed(1)}px)`;
+          bbCtx.drawImage(this._previewBloomSrcCanvas, 0, 0);
+          bbCtx.filter = 'none';
+
+          const bww = Math.max(2, Math.ceil(bsw * 0.5));
+          const bwh = Math.max(2, Math.ceil(bsh * 0.5));
+          if (!this._previewBloomWideCanvas) {
+            this._previewBloomWideCanvas = document.createElement('canvas');
+            this._previewBloomWideCtx = this._previewBloomWideCanvas.getContext('2d', { alpha: false });
+          }
+          if (this._previewBloomWideCanvas.width !== bww || this._previewBloomWideCanvas.height !== bwh) {
+            this._previewBloomWideCanvas.width = bww;
+            this._previewBloomWideCanvas.height = bwh;
+          }
+          const bwCtx = this._previewBloomWideCtx;
+          bwCtx.setTransform(1, 0, 0, 1, 0, 0);
+          bwCtx.imageSmoothingEnabled = true;
+          bwCtx.fillStyle = '#000000';
+          bwCtx.fillRect(0, 0, bww, bwh);
+          bwCtx.filter = `blur(${Math.max(9.0, Math.min(26.0, innerBlur * 1.85)).toFixed(1)}px)`;
+          bwCtx.drawImage(this._previewBloomBlurCanvas, 0, 0, bww, bwh);
+          bwCtx.filter = 'none';
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.imageSmoothingEnabled = true;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = isLight ? 0.36 : 0.45;
+          ctx.drawImage(this._previewBloomBlurCanvas, 0, 0, pw, ph);
+          ctx.globalAlpha = isLight ? 0.33 : 0.38;
+          ctx.drawImage(this._previewBloomWideCanvas, 0, 0, pw, ph);
+          ctx.restore();
+        }
+      }
     }
 
     // If previewing HUD scale, render miniature scaled HUD elements inside the viewport
@@ -1053,6 +1203,33 @@ function buildShadowsPreviewData(ui, shadowsVal) {
   };
 }
 
+function buildBloomPreviewData(ui, bloomVal) {
+  const enabled = Boolean(bloomVal);
+  const activeBloom = (typeof ui.storage?.data?.settings?.bloom === 'boolean')
+    ? ui.storage.data.settings.bloom
+    : true;
+  const isActive = activeBloom === enabled;
+  return {
+    kind: 'bloom',
+    key: `bloom-${enabled ? 'on' : 'off'}`,
+    bloom: enabled,
+    name: `Arena Bloom · ${enabled ? 'ON' : 'OFF'}`,
+    metaText: enabled ? 'Post-Processing · Bright-Pass Halo' : 'Post-Processing · Crisp Unfiltered',
+    desc: enabled
+      ? 'Adds a fast GPU-accelerated bright-pass glow around river light glares, bright shapes, projectiles, and particles while keeping labels sharp.'
+      : 'Disables post-process bloom for completely flat un-glowed rendering.',
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (enabled ? 'BLOOM ON' : 'BLOOM OFF') : (enabled ? 'ENABLE BLOOM' : 'DISABLE BLOOM'),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveBloomSettings(enabled);
+      ui.applySettings();
+      ui.showToast(`ARENA BLOOM ${enabled ? 'ENABLED' : 'DISABLED'}`);
+    }
+  };
+}
+
 function buildMusicPreviewData(ui, volVal) {
   const safeVol = normalizeMusicVolume(volVal);
   const activeVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
@@ -1077,6 +1254,34 @@ function buildMusicPreviewData(ui, volVal) {
       ui.storage.saveMusicSettings(safeVol);
       ui.applySettings();
       ui.showToast(isMuted ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
+    }
+  };
+}
+
+function buildSfxPreviewData(ui, volVal) {
+  const safeVol = normalizeSfxVolume(volVal);
+  const activeVol = normalizeSfxVolume(ui.storage?.data?.settings?.sfxVolume);
+  const isActive = Math.abs(activeVol - safeVol) < 0.01;
+  const pct = Math.round(safeVol * 100);
+  const isMuted = safeVol <= 0;
+  return {
+    kind: 'sfx',
+    key: `sfx-${pct}`,
+    svgKey: isMuted ? 'sfx-muted' : 'sfx-active',
+    sfxVolume: safeVol,
+    name: `Sound Effect Volume · ${isMuted ? 'Muted' : `${pct}%`}`,
+    metaText: isMuted ? 'Audio Output · Muted' : 'Audio Output · Voice & Sound Effects',
+    desc: isMuted
+      ? 'Mutes voice lines and non-music sound effects while keeping subtitles visible. Raise the volume at any time to re-enable them.'
+      : `Sets voice lines and non-music sound effects playback volume to ${pct}%.`,
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (isMuted ? 'MUTED' : `ACTIVE (${pct}%)`) : (isMuted ? 'MUTE SFX' : `SET ${pct}% VOLUME`),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveSfxSettings(safeVol);
+      ui.applySettings();
+      ui.showToast(isMuted ? 'SOUND EFFECTS MUTED' : `SOUND EFFECT VOLUME SET TO ${pct}%`);
     }
   };
 }
@@ -1241,11 +1446,21 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     shadowsCard?.classList.add('is-preview-active');
     controller.setPreviewItem(buildShadowsPreviewData(ui, savedDisplay.shadows), { animate });
+  } else if (savedDisplay?.kind === 'bloom') {
+    const bloomCard = document.getElementById('settings-bloom-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    bloomCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildBloomPreviewData(ui, savedDisplay.bloom), { animate });
   } else if (savedDisplay?.kind === 'music') {
     const musicCard = document.getElementById('settings-music-card');
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     musicCard?.classList.add('is-preview-active');
     controller.setPreviewItem(buildMusicPreviewData(ui, savedDisplay.musicVolume), { animate });
+  } else if (savedDisplay?.kind === 'sfx') {
+    const sfxCard = document.getElementById('settings-sfx-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    sfxCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildSfxPreviewData(ui, savedDisplay.sfxVolume), { animate });
   } else {
     const themeKey = savedDisplay?.themeKey || ui.storage?.data?.settings?.theme || 'light';
     const card = document.getElementById(themeKey === 'dark' ? 'theme-card-dark' : 'theme-card-light');
@@ -1262,15 +1477,20 @@ export function syncSettingsView(ui) {
   const shadowsEnabled = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
     ? ui.storage.data.settings.shadows
     : true;
+  const bloomEnabled = (typeof ui.storage?.data?.settings?.bloom === 'boolean')
+    ? ui.storage.data.settings.bloom
+    : true;
   const musicVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
+  const sfxVol = normalizeSfxVolume(ui.storage?.data?.settings?.sfxVolume);
   const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
   const mobileAimAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
   const pct = Math.round(scale * 100);
   const musicLabel = musicVol <= 0 ? 'MUTED' : `${Math.round(musicVol * 100)}%`;
+  const sfxLabel = sfxVol <= 0 ? 'MUTED' : `${Math.round(sfxVol * 100)}%`;
 
   const summaryEl = document.getElementById('settings-header-summary');
   if (summaryEl) {
-    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel}`;
+    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · BLOOM ${bloomEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel} · SFX ${sfxLabel}`;
   }
 
   const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
@@ -1328,8 +1548,12 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildRefreshRatePreviewData(ui, controller.currentItem.refreshRate), { animate: false });
     } else if (controller.currentItem.kind === 'shadows') {
       controller.setPreviewItem(buildShadowsPreviewData(ui, controller.currentItem.shadows), { animate: false });
+    } else if (controller.currentItem.kind === 'bloom') {
+      controller.setPreviewItem(buildBloomPreviewData(ui, controller.currentItem.bloom), { animate: false });
     } else if (controller.currentItem.kind === 'music') {
       controller.setPreviewItem(buildMusicPreviewData(ui, controller.currentItem.musicVolume), { animate: false });
+    } else if (controller.currentItem.kind === 'sfx') {
+      controller.setPreviewItem(buildSfxPreviewData(ui, controller.currentItem.sfxVolume), { animate: false });
     } else if (controller.currentItem.kind === 'mobileFire') {
       controller.setPreviewItem(buildMobileFirePreviewData(ui, controller.currentItem.mode), { animate: false });
     } else if (controller.currentItem.kind === 'mobileAssist') {
@@ -1583,6 +1807,36 @@ export function initSettingsUI(ui) {
     });
   });
 
+  // Arena bloom card & chips dynamic hover + click
+  const bloomCard = document.getElementById('settings-bloom-card');
+  const previewBloomSetting = (bloomVal) => {
+    const enabled = Boolean(bloomVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'bloom', bloom: enabled };
+    setActivePreviewCard(bloomCard);
+    controller.setPreviewItem(buildBloomPreviewData(ui, enabled), { animate: true });
+  };
+
+  bloomCard?.addEventListener('mouseenter', () => {
+    const currentBloom = (typeof ui.storage?.data?.settings?.bloom === 'boolean')
+      ? ui.storage.data.settings.bloom
+      : true;
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'bloom') {
+      previewBloomSetting(currentBloom);
+    }
+  });
+
+  document.querySelectorAll('.bloom-chip-btn').forEach(chip => {
+    const bloomVal = chip.getAttribute('data-bloom') === 'true';
+    chip.addEventListener('mouseenter', () => previewBloomSetting(bloomVal));
+    chip.addEventListener('focusin', () => previewBloomSetting(bloomVal));
+    chip.addEventListener('click', () => {
+      previewBloomSetting(bloomVal);
+      ui.storage.saveBloomSettings(bloomVal);
+      ui.applySettings();
+      ui.showToast(`ARENA BLOOM ${bloomVal ? 'ENABLED' : 'DISABLED'}`);
+    });
+  });
+
   // Boss music volume card & chips dynamic hover + click
   const musicCard = document.getElementById('settings-music-card');
   const previewMusic = (volVal) => {
@@ -1609,6 +1863,35 @@ export function initSettingsUI(ui) {
       ui.applySettings();
       const pct = Math.round(volVal * 100);
       ui.showToast(volVal <= 0 ? 'MUSIC MUTED' : `MUSIC VOLUME SET TO ${pct}%`);
+    });
+  });
+
+  // Sound effect volume card & chips dynamic hover + click
+  const sfxCard = document.getElementById('settings-sfx-card');
+  const previewSfx = (volVal) => {
+    const safeVol = normalizeSfxVolume(volVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'sfx', sfxVolume: safeVol };
+    setActivePreviewCard(sfxCard);
+    controller.setPreviewItem(buildSfxPreviewData(ui, safeVol), { animate: true });
+  };
+
+  sfxCard?.addEventListener('mouseenter', () => {
+    const currentVol = normalizeSfxVolume(ui.storage?.data?.settings?.sfxVolume);
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'sfx') {
+      previewSfx(currentVol);
+    }
+  });
+
+  document.querySelectorAll('.sfx-chip-btn').forEach(chip => {
+    const volVal = normalizeSfxVolume(chip.getAttribute('data-sfx-vol'));
+    chip.addEventListener('mouseenter', () => previewSfx(volVal));
+    chip.addEventListener('focusin', () => previewSfx(volVal));
+    chip.addEventListener('click', () => {
+      previewSfx(volVal);
+      ui.storage.saveSfxSettings(volVal);
+      ui.applySettings();
+      const pct = Math.round(volVal * 100);
+      ui.showToast(volVal <= 0 ? 'SOUND EFFECTS MUTED' : `SOUND EFFECT VOLUME SET TO ${pct}%`);
     });
   });
 

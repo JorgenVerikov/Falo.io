@@ -460,6 +460,32 @@ export function renderCoopEntities(canvasMgr, snap) {
   }
 }
 
+export function renderCoopParticles(canvasMgr, particles) {
+  if (!particles || particles.length === 0) return;
+  const ctx = canvasMgr.ctx;
+  const bounds = canvasMgr._camBounds;
+  for (let i = 0; i < particles.length; i++) {
+    const pt = particles[i];
+    if (!pt) continue;
+    const life = pt.lifetime ?? pt.life ?? 0;
+    const maxLife = Math.max(0.01, pt.maxLifetime ?? pt.maxLife ?? 1);
+    const radius = pt.radius ?? pt.size ?? 4;
+    if (life <= 0) continue;
+    if (_isOutsideBounds(bounds, pt.x, pt.y, radius + 16)) continue;
+    if (typeof pt.draw === 'function') {
+      pt.draw(ctx);
+    } else {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, life / maxLife));
+      ctx.fillStyle = pt.color || '#ffffff';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
 /**
  * Renders the Co-op overlay pass using Singleplayer's exact overlay order:
  * Particles -> Oak Tree Canopies -> Shape HP Bars -> Ally Overlays -> Enemy Overlays
@@ -473,28 +499,9 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
   const selfWeaponHud = opts.selfWeaponHud || null;
   const mouseWorld = opts.mouseWorld || null;
 
-  // 1. Particles
-  if (particles && particles.length > 0) {
-    for (let i = 0; i < particles.length; i++) {
-      const pt = particles[i];
-      if (!pt) continue;
-      const life = pt.lifetime ?? pt.life ?? 0;
-      const maxLife = Math.max(0.01, pt.maxLifetime ?? pt.maxLife ?? 1);
-      const radius = pt.radius ?? pt.size ?? 4;
-      if (life <= 0) continue;
-      if (_isOutsideBounds(bounds, pt.x, pt.y, radius + 16)) continue;
-      if (typeof pt.draw === 'function') {
-        pt.draw(ctx);
-      } else {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, life / maxLife));
-        ctx.fillStyle = pt.color || '#ffffff';
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
+  // 1. Particles (optional when rendered earlier before bloom pass)
+  if (!opts.skipParticles) {
+    renderCoopParticles(canvasMgr, particles);
   }
 
   // 2. Bush & Oak Tree Canopies (dense bushes, then semi-transparent tree leaves above tanks/bullets)

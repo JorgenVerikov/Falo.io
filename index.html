@@ -757,7 +757,18 @@
                     <option value="true">true</option>
                     <option value="false">false</option>
                   </select>
+                  <select id="bloom-select" class="hidden">
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
                   <select id="music-volume-select" class="hidden">
+                    <option value="0">0</option>
+                    <option value="0.25">0.25</option>
+                    <option value="0.5">0.5</option>
+                    <option value="0.75">0.75</option>
+                    <option value="1">1</option>
+                  </select>
+                  <select id="sfx-volume-select" class="hidden">
                     <option value="0">0</option>
                     <option value="0.25">0.25</option>
                     <option value="0.5">0.5</option>
@@ -797,28 +808,45 @@
                 </div>
               </div>
 
-              <!-- Arena Shadows Section -->
+              <!-- Arena Shadows & Bloom Section -->
               <div class="falo-shop-section" style="--section-idx: 3;">
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      ARENA SHADOWS
+                      ARENA SHADOWS &amp; BLOOM
                     </div>
                   </div>
                 </div>
 
-                <div id="settings-shadows-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
-                  <div class="scale-bar-header">
-                    <div>
-                      <div class="falo-card-title" style="margin: 0;">ENTITY DROP SHADOWS</div>
-                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Render cartoony hard shadows and soft ambient blur shadows under tanks, shapes, and projectiles.</div>
+                <div class="settings-mobile-stack">
+                  <div id="settings-shadows-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">ENTITY DROP SHADOWS</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Render cartoony hard shadows and soft ambient blur shadows under tanks, shapes, and projectiles.</div>
+                      </div>
+                      <div id="current-shadows-badge" class="settings-scale-chip">ON (Enabled)</div>
                     </div>
-                    <div id="current-shadows-badge" class="settings-scale-chip">ON (Enabled)</div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
+                      <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                    </div>
                   </div>
 
-                  <div class="scale-chips-row">
-                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
-                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                  <div id="settings-bloom-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">ARENA BLOOM</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Apply post-process bloom to river light glares, glowing shapes, projectiles, and particles.</div>
+                      </div>
+                      <div id="current-bloom-badge" class="settings-scale-chip">ON (Enabled)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="true">ON (Post-Process)</button>
+                      <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="false">OFF (Disabled)</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -828,26 +856,46 @@
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      AUDIO &amp; MUSIC
+                      AUDIO &amp; VOLUME
                     </div>
                   </div>
                 </div>
 
-                <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
-                  <div class="scale-bar-header">
-                    <div>
-                      <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
-                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
+                <div class="settings-mobile-stack">
+                  <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
+                      </div>
+                      <div id="current-music-badge" class="settings-scale-chip">75%</div>
                     </div>
-                    <div id="current-music-badge" class="settings-scale-chip">75%</div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                    </div>
                   </div>
 
-                  <div class="scale-chips-row">
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                  <div id="settings-sfx-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">SOUND EFFECT VOLUME</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for voices and non-music sound effects.</div>
+                      </div>
+                      <div id="current-sfx-badge" class="settings-scale-chip">75%</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0">0% (Muted)</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.25">25%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.5">50%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.75">75%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="1">100%</button>
+                    </div>
                   </div>
                 </div>
               </div>

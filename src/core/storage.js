@@ -16,24 +16,33 @@ const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
 
 const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
 const MUSIC_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
+const SFX_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
 const MOBILE_FIRE_MODES = ['outer', 'button', 'release'];
 const MOBILE_AIM_ASSISTS = ['off', 'soft', 'lock'];
 
-export function normalizeMusicVolume(value) {
+function normalizeVolumePreset(value, presets = MUSIC_VOLUME_PRESETS) {
   if (value === undefined || value === null || value === '') return 0.75;
   const num = Number(value);
   if (!Number.isFinite(num)) return 0.75;
   const clamped = Math.max(0, Math.min(1, num));
-  let closest = MUSIC_VOLUME_PRESETS[0];
+  let closest = presets[0];
   let bestDiff = Math.abs(clamped - closest);
-  for (let i = 1; i < MUSIC_VOLUME_PRESETS.length; i++) {
-    const diff = Math.abs(clamped - MUSIC_VOLUME_PRESETS[i]);
+  for (let i = 1; i < presets.length; i++) {
+    const diff = Math.abs(clamped - presets[i]);
     if (diff < bestDiff) {
       bestDiff = diff;
-      closest = MUSIC_VOLUME_PRESETS[i];
+      closest = presets[i];
     }
   }
   return closest;
+}
+
+export function normalizeMusicVolume(value) {
+  return normalizeVolumePreset(value, MUSIC_VOLUME_PRESETS);
+}
+
+export function normalizeSfxVolume(value) {
+  return normalizeVolumePreset(value, SFX_VOLUME_PRESETS);
 }
 
 export function normalizeMobileFireMode(value) {
@@ -103,7 +112,9 @@ const DEFAULT_DATA = {
     uiScale: 1.0,
     refreshRate: 240,
     shadows: true,
+    bloom: true,
     musicVolume: 0.75,
+    sfxVolume: 0.75,
     mobileFireMode: 'outer',
     mobileAimAssist: 'off',
     _explicitTheme: false,
@@ -202,7 +213,9 @@ export class StorageManager {
       ? normalizeRefreshRate(rawSettings.refreshRate)
       : 240;
     const effectiveShadows = (typeof rawSettings.shadows === 'boolean') ? rawSettings.shadows : true;
+    const effectiveBloom = (typeof rawSettings.bloom === 'boolean') ? rawSettings.bloom : true;
     const effectiveMusicVolume = normalizeMusicVolume(rawSettings.musicVolume);
+    const effectiveSfxVolume = normalizeSfxVolume(rawSettings.sfxVolume);
     const effectiveMobileFireMode = normalizeMobileFireMode(rawSettings.mobileFireMode);
     const effectiveMobileAimAssist = normalizeMobileAimAssist(rawSettings.mobileAimAssist);
 
@@ -277,7 +290,9 @@ export class StorageManager {
         theme: effectiveTheme,
         refreshRate: effectiveRefresh,
         shadows: effectiveShadows,
+        bloom: effectiveBloom,
         musicVolume: effectiveMusicVolume,
+        sfxVolume: effectiveSfxVolume,
         mobileFireMode: effectiveMobileFireMode,
         mobileAimAssist: effectiveMobileAimAssist
       },
@@ -996,6 +1011,9 @@ export class StorageManager {
     } else if (typeof this.data.settings.shadows !== 'boolean') {
       this.data.settings.shadows = true;
     }
+    if (typeof this.data.settings.bloom !== 'boolean') {
+      this.data.settings.bloom = true;
+    }
     if (mobileFireMode !== undefined) {
       this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
     } else {
@@ -1007,12 +1025,23 @@ export class StorageManager {
       this.data.settings.mobileAimAssist = normalizeMobileAimAssist(this.data.settings.mobileAimAssist);
     }
     this.data.settings.musicVolume = normalizeMusicVolume(this.data.settings.musicVolume);
+    this.data.settings.sfxVolume = normalizeSfxVolume(this.data.settings.sfxVolume);
     this.data.settings._explicitTheme = true;
+    this.save();
+  }
+
+  saveBloomSettings(bloom) {
+    this.data.settings.bloom = Boolean(bloom);
     this.save();
   }
 
   saveMusicSettings(musicVolume) {
     this.data.settings.musicVolume = normalizeMusicVolume(musicVolume);
+    this.save();
+  }
+
+  saveSfxSettings(sfxVolume) {
+    this.data.settings.sfxVolume = normalizeSfxVolume(sfxVolume);
     this.save();
   }
 

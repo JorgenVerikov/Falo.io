@@ -1679,7 +1679,7 @@ export class WaveManager {
     }
   }
 
-  drawOverlays(canvasMgr) {
+  drawParticles(canvasMgr) {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
@@ -1690,6 +1690,13 @@ export class WaveManager {
         }
       }
       p.draw(canvasMgr.ctx);
+    }
+  }
+
+  drawOverlays(canvasMgr, opts = {}) {
+    const bounds = canvasMgr._camBounds;
+    if (!opts.skipParticles) {
+      this.drawParticles(canvasMgr);
     }
     this.drawTreeCanopies(canvasMgr);
     for (let i = 0; i < this.shapes.length; i++) {

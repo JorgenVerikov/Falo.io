@@ -237,9 +237,9 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
     : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#1c4928', '#255a30', '#316d37']);
 
   const layers = [
-    { lobes: 9, radius: canopyR, depth: 0.21, angleOffset: 0, ox: 0, oy: 0, seed: 0.7, alpha: 0.24, lineWidth: 3.8 },
-    { lobes: 7, radius: canopyR * 0.78, depth: 0.23, angleOffset: 0.58, ox: -canopyR * 0.03, oy: -canopyR * 0.03, seed: 2.3, alpha: 0.22, lineWidth: 3.2 },
-    { lobes: 6, radius: canopyR * 0.53, depth: 0.20, angleOffset: 1.24, ox: -canopyR * 0.06, oy: -canopyR * 0.06, seed: 4.1, alpha: 0.18, lineWidth: 2.6 }
+    { lobes: 9, radius: canopyR, depth: 0.21, angleOffset: 0, ox: 0, oy: 0, seed: 0.7, alpha: 0.44, lineWidth: 3.8 },
+    { lobes: 7, radius: canopyR * 0.78, depth: 0.23, angleOffset: 0.58, ox: -canopyR * 0.03, oy: -canopyR * 0.03, seed: 2.3, alpha: 0.40, lineWidth: 3.2 },
+    { lobes: 6, radius: canopyR * 0.53, depth: 0.20, angleOffset: 1.24, ox: -canopyR * 0.06, oy: -canopyR * 0.06, seed: 4.1, alpha: 0.36, lineWidth: 2.6 }
   ];
 
   ctx.save();
@@ -292,7 +292,7 @@ export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
     ? cfg.darkBerryColors
     : (Array.isArray(cfg?.berryColors) ? cfg.berryColors : ['#ef4444', '#f59e0b', '#e879f9']);
 
-  // Bushes stay denser than oak tree crowns while remaining semi-transparent
+  // Semi-transparent layered bush foliage
   const layers = [
     { lobes: 10, radius: radius * 0.96, depth: 0.22, angleOffset: 0, ox: 0, oy: 0, seed: 1.4, alpha: 0.44, lineWidth: 3.4 },
     { lobes: 8, radius: radius * 0.76, depth: 0.24, angleOffset: 0.62, ox: -radius * 0.03, oy: -radius * 0.03, seed: 3.1, alpha: 0.40, lineWidth: 2.9 },

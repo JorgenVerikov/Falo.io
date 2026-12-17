@@ -2,7 +2,7 @@
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
 import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
-import { normalizeRefreshRate, normalizeMusicVolume } from '../core/storage.js';
+import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -667,8 +667,18 @@ export class UIManager {
       this.applySettings();
     });
 
+    document.getElementById('bloom-select')?.addEventListener('change', (e) => {
+      this.storage.saveBloomSettings(e.target.value === 'true');
+      this.applySettings();
+    });
+
     document.getElementById('music-volume-select')?.addEventListener('change', (e) => {
       this.storage.saveMusicSettings(parseFloat(e.target.value));
+      this.applySettings();
+    });
+
+    document.getElementById('sfx-volume-select')?.addEventListener('change', (e) => {
+      this.storage.saveSfxSettings(parseFloat(e.target.value));
       this.applySettings();
     });
 
@@ -719,10 +729,12 @@ export class UIManager {
     const scale = parseFloat(s.uiScale) || 1.0;
     const refreshRate = normalizeRefreshRate(s.refreshRate || 240);
     const shadowsEnabled = (typeof s.shadows === 'boolean') ? s.shadows : true;
+    const bloomEnabled = (typeof s.bloom === 'boolean') ? s.bloom : true;
     this.userUiScale = scale;
 
     this.canvasMgr.setTheme(theme);
     this.canvasMgr.setShadowsEnabled(shadowsEnabled);
+    this.canvasMgr.setBloomEnabled(bloomEnabled);
     this.applyResponsiveUiScale();
 
     if (this.playerNameInput) {
@@ -765,6 +777,16 @@ export class UIManager {
       chip.classList.toggle('active', chipShadows === shadowsEnabled);
     });
 
+    const bloomBadge = document.getElementById('current-bloom-badge');
+    if (bloomBadge) {
+      bloomBadge.textContent = bloomEnabled ? 'ON (Enabled)' : 'OFF (Disabled)';
+    }
+
+    document.querySelectorAll('.bloom-chip-btn').forEach(chip => {
+      const chipBloom = chip.getAttribute('data-bloom') === 'true';
+      chip.classList.toggle('active', chipBloom === bloomEnabled);
+    });
+
     const musicVolume = normalizeMusicVolume(s.musicVolume);
     const musicBadge = document.getElementById('current-music-badge');
     if (musicBadge) {
@@ -774,6 +796,17 @@ export class UIManager {
     document.querySelectorAll('.music-chip-btn').forEach(chip => {
       const chipVol = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
       chip.classList.toggle('active', Math.abs(chipVol - musicVolume) < 0.01);
+    });
+
+    const sfxVolume = normalizeSfxVolume(s.sfxVolume);
+    const sfxBadge = document.getElementById('current-sfx-badge');
+    if (sfxBadge) {
+      sfxBadge.textContent = sfxVolume <= 0 ? '0% (Muted)' : `${Math.round(sfxVolume * 100)}%`;
+    }
+
+    document.querySelectorAll('.sfx-chip-btn').forEach(chip => {
+      const chipVol = normalizeSfxVolume(chip.getAttribute('data-sfx-vol'));
+      chip.classList.toggle('active', Math.abs(chipVol - sfxVolume) < 0.01);
     });
 
     const themeSelect = document.getElementById('theme-select');
@@ -802,9 +835,19 @@ export class UIManager {
       shadowsSelect.value = shadowsEnabled ? 'true' : 'false';
     }
 
+    const bloomSelect = document.getElementById('bloom-select');
+    if (bloomSelect) {
+      bloomSelect.value = bloomEnabled ? 'true' : 'false';
+    }
+
     const musicSelect = document.getElementById('music-volume-select');
     if (musicSelect) {
       musicSelect.value = String(musicVolume);
+    }
+
+    const sfxSelect = document.getElementById('sfx-volume-select');
+    if (sfxSelect) {
+      sfxSelect.value = String(sfxVolume);
     }
 
     if (typeof this.onSettingsApplied === 'function') {

@@ -1026,6 +1026,7 @@ export class AresSpeechManager {
   constructor() {
     this.audios = { ares: null, mirage: null };
     this.audio = null;
+    this.sfxVolume = 0.75;
     this._activeProfileKey = 'ares';
     this.isPlaying = false;
     this._startDelayTimer = null;
@@ -1055,6 +1056,25 @@ export class AresSpeechManager {
     return BOSS_SPEECH_PROFILES[profileKey] || BOSS_SPEECH_PROFILES.ares;
   }
 
+  setSfxVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this.applyAudioVolume();
+  }
+
+  applyAudioVolume() {
+    const keys = Object.keys(this.audios);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const audio = this.audios[key];
+      if (!audio) continue;
+      const profile = this._getProfile(key);
+      const baseVol = profile.volume ?? 0.95;
+      audio.volume = Math.max(0, Math.min(1, baseVol * this.sfxVolume));
+    }
+  }
+
   ensureAudio(profileKey = this._activeProfileKey) {
     const safeKey = BOSS_SPEECH_PROFILES[profileKey] ? profileKey : 'ares';
     if (this.audios[safeKey]) {
@@ -1067,7 +1087,7 @@ export class AresSpeechManager {
     const profile = this._getProfile(safeKey);
     const audio = new Audio(profile.audioUrl);
     audio.preload = 'auto';
-    audio.volume = profile.volume ?? 0.95;
+    audio.volume = Math.max(0, Math.min(1, (profile.volume ?? 0.95) * this.sfxVolume));
     audio.addEventListener('ended', () => {
       if (!this.isPlaying || this._activeProfileKey !== safeKey) return;
       this._fireEntranceComplete();
@@ -1340,6 +1360,7 @@ export class AresSpeechManager {
     if (!this.audio || !this.isPlaying) return;
     const profile = this._getProfile(this._activeProfileKey);
     try {
+      this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
         const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : profile.endSec;
@@ -1400,6 +1421,8 @@ export class OverwatchSpeechManager {
   constructor() {
     this.audios = { overwatch: null, squad: null };
     this.audio = null;
+    this.sfxVolume = 0.75;
+    this.baseVolume = 0.95;
     this._activeStageIdx = 0;
     this.isPlaying = false;
     this._startDelayTimer = null;
@@ -1428,6 +1451,24 @@ export class OverwatchSpeechManager {
     return PREWAVE_BRIEFING_STAGES[stageIdx] || PREWAVE_BRIEFING_STAGES[0];
   }
 
+  setSfxVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this.applyAudioVolume();
+  }
+
+  applyAudioVolume() {
+    const effective = Math.max(0, Math.min(1, this.baseVolume * this.sfxVolume));
+    const keys = Object.keys(this.audios);
+    for (let i = 0; i < keys.length; i++) {
+      const a = this.audios[keys[i]];
+      if (a) {
+        a.volume = effective;
+      }
+    }
+  }
+
   ensureAudio(stageKey = this.activeStageKey) {
     const stage = PREWAVE_BRIEFING_STAGES.find(s => s.key === stageKey) || PREWAVE_BRIEFING_STAGES[0];
     const key = stage.key;
@@ -1440,7 +1481,7 @@ export class OverwatchSpeechManager {
     if (typeof Audio === 'undefined') return null;
     const audio = new Audio(stage.audioUrl);
     audio.preload = 'auto';
-    audio.volume = 0.95;
+    audio.volume = Math.max(0, Math.min(1, this.baseVolume * this.sfxVolume));
     audio.addEventListener('ended', () => {
       if (!this.isPlaying || this.activeStageKey !== key) return;
       this._finishCurrentStage();
@@ -1744,6 +1785,7 @@ export class OverwatchSpeechManager {
     if (!this.audio || !this.isPlaying) return;
     const stage = this._getStage();
     try {
+      this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
         const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : stage.endSec;
