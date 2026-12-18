@@ -1463,6 +1463,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
   const glareSprites = getRiverGlareSprites(themeName);
   if (glareSprites) {
     rctx.globalCompositeOperation = 'lighter';
+    const glareScale = isDark ? 0.78 : 1.0;
     const { causticCanvas, barCanvas, starCanvas } = glareSprites;
     for (let e = 0; e < entries.length; e++) {
       const glares = entries[e].riverData?.glares;
@@ -1491,7 +1492,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
           rctx.save();
           rctx.translate(px, py);
           rctx.rotate(g.glareAngle);
-          rctx.globalAlpha = fade * (0.16 + 0.12 * glintWave);
+          rctx.globalAlpha = fade * (0.16 + 0.12 * glintWave) * glareScale;
           rctx.drawImage(causticCanvas, -cw, -ch, cw * 2, ch * 2);
           rctx.restore();
         }
@@ -1501,7 +1502,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
         rctx.save();
         rctx.translate(px, py);
         rctx.rotate(g.glareAngle + Math.sin(timeSec * 1.3 + g.phase * twoPi) * 0.05);
-        rctx.globalAlpha = fade * (0.28 + 0.34 * glintWave);
+        rctx.globalAlpha = fade * (0.28 + 0.34 * glintWave) * glareScale;
         rctx.drawImage(barCanvas, -bw, -bh, bw * 2, bh * 2);
         rctx.restore();
 
@@ -1510,7 +1511,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
           rctx.save();
           rctx.translate(px, py);
           rctx.rotate(g.glareAngle * 0.25 + sparkle * 0.15);
-          rctx.globalAlpha = fade * sparkle * 0.70;
+          rctx.globalAlpha = fade * sparkle * 0.70 * glareScale;
           rctx.drawImage(starCanvas, -ss, -ss, ss * 2, ss * 2);
           rctx.restore();
         }

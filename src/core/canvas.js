@@ -346,10 +346,10 @@ export class CanvasManager {
 
     const isDark = this.theme === 'dark';
     const terrainBrightFilter = isDark
-      ? 'brightness(0.65) contrast(3.6) brightness(1.55) saturate(1.16)'
+      ? 'brightness(0.44) contrast(5.2) brightness(1.38) saturate(1.08)'
       : 'brightness(0.49) contrast(5.8) brightness(1.76) saturate(1.16)';
     const entityBrightFilter = isDark
-      ? 'brightness(0.58) contrast(3.5) brightness(1.88) saturate(1.22)'
+      ? 'brightness(0.44) contrast(3.8) brightness(1.48) saturate(1.12)'
       : 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)';
 
     sctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -375,7 +375,7 @@ export class CanvasManager {
       sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
       sctx.translate(-camera.x, -camera.y);
       sctx.globalCompositeOperation = 'lighten';
-      sctx.globalAlpha = isDark ? 0.54 : 0.60;
+      sctx.globalAlpha = isDark ? 0.26 : 0.60;
       drawWorldFlowerBloom(
         sctx,
         this.theme,
@@ -445,9 +445,9 @@ export class CanvasManager {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = isDark ? 0.45 : 0.36;
+    ctx.globalAlpha = isDark ? 0.22 : 0.36;
     ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
-    ctx.globalAlpha = isDark ? 0.38 : 0.33;
+    ctx.globalAlpha = isDark ? 0.17 : 0.33;
     ctx.drawImage(this._bloomWideCanvas, 0, 0, w, h);
     ctx.restore();
   }

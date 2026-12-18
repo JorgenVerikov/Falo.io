@@ -791,7 +791,7 @@ export class SettingsPreviewController {
           bsCtx.fillRect(0, 0, bsw, bsh);
           bsCtx.filter = isLight
             ? 'brightness(0.49) contrast(5.8) brightness(1.76) saturate(1.16)'
-            : 'brightness(0.65) contrast(3.6) brightness(1.55) saturate(1.16)';
+            : 'brightness(0.44) contrast(5.2) brightness(1.38) saturate(1.08)';
           bsCtx.drawImage(this.previewCanvas, 0, 0, bsw, bsh);
           bsCtx.filter = 'none';
 
@@ -810,7 +810,7 @@ export class SettingsPreviewController {
           bsCtx.scale(previewScale, previewScale);
           bsCtx.translate(-panWorldX, 0);
           bsCtx.globalCompositeOperation = 'lighten';
-          bsCtx.globalAlpha = isLight ? 0.60 : 0.54;
+          bsCtx.globalAlpha = isLight ? 0.60 : 0.26;
           drawWorldFlowerBloom(
             bsCtx,
             isLight ? 'light' : 'dark',
@@ -825,7 +825,7 @@ export class SettingsPreviewController {
             bsCtx.globalCompositeOperation = 'lighten';
             bsCtx.filter = isLight
               ? 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)'
-              : 'brightness(0.58) contrast(3.5) brightness(1.88) saturate(1.22)';
+              : 'brightness(0.44) contrast(3.8) brightness(1.48) saturate(1.12)';
             bsCtx.drawImage(this._previewEntityCanvas, 0, 0, bsw, bsh);
             bsCtx.filter = 'none';
             bsCtx.globalCompositeOperation = 'source-over';
@@ -872,9 +872,9 @@ export class SettingsPreviewController {
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.imageSmoothingEnabled = true;
           ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = isLight ? 0.36 : 0.45;
+          ctx.globalAlpha = isLight ? 0.36 : 0.22;
           ctx.drawImage(this._previewBloomBlurCanvas, 0, 0, pw, ph);
-          ctx.globalAlpha = isLight ? 0.33 : 0.38;
+          ctx.globalAlpha = isLight ? 0.33 : 0.17;
           ctx.drawImage(this._previewBloomWideCanvas, 0, 0, pw, ph);
           ctx.restore();
         }
