@@ -258,6 +258,7 @@ export class CoopClient {
 
     this._snapshotBuffer = [];
     this.particles = [];
+    this.isMobile = false;
     this.pingMs = null;
     this._pingTimer = null;
 
@@ -1421,9 +1422,15 @@ export class CoopClient {
     }
   }
 
+  setMobileMode(isMobile) {
+    this.isMobile = Boolean(isMobile);
+  }
+
   spawnParticlesFromEvent(ev) {
-    const count = Math.min(24, Math.max(1, Number(ev.count) || 6));
-    const roomLeft = MAX_LOCAL_PARTICLES - this.particles.length;
+    const rawCount = Math.min(24, Math.max(1, Number(ev.count) || 6));
+    const count = this.isMobile ? Math.max(1, Math.round(rawCount * 0.6)) : rawCount;
+    const maxParticles = this.isMobile ? 160 : MAX_LOCAL_PARTICLES;
+    const roomLeft = maxParticles - this.particles.length;
     const spawnCount = Math.min(count, Math.max(0, roomLeft));
     for (let i = 0; i < spawnCount; i++) {
       this.particles.push(new Particle(ev.x || 0, ev.y || 0, ev.color || '#ffffff'));

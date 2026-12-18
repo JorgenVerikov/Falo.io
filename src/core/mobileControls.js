@@ -23,6 +23,30 @@ export function detectIsMobileDevice() {
   return false;
 }
 
+export function getResponsiveCanvasDpr(
+  cssWidth = 0,
+  cssHeight = 0,
+  isMobile = detectIsMobileDevice(),
+  { maxDesktopDpr = 2, maxMobileDpr = 1.25, minMobileDpr = 0.78, maxMobilePixels = 860000 } = {}
+) {
+  const rawDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
+    ? Math.max(1, window.devicePixelRatio)
+    : 1;
+  if (!isMobile) {
+    return Math.min(rawDpr, maxDesktopDpr);
+  }
+  let mobileDpr = rawDpr >= 1.75
+    ? maxMobileDpr
+    : Math.max(0.85, Math.min(maxMobileDpr, rawDpr * 0.85));
+  const area = Math.max(1, (Number(cssWidth) || 0) * (Number(cssHeight) || 0));
+  if (maxMobilePixels > 0 && area > 1) {
+    const budgetCap = Math.sqrt(maxMobilePixels / area);
+    mobileDpr = Math.min(mobileDpr, budgetCap);
+  }
+  mobileDpr = Math.max(minMobileDpr, Math.min(maxMobileDpr, mobileDpr));
+  return Math.round(mobileDpr * 100) / 100;
+}
+
 function normalizeAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }

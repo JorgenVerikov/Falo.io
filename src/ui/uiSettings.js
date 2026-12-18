@@ -8,6 +8,7 @@ import {
 } from '../core/storage.js';
 import { generateTankSvg, drawPreviewPolygon } from './uiPreviews.js';
 import { drawWorldTerrain, drawWorldFlowerBloom } from '../core/terrainRenderer.js';
+import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 
 if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
   CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, radii) {
@@ -493,10 +494,10 @@ export class SettingsPreviewController {
 
   resizeCanvas() {
     if (!this.previewCanvas || !this.previewStage) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const canvasRect = this.previewCanvas.getBoundingClientRect();
     const cssW = Math.max(80, Math.round(this.previewCanvas.clientWidth || canvasRect.width || this.previewStage.clientWidth || 320));
     const cssH = Math.max(80, Math.round(this.previewCanvas.clientHeight || canvasRect.height || this.previewStage.clientHeight || 260));
+    const dpr = getResponsiveCanvasDpr(cssW, cssH);
 
     if (
       this.previewCanvas.width !== Math.round(cssW * dpr) ||

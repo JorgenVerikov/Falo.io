@@ -8,18 +8,20 @@
 const CHUNK_SIZE = 512;      // World units per chunk
 const NOISE_RES = 128;       // Noise grid samples per chunk (4 world units / sample)
 const MAX_CACHED_CHUNKS = 56;
+const MAX_CACHED_CHUNKS_MOBILE = 32;
 const DETAIL_CELL = 52;      // World-space cell size for grass tufts & dirt pebbles
+let isMobileTerrainMode = false;
 
 const TERRAIN_PALETTES = {
   light: {
     base: [138, 169, 104],       // #8aa968 muted sage meadow
-    lushGrass: [120, 152, 86],   // #789856 deeper grass cluster
-    sunGrass: [154, 184, 117],   // #9ab875 sunlit meadow highlight
+    lushGrass: [128, 160, 94],   // #80a05e gently shaded meadow grass
+    sunGrass: [147, 178, 113],   // #93b271 softly sunlit meadow highlight
     soilRim: [166, 146, 109],    // #a6926d grass-to-dirt transition rim
     dirt: [194, 173, 134],       // #c2ad86 compacted warm earth
     lightDirt: [208, 189, 151],  // #d0bd97 dry sandy trail center
-    tuftDark: 'rgba(74, 102, 46, 0.54)',
-    tuftLight: 'rgba(188, 220, 146, 0.56)',
+    tuftDark: 'rgba(74, 102, 46, 0.42)',
+    tuftLight: 'rgba(184, 216, 142, 0.46)',
     pebbleDark: 'rgba(124, 102, 70, 0.44)',
     pebbleLight: 'rgba(224, 208, 176, 0.48)',
     speckleDirt: 'rgba(138, 114, 80, 0.24)',
@@ -47,13 +49,13 @@ const TERRAIN_PALETTES = {
   },
   dark: {
     base: [35, 48, 36],          // #233024 dusk moss
-    lushGrass: [26, 38, 27],     // #1a261b deep dusk grass
-    sunGrass: [44, 59, 45],      // #2c3b2d twilight grass highlight
+    lushGrass: [30, 42, 31],     // #1e2a1f gently shaded dusk grass
+    sunGrass: [40, 54, 41],      // #283629 softly lit twilight grass
     soilRim: [45, 40, 33],       // #2d2821 dark soil edge
     dirt: [56, 49, 40],          // #383128 dark loam
     lightDirt: [66, 58, 47],     // #423a2f worn earth center
-    tuftDark: 'rgba(12, 19, 13, 0.62)',
-    tuftLight: 'rgba(84, 114, 78, 0.42)',
+    tuftDark: 'rgba(12, 19, 13, 0.50)',
+    tuftLight: 'rgba(84, 114, 78, 0.36)',
     pebbleDark: 'rgba(24, 19, 15, 0.58)',
     pebbleLight: 'rgba(92, 81, 66, 0.40)',
     speckleDirt: 'rgba(20, 16, 12, 0.28)',
@@ -121,6 +123,35 @@ export function randomizeTerrainSeed() {
     next = ((next + 2654435761) >>> 0) || 1337;
   }
   return setTerrainSeed(next);
+}
+
+export function setTerrainMobileMode(isMobile) {
+  const next = Boolean(isMobile);
+  if (isMobileTerrainMode === next) return;
+  isMobileTerrainMode = next;
+  if (isMobileTerrainMode) {
+    for (const cache of themeChunkCaches.values()) {
+      while (cache.size > MAX_CACHED_CHUNKS_MOBILE) {
+        let oldestKey = null;
+        let oldestUse = Infinity;
+        for (const [k, v] of cache.entries()) {
+          if (v.lastUsed < oldestUse) {
+            oldestUse = v.lastUsed;
+            oldestKey = k;
+          }
+        }
+        if (oldestKey === null) break;
+        const evicted = cache.get(oldestKey);
+        cache.delete(oldestKey);
+        if (evicted?.canvas && chunkCanvasPool.length < MAX_CACHED_CHUNKS_MOBILE) {
+          chunkCanvasPool.push(evicted.canvas);
+        }
+      }
+    }
+    if (chunkCanvasPool.length > MAX_CACHED_CHUNKS_MOBILE) {
+      chunkCanvasPool.length = MAX_CACHED_CHUNKS_MOBILE;
+    }
+  }
 }
 
 function clearChunkCachesOnly() {
@@ -197,15 +228,32 @@ export function sampleTerrainField(wx, wy, seed = activeTerrainSeed) {
   const qx = wx + warpX;
   const qy = wy + warpY;
 
-  // Multi-octave fBm across macro biome regions + medium clearings + fine organic edges
-  const macro = valueNoise2D(qx * 0.00105, qy * 0.00105, s2);
-  const mid = valueNoise2D(qx * 0.00285, qy * 0.00285, s3);
-  const detail = valueNoise2D(qx * 0.0068, qy * 0.0068, s4);
-  const fine = valueNoise2D(wx * 0.0155, wy * 0.0155, s5);
+  // Multi-octave fBm across macro biome regions + medium clearings + gentle organic edges
+  const macro = valueNoise2D(qx * 0.0010, qy * 0.0010, s2);
+  const mid = valueNoise2D(qx * 0.0025, qy * 0.0025, s3);
+  const detail = valueNoise2D(qx * 0.0056, qy * 0.0056, s4);
+  const fine = valueNoise2D(wx * 0.012, wy * 0.012, s5);
 
-  const raw = macro * 0.46 + mid * 0.30 + detail * 0.16 + fine * 0.08;
+  const raw = macro * 0.50 + mid * 0.32 + detail * 0.13 + fine * 0.05;
   // Bias toward lush meadows (~82% grass) with smaller scattered dirt patches (~18%)
-  return clamp01(0.5 + (raw - 0.435) * 2.55);
+  return clamp01(0.5 + (raw - 0.432) * 2.35);
+}
+
+function sampleGrassShadeField(wx, wy, seed = activeTerrainSeed) {
+  const s = resolveTerrainSeed(seed);
+  const gs0 = (s ^ 0x3c6ef372) | 0;
+  const gs1 = (s ^ 0xa54ff53a) | 0;
+  const gs2 = (s ^ 0x510e527f) | 0;
+  const gs3 = (s ^ 0x9b05688c) | 0;
+
+  const warpX = (valueNoise2D(wx * 0.00085, wy * 0.00085, gs0) - 0.5) * 190;
+  const warpY = (valueNoise2D(wx * 0.00085 + 23.1, wy * 0.00085 - 14.7, gs1) - 0.5) * 190;
+  const qx = wx + warpX;
+  const qy = wy + warpY;
+
+  const broad = valueNoise2D(qx * 0.00095, qy * 0.00095, gs2);
+  const soft = valueNoise2D(qx * 0.0021, qy * 0.0021, gs3);
+  return broad * 0.68 + soft * 0.32;
 }
 
 const _riverOut = { water: 0, bank: 0, flowAngle: 0 };
@@ -404,21 +452,31 @@ function drawFlowerPatch(ctx, lx, ly, wx, wy, fx, fy, palette, seed, bloomCtx = 
   ctx.save();
   ctx.translate(lx, ly);
 
-  // Subtle lush mossy patch base beneath the flower cluster
-  if (patchScale <= 1.55) {
+  const fillSoftMossLobe = (ox, oy, rx, ry, rot) => {
     ctx.save();
-    ctx.rotate(patchRot);
-    ctx.fillStyle = palette.flowerPatchTint;
+    ctx.translate(ox, oy);
+    ctx.rotate(rot);
+    ctx.scale(1, ry / Math.max(1, rx));
+    const grad = ctx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx);
+    grad.addColorStop(0, palette.flowerPatchTint);
+    grad.addColorStop(0.55, palette.flowerPatchTint);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha *= 0.62;
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(0, 0, patchRx, patchRy, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  };
+
+  // Subtle lush mossy patch base feathered softly beneath the flower cluster
+  if (patchScale <= 1.55) {
+    fillSoftMossLobe(0, 0, patchRx * 1.12, patchRy * 1.12, patchRot);
   } else {
     // Compose large/vast patches from soft overlapping mossy sub-lobes that respect river/dirt edges
     const lobeCount = patchScale > 3.0 ? 5 : 3;
     const cosR = Math.cos(patchRot);
     const sinR = Math.sin(patchRot);
-    ctx.fillStyle = palette.flowerPatchTint;
     for (let l = 0; l < lobeCount; l++) {
       const la = hash2D(fx * 13 + l * 7, fy * 11 - l * 5, subSeedA) * Math.PI * 2;
       const ld = l === 0 ? 0 : (0.34 + hash2D(fx - l * 3, fy + l * 9, subSeedB) * 0.30);
@@ -427,14 +485,8 @@ function drawFlowerPatch(ctx, lx, ly, wx, wy, fx, fy, palette, seed, bloomCtx = 
       const ox = localX * cosR - localY * sinR;
       const oy = localX * sinR + localY * cosR;
       if (!isGrassSuitableForFlower(wx + ox, wy + oy, seed)) continue;
-      const lobeScale = l === 0 ? 0.68 : (0.48 + hash2D(fx + l * 19, fy - l * 13, variantSeed) * 0.24);
-      ctx.save();
-      ctx.translate(ox, oy);
-      ctx.rotate(patchRot + (l - 1) * 0.45);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, patchRx * lobeScale, patchRy * lobeScale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const lobeScale = l === 0 ? 0.74 : (0.54 + hash2D(fx + l * 19, fy - l * 13, variantSeed) * 0.24);
+      fillSoftMossLobe(ox, oy, patchRx * lobeScale, patchRy * lobeScale, patchRot + (l - 1) * 0.45);
     }
   }
 
@@ -570,18 +622,19 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
     for (let px = 0; px < gridDim; px++) {
       const wx = worldOriginX + (px - 0.5) * step;
       const val = sampleTerrainField(wx, wy, seed);
+      const grassShade = sampleGrassShadeField(wx, wy, seed);
+      const grassT = smoothstep(0.22, 0.78, grassShade * 0.85 + val * 0.15);
+      const grassRgb = mixRgb(palette.lushGrass, palette.sunGrass, grassT);
 
       let rgb;
       if (val < 0.16) {
         rgb = mixRgb(palette.lightDirt, palette.dirt, smoothstep(0.05, 0.16, val));
-      } else if (val < 0.27) {
-        rgb = mixRgb(palette.dirt, palette.soilRim, smoothstep(0.21, 0.27, val));
-      } else if (val < 0.34) {
-        rgb = mixRgb(palette.soilRim, palette.base, smoothstep(0.27, 0.34, val));
-      } else if (val < 0.64) {
-        rgb = mixRgb(palette.base, palette.sunGrass, smoothstep(0.44, 0.64, val));
+      } else if (val < 0.25) {
+        rgb = mixRgb(palette.dirt, palette.soilRim, smoothstep(0.18, 0.25, val));
+      } else if (val < 0.40) {
+        rgb = mixRgb(palette.soilRim, grassRgb, smoothstep(0.25, 0.40, val));
       } else {
-        rgb = mixRgb(palette.sunGrass, palette.lushGrass, smoothstep(0.64, 0.88, val));
+        rgb = grassRgb;
       }
 
       const river = sampleRiverField(wx, wy, seed);
@@ -1225,9 +1278,12 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
 
   const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
   const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
-  const resScale = Math.max(0.45, Math.min(1.0, worldToPx));
-  const rw = Math.min(1280, Math.max(64, Math.ceil(viewW * resScale)));
-  const rh = Math.min(1280, Math.max(64, Math.ceil(viewH * resScale)));
+  const resScale = isMobileTerrainMode
+    ? Math.max(0.35, Math.min(0.65, worldToPx * 0.8))
+    : Math.max(0.45, Math.min(1.0, worldToPx));
+  const maxRiverDim = isMobileTerrainMode ? 720 : 1280;
+  const rw = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewW * resScale)));
+  const rh = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewH * resScale)));
 
   if (!riverOverlayCanvas) {
     riverOverlayCanvas = document.createElement('canvas');
@@ -1495,7 +1551,8 @@ function getOrCreateChunkEntry(cx, cy, themeName) {
   }
 
   // Evict least-recently-used chunk if cache is full
-  if (cache.size >= MAX_CACHED_CHUNKS) {
+  const maxChunks = isMobileTerrainMode ? MAX_CACHED_CHUNKS_MOBILE : MAX_CACHED_CHUNKS;
+  if (cache.size >= maxChunks) {
     let oldestKey = null;
     let oldestUse = Infinity;
     for (const [k, v] of cache.entries()) {
@@ -1507,7 +1564,7 @@ function getOrCreateChunkEntry(cx, cy, themeName) {
     if (oldestKey !== null) {
       const evicted = cache.get(oldestKey);
       cache.delete(oldestKey);
-      if (evicted?.canvas && chunkCanvasPool.length < MAX_CACHED_CHUNKS) {
+      if (evicted?.canvas && chunkCanvasPool.length < maxChunks) {
         chunkCanvasPool.push(evicted.canvas);
       }
     }

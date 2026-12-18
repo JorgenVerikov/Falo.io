@@ -38,6 +38,7 @@ export class WaveManager {
     this.graceTimer = 0;
     this.score = 0;
     this.isPaused = false;
+    this.isMobile = false;
     this.storage = null;
     this.onEnemyGlossaryUnlock = null;
     this.onEnemyGlossaryMilestone = null;
@@ -1590,8 +1591,24 @@ export class WaveManager {
     return null;
   }
 
+  setMobileMode(isMobile) {
+    this.isMobile = Boolean(isMobile);
+  }
+
   spawnShatterParticles(x, y, color, count = 8) {
-    for (let i = 0; i < count; i++) {
+    const rawCount = Math.max(0, Math.round(Number(count) || 0));
+    if (rawCount <= 0) return;
+    if (!this.isMobile) {
+      for (let i = 0; i < rawCount; i++) {
+        this.particles.push(new Particle(x, y, color));
+      }
+      return;
+    }
+    const maxMobileParticles = 180;
+    const roomLeft = maxMobileParticles - this.particles.length;
+    if (roomLeft <= 0) return;
+    const scaledCount = Math.min(roomLeft, Math.max(1, Math.round(rawCount * 0.6)));
+    for (let i = 0; i < scaledCount; i++) {
       this.particles.push(new Particle(x, y, color));
     }
   }

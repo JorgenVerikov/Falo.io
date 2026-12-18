@@ -1,11 +1,19 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
-import { drawWorldTerrain, drawWorldFlowerBloom, drawWorldCloudShadows } from './terrainRenderer.js';
+import {
+  drawWorldTerrain,
+  drawWorldFlowerBloom,
+  drawWorldCloudShadows,
+  setTerrainMobileMode
+} from './terrainRenderer.js';
+import { detectIsMobileDevice, getResponsiveCanvasDpr } from './mobileControls.js';
 
 export class CanvasManager {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d', { alpha: false });
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = detectIsMobileDevice();
+    setTerrainMobileMode(this.isMobile);
+    this.dpr = getResponsiveCanvasDpr(window.innerWidth, window.innerHeight, this.isMobile);
     
     this.width = 0;
     this.height = 0;
@@ -21,9 +29,22 @@ export class CanvasManager {
     window.addEventListener('orientationchange', () => {
       setTimeout(() => this.resize(), 100);
     });
+    window.addEventListener('falo:devicemodechange', (e) => {
+      if (e?.detail && typeof e.detail.isMobile === 'boolean') {
+        this.setMobileMode(e.detail.isMobile);
+      }
+    });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => this.resize());
     }
+  }
+
+  setMobileMode(isMobile) {
+    const next = Boolean(isMobile);
+    if (this.isMobile === next) return;
+    this.isMobile = next;
+    setTerrainMobileMode(next);
+    this.resize();
   }
 
   setTheme(themeName) {
@@ -75,9 +96,9 @@ export class CanvasManager {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
+    this.dpr = getResponsiveCanvasDpr(this.width, this.height, this.isMobile);
 
     const nextW = Math.max(1, Math.floor(this.width * this.dpr));
     const nextH = Math.max(1, Math.floor(this.height * this.dpr));
@@ -220,9 +241,9 @@ export class CanvasManager {
     const blurY = 7.5 * s;
     const blurR = Math.min(24, 14 * s);
 
-    // 1. Soft ambient drop-shadow computed on a 1/4-scale (1/16th pixels) buffer
+    // 1. Soft ambient drop-shadow computed on a 1/4-scale (or ~1/5.5 on mobile) buffer
     //    to avoid running a full-resolution Gaussian blur across the entire viewport.
-    const ds = 0.25;
+    const ds = this.isMobile ? 0.18 : 0.25;
     const sw = Math.max(1, Math.ceil(w * ds));
     const sh = Math.max(1, Math.ceil(h * ds));
     if (!this._shadowSrcCanvas) {
@@ -315,7 +336,7 @@ export class CanvasManager {
     const sctx = this._bloomSrcCtx;
     if (!sctx || typeof sctx.filter !== 'string') return;
 
-    const ds = 0.5;
+    const ds = this.isMobile ? 0.34 : 0.5;
     const sw = Math.max(2, Math.ceil(w * ds));
     const sh = Math.max(2, Math.ceil(h * ds));
     if (this._bloomSrcCanvas.width !== sw || this._bloomSrcCanvas.height !== sh) {
@@ -387,7 +408,8 @@ export class CanvasManager {
 
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.45, zoom * this.dpr);
-    const innerBlur = Math.max(4.5, Math.min(13.5, 7.6 * s));
+    const blurScale = ds / 0.5;
+    const innerBlur = Math.max(3.2, Math.min(13.5, 7.6 * s * blurScale));
 
     const bctx = this._bloomBlurCtx;
     bctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -409,7 +431,7 @@ export class CanvasManager {
       this._bloomWideCanvas.height = wh;
     }
     const wctx = this._bloomWideCtx;
-    const wideBlur = Math.max(9.0, Math.min(26.0, innerBlur * 1.85));
+    const wideBlur = Math.max(6.4, Math.min(26.0, innerBlur * 1.85));
     wctx.setTransform(1, 0, 0, 1, 0, 0);
     wctx.imageSmoothingEnabled = true;
     wctx.fillStyle = '#000000';
@@ -828,7 +850,8 @@ export class CanvasManager {
       this._layerCanvas = document.createElement('canvas');
       this._layerCtx = this._layerCanvas.getContext('2d');
     }
-    const size = Math.max(64, Math.ceil(halfExtent * 2 * pixelScale));
+    const effectiveScale = this.isMobile ? Math.min(pixelScale, 1.25) : pixelScale;
+    const size = Math.max(64, Math.ceil(halfExtent * 2 * effectiveScale));
     if (this._layerCanvas.width !== size || this._layerCanvas.height !== size) {
       this._layerCanvas.width = size;
       this._layerCanvas.height = size;
@@ -839,12 +862,12 @@ export class CanvasManager {
     lctx.clearRect(0, 0, size, size);
     lctx.save();
     lctx.translate(size / 2, size / 2);
-    lctx.scale(pixelScale, pixelScale);
+    lctx.scale(effectiveScale, effectiveScale);
     lctx.translate(-centerX, -centerY);
 
     this._savedCtx = this.ctx;
     this.ctx = lctx;
-    this._layerMeta = { centerX, centerY, pixelScale, size };
+    this._layerMeta = { centerX, centerY, pixelScale: effectiveScale, size };
   }
 
   endOffscreenLayer(alpha = 1.0) {

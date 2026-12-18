@@ -1,4 +1,5 @@
 import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
+import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
 
 export class MainMenuController {
@@ -117,10 +118,10 @@ export class MainMenuController {
 
   resizeCanvas() {
     if (!this.tankCanvas || !this.tankWrap) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = this.tankWrap.getBoundingClientRect();
     const cssW = Math.max(260, Math.round(this.tankWrap.clientWidth || rect.width || 560));
     const cssH = Math.max(220, Math.round(this.tankWrap.clientHeight || rect.height || 560));
+    const dpr = getResponsiveCanvasDpr(cssW, cssH);
 
     const nextW = Math.round(cssW * dpr);
     const nextH = Math.round(cssH * dpr);

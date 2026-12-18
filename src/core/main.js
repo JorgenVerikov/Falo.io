@@ -21,7 +21,8 @@ import {
   isAresBossConfig,
   isAresBossEntity,
   isMirageBossConfig,
-  isMirageBossEntity
+  isMirageBossEntity,
+  installAudioFocusMuteHandlers
 } from './audio.js';
 import { UIManager } from '../ui/ui.js';
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getOuterArmorLayers, isSniperLeanChassis } from './config.js';
@@ -278,6 +279,7 @@ let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
 let coopDashQueued = false;
 let audioUnlockBound = false;
+let audioFocusMuteBound = false;
 let coopBossIntroHandoffUntil = 0;
 let coopBossIntroHandoffMode = 'none';
 
@@ -603,6 +605,16 @@ async function initGame() {
   menuMusicMgr.setMusicVolume(initialMusicVolume);
   aresSpeechMgr.setSfxVolume(initialSfxVolume);
   overwatchSpeechMgr.setSfxVolume(initialSfxVolume);
+  if (!audioFocusMuteBound && typeof window !== 'undefined') {
+    audioFocusMuteBound = true;
+    installAudioFocusMuteHandlers([
+      bossMusicMgr,
+      combatMusicMgr,
+      menuMusicMgr,
+      aresSpeechMgr,
+      overwatchSpeechMgr
+    ]);
+  }
   if (!audioUnlockBound && typeof window !== 'undefined') {
     audioUnlockBound = true;
     const handlePreUnlock = () => {
@@ -690,6 +702,19 @@ async function initGame() {
     onDash: triggerPlayerDash
   });
   mobileControls.setSettings(storageMgr.data.settings);
+  const syncSubsystemsMobileMode = (isMobile) => {
+    const flag = Boolean(isMobile);
+    canvasMgr?.setMobileMode?.(flag);
+    tankTracks?.setMobileMode?.(flag);
+    waveMgr?.setMobileMode?.(flag);
+    coopClient?.setMobileMode?.(flag);
+  };
+  syncSubsystemsMobileMode(mobileControls.isMobile);
+  window.addEventListener('falo:devicemodechange', (e) => {
+    if (e?.detail && typeof e.detail.isMobile === 'boolean') {
+      syncSubsystemsMobileMode(e.detail.isMobile);
+    }
+  });
   uiMgr.onSettingsApplied = (settings) => {
     mobileControls?.setSettings(settings);
     const vol = normalizeMusicVolume(settings?.musicVolume);

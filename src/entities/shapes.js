@@ -224,6 +224,7 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
   const alpha = opts.alpha ?? 1;
   const flashStrength = opts.flashStrength ?? 0;
   const isDark = opts.theme === 'dark';
+  const showShadows = opts.shadows !== false;
   const baseTrunkR = cfg?.radius || 42;
   const baseCanopyR = cfg?.canopyRadius || (baseTrunkR * 2.9);
   const scale = baseTrunkR > 0 ? (trunkRadius / baseTrunkR) : 1;
@@ -246,12 +247,61 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
+  if (showShadows) {
+    const shadowColor = isDark ? '#030804' : '#0b1c0e';
+    ctx.fillStyle = shadowColor;
+
+    // Soft wide ambient canopy shadow cast onto ground and units underneath
+    ctx.globalAlpha = alpha * 0.13;
+    traceOakCrownLayer(
+      ctx,
+      x - canopyR * 0.075,
+      y + canopyR * 0.125,
+      canopyR * 1.05,
+      9,
+      angle,
+      0.21,
+      0.7
+    );
+    ctx.fill();
+
+    // Directional cartoony tree-leaf shadow matching the world sun angle
+    ctx.globalAlpha = alpha * 0.23;
+    traceOakCrownLayer(
+      ctx,
+      x - canopyR * 0.105,
+      y + canopyR * 0.115,
+      canopyR * 0.99,
+      9,
+      angle,
+      0.21,
+      0.7
+    );
+    ctx.fill();
+  }
+
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
     const fillBase = rawFills[Math.min(i, rawFills.length - 1)];
     const strokeBase = rawStrokes[Math.min(i, rawStrokes.length - 1)];
     const fill = flashStrength > 0.005 ? tintHexColor(fillBase, flashStrength * 0.28) : fillBase;
     const stroke = flashStrength > 0.005 ? tintHexColor(strokeBase, flashStrength * 0.22) : strokeBase;
+
+    if (showShadows && i > 0) {
+      ctx.globalAlpha = alpha * 0.15;
+      traceOakCrownLayer(
+        ctx,
+        x + layer.ox - layer.radius * 0.042,
+        y + layer.oy + layer.radius * 0.050,
+        layer.radius * 1.01,
+        layer.lobes,
+        angle + layer.angleOffset,
+        layer.depth,
+        layer.seed
+      );
+      ctx.fillStyle = isDark ? '#030804' : '#0b1c0e';
+      ctx.fill();
+    }
 
     ctx.globalAlpha = alpha * layer.alpha;
     traceOakCrownLayer(
@@ -281,6 +331,7 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
 export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
   const alpha = opts.alpha ?? 1;
   const isDark = opts.theme === 'dark';
+  const showShadows = opts.shadows !== false;
 
   const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
     ? cfg.darkLeafColors
@@ -303,16 +354,41 @@ export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Soft ground undergrowth shadow beneath the bush foliage
-  ctx.globalAlpha = alpha * 0.15;
-  traceOakCrownLayer(ctx, x - 3.5, y + 4.5, radius * 0.99, 10, angle, 0.21, 1.4);
-  ctx.fillStyle = isDark ? '#060c07' : '#0f2612';
-  ctx.fill();
+  if (showShadows) {
+    const shadowColor = isDark ? '#030804' : '#0b1e0e';
+    ctx.fillStyle = shadowColor;
+
+    // Soft ambient ground shadow beneath the bush foliage
+    ctx.globalAlpha = alpha * 0.14;
+    traceOakCrownLayer(ctx, x - radius * 0.065, y + radius * 0.115, radius * 1.03, 10, angle, 0.21, 1.4);
+    ctx.fill();
+
+    // Directional cartoony foliage shadow matching the world sun angle
+    ctx.globalAlpha = alpha * 0.25;
+    traceOakCrownLayer(ctx, x - radius * 0.095, y + radius * 0.105, radius * 0.97, 10, angle, 0.22, 1.4);
+    ctx.fill();
+  }
 
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
     const fill = rawFills[Math.min(i, rawFills.length - 1)];
     const stroke = rawStrokes[Math.min(i, rawStrokes.length - 1)];
+
+    if (showShadows && i > 0) {
+      ctx.globalAlpha = alpha * 0.15;
+      traceOakCrownLayer(
+        ctx,
+        x + layer.ox - layer.radius * 0.042,
+        y + layer.oy + layer.radius * 0.050,
+        layer.radius * 1.01,
+        layer.lobes,
+        angle + layer.angleOffset,
+        layer.depth,
+        layer.seed
+      );
+      ctx.fillStyle = isDark ? '#030804' : '#0b1e0e';
+      ctx.fill();
+    }
 
     ctx.globalAlpha = alpha * layer.alpha;
     traceOakCrownLayer(
@@ -620,10 +696,12 @@ export class ResourceShape {
     if (this.destroyed) return;
     const cfg = CONFIG.SHAPES.types[this.type] || this.config;
     const alpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1;
+    const shadows = canvasMgr.shadowsEnabled !== false;
     if (this.isBush || cfg?.isBush) {
       drawBushCanopy(canvasMgr.ctx, this.x, this.y, this.radius, this.angle, cfg, {
         alpha,
-        theme: canvasMgr.theme
+        theme: canvasMgr.theme,
+        shadows
       });
       return;
     }
@@ -633,6 +711,7 @@ export class ResourceShape {
       alpha,
       flashStrength,
       theme: canvasMgr.theme,
+      shadows,
       showHealthBar: true,
       isDying: this.isDying,
       hp: this.hp,

@@ -31,6 +31,11 @@ export class TankTrackSystem {
     this._objKeys = new WeakMap();
     this._nextObjId = 1;
     this.clockSec = 0;
+    this.isMobile = false;
+  }
+
+  setMobileMode(isMobile) {
+    this.isMobile = Boolean(isMobile);
   }
 
   clear() {
@@ -94,8 +99,10 @@ export class TankTrackSystem {
     );
     const cloakAlpha = entity.cloakAlpha !== undefined ? entity.cloakAlpha : 1.0;
     const kind = opts?.kind === 'footsteps' ? 'footsteps' : 'tracks';
-    const lifetime = opts?.lifetime ?? DEFAULT_LIFETIME_SEC;
-    const maxNodes = opts?.maxNodes ?? DEFAULT_MAX_NODES;
+    const rawLifetime = opts?.lifetime ?? DEFAULT_LIFETIME_SEC;
+    const rawMaxNodes = opts?.maxNodes ?? DEFAULT_MAX_NODES;
+    const lifetime = this.isMobile ? Math.max(2.5, rawLifetime * 0.65) : rawLifetime;
+    const maxNodes = this.isMobile ? Math.max(24, Math.round(rawMaxNodes * 0.45)) : rawMaxNodes;
     const strengthScale = opts?.strengthScale ?? 1.0;
 
     let trail = this.trails.get(id);
@@ -516,7 +523,7 @@ export class TankTrackSystem {
         ctx.lineTo(curr.rx, curr.ry);
         ctx.stroke();
 
-        if (curr.hasLug) {
+        if (curr.hasLug && !this.isMobile) {
           const lugHalf = curr.width * 0.48;
           const lugAlpha = Math.min(0.48, baseAlpha * 0.62);
           let lr = isDark ? 8 : 54;
