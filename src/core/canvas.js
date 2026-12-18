@@ -3,7 +3,8 @@ import {
   drawWorldTerrain,
   drawWorldFlowerBloom,
   drawWorldCloudShadows,
-  setTerrainMobileMode
+  setTerrainMobileMode,
+  setTerrainQualityTier
 } from './terrainRenderer.js';
 import { detectIsMobileDevice, getResponsiveCanvasDpr } from './mobileControls.js';
 
@@ -12,7 +13,9 @@ export class CanvasManager {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.isMobile = detectIsMobileDevice();
+    this.mobileQualityTier = 0; // 0 = high mobile, 1 = balanced mobile, 2 = max-FPS mobile
     setTerrainMobileMode(this.isMobile);
+    setTerrainQualityTier(this.mobileQualityTier);
     this.dpr = getResponsiveCanvasDpr(window.innerWidth, window.innerHeight, this.isMobile);
     
     this.width = 0;
@@ -43,7 +46,22 @@ export class CanvasManager {
     const next = Boolean(isMobile);
     if (this.isMobile === next) return;
     this.isMobile = next;
+    if (!next) {
+      this.mobileQualityTier = 0;
+    }
     setTerrainMobileMode(next);
+    setTerrainQualityTier(this.mobileQualityTier);
+    this.resize();
+  }
+
+  setMobileQualityTier(tier) {
+    const clamped = this.isMobile ? Math.max(0, Math.min(2, Number(tier) | 0)) : 0;
+    if (this.mobileQualityTier === clamped) return;
+    this.mobileQualityTier = clamped;
+    setTerrainQualityTier(clamped);
+    if (clamped >= 2) {
+      this.releaseBloomBuffers();
+    }
     this.resize();
   }
 
@@ -98,7 +116,12 @@ export class CanvasManager {
   resize() {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.dpr = getResponsiveCanvasDpr(this.width, this.height, this.isMobile);
+    let nextDpr = getResponsiveCanvasDpr(this.width, this.height, this.isMobile);
+    if (this.isMobile && this.mobileQualityTier > 0) {
+      const tierScale = this.mobileQualityTier >= 2 ? 0.78 : 0.88;
+      nextDpr = Math.max(0.68, Math.round(nextDpr * tierScale * 100) / 100);
+    }
+    this.dpr = nextDpr;
 
     const nextW = Math.max(1, Math.floor(this.width * this.dpr));
     const nextH = Math.max(1, Math.floor(this.height * this.dpr));
@@ -241,9 +264,46 @@ export class CanvasManager {
     const blurY = 7.5 * s;
     const blurR = Math.min(24, 14 * s);
 
-    // 1. Soft ambient drop-shadow computed on a 1/4-scale (or ~1/5.5 on mobile) buffer
-    //    to avoid running a full-resolution Gaussian blur across the entire viewport.
-    const ds = this.isMobile ? 0.18 : 0.25;
+    // Mobile fast path: reuse a single downscaled solid silhouette canvas for both soft & offset
+    // shadows instead of running a Gaussian blur filter and full-res ctx.shadowColor pass every frame.
+    if (this.isMobile) {
+      const ds = this.mobileQualityTier >= 1 ? 0.25 : 0.34;
+      const sw = Math.max(1, Math.ceil(w * ds));
+      const sh = Math.max(1, Math.ceil(h * ds));
+      if (!this._shadowSrcCanvas) {
+        this._shadowSrcCanvas = document.createElement('canvas');
+        this._shadowSrcCtx = this._shadowSrcCanvas.getContext('2d');
+      }
+      if (this._shadowSrcCanvas.width !== sw || this._shadowSrcCanvas.height !== sh) {
+        this._shadowSrcCanvas.width = sw;
+        this._shadowSrcCanvas.height = sh;
+      }
+      const sctx = this._shadowSrcCtx;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'copy';
+      sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = '#000000';
+      sctx.fillRect(0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-over';
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      if (this.mobileQualityTier === 0) {
+        ctx.globalAlpha = 0.20;
+        ctx.drawImage(this._shadowSrcCanvas, 0, blurY, w, h);
+      }
+      ctx.globalAlpha = this.mobileQualityTier >= 1 ? 0.38 : 0.34;
+      ctx.drawImage(this._shadowSrcCanvas, cartoonyX, cartoonyY, w, h);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+      ctx.restore();
+      return;
+    }
+
+    // 1. Desktop: Soft ambient drop-shadow computed on a 1/4-scale buffer
+    const ds = 0.25;
     const sw = Math.max(1, Math.ceil(w * ds));
     const sh = Math.max(1, Math.ceil(h * ds));
     if (!this._shadowSrcCanvas) {
@@ -325,6 +385,7 @@ export class CanvasManager {
     const hasEntities = Boolean(this._hasEntityBufferThisFrame && this._entityCanvas);
     this._hasEntityBufferThisFrame = false;
     if (!this.bloomEnabled) return;
+    if (this.isMobile && this.mobileQualityTier >= 2) return;
     const w = this.canvas.width;
     const h = this.canvas.height;
     if (w < 2 || h < 2) return;
@@ -336,7 +397,9 @@ export class CanvasManager {
     const sctx = this._bloomSrcCtx;
     if (!sctx || typeof sctx.filter !== 'string') return;
 
-    const ds = this.isMobile ? 0.34 : 0.5;
+    const ds = this.isMobile
+      ? (this.mobileQualityTier >= 1 ? 0.18 : 0.24)
+      : 0.5;
     const sw = Math.max(2, Math.ceil(w * ds));
     const sh = Math.max(2, Math.ceil(h * ds));
     if (this._bloomSrcCanvas.width !== sw || this._bloomSrcCanvas.height !== sh) {
@@ -352,45 +415,50 @@ export class CanvasManager {
       ? 'brightness(0.44) contrast(3.8) brightness(1.48) saturate(1.12)'
       : 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)';
 
+    const entityOnlyMobileBloom = this.isMobile && this.mobileQualityTier >= 1 && hasEntities;
+
     sctx.setTransform(1, 0, 0, 1, 0, 0);
     sctx.imageSmoothingEnabled = true;
     sctx.globalCompositeOperation = 'source-over';
     sctx.fillStyle = '#000000';
     sctx.fillRect(0, 0, sw, sh);
-    sctx.filter = terrainBrightFilter;
-    sctx.drawImage(this.canvas, 0, 0, sw, sh);
-    sctx.filter = 'none';
 
-    // Flower bright-pass: feeds pure petal colors directly into the post-process bloom
-    // buffer so flowers stay crisp and emit a soft true-colored bloom aura only when bloom is on.
-    if (camera) {
-      const zoom = camera.zoom || 0.85;
-      const halfW = (this.width / 2) / zoom + 80;
-      const halfH = (this.height / 2) / zoom + 80;
-      const rx = sw / w;
-      const ry = sh / h;
-      sctx.save();
-      sctx.setTransform(1, 0, 0, 1, 0, 0);
-      sctx.translate(this.width * 0.5 * this.dpr * rx, this.height * 0.5 * this.dpr * ry);
-      sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
-      sctx.translate(-camera.x, -camera.y);
-      sctx.globalCompositeOperation = 'lighten';
-      sctx.globalAlpha = isDark ? 0.26 : 0.60;
-      drawWorldFlowerBloom(
-        sctx,
-        this.theme,
-        camera.x - halfW,
-        camera.y - halfH,
-        camera.x + halfW,
-        camera.y + halfH
-      );
-      sctx.restore();
+    if (!entityOnlyMobileBloom) {
+      sctx.filter = terrainBrightFilter;
+      sctx.drawImage(this.canvas, 0, 0, sw, sh);
+      sctx.filter = 'none';
+
+      // Flower bright-pass: feeds pure petal colors directly into the post-process bloom
+      // buffer so flowers stay crisp and emit a soft true-colored bloom aura only when bloom is on.
+      if (camera) {
+        const zoom = camera.zoom || 0.85;
+        const halfW = (this.width / 2) / zoom + 80;
+        const halfH = (this.height / 2) / zoom + 80;
+        const rx = sw / w;
+        const ry = sh / h;
+        sctx.save();
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.translate(this.width * 0.5 * this.dpr * rx, this.height * 0.5 * this.dpr * ry);
+        sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
+        sctx.translate(-camera.x, -camera.y);
+        sctx.globalCompositeOperation = 'lighten';
+        sctx.globalAlpha = isDark ? 0.26 : 0.60;
+        drawWorldFlowerBloom(
+          sctx,
+          this.theme,
+          camera.x - halfW,
+          camera.y - halfH,
+          camera.x + halfW,
+          camera.y + halfH
+        );
+        sctx.restore();
+      }
     }
 
     // Entity bright-pass: captures bright tanks, shapes, and projectiles in true color
     // without letting ground grass/dirt bloom or turning dark hulls/barrels glowing.
     if (hasEntities) {
-      sctx.globalCompositeOperation = 'lighten';
+      sctx.globalCompositeOperation = entityOnlyMobileBloom ? 'source-over' : 'lighten';
       sctx.filter = entityBrightFilter;
       sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
       sctx.filter = 'none';
@@ -409,7 +477,7 @@ export class CanvasManager {
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.45, zoom * this.dpr);
     const blurScale = ds / 0.5;
-    const innerBlur = Math.max(3.2, Math.min(13.5, 7.6 * s * blurScale));
+    const innerBlur = Math.max(2.6, Math.min(13.5, 7.6 * s * blurScale * (this.isMobile ? 1.25 : 1.0)));
 
     const bctx = this._bloomBlurCtx;
     bctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -419,6 +487,19 @@ export class CanvasManager {
     bctx.filter = `blur(${innerBlur.toFixed(1)}px)`;
     bctx.drawImage(this._bloomSrcCanvas, 0, 0);
     bctx.filter = 'none';
+
+    const ctx = this.ctx;
+    if (this.isMobile) {
+      // Single-pass bloom composite on mobile cuts blur filters & full-viewport additive fills in half
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = isDark ? 0.30 : 0.48;
+      ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
+      ctx.restore();
+      return;
+    }
 
     const ww = Math.max(2, Math.ceil(sw * 0.5));
     const wh = Math.max(2, Math.ceil(sh * 0.5));
@@ -440,7 +521,6 @@ export class CanvasManager {
     wctx.drawImage(this._bloomBlurCanvas, 0, 0, ww, wh);
     wctx.filter = 'none';
 
-    const ctx = this.ctx;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;

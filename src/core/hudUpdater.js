@@ -241,7 +241,7 @@ export class HUDUpdater {
   }
 
   updateMotion(dt, player, input, isMobile = false) {
-    if (this.reducedMotion) {
+    if (this.reducedMotion || isMobile) {
       this.resetMotion();
       return;
     }

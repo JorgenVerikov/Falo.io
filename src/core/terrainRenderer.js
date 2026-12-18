@@ -7,10 +7,13 @@
 
 const CHUNK_SIZE = 512;      // World units per chunk
 const NOISE_RES = 128;       // Noise grid samples per chunk (4 world units / sample)
+const NOISE_RES_MOBILE = 64; // 4x fewer noise samples per chunk on mobile (8 world units / sample, bilinear upscaled)
 const MAX_CACHED_CHUNKS = 56;
 const MAX_CACHED_CHUNKS_MOBILE = 32;
+const MAX_NEW_CHUNKS_PER_FRAME_MOBILE = 1;
 const DETAIL_CELL = 52;      // World-space cell size for grass tufts & dirt pebbles
 let isMobileTerrainMode = false;
+let mobileTerrainQualityTier = 0; // 0 = full mobile, 1 = balanced, 2 = high-FPS fallback
 
 const TERRAIN_PALETTES = {
   light: {
@@ -100,6 +103,8 @@ let frameUseCounter = 0;
 const glareSpriteCache = new Map();
 const waterPatternCache = new Map();
 const cloudShadowCache = new Map();
+const patternCacheByCtx = new WeakMap();
+let sharedPatternMatrix = null;
 
 export function generateRandomTerrainSeed() {
   return (Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0 || 1337;
@@ -125,10 +130,18 @@ export function randomizeTerrainSeed() {
   return setTerrainSeed(next);
 }
 
+export function setTerrainQualityTier(tier) {
+  const clamped = Math.max(0, Math.min(2, Number(tier) | 0));
+  mobileTerrainQualityTier = clamped;
+}
+
 export function setTerrainMobileMode(isMobile) {
   const next = Boolean(isMobile);
   if (isMobileTerrainMode === next) return;
   isMobileTerrainMode = next;
+  if (!next) {
+    mobileTerrainQualityTier = 0;
+  }
   if (isMobileTerrainMode) {
     for (const cache of themeChunkCaches.values()) {
       while (cache.size > MAX_CACHED_CHUNKS_MOBILE) {
@@ -564,25 +577,33 @@ function drawFlowerPatch(ctx, lx, ly, wx, wy, fx, fy, palette, seed, bloomCtx = 
   ctx.restore();
 }
 
-function ensureSharedNoiseBuffer() {
-  const gridDim = NOISE_RES + 2; // 1px bleed border on all sides for seamless bilinear upscaling
+function ensureSharedNoiseBuffer(noiseRes = NOISE_RES) {
+  const gridDim = noiseRes + 2; // 1px bleed border on all sides for seamless bilinear upscaling
   if (!sharedNoiseCanvas) {
     sharedNoiseCanvas = document.createElement('canvas');
     sharedNoiseCanvas.width = gridDim;
     sharedNoiseCanvas.height = gridDim;
     sharedNoiseCtx = sharedNoiseCanvas.getContext('2d');
     sharedNoiseImg = sharedNoiseCtx.createImageData(gridDim, gridDim);
+  } else if (sharedNoiseCanvas.width !== gridDim || sharedNoiseCanvas.height !== gridDim) {
+    sharedNoiseCanvas.width = gridDim;
+    sharedNoiseCanvas.height = gridDim;
+    sharedNoiseImg = sharedNoiseCtx.createImageData(gridDim, gridDim);
   }
   return { gridDim, canvas: sharedNoiseCanvas, ctx: sharedNoiseCtx, img: sharedNoiseImg };
 }
 
-function ensureSharedMaskBuffer() {
-  const gridDim = NOISE_RES + 2;
+function ensureSharedMaskBuffer(noiseRes = NOISE_RES) {
+  const gridDim = noiseRes + 2;
   if (!sharedMaskCanvas) {
     sharedMaskCanvas = document.createElement('canvas');
     sharedMaskCanvas.width = gridDim;
     sharedMaskCanvas.height = gridDim;
     sharedMaskCtx = sharedMaskCanvas.getContext('2d');
+    sharedMaskImg = sharedMaskCtx.createImageData(gridDim, gridDim);
+  } else if (sharedMaskCanvas.width !== gridDim || sharedMaskCanvas.height !== gridDim) {
+    sharedMaskCanvas.width = gridDim;
+    sharedMaskCanvas.height = gridDim;
     sharedMaskImg = sharedMaskCtx.createImageData(gridDim, gridDim);
   }
   return { gridDim, canvas: sharedMaskCanvas, ctx: sharedMaskCtx, img: sharedMaskImg };
@@ -605,16 +626,17 @@ function acquireChunkCanvas() {
 
 function buildTerrainChunk(cx, cy, themeName, seed) {
   const palette = TERRAIN_PALETTES[themeName === 'dark' ? 'dark' : 'light'];
-  const { gridDim, canvas: noiseCanvas, ctx: nctx, img } = ensureSharedNoiseBuffer();
+  const noiseRes = isMobileTerrainMode ? NOISE_RES_MOBILE : NOISE_RES;
+  const { gridDim, canvas: noiseCanvas, ctx: nctx, img } = ensureSharedNoiseBuffer(noiseRes);
   const data = img.data;
-  const { ctx: mctx, canvas: maskSrcCanvas, img: maskImg } = ensureSharedMaskBuffer();
+  const { ctx: mctx, canvas: maskSrcCanvas, img: maskImg } = ensureSharedMaskBuffer(noiseRes);
   const maskData = maskImg.data;
   let maxWater = 0;
   const depthSeed = (seed ^ 0x45d9f3b) | 0;
 
   const worldOriginX = cx * CHUNK_SIZE;
   const worldOriginY = cy * CHUNK_SIZE;
-  const step = CHUNK_SIZE / NOISE_RES;
+  const step = CHUNK_SIZE / noiseRes;
 
   // Evaluate 1px beyond each chunk edge so upscaled bilinear filtering is 100% seamless
   for (let py = 0; py < gridDim; py++) {
@@ -668,11 +690,11 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   if (maxWater > 0.04) {
     mctx.putImageData(maskImg, 0, 0);
     riverMaskCanvas = document.createElement('canvas');
-    riverMaskCanvas.width = NOISE_RES;
-    riverMaskCanvas.height = NOISE_RES;
+    riverMaskCanvas.width = noiseRes;
+    riverMaskCanvas.height = noiseRes;
     const rmCtx = riverMaskCanvas.getContext('2d');
     rmCtx.imageSmoothingEnabled = true;
-    rmCtx.drawImage(maskSrcCanvas, 1, 1, NOISE_RES, NOISE_RES, 0, 0, NOISE_RES, NOISE_RES);
+    rmCtx.drawImage(maskSrcCanvas, 1, 1, noiseRes, noiseRes, 0, 0, noiseRes, noiseRes);
   }
 
   const chunkCanvas = acquireChunkCanvas();
@@ -680,7 +702,7 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(
     noiseCanvas,
-    1, 1, NOISE_RES, NOISE_RES,
+    1, 1, noiseRes, noiseRes,
     0, 0, CHUNK_SIZE, CHUNK_SIZE
   );
 
@@ -728,8 +750,8 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
         const scale = 0.94 + s * 0.54;
         drawGrassTuft(ctx, lx, ly, scale, s, variant, palette);
 
-        // Occasional companion tuft nearby for richer meadow volume and organic clustering
-        if (variant > 0.56) {
+        // Occasional companion tuft nearby for richer meadow volume and organic clustering (desktop only)
+        if (!isMobileTerrainMode && variant > 0.56) {
           const cAngle = hash2D(gx + 31, gy - 11, seedB) * Math.PI * 2;
           const cDist = 9 + hash2D(gx - 19, gy + 29, seedC) * 9;
           const cx2 = lx + Math.cos(cAngle) * cDist;
@@ -1239,8 +1261,22 @@ function getCloudShadowMaps(themeName) {
   return cached;
 }
 
+function getCachedPattern(ctx, patternCanvas) {
+  let byCanvas = patternCacheByCtx.get(ctx);
+  if (!byCanvas) {
+    byCanvas = new WeakMap();
+    patternCacheByCtx.set(ctx, byCanvas);
+  }
+  let pat = byCanvas.get(patternCanvas);
+  if (!pat) {
+    pat = ctx.createPattern(patternCanvas, 'repeat');
+    if (pat) byCanvas.set(patternCanvas, pat);
+  }
+  return pat;
+}
+
 function drawTransformedPattern(ctx, patternCanvas, minX, minY, w, h, tx, ty, rotRad, scaleX, scaleY, alpha, compOp) {
-  const pat = ctx.createPattern(patternCanvas, 'repeat');
+  const pat = getCachedPattern(ctx, patternCanvas);
   if (!pat) return;
 
   ctx.save();
@@ -1248,7 +1284,11 @@ function drawTransformedPattern(ctx, patternCanvas, minX, minY, w, h, tx, ty, ro
   ctx.globalCompositeOperation = compOp;
 
   if (typeof pat.setTransform === 'function' && typeof DOMMatrix === 'function') {
-    const m = new DOMMatrix();
+    if (!sharedPatternMatrix) {
+      sharedPatternMatrix = new DOMMatrix();
+    }
+    const m = sharedPatternMatrix;
+    m.a = 1; m.b = 0; m.c = 0; m.d = 1; m.e = 0; m.f = 0;
     m.translateSelf(tx, ty);
     if (rotRad) m.rotateSelf((rotRad * 180) / Math.PI);
     if (scaleX !== 1 || scaleY !== 1) m.scaleSelf(scaleX, scaleY);
@@ -1279,9 +1319,13 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
   const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
   const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
   const resScale = isMobileTerrainMode
-    ? Math.max(0.35, Math.min(0.65, worldToPx * 0.8))
+    ? (mobileTerrainQualityTier >= 1
+      ? Math.max(0.22, Math.min(0.36, worldToPx * 0.55))
+      : Math.max(0.28, Math.min(0.46, worldToPx * 0.65)))
     : Math.max(0.45, Math.min(1.0, worldToPx));
-  const maxRiverDim = isMobileTerrainMode ? 720 : 1280;
+  const maxRiverDim = isMobileTerrainMode
+    ? (mobileTerrainQualityTier >= 1 ? 384 : 480)
+    : 1280;
   const rw = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewW * resScale)));
   const rh = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewH * resScale)));
 
@@ -1352,40 +1396,44 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
       minX, minY, viewW, viewH,
       timeSec * 18, timeSec * 6,
       -0.08, 0.98, 0.86,
-      isDark ? 0.18 : 0.24,
+      isDark ? 0.20 : 0.26,
       'source-over'
     );
-    drawTransformedPattern(
-      rctx,
-      waterPatterns.silkSheenCanvas,
-      minX, minY, viewW, viewH,
-      -timeSec * 8, timeSec * 8,
-      0.07, 0.78, 0.70,
-      isDark ? 0.08 : 0.11,
-      'source-over'
-    );
+    if (!isMobileTerrainMode) {
+      drawTransformedPattern(
+        rctx,
+        waterPatterns.silkSheenCanvas,
+        minX, minY, viewW, viewH,
+        -timeSec * 8, timeSec * 8,
+        0.07, 0.78, 0.70,
+        isDark ? 0.08 : 0.11,
+        'source-over'
+      );
+    }
   }
 
-  // 3. Soft drifting surface wave pools
-  rctx.fillStyle = palette.waterShimmer;
-  for (let e = 0; e < entries.length; e++) {
-    const shimmers = entries[e].riverData?.shimmers;
-    if (!shimmers || shimmers.length === 0) continue;
-    for (let i = 0; i < shimmers.length; i++) {
-      const sh = shimmers[i];
-      if (sh.wx < cMinX || sh.wx > cMaxX || sh.wy < cMinY || sh.wy > cMaxY) continue;
-      const rawT = (timeSec * sh.speed + sh.phase) % 1;
-      const t = rawT < 0 ? rawT + 1 : rawT;
-      const fade = Math.sin(t * Math.PI);
-      if (fade <= 0.04) continue;
-      const offset = (t - 0.5) * sh.travel;
-      const px = sh.wx + sh.cosA * offset;
-      const py = sh.wy + sh.sinA * offset;
-      const pulse = 0.86 + 0.14 * Math.sin(timeSec * 1.8 + sh.phase * twoPi);
-      rctx.globalAlpha = fade * 0.38;
-      rctx.beginPath();
-      rctx.ellipse(px, py, sh.rx * pulse, sh.ry * pulse, sh.angle, 0, twoPi);
-      rctx.fill();
+  // 3. Soft drifting surface wave pools (desktop only; pattern sheen covers mobile cleanly)
+  if (!isMobileTerrainMode) {
+    rctx.fillStyle = palette.waterShimmer;
+    for (let e = 0; e < entries.length; e++) {
+      const shimmers = entries[e].riverData?.shimmers;
+      if (!shimmers || shimmers.length === 0) continue;
+      for (let i = 0; i < shimmers.length; i++) {
+        const sh = shimmers[i];
+        if (sh.wx < cMinX || sh.wx > cMaxX || sh.wy < cMinY || sh.wy > cMaxY) continue;
+        const rawT = (timeSec * sh.speed + sh.phase) % 1;
+        const t = rawT < 0 ? rawT + 1 : rawT;
+        const fade = Math.sin(t * Math.PI);
+        if (fade <= 0.04) continue;
+        const offset = (t - 0.5) * sh.travel;
+        const px = sh.wx + sh.cosA * offset;
+        const py = sh.wy + sh.sinA * offset;
+        const pulse = 0.86 + 0.14 * Math.sin(timeSec * 1.8 + sh.phase * twoPi);
+        rctx.globalAlpha = fade * 0.38;
+        rctx.beginPath();
+        rctx.ellipse(px, py, sh.rx * pulse, sh.ry * pulse, sh.angle, 0, twoPi);
+        rctx.fill();
+      }
     }
   }
 
@@ -1420,55 +1468,61 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
     }
   }
 
+  const skipHeavyWaterDetails = isMobileTerrainMode && mobileTerrainQualityTier >= 2;
+
   // 5. Soft flow-aligned current ribbons gently conveying downstream velocity
-  for (let pass = 0; pass < 2; pass++) {
-    const wantHighlight = pass === 1;
-    rctx.strokeStyle = wantHighlight ? palette.rippleHighlight : palette.rippleShadow;
-    for (let e = 0; e < entries.length; e++) {
-      const streams = entries[e].riverData?.streams;
-      if (!streams || streams.length === 0) continue;
-      for (let i = 0; i < streams.length; i++) {
-        const st = streams[i];
-        if (st.isHighlight !== wantHighlight) continue;
-        if (st.wx < cMinX || st.wx > cMaxX || st.wy < cMinY || st.wy > cMaxY) continue;
+  if (!skipHeavyWaterDetails) {
+    const startPass = isMobileTerrainMode ? 1 : 0; // On mobile, render bright highlight ribbons only
+    for (let pass = startPass; pass < 2; pass++) {
+      const wantHighlight = pass === 1;
+      rctx.strokeStyle = wantHighlight ? palette.rippleHighlight : palette.rippleShadow;
+      for (let e = 0; e < entries.length; e++) {
+        const streams = entries[e].riverData?.streams;
+        if (!streams || streams.length === 0) continue;
+        for (let i = 0; i < streams.length; i++) {
+          const st = streams[i];
+          if (st.isHighlight !== wantHighlight) continue;
+          if (st.wx < cMinX || st.wx > cMaxX || st.wy < cMinY || st.wy > cMaxY) continue;
 
-        const rawT = (timeSec * st.speed + st.phase) % 1;
-        const t = rawT < 0 ? rawT + 1 : rawT;
-        const fade = Math.sin(t * Math.PI);
-        if (fade <= 0.04) continue;
+          const rawT = (timeSec * st.speed + st.phase) % 1;
+          const t = rawT < 0 ? rawT + 1 : rawT;
+          const fade = Math.sin(t * Math.PI);
+          if (fade <= 0.04) continue;
 
-        const travelOffset = (t - 0.5) * st.travel;
-        const sway = Math.sin(timeSec * 2.1 + st.phase * twoPi) * 1.6;
-        const cx = st.wx + st.cosA * travelOffset - st.sinA * sway;
-        const cy = st.wy + st.sinA * travelOffset + st.cosA * sway;
-        const hl = st.len * (0.42 + 0.08 * fade);
-        const curve = st.curveAmp * (0.65 + 0.35 * Math.cos(timeSec * 2.7 + st.phase * twoPi));
+          const travelOffset = (t - 0.5) * st.travel;
+          const sway = Math.sin(timeSec * 2.1 + st.phase * twoPi) * 1.6;
+          const cx = st.wx + st.cosA * travelOffset - st.sinA * sway;
+          const cy = st.wy + st.sinA * travelOffset + st.cosA * sway;
+          const hl = st.len * (0.42 + 0.08 * fade);
+          const curve = st.curveAmp * (0.65 + 0.35 * Math.cos(timeSec * 2.7 + st.phase * twoPi));
 
-        rctx.globalAlpha = fade * 0.62;
-        rctx.lineWidth = st.lineWidth;
-        rctx.beginPath();
-        rctx.moveTo(cx - st.cosA * hl, cy - st.sinA * hl);
-        rctx.quadraticCurveTo(
-          cx - st.sinA * curve,
-          cy + st.cosA * curve,
-          cx + st.cosA * hl,
-          cy + st.sinA * hl
-        );
-        rctx.stroke();
+          rctx.globalAlpha = fade * 0.62;
+          rctx.lineWidth = st.lineWidth;
+          rctx.beginPath();
+          rctx.moveTo(cx - st.cosA * hl, cy - st.sinA * hl);
+          rctx.quadraticCurveTo(
+            cx - st.sinA * curve,
+            cy + st.cosA * curve,
+            cx + st.cosA * hl,
+            cy + st.sinA * hl
+          );
+          rctx.stroke();
+        }
       }
     }
   }
 
   // 6. Balanced sunlit / moonlit water light glares & specular sparkles
-  const glareSprites = getRiverGlareSprites(themeName);
+  const glareSprites = skipHeavyWaterDetails ? null : getRiverGlareSprites(themeName);
   if (glareSprites) {
     rctx.globalCompositeOperation = 'lighter';
     const glareScale = isDark ? 0.78 : 1.0;
     const { causticCanvas, barCanvas, starCanvas } = glareSprites;
+    const glareStep = (isMobileTerrainMode && mobileTerrainQualityTier >= 1) ? 2 : 1;
     for (let e = 0; e < entries.length; e++) {
       const glares = entries[e].riverData?.glares;
       if (!glares || glares.length === 0) continue;
-      for (let i = 0; i < glares.length; i++) {
+      for (let i = 0; i < glares.length; i += glareStep) {
         const g = glares[i];
         if (g.wx < cMinX || g.wx > cMaxX || g.wy < cMinY || g.wy > cMaxY) continue;
 
@@ -1486,7 +1540,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
         const sparkle = glintWave * glintWave * glintWave;
         const breathe = 0.72 + 0.28 * Math.sin(timeSec * g.rippleSpeed + g.phase * twoPi);
 
-        if (g.isCaustic) {
+        if (!isMobileTerrainMode && g.isCaustic) {
           const cw = g.causticW * (0.90 + 0.14 * breathe);
           const ch = g.causticH * (0.90 + 0.14 * breathe);
           rctx.save();
@@ -1617,6 +1671,12 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
 
   const visibleEntries = [];
   let hasAnimatedRiver = false;
+  const cache = getThemeChunkCache(themeName);
+  const maxNewChunksThisFrame = isMobileTerrainMode
+    ? (cache.size < 4 ? 4 : MAX_NEW_CHUNKS_PER_FRAME_MOBILE)
+    : Infinity;
+  let newChunksBuilt = 0;
+  const fallbackFill = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -1624,7 +1684,19 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
     const wy = cy * CHUNK_SIZE;
     for (let cx = cx0; cx <= cx1; cx++) {
       const wx = cx * CHUNK_SIZE;
-      const entry = getOrCreateChunkEntry(cx, cy, themeName);
+      const key = `${cx},${cy}`;
+      let entry = cache.get(key);
+      if (entry) {
+        entry.lastUsed = ++frameUseCounter;
+      } else if (newChunksBuilt < maxNewChunksThisFrame) {
+        entry = getOrCreateChunkEntry(cx, cy, themeName);
+        newChunksBuilt++;
+      } else {
+        // Defer edge chunk generation to the next frame on mobile to prevent pan/dash hitches
+        ctx.fillStyle = fallbackFill;
+        ctx.fillRect(wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+        continue;
+      }
       // Slight 0.5px overlap prevents subpixel hairline gaps under fractional DPR/zoom
       ctx.drawImage(entry.canvas, wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
       if (entry.riverMaskCanvas || entry.riverData) {
@@ -1671,6 +1743,7 @@ export function drawWorldFlowerBloom(ctx, themeName, minX, minY, maxX, maxY) {
 
 export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, timeSec) {
   if (!ctx || typeof document === 'undefined') return;
+  if (isMobileTerrainMode && mobileTerrainQualityTier >= 2) return;
   const w = maxX - minX;
   const h = maxY - minY;
   if (w <= 0 || h <= 0) return;
@@ -1693,20 +1766,22 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
     minX, minY, w, h,
     t * 17, t * 9.5,
     -0.18, 5.4, 4.9,
-    isDark ? 0.19 : 0.16,
+    isMobileTerrainMode ? (isDark ? 0.22 : 0.19) : (isDark ? 0.19 : 0.16),
     'source-over'
   );
 
-  // Secondary high-altitude cloud shadow layer moving at a slightly different speed & angle
-  drawTransformedPattern(
-    ctx,
-    cloudMaps.secondaryCanvas,
-    minX, minY, w, h,
-    t * 10.5 + 380, t * 6.0 - 240,
-    0.22, 7.1, 6.4,
-    isDark ? 0.12 : 0.10,
-    'source-over'
-  );
+  // Secondary high-altitude cloud shadow layer moving at a slightly different speed & angle (desktop only)
+  if (!isMobileTerrainMode) {
+    drawTransformedPattern(
+      ctx,
+      cloudMaps.secondaryCanvas,
+      minX, minY, w, h,
+      t * 10.5 + 380, t * 6.0 - 240,
+      0.22, 7.1, 6.4,
+      isDark ? 0.12 : 0.10,
+      'source-over'
+    );
+  }
 
   ctx.restore();
 }

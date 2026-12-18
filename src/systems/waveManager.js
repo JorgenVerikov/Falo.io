@@ -883,7 +883,8 @@ export class WaveManager {
         effectiveCoverage += Math.min(1.0, Math.sqrt(nearestDistSq) / sepScale);
       }
     }
-    const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage));
+    const mobileBudgetScale = (this.isMobile && refsLen === 1) ? 0.78 : 1.0;
+    const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage * mobileBudgetScale));
 
     if (activeShapesCount >= targetCount || shapes.length >= targetCount + 20) {
       return;

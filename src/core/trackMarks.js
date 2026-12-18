@@ -156,7 +156,7 @@ export class TankTrackSystem {
     }
 
     if (kind === 'footsteps') {
-      const stepSpacing = Math.max(9.5, Math.min(28, radius * 1.42));
+      const stepSpacing = Math.max(9.5, Math.min(28, radius * 1.42)) * (this.isMobile ? 1.35 : 1.0);
       if (dist < stepSpacing) return;
 
       const moveAngle = Math.atan2(dy, dx);
@@ -223,7 +223,7 @@ export class TankTrackSystem {
     }
 
     // Scale step threshold, tread gauge, tread width, and lug spacing dynamically with tank size
-    const minStampDist = Math.max(3.6, Math.min(16, radius * 0.25));
+    const minStampDist = Math.max(3.6, Math.min(16, radius * 0.25)) * (this.isMobile ? 1.65 : 1.0);
     if (dist < minStampDist) return;
 
     const moveAngle = Math.atan2(dy, dx);
@@ -252,12 +252,15 @@ export class TankTrackSystem {
     const nx = -Math.sin(moveAngle);
     const ny = Math.cos(moveAngle);
     const surface = sampleTerrainSurfaceAt(entity.x, entity.y);
-    // Check either tread side as well so tanks straddling a stream edge also pick up water
-    const inWater = (
-      surface === 'water' ||
-      sampleTerrainSurfaceAt(entity.x + nx * halfGauge * 0.8, entity.y + ny * halfGauge * 0.8) === 'water' ||
-      sampleTerrainSurfaceAt(entity.x - nx * halfGauge * 0.8, entity.y - ny * halfGauge * 0.8) === 'water'
-    );
+    // Check either tread side on desktop so tanks straddling a stream edge also pick up water;
+    // on mobile use center check to cut per-step procedural terrain sampling by 3x.
+    const inWater = this.isMobile
+      ? (surface === 'water')
+      : (
+        surface === 'water' ||
+        sampleTerrainSurfaceAt(entity.x + nx * halfGauge * 0.8, entity.y + ny * halfGauge * 0.8) === 'water' ||
+        sampleTerrainSurfaceAt(entity.x - nx * halfGauge * 0.8, entity.y - ny * halfGauge * 0.8) === 'water'
+      );
     if (inWater) {
       trail.wetness = 1.0;
     } else if (trail.wetness > 0) {
@@ -479,6 +482,7 @@ export class TankTrackSystem {
 
         const wet = curr.wetness || 0;
         const baseAlpha = Math.min(0.72, lifeAlpha * curr.strength * (isDark ? 0.54 : 0.52) * (1 + wet * 0.16));
+        if (this.isMobile && baseAlpha < 0.04) continue;
 
         let r, g, b;
         if (isDark) {

@@ -66,49 +66,78 @@ export class Particle {
   }
 }
 
+const _crownValleyAngles = new Float64Array(16);
+const _crownValleyX = new Float64Array(16);
+const _crownValleyY = new Float64Array(16);
+
 function traceOakCrownLayer(ctx, cx, cy, baseRadius, lobeCount, seedAngle, lobeDepth, seedOffset) {
   const step = (Math.PI * 2) / lobeCount;
-  const valleys = new Array(lobeCount);
-  const lobes = new Array(lobeCount);
 
   for (let i = 0; i < lobeCount; i++) {
     const jitter = Math.sin(seedAngle * 5.3 + i * 2.37 + seedOffset) * 0.14;
     const vAngle = seedAngle + i * step + jitter * step * 0.45;
     const vRad = baseRadius * (1 - lobeDepth + Math.cos(seedAngle * 3.7 + i * 3.13 + seedOffset) * 0.05);
-    valleys[i] = {
-      angle: vAngle,
-      x: cx + Math.cos(vAngle) * vRad,
-      y: cy + Math.sin(vAngle) * vRad
-    };
+    _crownValleyAngles[i] = vAngle;
+    _crownValleyX[i] = cx + Math.cos(vAngle) * vRad;
+    _crownValleyY[i] = cy + Math.sin(vAngle) * vRad;
   }
 
+  ctx.beginPath();
+  ctx.moveTo(_crownValleyX[0], _crownValleyY[0]);
   for (let i = 0; i < lobeCount; i++) {
-    const curr = valleys[i];
-    const next = valleys[(i + 1) % lobeCount];
-    let diff = next.angle - curr.angle;
+    const nextIdx = (i + 1) % lobeCount;
+    const currAngle = _crownValleyAngles[i];
+    let diff = _crownValleyAngles[nextIdx] - currAngle;
     if (diff <= 0) diff += Math.PI * 2;
-    const midAngle = curr.angle + diff * 0.5;
+    const midAngle = currAngle + diff * 0.5;
     const bulgeVar = 1 + Math.sin(seedAngle * 6.9 + i * 4.19 + seedOffset) * 0.11;
     const peakR = baseRadius * (1.06 * bulgeVar);
     const shoulderOffset = diff * 0.34;
     const shoulderR = peakR * 1.04;
-    lobes[i] = {
-      cp1x: cx + Math.cos(midAngle - shoulderOffset) * shoulderR,
-      cp1y: cy + Math.sin(midAngle - shoulderOffset) * shoulderR,
-      cp2x: cx + Math.cos(midAngle + shoulderOffset) * shoulderR,
-      cp2y: cy + Math.sin(midAngle + shoulderOffset) * shoulderR,
-      endX: next.x,
-      endY: next.y
-    };
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(valleys[0].x, valleys[0].y);
-  for (let i = 0; i < lobeCount; i++) {
-    const l = lobes[i];
-    ctx.bezierCurveTo(l.cp1x, l.cp1y, l.cp2x, l.cp2y, l.endX, l.endY);
+    const cp1x = cx + Math.cos(midAngle - shoulderOffset) * shoulderR;
+    const cp1y = cy + Math.sin(midAngle - shoulderOffset) * shoulderR;
+    const cp2x = cx + Math.cos(midAngle + shoulderOffset) * shoulderR;
+    const cp2y = cy + Math.sin(midAngle + shoulderOffset) * shoulderR;
+    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, _crownValleyX[nextIdx], _crownValleyY[nextIdx]);
   }
   ctx.closePath();
+}
+
+const CANOPY_SPRITE_CACHE = new Map();
+const MAX_CANOPY_SPRITES_DESKTOP = 72;
+const MAX_CANOPY_SPRITES_MOBILE = 44;
+
+function getOrBuildCanopySprite(cacheKey, worldSpan, spriteScale, isMobile, renderFn) {
+  let entry = CANOPY_SPRITE_CACHE.get(cacheKey);
+  if (entry) {
+    // Refresh LRU order
+    CANOPY_SPRITE_CACHE.delete(cacheKey);
+    CANOPY_SPRITE_CACHE.set(cacheKey, entry);
+    return entry;
+  }
+
+  const maxEntries = isMobile ? MAX_CANOPY_SPRITES_MOBILE : MAX_CANOPY_SPRITES_DESKTOP;
+  while (CANOPY_SPRITE_CACHE.size >= maxEntries) {
+    const oldestKey = CANOPY_SPRITE_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    CANOPY_SPRITE_CACHE.delete(oldestKey);
+  }
+
+  const pxSize = Math.max(32, Math.ceil(worldSpan * spriteScale));
+  const canvas = document.createElement('canvas');
+  canvas.width = pxSize;
+  canvas.height = pxSize;
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+
+  sctx.save();
+  sctx.scale(pxSize / worldSpan, pxSize / worldSpan);
+  renderFn(sctx, worldSpan * 0.5, worldSpan * 0.5);
+  sctx.restore();
+
+  entry = { canvas, worldSpan };
+  CANOPY_SPRITE_CACHE.set(cacheKey, entry);
+  return entry;
 }
 
 export function drawOakTreeTrunk(ctx, x, y, radius, angle, cfg, opts = {}) {
@@ -220,23 +249,7 @@ export function drawStone(ctx, x, y, radius, angle, cfg, opts = {}) {
   ctx.restore();
 }
 
-export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {}) {
-  const alpha = opts.alpha ?? 1;
-  const flashStrength = opts.flashStrength ?? 0;
-  const isDark = opts.theme === 'dark';
-  const showShadows = opts.shadows !== false;
-  const baseTrunkR = cfg?.radius || 42;
-  const baseCanopyR = cfg?.canopyRadius || (baseTrunkR * 2.9);
-  const scale = baseTrunkR > 0 ? (trunkRadius / baseTrunkR) : 1;
-  const canopyR = baseCanopyR * scale;
-
-  const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
-    ? cfg.darkLeafColors
-    : (Array.isArray(cfg?.leafColors) ? cfg.leafColors : ['#2c6d3d', '#3d874b', '#529f58']);
-  const rawStrokes = (isDark && Array.isArray(cfg?.darkLeafStrokes))
-    ? cfg.darkLeafStrokes
-    : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#1c4928', '#255a30', '#316d37']);
-
+function renderOakTreeCanopyGeometry(ctx, x, y, canopyR, angle, rawFills, rawStrokes, isDark, showShadows, alpha, flashStrength) {
   const layers = [
     { lobes: 9, radius: canopyR, depth: 0.21, angleOffset: 0, ox: 0, oy: 0, seed: 0.7, alpha: 0.44, lineWidth: 3.8 },
     { lobes: 7, radius: canopyR * 0.78, depth: 0.23, angleOffset: 0.58, ox: -canopyR * 0.03, oy: -canopyR * 0.03, seed: 2.3, alpha: 0.40, lineWidth: 3.2 },
@@ -322,27 +335,58 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
   }
 
   ctx.restore();
+}
+
+export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {}) {
+  const alpha = opts.alpha ?? 1;
+  const flashStrength = opts.flashStrength ?? 0;
+  const isDark = opts.theme === 'dark';
+  const showShadows = opts.shadows !== false;
+  const isMobile = Boolean(opts.isMobile);
+  const baseTrunkR = cfg?.radius || 42;
+  const baseCanopyR = cfg?.canopyRadius || (baseTrunkR * 2.9);
+  const scale = baseTrunkR > 0 ? (trunkRadius / baseTrunkR) : 1;
+  const canopyR = baseCanopyR * scale;
+
+  const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
+    ? cfg.darkLeafColors
+    : (Array.isArray(cfg?.leafColors) ? cfg.leafColors : ['#2c6d3d', '#3d874b', '#529f58']);
+  const rawStrokes = (isDark && Array.isArray(cfg?.darkLeafStrokes))
+    ? cfg.darkLeafStrokes
+    : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#1c4928', '#255a30', '#316d37']);
+
+  if (flashStrength <= 0.005 && !opts.isDying && typeof document !== 'undefined') {
+    const spriteScale = isMobile ? 0.9 : 1.15;
+    const worldSpan = Math.ceil(canopyR * 2.58);
+    const cacheKey = `oak|${Math.round(canopyR * 2)}|${Math.round(angle * 1000)}|${isDark ? 1 : 0}|${showShadows ? 1 : 0}|${isMobile ? 1 : 0}`;
+    const sprite = getOrBuildCanopySprite(cacheKey, worldSpan, spriteScale, isMobile, (sctx, cx, cy) => {
+      renderOakTreeCanopyGeometry(sctx, cx, cy, canopyR, angle, rawFills, rawStrokes, isDark, showShadows, 1, 0);
+    });
+    if (sprite) {
+      const half = sprite.worldSpan * 0.5;
+      if (alpha < 0.999) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        ctx.drawImage(sprite.canvas, x - half, y - half, sprite.worldSpan, sprite.worldSpan);
+        ctx.restore();
+      } else {
+        ctx.drawImage(sprite.canvas, x - half, y - half, sprite.worldSpan, sprite.worldSpan);
+      }
+      if (opts.showHealthBar && !opts.isDying && opts.hp !== undefined && opts.maxHp !== undefined && opts.hp < opts.maxHp) {
+        drawOakTreeHealthBar(ctx, x, y, trunkRadius, opts.hp, opts.maxHp);
+      }
+      return;
+    }
+  }
+
+  renderOakTreeCanopyGeometry(ctx, x, y, canopyR, angle, rawFills, rawStrokes, isDark, showShadows, alpha, flashStrength);
 
   if (opts.showHealthBar && !opts.isDying && opts.hp !== undefined && opts.maxHp !== undefined && opts.hp < opts.maxHp) {
     drawOakTreeHealthBar(ctx, x, y, trunkRadius, opts.hp, opts.maxHp);
   }
 }
 
-export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
-  const alpha = opts.alpha ?? 1;
-  const isDark = opts.theme === 'dark';
-  const showShadows = opts.shadows !== false;
-
-  const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
-    ? cfg.darkLeafColors
-    : (Array.isArray(cfg?.leafColors) ? cfg.leafColors : ['#225d30', '#2e773e', '#40914e']);
-  const rawStrokes = (isDark && Array.isArray(cfg?.darkLeafStrokes))
-    ? cfg.darkLeafStrokes
-    : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#143b1e', '#1b4a26', '#265c30']);
-  const berryPalette = (isDark && Array.isArray(cfg?.darkBerryColors))
-    ? cfg.darkBerryColors
-    : (Array.isArray(cfg?.berryColors) ? cfg.berryColors : ['#ef4444', '#f59e0b', '#e879f9']);
-
+function renderBushCanopyGeometry(ctx, x, y, radius, angle, rawFills, rawStrokes, berryPalette, isDark, showShadows, alpha) {
   // Semi-transparent layered bush foliage
   const layers = [
     { lobes: 10, radius: radius * 0.96, depth: 0.22, angleOffset: 0, ox: 0, oy: 0, seed: 1.4, alpha: 0.44, lineWidth: 3.4 },
@@ -431,6 +475,46 @@ export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
   }
 
   ctx.restore();
+}
+
+export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
+  const alpha = opts.alpha ?? 1;
+  const isDark = opts.theme === 'dark';
+  const showShadows = opts.shadows !== false;
+  const isMobile = Boolean(opts.isMobile);
+
+  const rawFills = (isDark && Array.isArray(cfg?.darkLeafColors))
+    ? cfg.darkLeafColors
+    : (Array.isArray(cfg?.leafColors) ? cfg.leafColors : ['#225d30', '#2e773e', '#40914e']);
+  const rawStrokes = (isDark && Array.isArray(cfg?.darkLeafStrokes))
+    ? cfg.darkLeafStrokes
+    : (Array.isArray(cfg?.leafStrokes) ? cfg.leafStrokes : ['#143b1e', '#1b4a26', '#265c30']);
+  const berryPalette = (isDark && Array.isArray(cfg?.darkBerryColors))
+    ? cfg.darkBerryColors
+    : (Array.isArray(cfg?.berryColors) ? cfg.berryColors : ['#ef4444', '#f59e0b', '#e879f9']);
+
+  if (!opts.isDying && typeof document !== 'undefined') {
+    const spriteScale = isMobile ? 0.95 : 1.2;
+    const worldSpan = Math.ceil(radius * 2.55);
+    const cacheKey = `bush|${Math.round(radius * 2)}|${Math.round(angle * 1000)}|${isDark ? 1 : 0}|${showShadows ? 1 : 0}|${isMobile ? 1 : 0}`;
+    const sprite = getOrBuildCanopySprite(cacheKey, worldSpan, spriteScale, isMobile, (sctx, cx, cy) => {
+      renderBushCanopyGeometry(sctx, cx, cy, radius, angle, rawFills, rawStrokes, berryPalette, isDark, showShadows, 1);
+    });
+    if (sprite) {
+      const half = sprite.worldSpan * 0.5;
+      if (alpha < 0.999) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        ctx.drawImage(sprite.canvas, x - half, y - half, sprite.worldSpan, sprite.worldSpan);
+        ctx.restore();
+      } else {
+        ctx.drawImage(sprite.canvas, x - half, y - half, sprite.worldSpan, sprite.worldSpan);
+      }
+      return;
+    }
+  }
+
+  renderBushCanopyGeometry(ctx, x, y, radius, angle, rawFills, rawStrokes, berryPalette, isDark, showShadows, alpha);
 }
 
 export class ResourceShape {
@@ -697,11 +781,14 @@ export class ResourceShape {
     const cfg = CONFIG.SHAPES.types[this.type] || this.config;
     const alpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1;
     const shadows = canvasMgr.shadowsEnabled !== false;
+    const isMobile = Boolean(canvasMgr.isMobile);
     if (this.isBush || cfg?.isBush) {
       drawBushCanopy(canvasMgr.ctx, this.x, this.y, this.radius, this.angle, cfg, {
         alpha,
         theme: canvasMgr.theme,
-        shadows
+        shadows,
+        isMobile,
+        isDying: this.isDying
       });
       return;
     }
@@ -712,6 +799,7 @@ export class ResourceShape {
       flashStrength,
       theme: canvasMgr.theme,
       shadows,
+      isMobile,
       showHealthBar: true,
       isDying: this.isDying,
       hp: this.hp,

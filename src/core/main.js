@@ -3305,6 +3305,72 @@ function renderSoloReviveIndicators(ctx) {
 }
 
 let wasDocumentHidden = false;
+const mobilePerfGov = {
+  elapsed: 0,
+  frames: 0,
+  cooldown: 0,
+  goodWindows: 0
+};
+
+function updateAdaptiveMobileQuality(rawDt, targetHz) {
+  const isMobile = Boolean(mobileControls && mobileControls.isMobile);
+  const inActiveGameplay = Boolean(state.isPlaying && !state.isGameOver && !state.inMenu && !waveMgr.isPaused);
+  if (!isMobile || !inActiveGameplay) {
+    mobilePerfGov.elapsed = 0;
+    mobilePerfGov.frames = 0;
+    mobilePerfGov.goodWindows = 0;
+    if (canvasMgr && canvasMgr.mobileQualityTier !== 0 && (!isMobile || state.inMenu)) {
+      canvasMgr.setMobileQualityTier(0);
+    }
+    return;
+  }
+  if (rawDt >= 0.25) return;
+
+  mobilePerfGov.elapsed += rawDt;
+  mobilePerfGov.frames += 1;
+  if (mobilePerfGov.cooldown > 0) {
+    mobilePerfGov.cooldown = Math.max(0, mobilePerfGov.cooldown - rawDt);
+  }
+
+  if (mobilePerfGov.elapsed < 1.8) return;
+  const avgFps = mobilePerfGov.frames / mobilePerfGov.elapsed;
+  mobilePerfGov.elapsed = 0;
+  mobilePerfGov.frames = 0;
+
+  const refHz = Math.min(60, targetHz || 60);
+  const lowThresh = Math.min(46, refHz * 0.80);
+  const highThresh = Math.min(56, refHz * 0.93);
+
+  if (avgFps < lowThresh) {
+    mobilePerfGov.goodWindows = 0;
+    if (mobilePerfGov.cooldown <= 0 && canvasMgr.mobileQualityTier < 2) {
+      canvasMgr.setMobileQualityTier(canvasMgr.mobileQualityTier + 1);
+      mobilePerfGov.cooldown = 3.2;
+    }
+  } else if (avgFps >= highThresh && canvasMgr.mobileQualityTier > 0) {
+    mobilePerfGov.goodWindows += 1;
+    if (mobilePerfGov.goodWindows >= 2 && mobilePerfGov.cooldown <= 0) {
+      canvasMgr.setMobileQualityTier(canvasMgr.mobileQualityTier - 1);
+      mobilePerfGov.goodWindows = 0;
+      mobilePerfGov.cooldown = 4.0;
+    }
+  } else {
+    mobilePerfGov.goodWindows = 0;
+  }
+}
+
+function isWithinMobileTrackBounds(x, y) {
+  if (!mobileControls || !mobileControls.isMobile) return true;
+  const zoom = camera.zoom || 0.85;
+  const halfW = (canvasMgr.width * 0.5) / zoom + 260;
+  const halfH = (canvasMgr.height * 0.5) / zoom + 260;
+  return (
+    x >= camera.x - halfW &&
+    x <= camera.x + halfW &&
+    y >= camera.y - halfH &&
+    y <= camera.y + halfH
+  );
+}
 
 function gameLoop(timestamp) {
   if (typeof document !== 'undefined' && document.hidden) {
@@ -3351,6 +3417,7 @@ function gameLoop(timestamp) {
     const instantFps = 1 / rawDt;
     state.fps = state.fps * 0.85 + instantFps * 0.15;
   }
+  updateAdaptiveMobileQuality(rawDt, targetHz);
 
   if (state.isPlaying && !state.isGameOver && !state.inMenu) {
     if (state.isCoopMode) {
@@ -3488,6 +3555,7 @@ function gameLoop(timestamp) {
           for (let i = 0; i < coopSnap.enemies.length; i++) {
             const ce = coopSnap.enemies[i];
             if (!ce || ce.ibd) continue;
+            if (!isWithinMobileTrackBounds(ce.x, ce.y)) continue;
             const eCfg = CONFIG.ENEMIES[ce.k];
             if (!eCfg || eCfg.isDrone) continue;
             const isBoss = Boolean(ce.ib || eCfg.isBoss);
@@ -3579,6 +3647,7 @@ function gameLoop(timestamp) {
           for (let i = 0; i < weaponSys.drones.length; i++) {
             const d = weaponSys.drones[i];
             if (!d || d.destroyed || !d.isMinion) continue;
+            if (!isWithinMobileTrackBounds(d.x, d.y)) continue;
             tankTracks.recordTank(tankTracks.getObjectKey(d, 'pminion_'), d, { lifetime: 6.0, maxNodes: 85 });
           }
         }
@@ -3587,12 +3656,15 @@ function gameLoop(timestamp) {
           for (let i = 0; i < waveMgr.allies.length; i++) {
             const a = waveMgr.allies[i];
             if (!a) continue;
-            tankTracks.recordTank(`ally_${a.unitId ?? i}`, a, { lifetime: 7.5, maxNodes: 140 });
+            if (isWithinMobileTrackBounds(a.x, a.y)) {
+              tankTracks.recordTank(`ally_${a.unitId ?? i}`, a, { lifetime: 7.5, maxNodes: 140 });
+            }
             const aDrones = a.weaponSys?.drones;
             if (Array.isArray(aDrones)) {
               for (let j = 0; j < aDrones.length; j++) {
                 const d = aDrones[j];
                 if (!d || d.destroyed || !d.isMinion) continue;
+                if (!isWithinMobileTrackBounds(d.x, d.y)) continue;
                 tankTracks.recordTank(tankTracks.getObjectKey(d, 'aminion_'), d, { lifetime: 6.0, maxNodes: 85 });
               }
             }
@@ -3604,6 +3676,7 @@ function gameLoop(timestamp) {
             const e = waveMgr.enemies[i];
             if (!e || e.destroyed) continue;
             if (e.isBossDrone || e.config?.isDrone) continue;
+            if (!isWithinMobileTrackBounds(e.x, e.y)) continue;
             const isBoss = Boolean(e.isBoss);
             const isInfantry = e.config?.enemyClass === 'Infantry';
             const trackOpts = isInfantry

@@ -15081,3 +15081,36 @@ body.theme-light .coop-chat-hints kbd {
   }
 }
 
+/* Mobile GPU Compositing & Frame-Pacing Optimizations */
+body.is-mobile #top-left-hud,
+body.is-mobile #wave-banner,
+body.is-mobile .hud-panel,
+body.is-mobile .center-hud,
+body.is-mobile .boss-hud-banner,
+body.is-mobile .ally-squad-hud,
+body.is-mobile .bottom-left-panel,
+body.is-mobile #falo-upgrade-panel,
+body.is-mobile .mobile-touch-pad,
+body.is-mobile .mobile-action-btn,
+body.is-mobile .mobile-util-btn,
+body.is-mobile .mobile-dash-btn,
+body.is-mobile .mobile-fire-btn,
+body.is-mobile #downed-status-banner,
+body.is-mobile .stat-corner-tab,
+body.is-mobile .ally-squad-corner-tab,
+body.is-mobile .coop-chat-box,
+body.is-mobile .game-toast,
+body.is-mobile #enemy-upgrade-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.is-mobile #falo-upgrade-panel {
+  transform: translate3d(-50%, 0, 0) !important;
+}
+
+body.is-mobile #top-left-hud,
+body.is-mobile #wave-banner,
+body.is-mobile #bottom-hud-wrapper {
+  contain: layout style;
+}
