@@ -302,6 +302,12 @@ export class MobileControls {
     this._fireBtnPointerId = null;
     this._altFireBtnHeld = false;
     this._altFireBtnPointerId = null;
+    this._altFireOriginX = 0;
+    this._altFireOriginY = 0;
+    this._mainAimActive = false;
+    this._mainAimMag = 0;
+    this._altAimActive = false;
+    this._altAimMag = 0;
     this._scopeAvailable = false;
     this._scopeActive = false;
     this._releaseArmed = false;
@@ -316,6 +322,7 @@ export class MobileControls {
     this.aimLabelEl = document.getElementById('mobile-aim-label');
     this.fireBtn = document.getElementById('mobile-fire-btn');
     this.altFireBtn = document.getElementById('mobile-alt-fire-btn');
+    this.altFireKnobEl = document.getElementById('mobile-alt-fire-knob');
     this.scopeBtn = document.getElementById('mobile-scope-btn');
     this.scopeLabelEl = this.scopeBtn?.querySelector('.mobile-scope-label') || null;
     this.dashBtn = document.getElementById('mobile-dash-btn');
@@ -354,16 +361,15 @@ export class MobileControls {
     });
 
     this.bindJoystick(this.aimPadEl, this.aimKnobEl, (nx, ny, mag, active, meta = {}) => {
-      this.rawAim.active = active;
-      this.rawAim.mag = mag;
-      this.aimState.active = active;
-      this.aimState.magnitude = mag;
+      this._mainAimActive = Boolean(active);
+      this._mainAimMag = active ? mag : 0;
+      this.syncAimActiveState();
 
       if (active && mag >= 0.14) {
         const nextRawAngle = Math.atan2(ny, nx);
         this.rawAim.angle = nextRawAngle;
         this.aimState.rawAngle = nextRawAngle;
-        if (!this.aimState.hasAimed) {
+        if (!this.aimState.hasAimed || this.aimAssistMode === 'off') {
           this.aimState.angle = nextRawAngle;
         }
         this.aimState.hasAimed = true;
@@ -480,6 +486,17 @@ export class MobileControls {
     }
   }
 
+  syncAimActiveState() {
+    const active = Boolean(this._mainAimActive || this._altAimActive);
+    const mag = this._mainAimActive
+      ? this._mainAimMag
+      : (this._altAimActive ? this._altAimMag : 0);
+    this.rawAim.active = active;
+    this.rawAim.mag = mag;
+    this.aimState.active = active;
+    this.aimState.magnitude = mag;
+  }
+
   syncFiringState() {
     const now = performance.now();
     const releasePulseActive = this.fireMode === 'release' && now < this._releaseFireUntilMs;
@@ -488,8 +505,8 @@ export class MobileControls {
     this.aimState.isAltFiring = Boolean(this._altFireBtnHeld);
 
     const isAimingOnly = Boolean(
-      this.aimState.active &&
-      this.aimState.magnitude >= 0.14 &&
+      this._mainAimActive &&
+      this._mainAimMag >= 0.14 &&
       !isFiring
     );
 
@@ -505,6 +522,7 @@ export class MobileControls {
 
     if (this.altFireBtn) {
       this.altFireBtn.classList.toggle('active', Boolean(this._altFireBtnHeld));
+      this.altFireBtn.classList.toggle('is-aiming', Boolean(this._altFireBtnHeld && this._altAimActive));
     }
 
     if (this.aimLabelEl) {
@@ -808,13 +826,19 @@ export class MobileControls {
     this._fireBtnPointerId = null;
     this._altFireBtnHeld = false;
     this._altFireBtnPointerId = null;
+    this._mainAimActive = false;
+    this._mainAimMag = 0;
+    this._altAimActive = false;
+    this._altAimMag = 0;
     this._scopeActive = false;
     this._releaseArmed = false;
     this._releaseFireUntilMs = 0;
     if (this.moveKnobEl) this.moveKnobEl.style.transform = 'translate(-50%, -50%)';
     if (this.aimKnobEl) this.aimKnobEl.style.transform = 'translate(-50%, -50%)';
+    if (this.altFireKnobEl) this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
     this.movePadEl?.classList.remove('active');
     this.aimPadEl?.classList.remove('active');
+    this.altFireBtn?.classList.remove('active', 'is-aiming');
     this.syncScopeVisuals();
     this.syncFiringState();
   }
@@ -922,25 +946,90 @@ export class MobileControls {
     });
 
     if (this.altFireBtn) {
+      const updateAltFireAim = (clientX, clientY) => {
+        const dx = clientX - this._altFireOriginX;
+        const dy = clientY - this._altFireOriginY;
+        const dist = Math.hypot(dx, dy);
+        const rect = this.altFireBtn.getBoundingClientRect();
+        const btnWidth = rect.width > 0 ? rect.width : 54;
+        const maxRadius = Math.max(18, btnWidth * 0.48);
+        const visualMaxRadius = Math.max(12, btnWidth * 0.36);
+        const deadzonePx = this._altAimActive ? 4 : 7;
+
+        if (dist >= deadzonePx) {
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const mag = Math.min(1, dist / maxRadius);
+          const knobDist = Math.min(dist, visualMaxRadius);
+          this._altAimActive = true;
+          this._altAimMag = mag;
+
+          if (this.altFireKnobEl) {
+            this.altFireKnobEl.style.transform = `translate(calc(-50% + ${(ux * knobDist).toFixed(1)}px), calc(-50% + ${(uy * knobDist).toFixed(1)}px))`;
+          }
+
+          if (!this._mainAimActive) {
+            const nextRawAngle = Math.atan2(uy, ux);
+            this.rawAim.angle = nextRawAngle;
+            this.aimState.rawAngle = nextRawAngle;
+            if (!this.aimState.hasAimed || this.aimAssistMode === 'off') {
+              this.aimState.angle = nextRawAngle;
+            }
+            this.aimState.hasAimed = true;
+          }
+        } else if (this._altAimActive) {
+          this._altAimMag = 0;
+          if (this.altFireKnobEl) {
+            this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+          }
+        }
+
+        this.syncAimActiveState();
+        this.syncFiringState();
+      };
+
       this.altFireBtn.addEventListener('pointerdown', (e) => {
         if (this._altFireBtnPointerId !== null) return;
         e.preventDefault();
         e.stopPropagation();
         this._altFireBtnPointerId = e.pointerId;
         this._altFireBtnHeld = true;
+        this._altFireOriginX = e.clientX;
+        this._altFireOriginY = e.clientY;
+        this._altAimActive = false;
+        this._altAimMag = 0;
+        if (this.altFireKnobEl) {
+          this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+        }
         try {
           this.altFireBtn.setPointerCapture(e.pointerId);
         } catch (_) {
           // ignore capture failure
         }
+        this.syncAimActiveState();
         this.syncFiringState();
       });
+
+      const onAltFireMove = (e) => {
+        if (e.pointerId !== this._altFireBtnPointerId) return;
+        if (e.cancelable) e.preventDefault();
+        updateAltFireAim(e.clientX, e.clientY);
+      };
+
+      this.altFireBtn.addEventListener('pointermove', onAltFireMove);
+      window.addEventListener('pointermove', onAltFireMove, { passive: false });
 
       const releaseAltFireBtn = (e) => {
         if (e.pointerId !== this._altFireBtnPointerId) return;
         if (e.cancelable) e.preventDefault();
         this._altFireBtnPointerId = null;
         this._altFireBtnHeld = false;
+        this._altAimActive = false;
+        this._altAimMag = 0;
+        if (this.altFireKnobEl) {
+          this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+        }
+        this.syncAimActiveState();
         this.syncFiringState();
       };
 

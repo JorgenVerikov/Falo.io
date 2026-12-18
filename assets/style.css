@@ -6522,6 +6522,7 @@ body.theme-light .mobile-top-btn.active {
 }
 
 .mobile-alt-fire-btn {
+  position: relative;
   width: clamp(54px, 13.5vmin, 68px);
   height: clamp(54px, 13.5vmin, 68px);
   border-radius: 50%;
@@ -6541,6 +6542,7 @@ body.theme-light .mobile-top-btn.active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -6552,6 +6554,39 @@ body.theme-light .mobile-top-btn.active {
   display: none !important;
 }
 
+.mobile-alt-fire-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 255, 255, 0.34);
+  pointer-events: none;
+  transition: border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.mobile-alt-fire-label {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+}
+
+.mobile-alt-fire-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 35%, #fffbeb 0%, #fde68a 48%, #f59e0b 100%);
+  border: 2px solid #451a03;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48), 0 0 8px rgba(253, 230, 138, 0.55);
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
 .mobile-alt-fire-btn.active,
 .mobile-alt-fire-btn:active {
   transform: scale(0.94);
@@ -6559,6 +6594,23 @@ body.theme-light .mobile-top-btn.active {
   border-color: #fde68a;
   box-shadow: 0 0 18px rgba(245, 158, 11, 0.72);
   filter: brightness(1.08);
+}
+
+.mobile-alt-fire-btn.active .mobile-alt-fire-ring {
+  border-color: rgba(255, 251, 235, 0.78);
+}
+
+.mobile-alt-fire-btn.is-aiming {
+  transform: none;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.85);
+}
+
+.mobile-alt-fire-btn.is-aiming .mobile-alt-fire-knob {
+  opacity: 0.98;
+}
+
+.mobile-alt-fire-btn.is-aiming .mobile-alt-fire-label {
+  opacity: 0.32;
 }
 
 .mobile-scope-btn {
@@ -7116,6 +7168,11 @@ body.is-mobile .center-hud.has-multi-gauges .shell-pip {
     height: clamp(46px, 11.5vmin, 58px);
     font-size: 9.5px;
     letter-spacing: 0.45px;
+  }
+
+  body.is-mobile .mobile-alt-fire-knob {
+    width: 18px;
+    height: 18px;
   }
 
   body.is-mobile .mobile-fire-btn {
