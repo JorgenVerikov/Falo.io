@@ -333,11 +333,41 @@
       </div>
 
       <div class="mobile-right-cluster">
-        <div class="mobile-toggles-row">
-          <button id="mobile-aimassist-btn" class="mobile-toggle-btn" type="button">ASSIST: OFF</button>
-          <button id="mobile-autofire-btn" class="mobile-toggle-btn" type="button">AUTO FIRE</button>
-          <button id="mobile-autospin-btn" class="mobile-toggle-btn" type="button">AUTO SPIN</button>
-          <button id="mobile-override-btn" class="mobile-toggle-btn" type="button">OVERRIDE</button>
+        <div class="mobile-toggles-row" role="toolbar" aria-label="Tank Automation Controls">
+          <button id="mobile-aimassist-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Aim Assist: Off" aria-label="Aim Assist: Off" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+              <line x1="12" y1="2.5" x2="12" y2="5.5" />
+              <line x1="12" y1="18.5" x2="12" y2="21.5" />
+              <line x1="2.5" y1="12" x2="5.5" y2="12" />
+              <line x1="18.5" y1="12" x2="21.5" y2="12" />
+            </svg>
+            <span id="mobile-aimassist-badge" class="mobile-toggle-badge hidden" aria-hidden="true"></span>
+          </button>
+          <button id="mobile-autofire-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Auto Fire" aria-label="Auto Fire" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9.5h8v5H4z" fill="currentColor" fill-opacity="0.22" />
+              <circle cx="16.5" cy="12" r="2" fill="currentColor" stroke="none" />
+              <circle cx="21" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              <path d="M13.5 7l2-2M13.5 17l2 2" />
+            </svg>
+          </button>
+          <button id="mobile-autospin-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Auto Spin" aria-label="Auto Spin" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 0 0-14.2-4.8" />
+              <polyline points="5.5 3.5 5.5 7 9 7" />
+              <path d="M4 13a8 8 0 0 0 14.2 4.8" />
+              <polyline points="18.5 20.5 18.5 17 15 17" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button id="mobile-override-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Override Auto Turrets" aria-label="Override Auto Turrets" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 4.5l12.5 7-5.5 1.7-2.2 5.3z" fill="currentColor" fill-opacity="0.22" />
+              <path d="M14.5 14.5l4.5 4.5" />
+            </svg>
+          </button>
         </div>
         <div class="mobile-aim-controls-row">
           <button id="mobile-scope-btn" class="mobile-scope-btn hidden" type="button" aria-label="Toggle Scope Zoom" aria-pressed="false">

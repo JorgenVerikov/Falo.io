@@ -329,6 +329,7 @@ export class MobileControls {
     this.dashFillEl = this.dashBtn?.querySelector('.mobile-dash-fill') || null;
     this.dashLabelEl = this.dashBtn?.querySelector('.mobile-dash-label') || null;
     this.aimAssistBtn = document.getElementById('mobile-aimassist-btn');
+    this.aimAssistBadgeEl = document.getElementById('mobile-aimassist-badge');
     this.autoFireBtn = document.getElementById('mobile-autofire-btn');
     this.autoSpinBtn = document.getElementById('mobile-autospin-btn');
     this.overrideBtn = document.getElementById('mobile-override-btn');
@@ -448,13 +449,26 @@ export class MobileControls {
 
     if (this.aimAssistBtn) {
       const labelMap = {
-        off: 'ASSIST: OFF',
-        soft: 'ASSIST: SOFT',
-        lock: 'ASSIST: LOCK'
+        off: 'Aim Assist: Off',
+        soft: 'Aim Assist: Soft',
+        lock: 'Aim Assist: Lock'
       };
-      this.aimAssistBtn.textContent = labelMap[this.aimAssistMode] || 'ASSIST: OFF';
+      const badgeMap = {
+        off: '',
+        soft: 'S',
+        lock: 'L'
+      };
+      const assistLabel = labelMap[this.aimAssistMode] || 'Aim Assist: Off';
+      const assistBadge = badgeMap[this.aimAssistMode] || '';
+      this.aimAssistBtn.setAttribute('title', assistLabel);
+      this.aimAssistBtn.setAttribute('aria-label', assistLabel);
+      this.aimAssistBtn.setAttribute('aria-pressed', this.aimAssistMode !== 'off' ? 'true' : 'false');
       this.aimAssistBtn.classList.toggle('active', this.aimAssistMode !== 'off');
       this.aimAssistBtn.classList.toggle('assist-lock', this.aimAssistMode === 'lock');
+      if (this.aimAssistBadgeEl) {
+        this.aimAssistBadgeEl.textContent = assistBadge;
+        this.aimAssistBadgeEl.classList.toggle('hidden', !assistBadge);
+      }
     }
 
     this.syncFiringState();
@@ -846,12 +860,15 @@ export class MobileControls {
   syncToggleStates(autoFire, autoSpin, overrideAuto = false) {
     if (this.autoFireBtn) {
       this.autoFireBtn.classList.toggle('active', Boolean(autoFire));
+      this.autoFireBtn.setAttribute('aria-pressed', autoFire ? 'true' : 'false');
     }
     if (this.autoSpinBtn) {
       this.autoSpinBtn.classList.toggle('active', Boolean(autoSpin));
+      this.autoSpinBtn.setAttribute('aria-pressed', autoSpin ? 'true' : 'false');
     }
     if (this.overrideBtn) {
       this.overrideBtn.classList.toggle('active', Boolean(overrideAuto));
+      this.overrideBtn.setAttribute('aria-pressed', overrideAuto ? 'true' : 'false');
     }
   }
 
