@@ -1744,13 +1744,16 @@ function updateCoopFrame(dt) {
 
   const chassisConfig = CONFIG.CHASSIS[self.activeChassis || 'basic'] || CONFIG.CHASSIS.basic;
   mobileControls?.stepFrame();
+  mobileControls?.syncChassisCapabilities(chassisConfig);
 
   const moveX = Math.round(dirX * 100) / 100;
   const moveY = Math.round(dirY * 100) / 100;
   const isDown = isMobileMode
     ? Boolean(mobileControls?.aimState?.isFiring)
     : Boolean(input.mouse.isDown);
-  const isRightDown = Boolean(!isMobileMode && input.mouse.isRightDown);
+  const mobileAltFiring = Boolean(isMobileMode && mobileControls?.aimState?.isAltFiring);
+  const mobileScopeActive = Boolean(isMobileMode && mobileControls?.aimState?.isScoping);
+  const isRightDown = isMobileMode ? mobileAltFiring : Boolean(input.mouse.isRightDown);
   const spaceDown = Boolean(input.keys && input.keys[' ']);
   const shiftDown = Boolean(input.keys && input.keys['shift']);
   const dashDown = Boolean(!isMobileMode && input.keys && input.keys['q']);
@@ -1811,11 +1814,18 @@ function updateCoopFrame(dt) {
 
   let camTargetX = player.x;
   let camTargetY = player.y;
-  const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
-  const isScopeHeld = hasCameraScope && (isRightDown || shiftDown);
+  const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
+  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : (isRightDown || shiftDown));
 
   if (hasCameraScope && isScopeHeld && !player.isDowned) {
-    if (!camera.isScoping) {
+    if (isMobileMode) {
+      camera.isScoping = true;
+      const maxShift = chassisConfig.cameraScope.maxDistance || 1100;
+      const shiftDist = Math.min(maxShift, Math.max(440, maxShift * 0.72));
+      const dirAngle = mobileControls?.aimState?.hasAimed ? mobileControls.aimState.angle : player.angle;
+      camera.scopeX = player.x + Math.cos(dirAngle) * shiftDist;
+      camera.scopeY = player.y + Math.sin(dirAngle) * shiftDist;
+    } else if (!camera.isScoping) {
       camera.isScoping = true;
       const dx = input.mouse.worldX - player.x;
       const dy = input.mouse.worldY - player.y;
@@ -2921,26 +2931,32 @@ function updatePlayer(dt) {
       shapes: waveMgr?.shapes || []
     });
   }
+  mobileControls?.syncChassisCapabilities(chassisConfig);
   const mobileFiring = Boolean(mobileControls && mobileControls.aimState.isFiring);
-  const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
-  const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
-  const hasRightClickDetonate = !isMobileMode && Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
+  const mobileAltFiring = Boolean(isMobileMode && mobileControls && mobileControls.aimState.isAltFiring);
+  const mobileScopeActive = Boolean(isMobileMode && mobileControls && mobileControls.aimState.isScoping);
+  const rightDown = isMobileMode ? mobileAltFiring : Boolean(input.mouse.isRightDown);
+  const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
+  const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
+  const hasRightClickDetonate = Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
   const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
   const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
   const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
-  const isScopeHeld = hasCameraScope && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
-  const isAimLocked = hasRightClickAimLock && input.mouse.isRightDown;
-  const detonatePressed = hasRightClickDetonate && input.mouse.isRightDown && !input.mouse.wasRightDown;
-  input.mouse.wasRightDown = input.mouse.isRightDown;
-  const pointerFiring = !isMobileMode && (input.mouse.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && input.mouse.isRightDown));
+  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift'])));
+  const isAimLocked = hasRightClickAimLock && rightDown;
+  const detonatePressed = hasRightClickDetonate && rightDown && !input.mouse.wasRightDown;
+  input.mouse.wasRightDown = rightDown;
+  const pointerFiring =
+    (!isMobileMode && input.mouse.isDown) ||
+    (!hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && (isMobileMode ? mobileAltFiring : (!hasCameraScope && input.mouse.isRightDown)));
   const primarySharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
   const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
-  const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed) || mobileFiring;
+  const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed);
   const isFiring = pointerFiring || primarySharedFire;
   const weaponFireInput = hasSecondaryFire
     ? {
         primary: (!isMobileMode && input.mouse.isDown) || primarySharedFire,
-        secondary: (!isMobileMode && input.mouse.isRightDown) || secondarySharedFire
+        secondary: rightDown || secondarySharedFire
       }
     : isFiring;
 
@@ -2948,11 +2964,17 @@ function updatePlayer(dt) {
   let droneTargetX = input.mouse.worldX;
   let droneTargetY = input.mouse.worldY;
   if (isMobileMode) {
-    if (mobileControls && mobileControls.aimState.isFiring) {
+    const mobileDirAngle = mobileControls?.aimState?.hasAimed ? mobileControls.aimState.angle : player.angle;
+    if (mobileAltFiring) {
+      droneMode = 'REPEL';
+      const aimDist = 140 + (mobileControls?.aimState?.magnitude || 0.5) * 320;
+      droneTargetX = player.x + Math.cos(mobileDirAngle) * aimDist;
+      droneTargetY = player.y + Math.sin(mobileDirAngle) * aimDist;
+    } else if (mobileControls && mobileControls.aimState.isFiring) {
       droneMode = 'ATTRACT';
       const aimDist = 140 + (mobileControls.aimState.magnitude || 0.5) * 320;
-      droneTargetX = player.x + Math.cos(mobileControls.aimState.angle) * aimDist;
-      droneTargetY = player.y + Math.sin(mobileControls.aimState.angle) * aimDist;
+      droneTargetX = player.x + Math.cos(mobileDirAngle) * aimDist;
+      droneTargetY = player.y + Math.sin(mobileDirAngle) * aimDist;
     } else if (state.autoFire && mobileControls && mobileControls.aimState.hasAimed) {
       droneMode = 'ATTRACT';
       droneTargetX = player.x + Math.cos(mobileControls.aimState.angle) * 300;
@@ -2975,9 +2997,9 @@ function updatePlayer(dt) {
 
   const manualPrimaryHeld = (!isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']))) || mobileFiring;
   const satelliteExpand = !isMobileMode && (input.mouse.isDown || Boolean(input.keys && input.keys[' ']));
-  const satelliteContract = !isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
+  const satelliteContract = isMobileMode ? mobileAltFiring : (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']));
   let satelliteTargetRadius;
-  if (isMobileMode && hasSatelliteControl && mobileControls && mobileControls.aimState.isFiring) {
+  if (isMobileMode && hasSatelliteControl && mobileControls && mobileControls.aimState.isFiring && !mobileAltFiring) {
     const satCfg = chassisConfig.satelliteConfig;
     const minSatR = satCfg.minOrbitRadius ?? 58;
     const maxSatR = satCfg.maxOrbitRadius ?? 390;
@@ -2994,8 +3016,8 @@ function updatePlayer(dt) {
       mode: droneMode,
       targetX: droneTargetX,
       targetY: droneTargetY,
-      spinReverse: Boolean(!isMobileMode && input.mouse.isRightDown),
-      waveInvert: Boolean(!isMobileMode && (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))),
+      spinReverse: Boolean(rightDown),
+      waveInvert: Boolean(rightDown || (!isMobileMode && input.keys && input.keys['shift'])),
       satelliteExpand,
       satelliteContract,
       satelliteTargetRadius,
@@ -3057,7 +3079,14 @@ function updatePlayer(dt) {
   const sniperLeanActive = isSniperLeanChassis(state.activeChassis, chassisConfig);
 
   if (hasCameraScope && isScopeHeld) {
-    if (!camera.isScoping) {
+    if (isMobileMode) {
+      camera.isScoping = true;
+      const maxShift = chassisConfig.cameraScope.maxDistance || 1100;
+      const shiftDist = Math.min(maxShift, Math.max(440, maxShift * 0.72));
+      const dirAngle = mobileControls?.aimState?.hasAimed ? mobileControls.aimState.angle : player.angle;
+      camera.scopeX = player.x + Math.cos(dirAngle) * shiftDist;
+      camera.scopeY = player.y + Math.sin(dirAngle) * shiftDist;
+    } else if (!camera.isScoping) {
       camera.isScoping = true;
       const dx = input.mouse.worldX - player.x;
       const dy = input.mouse.worldY - player.y;

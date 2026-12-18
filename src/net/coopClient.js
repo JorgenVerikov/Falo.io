@@ -1203,7 +1203,7 @@ export class CoopClient {
     const safeDt = Math.min(0.05, Math.max(0.0005, dt || 0.016));
     const p = this._predSelf;
     const isMobileMode = Boolean(aimOpts.isMobile);
-    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
+    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
     const isAimLocked = hasRightClickAimLock && Boolean(aimOpts.isRightDown);
 
     if (aimOpts.autoSpin) {

@@ -291,6 +291,8 @@ export class MobileControls {
       angle: 0,
       rawAngle: 0,
       isFiring: false,
+      isAltFiring: false,
+      isScoping: false,
       magnitude: 0,
       assistTarget: null
     };
@@ -298,6 +300,10 @@ export class MobileControls {
     this._stickFiring = false;
     this._fireBtnHeld = false;
     this._fireBtnPointerId = null;
+    this._altFireBtnHeld = false;
+    this._altFireBtnPointerId = null;
+    this._scopeAvailable = false;
+    this._scopeActive = false;
     this._releaseArmed = false;
     this._releaseFireUntilMs = 0;
     this._lastAssistTargetId = null;
@@ -309,6 +315,9 @@ export class MobileControls {
     this.aimKnobEl = document.getElementById('mobile-aim-knob');
     this.aimLabelEl = document.getElementById('mobile-aim-label');
     this.fireBtn = document.getElementById('mobile-fire-btn');
+    this.altFireBtn = document.getElementById('mobile-alt-fire-btn');
+    this.scopeBtn = document.getElementById('mobile-scope-btn');
+    this.scopeLabelEl = this.scopeBtn?.querySelector('.mobile-scope-label') || null;
     this.dashBtn = document.getElementById('mobile-dash-btn');
     this.dashFillEl = this.dashBtn?.querySelector('.mobile-dash-fill') || null;
     this.dashLabelEl = this.dashBtn?.querySelector('.mobile-dash-label') || null;
@@ -445,11 +454,38 @@ export class MobileControls {
     this.syncFiringState();
   }
 
+  syncChassisCapabilities(chassisConfig) {
+    const hasScope = Boolean(chassisConfig && chassisConfig.cameraScope);
+    if (this._scopeAvailable !== hasScope) {
+      this._scopeAvailable = hasScope;
+      if (!hasScope) {
+        this._scopeActive = false;
+      }
+      if (this.scopeBtn) {
+        this.scopeBtn.classList.toggle('hidden', !hasScope);
+      }
+      this.syncScopeVisuals();
+    }
+  }
+
+  syncScopeVisuals() {
+    const active = Boolean(this._scopeAvailable && this._scopeActive);
+    this.aimState.isScoping = active;
+    if (this.scopeBtn) {
+      this.scopeBtn.classList.toggle('active', active);
+      this.scopeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    if (this.scopeLabelEl) {
+      this.scopeLabelEl.textContent = active ? 'ZOOMED' : 'ZOOM';
+    }
+  }
+
   syncFiringState() {
     const now = performance.now();
     const releasePulseActive = this.fireMode === 'release' && now < this._releaseFireUntilMs;
     const isFiring = this._stickFiring || this._fireBtnHeld || releasePulseActive;
     this.aimState.isFiring = Boolean(isFiring);
+    this.aimState.isAltFiring = Boolean(this._altFireBtnHeld);
 
     const isAimingOnly = Boolean(
       this.aimState.active &&
@@ -465,6 +501,10 @@ export class MobileControls {
 
     if (this.fireBtn) {
       this.fireBtn.classList.toggle('active', Boolean(this._fireBtnHeld));
+    }
+
+    if (this.altFireBtn) {
+      this.altFireBtn.classList.toggle('active', Boolean(this._altFireBtnHeld));
     }
 
     if (this.aimLabelEl) {
@@ -759,17 +799,23 @@ export class MobileControls {
     this.rawAim.mag = 0;
     this.aimState.active = false;
     this.aimState.isFiring = false;
+    this.aimState.isAltFiring = false;
+    this.aimState.isScoping = false;
     this.aimState.magnitude = 0;
     this.aimState.assistTarget = null;
     this._stickFiring = false;
     this._fireBtnHeld = false;
     this._fireBtnPointerId = null;
+    this._altFireBtnHeld = false;
+    this._altFireBtnPointerId = null;
+    this._scopeActive = false;
     this._releaseArmed = false;
     this._releaseFireUntilMs = 0;
     if (this.moveKnobEl) this.moveKnobEl.style.transform = 'translate(-50%, -50%)';
     if (this.aimKnobEl) this.aimKnobEl.style.transform = 'translate(-50%, -50%)';
     this.movePadEl?.classList.remove('active');
     this.aimPadEl?.classList.remove('active');
+    this.syncScopeVisuals();
     this.syncFiringState();
   }
 
@@ -869,6 +915,40 @@ export class MobileControls {
     bindTap(this.autoSpinBtn, () => this.onToggleAutoSpin());
     bindTap(this.overrideBtn, () => this.onToggleOverride());
     bindTap(this.dashBtn, () => this.onDash());
+    bindTap(this.scopeBtn, () => {
+      if (!this._scopeAvailable) return;
+      this._scopeActive = !this._scopeActive;
+      this.syncScopeVisuals();
+    });
+
+    if (this.altFireBtn) {
+      this.altFireBtn.addEventListener('pointerdown', (e) => {
+        if (this._altFireBtnPointerId !== null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this._altFireBtnPointerId = e.pointerId;
+        this._altFireBtnHeld = true;
+        try {
+          this.altFireBtn.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // ignore capture failure
+        }
+        this.syncFiringState();
+      });
+
+      const releaseAltFireBtn = (e) => {
+        if (e.pointerId !== this._altFireBtnPointerId) return;
+        if (e.cancelable) e.preventDefault();
+        this._altFireBtnPointerId = null;
+        this._altFireBtnHeld = false;
+        this.syncFiringState();
+      };
+
+      this.altFireBtn.addEventListener('pointerup', releaseAltFireBtn);
+      this.altFireBtn.addEventListener('pointercancel', releaseAltFireBtn);
+      window.addEventListener('pointerup', releaseAltFireBtn);
+      window.addEventListener('pointercancel', releaseAltFireBtn);
+    }
 
     if (this.fireBtn) {
       this.fireBtn.addEventListener('pointerdown', (e) => {

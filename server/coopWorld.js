@@ -2305,9 +2305,9 @@ export class CoopWorld {
     p.vy += inp.moveY * accel * dt;
 
     const isMobileMode = inp.isMobile;
-    const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope) && !isMobileMode;
-    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
-    const hasRightClickDetonate = !isMobileMode && p.weaponSys.hasRightClickDetonate;
+    const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
+    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
+    const hasRightClickDetonate = p.weaponSys.hasRightClickDetonate;
     const hasSecondaryFire = p.weaponSys.hasSecondaryFire;
     const hasManualDroneSpawn = p.weaponSys.hasManualDroneSpawn;
     const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
@@ -2352,15 +2352,17 @@ export class CoopWorld {
       }
     }
 
-    const pointerFiring = !isMobileMode && (inp.isDown || (!hasCameraScope && !hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && inp.isRightDown));
+    const pointerFiring =
+      (!isMobileMode && inp.isDown) ||
+      (!hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && (isMobileMode ? inp.isRightDown : (!hasCameraScope && inp.isRightDown)));
     const primarySharedFire = inp.spaceDown || inp.autoFire || (isMobileMode && inp.isDown);
     const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
-    const secondarySharedFire = inp.spaceDown || (inp.autoFire && secondaryAutoAllowed) || (isMobileMode && inp.isDown);
+    const secondarySharedFire = inp.spaceDown || (inp.autoFire && secondaryAutoAllowed);
     const isFiring = pointerFiring || primarySharedFire;
     const weaponFireInput = hasSecondaryFire
       ? {
           primary: (!isMobileMode && inp.isDown) || primarySharedFire,
-          secondary: (!isMobileMode && inp.isRightDown) || secondarySharedFire
+          secondary: Boolean(inp.isRightDown) || secondarySharedFire
         }
       : isFiring;
 
@@ -2368,11 +2370,17 @@ export class CoopWorld {
     let droneTargetX = inp.aimWorldX;
     let droneTargetY = inp.aimWorldY;
     if (isMobileMode) {
-      if (inp.isDown) {
+      const mobileDirAngle = inp.mobileAimHasAimed ? inp.mobileAimAngle : p.angle;
+      if (inp.isRightDown) {
+        droneMode = 'REPEL';
+        const aimDist = 140 + (inp.mobileAimMag || 0.5) * 320;
+        droneTargetX = p.x + Math.cos(mobileDirAngle) * aimDist;
+        droneTargetY = p.y + Math.sin(mobileDirAngle) * aimDist;
+      } else if (inp.isDown) {
         droneMode = 'ATTRACT';
         const aimDist = 140 + (inp.mobileAimMag || 0.5) * 320;
-        droneTargetX = p.x + Math.cos(inp.mobileAimAngle) * aimDist;
-        droneTargetY = p.y + Math.sin(inp.mobileAimAngle) * aimDist;
+        droneTargetX = p.x + Math.cos(mobileDirAngle) * aimDist;
+        droneTargetY = p.y + Math.sin(mobileDirAngle) * aimDist;
       } else if (inp.autoFire && inp.mobileAimHasAimed) {
         droneMode = 'ATTRACT';
         droneTargetX = p.x + Math.cos(inp.mobileAimAngle) * 300;
@@ -2391,9 +2399,9 @@ export class CoopWorld {
 
     const manualPrimaryHeld = (!isMobileMode && (inp.isDown || inp.spaceDown)) || (isMobileMode && inp.isDown);
     const satelliteExpand = !isMobileMode && (inp.isDown || inp.spaceDown);
-    const satelliteContract = !isMobileMode && (inp.isRightDown || inp.shiftDown);
+    const satelliteContract = isMobileMode ? Boolean(inp.isRightDown) : (inp.isRightDown || inp.shiftDown);
     let satelliteTargetRadius;
-    if (isMobileMode && hasSatelliteControl && inp.isDown) {
+    if (isMobileMode && hasSatelliteControl && inp.isDown && !inp.isRightDown) {
       const satCfg = chassisConfig.satelliteConfig;
       const minSatR = satCfg.minOrbitRadius ?? 58;
       const maxSatR = satCfg.maxOrbitRadius ?? 390;
@@ -2410,8 +2418,8 @@ export class CoopWorld {
         mode: droneMode,
         targetX: droneTargetX,
         targetY: droneTargetY,
-        spinReverse: Boolean(!isMobileMode && inp.isRightDown),
-        waveInvert: Boolean(!isMobileMode && (inp.isRightDown || inp.shiftDown)),
+        spinReverse: Boolean(inp.isRightDown),
+        waveInvert: Boolean(inp.isRightDown || (!isMobileMode && inp.shiftDown)),
         satelliteExpand,
         satelliteContract,
         satelliteTargetRadius,
