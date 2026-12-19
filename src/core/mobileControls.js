@@ -23,11 +23,20 @@ export function detectIsMobileDevice() {
   return false;
 }
 
+export function detectLowEndMobileDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const cores = Number(navigator.hardwareConcurrency);
+  const mem = Number(navigator.deviceMemory);
+  if (Number.isFinite(mem) && mem > 0 && mem <= 3) return true;
+  if (Number.isFinite(cores) && cores > 0 && cores <= 4) return true;
+  return false;
+}
+
 export function getResponsiveCanvasDpr(
   cssWidth = 0,
   cssHeight = 0,
   isMobile = detectIsMobileDevice(),
-  { maxDesktopDpr = 2, maxMobileDpr = 1.25, minMobileDpr = 0.78, maxMobilePixels = 860000 } = {}
+  { maxDesktopDpr = 2, maxMobileDpr = 1.25, minMobileDpr = 0.72, maxMobilePixels = null } = {}
 ) {
   const rawDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
     ? Math.max(1, window.devicePixelRatio)
@@ -35,12 +44,15 @@ export function getResponsiveCanvasDpr(
   if (!isMobile) {
     return Math.min(rawDpr, maxDesktopDpr);
   }
+  const effectiveMaxPixels = maxMobilePixels !== null
+    ? maxMobilePixels
+    : (detectLowEndMobileDevice() ? 640000 : 820000);
   let mobileDpr = rawDpr >= 1.75
     ? maxMobileDpr
     : Math.max(0.85, Math.min(maxMobileDpr, rawDpr * 0.85));
   const area = Math.max(1, (Number(cssWidth) || 0) * (Number(cssHeight) || 0));
-  if (maxMobilePixels > 0 && area > 1) {
-    const budgetCap = Math.sqrt(maxMobilePixels / area);
+  if (effectiveMaxPixels > 0 && area > 1) {
+    const budgetCap = Math.sqrt(effectiveMaxPixels / area);
     mobileDpr = Math.min(mobileDpr, budgetCap);
   }
   mobileDpr = Math.max(minMobileDpr, Math.min(maxMobileDpr, mobileDpr));
@@ -55,9 +67,33 @@ function shortestAngleDiff(fromAngle, toAngle) {
   return Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle));
 }
 
+const NON_TARGET_PROP_TYPES = new Set(['oak_tree', 'bush', 'stone', 'rock']);
+
+function isNonTargetProp(entity, shapeType) {
+  if (!entity) return false;
+  if (
+    entity.isTree || entity.isBush || entity.isStone || entity.isRock ||
+    entity.isIndestructible || entity.isSolidWall
+  ) {
+    return true;
+  }
+  const cfg = entity.config;
+  if (
+    cfg && (
+      cfg.isTree || cfg.isBush || cfg.isStone || cfg.isRock ||
+      cfg.isIndestructible || cfg.isSolidWall
+    )
+  ) {
+    return true;
+  }
+  return NON_TARGET_PROP_TYPES.has(shapeType);
+}
+
 function extractTargetMeta(entity, isEnemy) {
   if (!entity) return null;
   if (entity.dead || entity.destroyed || entity.isDying || entity.dy) return null;
+  const shapeType = entity.type ?? entity.t ?? '';
+  if (!isEnemy && isNonTargetProp(entity, shapeType)) return null;
   const x = Number(entity.x);
   const y = Number(entity.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -65,7 +101,6 @@ function extractTargetMeta(entity, isEnemy) {
   const vx = Number(entity.vx) || 0;
   const vy = Number(entity.vy) || 0;
   const cloak = entity.cloakAlpha !== undefined ? entity.cloakAlpha : (entity.ca !== undefined ? entity.ca : 1.0);
-  const shapeType = entity.type ?? entity.t ?? '';
   const isBoss = Boolean(entity.isBoss || entity.ib);
   return {
     id: entity.unitId ?? entity.id ?? null,
@@ -145,7 +180,7 @@ export function computeMobileAimAssist({
   let coneLimit = 0;
 
   if (safeMode === 'soft') {
-    const enemyCone = 0.52; // ~30 deg half-cone
+    const enemyCone = 0.68; // ~39 deg half-cone — enemies always take priority over shapes
     const shapeCone = 0.28; // ~16 deg half-cone
 
     let bestScore = Infinity;

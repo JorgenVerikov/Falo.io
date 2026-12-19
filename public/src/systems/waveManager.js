@@ -4,6 +4,7 @@ import { AllyTank } from '../entities/allyTank.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { PhysicsSystem } from './physics.js';
 import { SpatialHashGrid } from './spatialGrid.js';
+import { sampleRiverField } from '../core/terrainRenderer.js';
 
 let _cachedShapeTypesRef = null;
 let _cachedShapeKeys = [];
@@ -37,6 +38,8 @@ export class WaveManager {
     this.graceTimer = 0;
     this.score = 0;
     this.isPaused = false;
+    this.isMobile = false;
+    this.mobileQualityTier = 0;
     this.storage = null;
     this.onEnemyGlossaryUnlock = null;
     this.onEnemyGlossaryMilestone = null;
@@ -50,6 +53,7 @@ export class WaveManager {
     this.onAllyRespawned = null;
     this.onWaveStarted = null;
     this.onWaveBreakStarted = null;
+    this.onWaveSkipped = null;
     this.onHumanKilledShape = null;
     this.onHumanKilledEnemy = null;
     this.onAllyKilledShape = null;
@@ -60,6 +64,10 @@ export class WaveManager {
 
     this.enemyQueue = [];
     this.pendingBossQueue = [];
+    this.waveElapsed = 0;
+    this.isCurrentWaveBoss = false;
+    this.waveSkipDelaySec = 60;
+    this.autoSkipWave = false;
     this.aresIntroState = null;
     this.aresIntroMaxWaitSec = 34.0;
     this.mirageIntroMaxWaitSec = 8.0;
@@ -247,6 +255,8 @@ export class WaveManager {
     this.enemyBullets = [];
     this.enemyQueue = [];
     this.pendingBossQueue = [];
+    this.waveElapsed = 0;
+    this.isCurrentWaveBoss = false;
     this.graceTimer = 0;
     this.breakTimer = 0;
     this.spawnTimer = 0;
@@ -262,6 +272,8 @@ export class WaveManager {
     this.breakTimer = 0;
     this.graceTimer = 0;
     this.spawnTimer = 0;
+    this.waveElapsed = 0;
+    this.isCurrentWaveBoss = false;
     this.enemyQueue = [];
     this.pendingBossQueue = [];
     this.isPreWaveBriefing = true;
@@ -300,6 +312,7 @@ export class WaveManager {
       stroke: storageData?.strokeColor || player?.strokeColor || '#0083a8'
     };
 
+    const presetSlots = Array.isArray(storageData?.squadEvoSlots) ? storageData.squadEvoSlots : null;
     for (let i = 0; i < hired.length; i++) {
       const slotCfg = hired[i];
       const angle = ((i - (hired.length - 1) / 2) * 0.95) + Math.PI * 0.85;
@@ -309,6 +322,10 @@ export class WaveManager {
 
       const ally = new AllyTank(slotCfg, i, ax, ay, unlockedChassis, allyColor, playerChassis);
       ally.godMode = Boolean(allyGodMode);
+      const desiredOrder = slotCfg?.evolutionOrder ?? presetSlots?.[i] ?? null;
+      if (desiredOrder) {
+        ally.setOrderedEvolution(desiredOrder, unlockedChassis, crewLevels, Boolean(allyGodMode), playerChassis, this.allies, this.waveNumber);
+      }
       ally.syncLevelAndProgression(initialLevel, unlockedChassis, crewLevels, Boolean(allyGodMode), playerChassis, this.allies, this.waveNumber);
       this.allies.push(ally);
     }
@@ -435,6 +452,8 @@ export class WaveManager {
     this.preWaveBriefingTimer = 0;
     this.waveNumber = waveNum;
     this.isBreak = false;
+    this.waveElapsed = 0;
+    this.isCurrentWaveBoss = false;
     this.enemyQueue = [];
     this.pendingBossQueue = [];
     this.spawnTimer = 0;
@@ -469,6 +488,7 @@ export class WaveManager {
       return this.waveNumber === designatedWave;
     });
     if (eligibleBosses.length > 0) {
+      this.isCurrentWaveBoss = true;
       const chosenBoss = eligibleBosses[Math.floor(Math.random() * eligibleBosses.length)];
       this.pendingBossQueue.push(chosenBoss);
     }
@@ -513,9 +533,12 @@ export class WaveManager {
   getMaxActiveEnemies(waveNum = this.waveNumber) {
     const cfg = CONFIG.WAVE || {};
     const w = Math.max(1, waveNum || 1);
-    const baseActive = cfg.baseMaxActiveEnemies ?? 14;
-    const perWave = cfg.maxActivePerWave ?? 0.85;
-    const cap = cfg.maxActiveCap ?? 45;
+    const mobileScale = this.isMobile
+      ? (this.mobileQualityTier >= 2 ? 0.55 : (this.mobileQualityTier === 1 ? 0.70 : 0.85))
+      : 1.0;
+    const baseActive = Math.max(6, Math.round((cfg.baseMaxActiveEnemies ?? 14) * mobileScale));
+    const perWave = (cfg.maxActivePerWave ?? 0.85) * mobileScale;
+    const cap = Math.max(baseActive, Math.round((cfg.maxActiveCap ?? 45) * mobileScale));
     return Math.min(cap, Math.max(baseActive, Math.round(baseActive + (w - 1) * perWave)));
   }
 
@@ -537,10 +560,60 @@ export class WaveManager {
     return count;
   }
 
+  hasActiveBoss() {
+    if (this.pendingBossQueue.length > 0) return true;
+    const list = this.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e && !e.dead && !e.destroyed && e.isBoss) return true;
+    }
+    return false;
+  }
+
+  canSkipWave() {
+    if (this.isPreWaveBriefing || this.isBreak || this.aresIntroState) return false;
+    if (this.graceTimer > 0) return false;
+    if (this.isCurrentWaveBoss || this.hasActiveBoss()) return false;
+    return this.waveElapsed >= (this.waveSkipDelaySec || 60);
+  }
+
+  skipWave(player = null) {
+    if (!this.canSkipWave()) return false;
+    const skippedWave = this.waveNumber;
+    this.enemyQueue = [];
+    this.pendingBossQueue = [];
+    this.spawnTimer = 0;
+    this.waveElapsed = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e && !e.dead && !e.destroyed && !e.isBoss) {
+        if (typeof e.despawn === 'function') {
+          e.despawn();
+        } else {
+          e.dead = true;
+          e.destroyed = true;
+        }
+      }
+    }
+    this.enemyBullets.length = 0;
+    this.compactList(this.enemies);
+    this.refreshEnemyGrid();
+    this.isBreak = true;
+    this.breakTimer = CONFIG.WAVE.breakDuration;
+    const notifyTarget = player || this._lastPlayer || null;
+    AllyCommunicationSystem.onWaveCleared(skippedWave, this.allies, notifyTarget);
+    this.onWaveSkipped?.(skippedWave);
+    this.onWaveBreakStarted?.(skippedWave);
+    return true;
+  }
+
   update(dt, player, playerWeapon, activeChassisKey, playerStats = {}, extraCtx = {}) {
     if (player) this._lastPlayer = player;
     if (activeChassisKey) this._lastChassisKey = activeChassisKey;
-    if (extraCtx) this._lastExtraCtx = extraCtx;
+    if (extraCtx) {
+      this._lastExtraCtx = extraCtx;
+      if (extraCtx.terrainSeed !== undefined) this.terrainSeed = extraCtx.terrainSeed;
+    }
     if (this.isPaused) return;
 
     const rawHumanEntries = Array.isArray(extraCtx?.humanEntries) && extraCtx.humanEntries.length > 0
@@ -598,6 +671,7 @@ export class WaveManager {
       if (this.graceTimer > 0) {
         this.graceTimer -= dt;
       } else if (!this.isBreak && !this.aresIntroState) {
+        this.waveElapsed += dt;
         while (this.pendingBossQueue.length > 0) {
           const bossKey = this.pendingBossQueue.shift();
           const anchor = spawnRefUnits.length > 0
@@ -633,8 +707,11 @@ export class WaveManager {
       if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
         this.isBreak = true;
         this.breakTimer = CONFIG.WAVE.breakDuration;
+        this.waveElapsed = 0;
         AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
         this.onWaveBreakStarted?.(this.waveNumber);
+      } else if (this.autoSkipWave && this.canSkipWave()) {
+        this.skipWave(primaryTarget);
       } else if (this.isBreak && !this.aresIntroState) {
         this.breakTimer -= dt;
         if (this.breakTimer <= 0) {
@@ -658,6 +735,7 @@ export class WaveManager {
     allyCtx.squadStance = extraCtx.squadStance || 'AUTO';
     allyCtx.crewLevels = extraCtx.crewLevels || {};
     allyCtx.allyGodMode = Boolean(extraCtx.allyGodMode);
+    allyCtx.terrainSeed = this.terrainSeed;
     for (let i = 0; i < this.allies.length; i++) {
       this.allies[i].update(dt, allyCtx);
     }
@@ -730,6 +808,7 @@ export class WaveManager {
     this.refreshEnemyBulletTraps();
     this.refreshProjGrid(playerProjectiles);
     for (let i = 0; i < enemiesList.length; i++) {
+      if (this.terrainSeed !== undefined) enemiesList[i].terrainSeed = this.terrainSeed;
       enemiesList[i].update(dt, primaryTarget, this.enemyBullets, pMoveSpeed, enemiesList, playerProjectiles, totalRemainingEnemies, shapesList, enemyAllyList, frameNowMs);
     }
 
@@ -738,14 +817,19 @@ export class WaveManager {
       this.enemyBullets[i].update(dt, this.enemyBullets);
     }
 
-    // Despawn retreating enemies when they reach or exceed distance threshold from all active players so wave does not get stuck
-    const retreatThreshold = (CONFIG.WAVE && CONFIG.WAVE.retreatDespawnThreshold) ? CONFIG.WAVE.retreatDespawnThreshold : 1200;
-    const retreatThresholdSq = retreatThreshold * retreatThreshold;
+    // Despawn retreating enemies only after they flee past viewport + configured threshold from all active players
+    const baseRetreatThreshold = (CONFIG.WAVE && CONFIG.WAVE.retreatDespawnThreshold) ? CONFIG.WAVE.retreatDespawnThreshold : 2200;
+    const retreatViewport = this.getViewportBoundsForSpawn(extraCtx);
+    const dynamicRetreatThreshold = Math.max(
+      baseRetreatThreshold,
+      Math.hypot(retreatViewport.halfW, retreatViewport.halfH) + 220
+    );
+    const retreatThresholdSq = dynamicRetreatThreshold * dynamicRetreatThreshold;
     const retreatRefsLen = spawnRefUnits.length > 0 ? spawnRefUnits.length : (player ? 1 : 0);
     if (retreatRefsLen > 0) {
       for (let i = 0; i < enemiesList.length; i++) {
         const e = enemiesList[i];
-        if (!e.dead && !e.destroyed && e.isRetreating) {
+        if (!e.dead && !e.destroyed && e.isRetreating && (e.spawnAge === undefined || e.spawnAge >= 2.0)) {
           let minDistSq = Infinity;
           if (spawnRefUnits.length > 0) {
             for (let rIdx = 0; rIdx < spawnRefUnits.length; rIdx++) {
@@ -788,6 +872,7 @@ export class WaveManager {
     if (!this.isPreWaveBriefing && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
       this.isBreak = true;
       this.breakTimer = CONFIG.WAVE.breakDuration;
+      this.waveElapsed = 0;
       AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
       this.onWaveBreakStarted?.(this.waveNumber);
     }
@@ -876,7 +961,10 @@ export class WaveManager {
         effectiveCoverage += Math.min(1.0, Math.sqrt(nearestDistSq) / sepScale);
       }
     }
-    const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage));
+    const mobileBudgetScale = (this.isMobile && refsLen === 1)
+      ? (this.mobileQualityTier >= 2 ? 0.45 : (this.mobileQualityTier === 1 ? 0.58 : 0.72))
+      : 1.0;
+    const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage * mobileBudgetScale));
 
     if (activeShapesCount >= targetCount || shapes.length >= targetCount + 20) {
       return;
@@ -946,17 +1034,21 @@ export class WaveManager {
     spawnGrid.beginFrame();
     let activeTreeCount = 0;
     let activeStoneCount = 0;
+    let activeBushCount = 0;
     for (let sIdx = 0; sIdx < shapes.length; sIdx++) {
       const existing = shapes[sIdx];
       if (!existing || existing.dead || existing.destroyed) continue;
       if (existing.isTree || existing.config?.isTree) activeTreeCount++;
       else if (existing.isStone || existing.config?.isStone) activeStoneCount++;
+      else if (existing.isBush || existing.config?.isBush) activeBushCount++;
       spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
     }
     const maxTreeCount = Math.max(26, Math.min(54, Math.floor(targetCount * 0.18)));
     const maxStoneCount = Math.max(12, Math.min(26, Math.floor(targetCount * 0.09)));
+    const maxBushCount = Math.max(22, Math.min(48, Math.floor(targetCount * 0.16)));
     let failedTreeAttempts = 0;
     let failedStoneAttempts = 0;
+    let failedBushAttempts = 0;
 
     while (activeShapesCount < targetCount && shapes.length < targetCount + 20) {
       const refIdx = pickLeastCrowdedRefIndex();
@@ -975,21 +1067,26 @@ export class WaveManager {
       }
 
       let typeCfg = CONFIG.SHAPES.types[selectedType] || {};
-      if ((typeCfg.isTree && activeTreeCount >= maxTreeCount) || (typeCfg.isStone && activeStoneCount >= maxStoneCount)) {
+      if (
+        (typeCfg.isTree && activeTreeCount >= maxTreeCount) ||
+        (typeCfg.isStone && activeStoneCount >= maxStoneCount) ||
+        (typeCfg.isBush && activeBushCount >= maxBushCount)
+      ) {
         selectedType = 'square';
         typeCfg = CONFIG.SHAPES.types[selectedType] || {};
       }
       const isSpawningTree = Boolean(typeCfg.isTree);
       const isSpawningStone = Boolean(typeCfg.isStone);
-      const isSpawningObstacle = isSpawningTree || isSpawningStone;
+      const isSpawningBush = Boolean(typeCfg.isBush);
+      const isSpawningObstacle = isSpawningTree || isSpawningStone || isSpawningBush;
       const maxCfgRadius = typeCfg.radiusMax || typeCfg.radius || 44;
       const sameTypeSpacing = isSpawningTree
         ? (typeCfg.minTreeSpacing || 220)
-        : (typeCfg.minObstacleSpacing || 290);
+        : (isSpawningBush ? (typeCfg.minBushSpacing || 195) : (typeCfg.minObstacleSpacing || 290));
       const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
-      const crossObstacleSpacing = isSpawningStone ? 205 : 190;
+      const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 155 : 190);
       const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
-      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + 34 : 30;
+      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : 30;
 
       let x = 0;
       let y = 0;
@@ -1012,7 +1109,10 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        if (isSpawningObstacle && refsLen > 1) {
+        if (isSpawningBush && sampleRiverField(x, y, this.terrainSeed).water > 0.12) {
+          validSpawn = false;
+        }
+        if (validSpawn && isSpawningObstacle && refsLen > 1) {
           for (let rIdx = 0; rIdx < refsLen; rIdx++) {
             const ref = refUnits[rIdx];
             const rdx = ref.x - x;
@@ -1029,8 +1129,12 @@ export class WaveManager {
             if (!existing || existing.dead || existing.destroyed) continue;
             const existingIsTree = Boolean(existing.isTree || existing.config?.isTree);
             const existingIsStone = Boolean(existing.isStone || existing.config?.isStone);
-            if (!existingIsTree && !existingIsStone) continue;
-            const isSameKind = (isSpawningTree && existingIsTree) || (isSpawningStone && existingIsStone);
+            const existingIsBush = Boolean(existing.isBush || existing.config?.isBush);
+            if (!existingIsTree && !existingIsStone && !existingIsBush) continue;
+            const isSameKind =
+              (isSpawningTree && existingIsTree) ||
+              (isSpawningStone && existingIsStone) ||
+              (isSpawningBush && existingIsBush);
             const reqSpacing = isSameKind ? sameTypeSpacing : crossObstacleSpacing;
             const reqSpacingSq = isSameKind ? sameTypeSpacingSq : crossObstacleSpacingSq;
             const tdx = existing.x - x;
@@ -1089,19 +1193,34 @@ export class WaveManager {
           }
           continue;
         }
+        if (isSpawningBush) {
+          failedBushAttempts++;
+          if (failedBushAttempts >= 14) {
+            activeBushCount = maxBushCount;
+          }
+          continue;
+        }
         exhaustedRefs[refIdx] = true;
         continue;
       }
 
       let addedCount = 0;
-      if (isSpawningTree) {
-        const spawnAsGroup = (maxTreeCount - activeTreeCount >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? 0.55);
+      if (isSpawningTree || isSpawningBush) {
+        const remainingSlot = isSpawningTree ? (maxTreeCount - activeTreeCount) : (maxBushCount - activeBushCount);
+        const defaultChance = isSpawningTree ? 0.55 : 0.45;
+        const spawnAsGroup = (remainingSlot >= 2) && Math.random() < (typeCfg.groupSpawnChance ?? defaultChance);
         const tMin = typeCfg.groupSizeMin || 2;
-        const tMax = typeCfg.groupSizeMax || 4;
-        const desiredTreeCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
+        const tMax = typeCfg.groupSizeMax || (isSpawningTree ? 4 : 3);
+        const desiredGroupCount = spawnAsGroup ? Math.floor(tMin + Math.random() * (tMax - tMin + 1)) : 1;
 
-        for (let g = 0; g < desiredTreeCount && activeShapesCount < targetCount && activeTreeCount < maxTreeCount; g++) {
-          const newTree = new ResourceShape(x, y, selectedType);
+        for (
+          let g = 0;
+          g < desiredGroupCount &&
+          activeShapesCount < targetCount &&
+          (isSpawningTree ? activeTreeCount < maxTreeCount : activeBushCount < maxBushCount);
+          g++
+        ) {
+          const newBotanical = new ResourceShape(x, y, selectedType);
           let tx = x;
           let ty = y;
           let placed = (g === 0);
@@ -1110,35 +1229,42 @@ export class WaveManager {
             const baseAngle = Math.random() * Math.PI * 2;
             for (let tTry = 0; tTry < 8; tTry++) {
               const candAngle = baseAngle + tTry * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.35;
-              const candDist = 115 + Math.random() * 115;
+              const candDist = isSpawningBush ? (105 + Math.random() * 55) : (115 + Math.random() * 115);
               const candX = x + Math.cos(candAngle) * candDist;
               const candY = y + Math.sin(candAngle) * candDist;
 
               let ok = true;
-              if (refsLen === 1) {
-                const rdx = singleRef.x - candX;
-                const rdy = singleRef.y - candY;
-                if (rdx * rdx + rdy * rdy < minRSq) {
-                  ok = false;
-                }
-              } else {
-                for (let rIdx = 0; rIdx < refsLen; rIdx++) {
-                  const ref = refUnits[rIdx];
-                  const rdx = ref.x - candX;
-                  const rdy = ref.y - candY;
+              if (isSpawningBush && sampleRiverField(candX, candY, this.terrainSeed).water > 0.12) {
+                ok = false;
+              }
+              if (ok) {
+                if (refsLen === 1) {
+                  const rdx = singleRef.x - candX;
+                  const rdy = singleRef.y - candY;
                   if (rdx * rdx + rdy * rdy < minRSq) {
                     ok = false;
-                    break;
+                  }
+                } else {
+                  for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+                    const ref = refUnits[rIdx];
+                    const rdx = ref.x - candX;
+                    const rdy = ref.y - candY;
+                    if (rdx * rdx + rdy * rdy < minRSq) {
+                      ok = false;
+                      break;
+                    }
                   }
                 }
               }
               if (ok) {
-                spawnGrid.query(candX, candY, newTree.radius + 38, spawnQuery, 24);
+                spawnGrid.query(candX, candY, newBotanical.radius + 38, spawnQuery, 24);
                 for (let sIdx = 0; sIdx < spawnQuery.length; sIdx++) {
                   const existing = spawnQuery[sIdx];
                   if (existing.dead || existing.destroyed) continue;
-                  const gap = (existing.isTree || existing.isStone) ? 28 : 22;
-                  const minSep = existing.radius + newTree.radius + gap;
+                  const gap = isSpawningBush
+                    ? (existing.isBush ? 12 : 20)
+                    : ((existing.isTree || existing.isStone || existing.isBush) ? 28 : 22);
+                  const minSep = existing.radius + newBotanical.radius + gap;
                   const edx = existing.x - candX;
                   const edy = existing.y - candY;
                   if (edx * edx + edy * edy < minSep * minSep) {
@@ -1152,7 +1278,7 @@ export class WaveManager {
                   const enemy = bosses[bIdx];
                   const bdx = enemy.x - candX;
                   const bdy = enemy.y - candY;
-                  const br = enemy.radius + newTree.radius + 80;
+                  const br = enemy.radius + newBotanical.radius + (isSpawningBush ? 60 : 80);
                   if (bdx * bdx + bdy * bdy < br * br) {
                     ok = false;
                     break;
@@ -1169,12 +1295,13 @@ export class WaveManager {
           }
 
           if (placed) {
-            newTree.x = tx;
-            newTree.y = ty;
-            shapes.push(newTree);
-            spawnGrid.insert(newTree, newTree.x, newTree.y, newTree.radius || 42, false);
+            newBotanical.x = tx;
+            newBotanical.y = ty;
+            shapes.push(newBotanical);
+            spawnGrid.insert(newBotanical, newBotanical.x, newBotanical.y, newBotanical.radius || 42, false);
             activeShapesCount++;
-            activeTreeCount++;
+            if (isSpawningTree) activeTreeCount++;
+            else activeBushCount++;
             addedCount++;
           }
         }
@@ -1240,13 +1367,23 @@ export class WaveManager {
       : [4, 6];
     const squadSize = forcedSize || sizes[Math.floor(Math.random() * sizes.length)];
 
-    const anchorAngle = Math.random() * Math.PI * 2;
-    const anchorDist = 650 + Math.random() * 400;
-    const anchorX = (player ? player.x : 0) + Math.cos(anchorAngle) * anchorDist;
-    const anchorY = (player ? player.y : 0) + Math.sin(anchorAngle) * anchorDist;
+    const spacing = 64;
+    const unitOuterRadius = this.estimateEnemyOuterRadius(cfg, 24);
+    const squadRingSpread = squadSize > 1 ? spacing : 0;
+    const pos = this.computeOffscreenSpawnPosition(
+      player,
+      squadRingSpread + unitOuterRadius,
+      this._lastExtraCtx,
+      { extraBuffer: 80, randomBand: 160 }
+    );
+    const anchorX = pos.x;
+    const anchorY = pos.y;
+    const anchorAngle = Math.atan2(
+      anchorY - (player ? player.y : 0),
+      anchorX - (player ? player.x : 0)
+    );
     const squadId = this.nextSquadId++;
 
-    const spacing = 64;
     for (let i = 0; i < squadSize; i++) {
       let ox = 0;
       let oy = 0;
@@ -1261,45 +1398,79 @@ export class WaveManager {
     return squadSize;
   }
 
-  computeBossSpawnPosition(anchor, cfg, extraCtx = this._lastExtraCtx) {
+  estimateEnemyOuterRadius(cfg, extraPad = 24) {
     const baseStatRadius = CONFIG.PLAYER?.baseRadius || 25;
-    const bossBodyRadius = baseStatRadius * (cfg?.radiusMultiplier ?? 6);
-    let bossOuterRadius = bossBodyRadius;
+    const isBoss = Boolean(cfg?.isBoss);
+    const waveGrowthEst = isBoss
+      ? 1.0
+      : (1.0 + Math.min(0.45, Math.max(0, (this.waveNumber || 1) - 1) * 0.015));
+    const defaultMult = isBoss ? 6 : 1.0;
+    const bodyRadius = baseStatRadius * (cfg?.radiusMultiplier ?? defaultMult) * waveGrowthEst;
+    let outerRadius = bodyRadius;
     if (cfg?.orbitShield) {
-      bossOuterRadius = Math.max(
-        bossOuterRadius,
-        bossBodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50))
+      outerRadius = Math.max(
+        outerRadius,
+        bodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50))
       );
     }
     if (cfg?.outerArmor) {
-      bossOuterRadius = Math.max(
-        bossOuterRadius,
-        bossBodyRadius * (cfg.outerArmor.radiusMultiplier ?? 1.55)
+      outerRadius = Math.max(
+        outerRadius,
+        bodyRadius * (cfg.outerArmor.radiusMultiplier ?? 1.55)
       );
     }
-    bossOuterRadius += 35;
+    return outerRadius + extraPad;
+  }
 
+  getViewportBoundsForSpawn(extraCtx = this._lastExtraCtx) {
     const viewport = extraCtx?.viewport || null;
-    let halfW = 1120;
-    let halfH = 660;
+    let halfW = 1320;
+    let halfH = 760;
     if (viewport && viewport.width > 0 && viewport.height > 0) {
-      const effZoom = Math.max(0.42, Math.min(viewport.zoom || 0.85, viewport.targetZoom || viewport.zoom || 0.85));
-      halfW = Math.max(560, (viewport.width * 0.5) / effZoom);
-      halfH = Math.max(340, (viewport.height * 0.5) / effZoom);
+      const effZoom = Math.max(
+        0.35,
+        Math.min(viewport.zoom || 0.85, viewport.targetZoom || viewport.zoom || 0.85)
+      );
+      halfW = Math.max(460, (viewport.width * 0.5) / effZoom);
+      halfH = Math.max(300, (viewport.height * 0.5) / effZoom);
     } else if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
-      const effZoom = 0.72;
-      halfW = Math.max(560, (window.innerWidth * 0.5) / effZoom);
-      halfH = Math.max(340, (window.innerHeight * 0.5) / effZoom);
+      const chassisZoom = CONFIG.PLAYER?.chassis?.[this._lastChassisKey]?.cameraZoom || CONFIG.CAMERA?.defaultZoom || 0.85;
+      const effZoom = Math.max(0.42, Math.min(0.85, chassisZoom * 0.88));
+      halfW = Math.max(460, (window.innerWidth * 0.5) / effZoom);
+      halfH = Math.max(300, (window.innerHeight * 0.5) / effZoom);
+    } else {
+      const chassisCfgMap = CONFIG.PLAYER?.chassis || {};
+      let minChassisZoom = chassisCfgMap[this._lastChassisKey]?.cameraZoom || CONFIG.CAMERA?.defaultZoom || 0.85;
+      const humanEntries = Array.isArray(extraCtx?.humanEntries) ? extraCtx.humanEntries : null;
+      if (humanEntries) {
+        for (let i = 0; i < humanEntries.length; i++) {
+          const entry = humanEntries[i];
+          const cKey = entry?.activeChassis || entry?.unit?.activeChassis;
+          const z = chassisCfgMap[cKey]?.cameraZoom;
+          if (z && z < minChassisZoom) minChassisZoom = z;
+        }
+      }
+      const estZoom = Math.max(0.55, Math.min(0.85, minChassisZoom * 0.88));
+      halfW = Math.max(1220, Math.min(1820, Math.round(960 / estZoom)));
+      halfH = Math.max(700, Math.min(1060, Math.round(540 / estZoom)));
     }
+    return { halfW, halfH, viewport };
+  }
 
-    const avoidRefs = [];
+  computeOffscreenSpawnPosition(anchor, outerRadius, extraCtx = this._lastExtraCtx, opts = {}) {
+    const { halfW, halfH, viewport } = this.getViewportBoundsForSpawn(extraCtx);
+    const extraOffscreenBuffer = opts.extraBuffer ?? 75;
+    const randomBand = opts.randomBand ?? 180;
+    const allyMinClearance = opts.allyMinClearance ?? (460 + outerRadius);
+
+    const screenRefs = [];
     const seen = new Set();
-    const addRef = (ref) => {
+    const addScreenRef = (ref) => {
       if (!ref || !Number.isFinite(ref.x) || !Number.isFinite(ref.y)) return;
       const key = `${Math.round(ref.x)}:${Math.round(ref.y)}`;
       if (seen.has(key)) return;
       seen.add(key);
-      avoidRefs.push(ref);
+      screenRefs.push(ref);
     };
 
     const humanEntries = Array.isArray(extraCtx?.humanEntries) ? extraCtx.humanEntries : null;
@@ -1308,66 +1479,103 @@ export class WaveManager {
         const entry = humanEntries[i];
         const u = entry?.unit;
         if (u && !entry.isSpectating && !u.dead && !u.destroyed && !u.isDying) {
-          addRef(u);
+          addScreenRef(u);
         }
       }
     }
     if (viewport && Number.isFinite(viewport.cameraX) && Number.isFinite(viewport.cameraY)) {
-      addRef({ x: viewport.cameraX, y: viewport.cameraY });
+      addScreenRef({ x: viewport.cameraX, y: viewport.cameraY });
     }
-    addRef(anchor || this._lastPlayer || { x: 0, y: 0 });
+    addScreenRef(anchor || this._lastPlayer || { x: 0, y: 0 });
+
+    const allyRefs = [];
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (!a || a.dead || a.destroyed || a.isDying) continue;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
+      allyRefs.push(a);
+    }
 
     const centerRef = (viewport && Number.isFinite(viewport.cameraX) && Number.isFinite(viewport.cameraY))
       ? { x: viewport.cameraX, y: viewport.cameraY }
-      : (anchor || avoidRefs[0] || { x: 0, y: 0 });
+      : (anchor || screenRefs[0] || { x: 0, y: 0 });
 
-    const extraOffscreenBuffer = 110;
-    const randomBand = 150;
-    const clearW = halfW + bossOuterRadius + extraOffscreenBuffer;
-    const clearH = halfH + bossOuterRadius + extraOffscreenBuffer;
+    const reqHalfW = halfW + outerRadius + 32;
+    const reqHalfH = halfH + outerRadius + 32;
+    const clearW = halfW + outerRadius + extraOffscreenBuffer;
+    const clearH = halfH + outerRadius + extraOffscreenBuffer;
     const clearDiag = Math.hypot(clearW, clearH);
 
-    let bestX = centerRef.x;
-    let bestY = centerRef.y;
-    let bestScore = -Infinity;
+    let bestOffscreenX = null;
+    let bestOffscreenY = null;
+    let bestOffscreenAllyDist = -Infinity;
 
-    for (let attempt = 0; attempt < 20; attempt++) {
+    let bestFallbackX = centerRef.x + clearW;
+    let bestFallbackY = centerRef.y;
+    let bestFallbackEdgeClear = -Infinity;
+
+    for (let attempt = 0; attempt < 28; attempt++) {
       const angle = Math.random() * Math.PI * 2;
       const cosA = Math.abs(Math.cos(angle));
       const sinA = Math.abs(Math.sin(angle));
       const edgeX = cosA > 0.01 ? (clearW / cosA) : clearDiag;
       const edgeY = sinA > 0.01 ? (clearH / sinA) : clearDiag;
       const minReqDist = Math.min(clearDiag, edgeX, edgeY);
-      const expansion = attempt >= 12 ? 180 : 0;
+      const expansion = attempt >= 20 ? 360 : (attempt >= 12 ? 160 : 0);
       const dist = minReqDist + expansion + Math.random() * randomBand;
 
       const cx = centerRef.x + Math.cos(angle) * dist;
       const cy = centerRef.y + Math.sin(angle) * dist;
 
-      let allOffscreen = true;
-      let minClearance = Infinity;
-      for (let rIdx = 0; rIdx < avoidRefs.length; rIdx++) {
-        const ref = avoidRefs[rIdx];
+      let minEdgeClear = Infinity;
+      for (let rIdx = 0; rIdx < screenRefs.length; rIdx++) {
+        const ref = screenRefs[rIdx];
         const adx = Math.abs(cx - ref.x);
         const ady = Math.abs(cy - ref.y);
-        if (adx < halfW + bossOuterRadius + 60 && ady < halfH + bossOuterRadius + 60) {
-          allOffscreen = false;
-        }
-        const d = Math.hypot(cx - ref.x, cy - ref.y);
-        if (d < minClearance) minClearance = d;
+        const edgeClear = Math.max(adx - reqHalfW, ady - reqHalfH);
+        if (edgeClear < minEdgeClear) minEdgeClear = edgeClear;
       }
 
-      if (allOffscreen) {
+      let minAllyDist = Infinity;
+      for (let aIdx = 0; aIdx < allyRefs.length; aIdx++) {
+        const ally = allyRefs[aIdx];
+        const dAlly = Math.hypot(cx - ally.x, cy - ally.y);
+        if (dAlly < minAllyDist) minAllyDist = dAlly;
+      }
+
+      const isAllOffscreen = minEdgeClear >= 0;
+      const isClearOfAllies = minAllyDist >= allyMinClearance;
+
+      if (isAllOffscreen && isClearOfAllies) {
         return { x: cx, y: cy };
       }
-      if (minClearance > bestScore) {
-        bestScore = minClearance;
-        bestX = cx;
-        bestY = cy;
+
+      if (isAllOffscreen && minAllyDist > bestOffscreenAllyDist) {
+        bestOffscreenAllyDist = minAllyDist;
+        bestOffscreenX = cx;
+        bestOffscreenY = cy;
+      }
+
+      if (minEdgeClear > bestFallbackEdgeClear) {
+        bestFallbackEdgeClear = minEdgeClear;
+        bestFallbackX = cx;
+        bestFallbackY = cy;
       }
     }
 
-    return { x: bestX, y: bestY };
+    if (bestOffscreenX !== null) {
+      return { x: bestOffscreenX, y: bestOffscreenY };
+    }
+    return { x: bestFallbackX, y: bestFallbackY };
+  }
+
+  computeBossSpawnPosition(anchor, cfg, extraCtx = this._lastExtraCtx) {
+    const bossOuterRadius = this.estimateEnemyOuterRadius(cfg, 35);
+    return this.computeOffscreenSpawnPosition(anchor, bossOuterRadius, extraCtx, {
+      extraBuffer: 110,
+      randomBand: 150,
+      allyMinClearance: 540 + bossOuterRadius
+    });
   }
 
   isAresArchetype(archetype) {
@@ -1493,10 +1701,13 @@ export class WaveManager {
         x = pos.x;
         y = pos.y;
       } else {
-        const angle = Math.random() * Math.PI * 2;
-        const dist = 650 + Math.random() * 400;
-        x = (player ? player.x : 0) + Math.cos(angle) * dist;
-        y = (player ? player.y : 0) + Math.sin(angle) * dist;
+        const enemyOuterRadius = this.estimateEnemyOuterRadius(cfg, 26);
+        const pos = this.computeOffscreenSpawnPosition(player, enemyOuterRadius, this._lastExtraCtx, {
+          extraBuffer: 75,
+          randomBand: 180
+        });
+        x = pos.x;
+        y = pos.y;
       }
     }
 
@@ -1545,8 +1756,49 @@ export class WaveManager {
     return null;
   }
 
+  getMobileParticleBudget() {
+    if (this.mobileQualityTier >= 2) return { max: 24, scale: 0.25 };
+    if (this.mobileQualityTier === 1) return { max: 60, scale: 0.35 };
+    return { max: 110, scale: 0.5 };
+  }
+
+  setMobileMode(isMobile) {
+    this.isMobile = Boolean(isMobile);
+    if (!this.isMobile) {
+      this.mobileQualityTier = 0;
+    } else {
+      const { max } = this.getMobileParticleBudget();
+      if (this.particles.length > max) {
+        this.particles.splice(0, this.particles.length - max);
+      }
+    }
+  }
+
+  setMobileQualityTier(tier) {
+    const nextTier = Math.max(0, Math.min(2, Math.round(Number(tier) || 0)));
+    this.mobileQualityTier = nextTier;
+    if (this.isMobile) {
+      const { max } = this.getMobileParticleBudget();
+      if (this.particles.length > max) {
+        this.particles.splice(0, this.particles.length - max);
+      }
+    }
+  }
+
   spawnShatterParticles(x, y, color, count = 8) {
-    for (let i = 0; i < count; i++) {
+    const rawCount = Math.max(0, Math.round(Number(count) || 0));
+    if (rawCount <= 0) return;
+    if (!this.isMobile) {
+      for (let i = 0; i < rawCount; i++) {
+        this.particles.push(new Particle(x, y, color));
+      }
+      return;
+    }
+    const { max: maxMobileParticles, scale } = this.getMobileParticleBudget();
+    const roomLeft = maxMobileParticles - this.particles.length;
+    if (roomLeft <= 0) return;
+    const scaledCount = Math.min(roomLeft, Math.max(1, Math.round(rawCount * scale)));
+    for (let i = 0; i < scaledCount; i++) {
       this.particles.push(new Particle(x, y, color));
     }
   }
@@ -1612,6 +1864,17 @@ export class WaveManager {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
+      if (!s || s.destroyed || (!s.isBush && !s.config?.isBush)) continue;
+      if (bounds) {
+        const pad = (s.radius || 66) + 32;
+        if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      s.drawCanopy(canvasMgr);
+    }
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
       if (!s || s.destroyed || (!s.isTree && !s.config?.isTree)) continue;
       if (bounds) {
         const pad = Math.max(s.radius || 42, s.canopyRadius || s.config?.canopyRadius || 125) + 48;
@@ -1623,7 +1886,7 @@ export class WaveManager {
     }
   }
 
-  drawOverlays(canvasMgr) {
+  drawParticles(canvasMgr) {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
@@ -1635,10 +1898,17 @@ export class WaveManager {
       }
       p.draw(canvasMgr.ctx);
     }
+  }
+
+  drawOverlays(canvasMgr, opts = {}) {
+    const bounds = canvasMgr._camBounds;
+    if (!opts.skipParticles) {
+      this.drawParticles(canvasMgr);
+    }
     this.drawTreeCanopies(canvasMgr);
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
-      if (s.isTree || s.config?.isTree) continue;
+      if (s.isTree || s.config?.isTree || s.isBush || s.config?.isBush || s.isIndestructible || s.config?.isIndestructible) continue;
       if (bounds) {
         const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {

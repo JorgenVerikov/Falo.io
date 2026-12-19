@@ -65,6 +65,7 @@ export class HUDUpdater {
       xpBarFill: document.getElementById('xp-bar-fill'),
       waveStatus: document.getElementById('wave-status'),
       waveTimerText: document.getElementById('wave-timer-text'),
+      waveSkipBtn: document.getElementById('wave-skip-btn'),
       enemyUpgradePill: document.getElementById('enemy-upgrade-pill'),
       weaponHud: document.getElementById('weapon-hud'),
       titleElem: primaryTitle,
@@ -421,6 +422,16 @@ export class HUDUpdater {
     if (els.waveTimerText && nextWaveTimer !== this.prevWaveTimer) {
       this.prevWaveTimer = nextWaveTimer;
       els.waveTimerText.textContent = nextWaveTimer;
+    }
+    if (els.waveSkipBtn) {
+      const canSkip = Boolean(
+        !state.isCoopMode &&
+        !state.inMenu &&
+        !state.isGameOver &&
+        typeof waveMgr.canSkipWave === 'function' &&
+        waveMgr.canSkipWave()
+      );
+      els.waveSkipBtn.classList.toggle('hidden', !canSkip);
     }
 
     if (!this.pillHiddenOnce && els.enemyUpgradePill) {
@@ -934,8 +945,11 @@ export class HUDUpdater {
     }
 
     // 1. Barrel Thermal Gauge (one shared heat gauge across all thermal cannons)
-    const hasThermal = shootingTurrets.some(t => t.type === WEAPON_TYPE.THERMAL) || (!hasShootingTurrets && weaponSys.type === WEAPON_TYPE.THERMAL);
-    if (hasThermal) {
+    const thermalTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.THERMAL);
+    const hasThermal = thermalTurrets.length > 0 || (!hasShootingTurrets && weaponSys.type === WEAPON_TYPE.THERMAL);
+    const isSecondaryOnlyThermal = thermalTurrets.length > 0 && thermalTurrets.every(t => t.fireTrigger === 'secondary');
+    const pushThermalGauge = () => {
+      if (!hasThermal) return;
       const heat = Math.round(weaponSys.heat || 0);
       let bg = resolveCssFill(fillColor, '#00e5ff');
       let hideOverheat = true;
@@ -946,26 +960,34 @@ export class HUDUpdater {
         bg = '#c4702b';
         hideOverheat = true;
       }
+      const thermalTitle = isSecondaryOnlyThermal
+        ? ((weaponSys.chassisKey === 'tiger' || weaponSys.chassisKey === 'herrscher' || weaponSys.chassisKey === 'vickers' || weaponSys.chassisKey === 'panzer3' || weaponSys.chassisKey === 'pz38t') ? 'THERMAL GAUGE' : 'SECONDARY THERMAL')
+        : 'BARREL THERMAL GAUGE';
       gauges.push({
         kind: 'bar',
         mode: 'thermal',
-        title: 'BARREL THERMAL GAUGE',
+        title: thermalTitle,
         pctStr: `${heat}%`,
         cls: 'gauge-bar-fill',
         bg,
         txt: `${heat}% HEAT`,
         hideOverheat
       });
+    };
+    if (!isSecondaryOnlyThermal) {
+      pushThermalGauge();
     }
 
     // 2. Ready-Rack / Breech Loader Gauge(s)
     const readyRackTurrets = shootingTurrets.filter(t => t.type === WEAPON_TYPE.READY_RACK);
     if (readyRackTurrets.length > 0) {
       const summarizeRackGroup = (group) => {
-        let repTurret = group[0];
+        const manualGroup = group.filter(t => !t.isAutoTurret);
+        const activeGroup = manualGroup.length > 0 ? manualGroup : group;
+        let repTurret = activeGroup[0];
         let repState = turretStates[repTurret.index];
-        if (group.some(t => t.isAutoTurret)) {
-          group.forEach(t => {
+        if (manualGroup.length === 0 && activeGroup.some(t => t.isAutoTurret)) {
+          activeGroup.forEach(t => {
             if (!t.isAutoTurret) return;
             const s = turretStates[t.index];
             if (!s || !repState) return;
@@ -1087,6 +1109,10 @@ export class HUDUpdater {
         isReloading: (weaponSys.reloadTimer || 0) > 0,
         fillColor
       });
+    }
+
+    if (isSecondaryOnlyThermal) {
+      pushThermalGauge();
     }
 
     // 3. Capacitor Battery (Energy) Gauge

@@ -86,6 +86,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const trapDrag = weaponExtra.trapDrag ?? multipliers.trapDrag;
   const isAutoTurret = Boolean(geom.isAutoTurret ?? weaponExtra.isAutoTurret ?? multipliers.isAutoTurret);
   const uncontrolled = Boolean(geom.uncontrolled ?? weaponExtra.uncontrolled ?? multipliers.uncontrolled);
+  const mountOnHull = Boolean(geom.mountOnHull ?? weaponExtra.mountOnHull ?? multipliers.mountOnHull);
   const isAutoDrone = Boolean(geom.isAutoDrone ?? weaponExtra.isAutoDrone ?? multipliers.isAutoDrone);
   const mountRadius = geom.mountRadius ?? 11;
   const layer = geom.layer ?? weaponExtra.layer ?? multipliers.layer ?? (isAutoTurret && xOffset === 0 && yOffset === 0 ? 1 : 0);
@@ -98,8 +99,11 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const barrelXOffset = geom.barrelXOffset ?? weaponExtra.barrelXOffset ?? multipliers.barrelXOffset ?? 0;
   const hideMount = Boolean(geom.hideMount ?? weaponExtra.hideMount ?? multipliers.hideMount);
   const hidden = Boolean(geom.hidden ?? weaponExtra.hidden ?? multipliers.hidden);
+  const drawAboveTank = Boolean(geom.drawAboveTank ?? weaponExtra.drawAboveTank ?? multipliers.drawAboveTank);
   const isSatellite = Boolean(geom.isSatellite ?? weaponExtra.isSatellite ?? multipliers.isSatellite);
   const isNecroSpawner = Boolean(geom.isNecroSpawner ?? weaponExtra.isNecroSpawner ?? multipliers.isNecroSpawner);
+  const rotaryIndex = geom.rotaryIndex ?? weaponExtra.rotaryIndex ?? multipliers.rotaryIndex;
+  const rotaryDrum = Boolean(geom.rotaryDrum ?? weaponExtra.rotaryDrum ?? multipliers.rotaryDrum);
   const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
   const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
   const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
@@ -209,6 +213,8 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     isHealing,
     isAutoTurret,
     uncontrolled,
+    ...(mountOnHull ? { mountOnHull } : {}),
+    ...(drawAboveTank ? { drawAboveTank } : {}),
     isAutoDrone,
     ...(isSatellite ? { isSatellite } : {}),
     ...(isNecroSpawner ? { isNecroSpawner } : {}),
@@ -234,6 +240,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     fireDelayTicks: Math.round(fireDelay * 60),
     isAutoTurret,
     uncontrolled,
+    ...(mountOnHull ? { mountOnHull } : {}),
     isAutoDrone,
     mountRadius,
     layer,
@@ -241,8 +248,11 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(barrelXOffset ? { barrelXOffset } : {}),
     ...(hideMount ? { hideMount } : {}),
     ...(hidden ? { hidden } : {}),
+    ...(drawAboveTank ? { drawAboveTank } : {}),
     ...(isSatellite ? { isSatellite } : {}),
     ...(isNecroSpawner ? { isNecroSpawner } : {}),
+    ...(rotaryIndex !== undefined ? { rotaryIndex } : {}),
+    ...(rotaryDrum ? { rotaryDrum } : {}),
     ...(autoGroup !== undefined ? { autoGroup } : {}),
     ...(manualAutoAim ? { manualAutoAim } : {}),
     ...(setTrapCursorAnchor ? { setTrapCursorAnchor } : {}),
@@ -401,6 +411,91 @@ export function getTankRenderParts(chassis = {}, turretsOverride = null) {
   }
   return parts;
 }
+
+/**
+ * Computes the animated vertical offset and depth factor for a rotary barrel slot.
+ * Barrels orbit perpendicular to the barrel line to create a top-down minigun illusion.
+ */
+export function resolveRotaryBarrelState(rotaryCfg, rotaryIndex, rotaryPhase = 0) {
+  const count = Math.max(1, rotaryCfg?.barrelCount || 4);
+  const spreadRadius = rotaryCfg?.spreadRadius ?? 10.5;
+  const phase = rotaryPhase + (rotaryIndex * Math.PI * 2) / count;
+  const yOffset = Math.sin(phase) * spreadRadius;
+  const depth = Math.cos(phase); // -1 = underside/back, +1 = topside/front
+  return { phase, yOffset, depth };
+}
+
+/**
+ * Resolves turret draw order for a tank, dynamically depth-sorting rotary barrels
+ * by their current rotation phase while preserving layer and housing order.
+ */
+export function getDynamicTankRenderParts(chassis, turretsOverride = null, rotaryPhase = 0) {
+  const parts = getTankRenderParts(chassis, turretsOverride);
+  const rotaryCfg = chassis?.rotaryBarrel;
+  if (!rotaryCfg || !Number.isFinite(rotaryPhase)) return parts;
+
+  const list = parts.map(p => {
+    if (p.type === 'turret' && typeof p.turret?.rotaryIndex === 'number') {
+      const rState = resolveRotaryBarrelState(rotaryCfg, p.turret.rotaryIndex, rotaryPhase);
+      return { ...p, rotaryYOffset: rState.yOffset, rotaryDepth: rState.depth };
+    }
+    return p;
+  });
+
+  list.sort((a, b) => {
+    if (a.layer !== b.layer) return a.layer - b.layer;
+    if (a.order !== b.order) return a.order - b.order;
+    const aRot = a.rotaryDepth !== undefined;
+    const bRot = b.rotaryDepth !== undefined;
+    if (aRot && bRot && a.rotaryDepth !== b.rotaryDepth) {
+      return a.rotaryDepth - b.rotaryDepth;
+    }
+    return a.index - b.index;
+  });
+  return list;
+}
+
+/**
+ * Slightly darkens back-side rotary barrels and brightens front-side barrels for top-down depth.
+ */
+export function getRotaryBarrelColors(depth, baseFill = '#999999', baseStroke = '#727272') {
+  if (!Number.isFinite(depth)) return { fill: baseFill, stroke: baseStroke };
+  const shiftHex = (hex, delta) => {
+    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+    const clampByte = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const r = clampByte(parseInt(hex.slice(1, 3), 16) + delta);
+    const g = clampByte(parseInt(hex.slice(3, 5), 16) + delta);
+    const b = clampByte(parseInt(hex.slice(5, 7), 16) + delta);
+    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+  };
+  const delta = depth * 18;
+  return {
+    fill: shiftHex(baseFill, delta),
+    stroke: shiftHex(baseStroke, delta * 0.7)
+  };
+}
+
+/**
+ * Returns normalized lateral seam fractions in (-1, 1) across the front hemisphere
+ * of a seamless cylindrical rotary drum so dividers glide smoothly from edge to edge
+ * with no overlap snapping or Z-order popping.
+ */
+export function getRotaryDrumSeamFractions(rotaryCfg, rotaryPhase = 0) {
+  const count = Math.max(2, rotaryCfg?.barrelCount || 4);
+  const seams = [];
+  const step = (Math.PI * 2) / count;
+  const twoPi = Math.PI * 2;
+  for (let i = 0; i < count; i++) {
+    let a = ((rotaryPhase + i * step) % twoPi + twoPi) % twoPi;
+    if (a > Math.PI) a -= twoPi;
+    if (Math.cos(a) >= 0) {
+      const u = Math.sin(a);
+      if (Math.abs(u) < 0.96) seams.push(u);
+    }
+  }
+  return seams;
+}
+
 
 /**
  * Normalizes chassis.outerArmor (single object or array of armor shells) into an array.

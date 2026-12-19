@@ -1,5 +1,7 @@
-import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
-import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
+import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
+import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
+import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 const CARD_WIDTH_STD = 224;
 const CARD_HEIGHT_STD = 48;
@@ -38,7 +40,8 @@ export const CLADES = {
   machinegun: { key: 'machinegun', label: 'Machine Gun & Gunner', short: 'Gunner', color: '#84cc16', bright: '#a3e635' },
   pounder: { key: 'pounder', label: 'Pounder', short: 'Pounder', color: '#ef4444', bright: '#f87171' },
   smasher: { key: 'smasher', label: 'Smasher', short: 'Smasher', color: '#94a3b8', bright: '#cbd5e1' },
-  whirlwind: { key: 'whirlwind', label: 'Whirlwind', short: 'Whirlwind', color: '#06b6d4', bright: '#22d3ee' }
+  whirlwind: { key: 'whirlwind', label: 'Whirlwind', short: 'Whirlwind', color: '#06b6d4', bright: '#22d3ee' },
+  otherworld: { key: 'otherworld', label: 'Otherworld', short: 'Otherworld', color: '#7d9468', bright: '#a3ba8c' }
 };
 
 const TIER_FILTER_META = [
@@ -52,7 +55,7 @@ const TIER_FILTER_META = [
 ];
 
 const LEFT_WING_CLADES = ['twin', 'flank', 'director', 'trapper', 'desmos'];
-const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
+const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'otherworld', 'origin'];
 
 // Curated [key, clade, primaryParent] assignments in display order for balanced left-to-right subtrees
 export const TREE_ASSIGNMENTS = [
@@ -342,6 +345,11 @@ export const TREE_ASSIGNMENTS = [
   ['unity', 'machinegun', 'artillery'],
   ['sprayer', 'machinegun', 'machinegun'],
   ['diesel', 'machinegun', 'machinegun'],
+  ['gatlinggun', 'machinegun', 'machinegun'],
+  ['gatlingminigun', 'machinegun', 'gatlinggun'],
+  ['gatlingdestroyer', 'machinegun', 'gatlinggun'],
+  ['gatlingmachine', 'machinegun', 'gatlinggun'],
+  ['gatlingtrapper', 'machinegun', 'gatlinggun'],
   ['gadgetgun', 'machinegun', 'machinegun'],
   ['redistributor', 'machinegun', 'sprayer'],
   ['atomizer', 'machinegun', 'sprayer'],
@@ -396,6 +404,13 @@ export const TREE_ASSIGNMENTS = [
   ['pelletshot', 'pounder', 'shotgun'],
   ['bruiser', 'pounder', 'shotgun'],
   ['dualbarrel', 'pounder', 'shotgun'],
+
+  // Otherworld clade (Right Wing)
+  ['vickers', 'otherworld', 'basic'],
+  ['pz38t', 'otherworld', 'vickers'],
+  ['panzer3', 'otherworld', 'pz38t'],
+  ['tiger', 'otherworld', 'panzer3'],
+  ['herrscher', 'otherworld', 'tiger'],
 
   // Smasher clade (Right Wing)
   ['smasher', 'smasher', 'basic'],
@@ -1497,7 +1512,7 @@ export class EvolutionTreeController {
 
   renderCladeBar() {
     if (!this.cladeBar) return;
-    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'desmos', 'sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'origin'];
+    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'desmos', 'sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'otherworld', 'origin'];
     this.cladeBar.innerHTML = '';
     this.cladeFilterButtons.clear();
 
@@ -2056,7 +2071,7 @@ export class EvolutionTreeController {
 
     const vw = Math.max(1, Math.round(this.viewport.clientWidth || window.innerWidth || 1));
     const vh = Math.max(1, Math.round(this.viewport.clientHeight || window.innerHeight || 1));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = getResponsiveCanvasDpr(vw, vh);
     const targetW = Math.round(vw * dpr);
     const targetH = Math.round(vh * dpr);
 
@@ -2705,10 +2720,10 @@ export class EvolutionTreeController {
 
   resizeCanvas() {
     if (!this.previewCanvas || !this.previewStage) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const canvasRect = this.previewCanvas.getBoundingClientRect();
     const cssW = Math.max(80, Math.round(this.previewCanvas.clientWidth || canvasRect.width || this.previewStage.clientWidth || 300));
     const cssH = Math.max(80, Math.round(this.previewCanvas.clientHeight || canvasRect.height || this.previewStage.clientHeight || 220));
+    const dpr = getResponsiveCanvasDpr(cssW, cssH);
 
     if (
       this.previewCanvas.width !== Math.round(cssW * dpr) ||
@@ -2782,6 +2797,84 @@ export class EvolutionTreeController {
 
     ctx.translate(cx, cy);
 
+    const customModel = getCustomChassisModel(chassis);
+    if (customModel === 'gustav') {
+      const gRadius = Math.min(w, h) * 0.148;
+      const sway = Math.sin(this.spinAngle * 1.4) * 0.45;
+      drawGustavChassis(ctx, 0, 0, gRadius, this.tankAngle, fillColor, strokeColor, {
+        centerVisual: true,
+        trackOffsetL: this.spinAngle * 20,
+        trackOffsetR: this.spinAngle * 20,
+        leftTurretAngle: this.tankAngle - Math.PI * 0.5 + sway,
+        rightTurretAngle: this.tankAngle + Math.PI * 0.5 - sway,
+        rearLeftTurretAngle: this.tankAngle - Math.PI * 0.5 + sway,
+        rearRightTurretAngle: this.tankAngle + Math.PI * 0.5 - sway,
+        strokeWidth: Math.max(1.8, gRadius * 0.068)
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'panzer3') {
+      const pRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawPanzer3Chassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, pRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'pz38t') {
+      const pRadius = Math.min(w, h) * 0.215;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawPz38tChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, pRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'vickers') {
+      const vRadius = Math.min(w, h) * 0.22;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawVickersChassis(ctx, 0, 0, vRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, vRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'herrscher') {
+      const hRadius = Math.min(w, h) * 0.19;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawHerrscherChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, hRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (chassis.realTankPhysics) {
+      const rtRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawRealTankChassis(ctx, 0, 0, rtRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, rtRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
     if (chassis.orbitShield) {
       drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
     }
@@ -2803,7 +2896,7 @@ export class EvolutionTreeController {
       );
     }
 
-    const drawTurret = (turret) => {
+    const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
 
@@ -2814,11 +2907,17 @@ export class EvolutionTreeController {
       const halfBack = backWidth / 2;
       const halfFront = frontWidth / 2;
       const tLen = turret.length * scale;
-      const tY = (turret.yOffset || 0) * scale;
-      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
+      const baseY = rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0);
+      const tY = baseY * scale;
+      const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const tFill = turret.fillColor || '#999999';
-      const tStroke = turret.strokeColor || '#666666';
+      const rawFill = turret.fillColor || '#999999';
+      const rawStroke = turret.strokeColor || '#666666';
+      const shaded = (rotaryDepth !== undefined)
+        ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+        : { fill: rawFill, stroke: rawStroke };
+      const tFill = shaded.fill;
+      const tStroke = shaded.stroke;
       const tStrokeW = turret.strokeWidth !== undefined ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5) : strokeWidth * 0.9;
 
       ctx.fillStyle = tFill;
@@ -2842,6 +2941,9 @@ export class EvolutionTreeController {
       ctx.closePath();
 
       ctx.fill();
+      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+      }
       ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
@@ -2859,7 +2961,10 @@ export class EvolutionTreeController {
       ctx.restore();
     };
 
-    getTankRenderParts(chassis).forEach(part => {
+    const previewParts = chassis.rotaryBarrel
+      ? getDynamicTankRenderParts(chassis, null, this.spinAngle * 3.5)
+      : getTankRenderParts(chassis);
+    previewParts.forEach(part => {
       if (part.type === 'body') {
         drawPreviewPolygon(
           ctx, 0, 0, radius,
@@ -2873,7 +2978,7 @@ export class EvolutionTreeController {
           drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
         }
       } else {
-        drawTurret(part.turret);
+        drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
       }
     });
 

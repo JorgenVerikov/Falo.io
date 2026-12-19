@@ -117,6 +117,26 @@ function isSmasherDashUnit(chassisKey, chassisCfg) {
   return turrets.length === 0 && (wType === WEAPON_TYPE.COOLDOWN || wType === WEAPON_TYPE.ENERGY);
 }
 
+function isBreakableTree(shape) {
+  return Boolean(
+    shape &&
+    (shape.isTree || shape.config?.isTree) &&
+    !(shape.isIndestructible || shape.config?.isIndestructible)
+  );
+}
+
+function breakTreeOnContact(waveMgr, shape) {
+  shape.takeDamage(Math.max((shape.hp || 0) + 10, 1000));
+  if (shape.dead) {
+    waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+    if (shape.config?.leafParticleColor) {
+      waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+    }
+    return true;
+  }
+  return false;
+}
+
 function fillWorldPolygonVertices(boss, outVerts) {
   const sides = Math.min(outVerts.length, boss.sides || 0);
   const angle = getBossPolygonAngle(boss);
@@ -336,6 +356,136 @@ function testRegularPolygonVsPolygon(polyA, polyB, out) {
   return true;
 }
 
+const _obbA = { cx: 0, cy: 0, cos: 1, sin: 0, halfL: 0, halfW: 0 };
+const _obbB = { cx: 0, cy: 0, cos: 1, sin: 0, halfL: 0, halfW: 0 };
+
+function fillOBB(entity, out) {
+  const box = entity && entity._hullHitbox;
+  if (!box) return false;
+  const r = entity.radius || 25;
+  const angle = Number.isFinite(entity.hullAngle) ? entity.hullAngle : (entity.angle || 0);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const ox = (box.offsetX || 0) * r;
+  const oy = (box.offsetY || 0) * r;
+  out.cx = entity.x + ox * cos - oy * sin;
+  out.cy = entity.y + ox * sin + oy * cos;
+  out.cos = cos;
+  out.sin = sin;
+  out.halfL = (box.halfLength || 1) * r;
+  out.halfW = (box.halfWidth || 1) * r;
+  return true;
+}
+
+function getBroadphaseRadius(entity) {
+  const r = entity?.radius || 25;
+  const box = entity?._hullHitbox;
+  if (!box) return r;
+  const reachX = Math.abs(box.offsetX || 0) + (box.halfLength || 1);
+  const reachY = Math.abs(box.offsetY || 0) + (box.halfWidth || 1);
+  return Math.hypot(reachX, reachY) * r;
+}
+
+// Tests circle (cx, cy, cr) vs oriented box; writes normal pointing FROM box TOWARD circle.
+function testCircleVsOBB(cx, cy, cr, obb, out) {
+  const rx = cx - obb.cx;
+  const ry = cy - obb.cy;
+  const lx = rx * obb.cos + ry * obb.sin;
+  const ly = -rx * obb.sin + ry * obb.cos;
+
+  const clx = Math.max(-obb.halfL, Math.min(obb.halfL, lx));
+  const cly = Math.max(-obb.halfW, Math.min(obb.halfW, ly));
+  const dx = lx - clx;
+  const dy = ly - cly;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= cr * cr) {
+    out.collided = false;
+    return false;
+  }
+
+  let lnx, lny, overlap, lcx, lcy;
+  if (distSq > 0.0001) {
+    const dist = Math.sqrt(distSq);
+    lnx = dx / dist;
+    lny = dy / dist;
+    overlap = cr - dist;
+    lcx = clx;
+    lcy = cly;
+  } else {
+    // Circle center is inside the box — push out to the nearest outer face
+    const penL = obb.halfL - Math.abs(lx);
+    const penW = obb.halfW - Math.abs(ly);
+    if (penW <= penL) {
+      lnx = 0;
+      lny = ly >= 0 ? 1 : -1;
+      overlap = penW + cr;
+      lcx = lx;
+      lcy = lny * obb.halfW;
+    } else {
+      lnx = lx >= 0 ? 1 : -1;
+      lny = 0;
+      overlap = penL + cr;
+      lcx = lnx * obb.halfL;
+      lcy = ly;
+    }
+  }
+
+  out.collided = true;
+  out.overlap = overlap;
+  out.nx = lnx * obb.cos - lny * obb.sin;
+  out.ny = lnx * obb.sin + lny * obb.cos;
+  out.contactX = obb.cx + lcx * obb.cos - lcy * obb.sin;
+  out.contactY = obb.cy + lcx * obb.sin + lcy * obb.cos;
+  return true;
+}
+
+// 4-axis SAT test between two oriented boxes; writes normal pointing FROM a TOWARD b.
+function testOBBVsOBB(a, b, out) {
+  const dx = b.cx - a.cx;
+  const dy = b.cy - a.cy;
+  const axesX = [a.cos, -a.sin, b.cos, -b.sin];
+  const axesY = [a.sin, a.cos, b.sin, b.cos];
+
+  let minOverlap = Infinity;
+  let bestNx = 1;
+  let bestNy = 0;
+
+  for (let i = 0; i < 4; i++) {
+    const ax = axesX[i];
+    const ay = axesY[i];
+    const projA = a.halfL * Math.abs(ax * a.cos + ay * a.sin) + a.halfW * Math.abs(-ax * a.sin + ay * a.cos);
+    const projB = b.halfL * Math.abs(ax * b.cos + ay * b.sin) + b.halfW * Math.abs(-ax * b.sin + ay * b.cos);
+    const dist = Math.abs(dx * ax + dy * ay);
+    const overlap = projA + projB - dist;
+    if (overlap <= 0) {
+      out.collided = false;
+      return false;
+    }
+    if (overlap < minOverlap) {
+      minOverlap = overlap;
+      const sign = (dx * ax + dy * ay) >= 0 ? 1 : -1;
+      bestNx = ax * sign;
+      bestNy = ay * sign;
+    }
+  }
+
+  out.collided = true;
+  out.overlap = minOverlap;
+  out.nx = bestNx;
+  out.ny = bestNy;
+  out.contactX = (a.cx + b.cx) * 0.5;
+  out.contactY = (a.cy + b.cy) * 0.5;
+  return true;
+}
+
+function getPushRatios(entityA, entityB, multA = 1.0, multB = 1.0) {
+  const wA = Math.max(0.1, entityA?._bodyWeight || 1.0) * multA;
+  const wB = Math.max(0.1, entityB?._bodyWeight || 1.0) * multB;
+  const total = wA + wB;
+  return { pushA: wB / total, pushB: wA / total };
+}
+
 export class PhysicsSystem {
   static getEnemyDamageMultiplier(waveMgr, enemy) {
     const enemyKills = waveMgr?.storage?.data?.enemyKills;
@@ -392,10 +542,28 @@ export class PhysicsSystem {
   }
 
   /**
-   * Tests overlap between entities a and b, using accurate regular polygon collision for polygon bosses.
+   * Tests overlap between entities a and b, using accurate regular polygon collision for polygon bosses
+   * and oriented rectangular hull collision for heavy custom hulls (e.g., Reinhard).
    * On collision, writes normal (nx, ny) pointing FROM a TOWARD b, overlap depth, and contact point.
    */
   static testEntityCollision(a, b, out = _overlapOut) {
+    const hasObbA = fillOBB(a, _obbA);
+    const hasObbB = fillOBB(b, _obbB);
+    if (hasObbA && hasObbB) {
+      return testOBBVsOBB(_obbA, _obbB, out);
+    }
+    if (hasObbA) {
+      return testCircleVsOBB(b.x, b.y, b.radius || 0, _obbA, out);
+    }
+    if (hasObbB) {
+      const hit = testCircleVsOBB(a.x, a.y, a.radius || 0, _obbB, out);
+      if (hit) {
+        out.nx = -out.nx;
+        out.ny = -out.ny;
+      }
+      return hit;
+    }
+
     const polyA = isPolygonBoss(a);
     const polyB = isPolygonBoss(b);
 
@@ -819,9 +987,20 @@ export class PhysicsSystem {
       hp.infectShapeType = infectShapeType;
       hp.canNecromancerInfect = Boolean(infectShapeType && h.weaponSys);
       hp.isStanding = isStanding;
+      if (h.unit) {
+        h.unit._hullHitbox = cCfg.hullHitbox || null;
+        h.unit._bodyWeight = cCfg.bodyWeight || 1.0;
+      }
       if (isStanding) standingHumans.push(hp);
     }
     humanProps.length = humans.length;
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      if (!a) continue;
+      const aCfg = CONFIG.CHASSIS[a.activeChassis] || CONFIG.CHASSIS.basic;
+      a._hullHitbox = aCfg.hullHitbox || null;
+      a._bodyWeight = aCfg.bodyWeight || 1.0;
+    }
 
     const primaryHuman = standingHumans[0]?.unit || humanProps[0]?.unit || player;
     const friendlyTargetAllies = _friendlyTargetAlliesScratch;
@@ -868,89 +1047,89 @@ export class PhysicsSystem {
       const hWeapon = hp.weaponSys;
       const hChassisKey = hp.chassisKey;
 
-      const nearbyShapes = _shapeGrid.query(hUnit.x, hUnit.y, hUnit.radius, _queryBufShapes);
+      const hBroadphase = getBroadphaseRadius(hUnit);
+      const nearbyShapes = _shapeGrid.query(hUnit.x, hUnit.y, hBroadphase, _queryBufShapes);
       for (let i = 0; i < nearbyShapes.length; i++) {
         const shape = nearbyShapes[i];
         if (shape.dead || shape.isPassable || shape.config?.isPassable) continue;
 
-        const dx = shape.x - hUnit.x;
-        const dy = shape.y - hUnit.y;
-        const minDist = hUnit.radius + shape.radius;
-        if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+        if (!this.testEntityCollision(hUnit, shape, _colOut)) continue;
+        const { overlap, nx, ny } = _colOut;
 
-        const distSq = dx * dx + dy * dy;
-        if (distSq < minDist * minDist) {
-          const dist = Math.sqrt(distSq) || 0.001;
-          const overlap = minDist - dist;
-          const nx = dx / dist;
-          const ny = dy / dist;
-
-          if (shape.isSolidWall || shape.config?.isSolidWall) {
-            hUnit.x -= nx * overlap;
-            hUnit.y -= ny * overlap;
-            const inwardVel = (hUnit.vx || 0) * nx + (hUnit.vy || 0) * ny;
-            if (inwardVel > 0) {
-              hUnit.vx -= nx * inwardVel;
-              hUnit.vy -= ny * inwardVel;
+        if (shape.isSolidWall || shape.config?.isSolidWall) {
+          const hCfg = CONFIG.CHASSIS[hChassisKey] || CONFIG.CHASSIS.basic;
+          if (hCfg?.breaksTreesOnContact && isBreakableTree(shape)) {
+            if (breakTreeOnContact(waveMgr, shape)) {
+              waveMgr.onHumanKilledShape?.(hp.entry, shape, false, true);
             }
             continue;
           }
-
-          const infectOnBody = hp.canNecromancerInfect &&
-            shape.type === hp.infectShapeType &&
-            hWeapon.getLivingNecromancerDroneCount() < (hWeapon.maxDrones || 22);
-
-          if (infectOnBody) {
-            if (shape.ramDamage > 0) {
-              hUnit.takeDamage(shape.ramDamage, hChassisKey, shape);
-            }
-            const infected = hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius);
-            shape.kill(Boolean(infected));
-            if (!infected) {
-              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
-            }
-            this.recordShapeKill(waveMgr, shape, hp.entry, true);
-            if (waveMgr.onHumanKilledShape) {
-              waveMgr.onHumanKilledShape(hp.entry, shape, Boolean(infected), true);
-            }
-            continue;
+          hUnit.x -= nx * overlap;
+          hUnit.y -= ny * overlap;
+          const inwardVel = (hUnit.vx || 0) * nx + (hUnit.vy || 0) * ny;
+          if (inwardVel > 0) {
+            hUnit.vx -= nx * inwardVel;
+            hUnit.vy -= ny * inwardVel;
           }
+          continue;
+        }
 
-          const shapeWeight = shape.config.weight || 1.0;
-          const baseRepulsion = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
-          const hKbResist = Math.max(0, Math.min(0.9, hp.chassisConfig?.knockbackResistance || 0));
-          const playerPushFactor = (pCol.shapePlayerPushFactor / (1.0 + (hp.bodyDmgStat * 0.1))) * (1.0 - hKbResist * 0.5);
-          const shapePushFactor = (1.0 - pCol.shapePlayerPushFactor) / shapeWeight;
+        const infectOnBody = hp.canNecromancerInfect &&
+          shape.type === hp.infectShapeType &&
+          hWeapon.getLivingNecromancerDroneCount() < (hWeapon.maxDrones || 22);
 
-          hUnit.vx -= nx * baseRepulsion * playerPushFactor * dt;
-          hUnit.vy -= ny * baseRepulsion * playerPushFactor * dt;
-
-          shape.vx += nx * baseRepulsion * shapePushFactor * dt;
-          shape.vy += ny * baseRepulsion * shapePushFactor * dt;
-
-          shape.takeDamage(hp.ramDmgShape * pCol.shapeRamDamageMultiplier * dt);
+        if (infectOnBody) {
           if (shape.ramDamage > 0) {
             hUnit.takeDamage(shape.ramDamage, hChassisKey, shape);
           }
-
-          if (Math.random() < 0.3) {
-            waveMgr.spawnShatterParticles(shape.x - nx * shape.radius, shape.y - ny * shape.radius, shape.color, 2);
-          }
-
-          if (shape.dead) {
-            this.recordShapeKill(waveMgr, shape, hp.entry, true);
-            if (waveMgr.onHumanKilledShape) {
-              waveMgr.onHumanKilledShape(hp.entry, shape, false, true);
-            } else {
-              waveMgr.score += shape.xp;
-            }
+          const infected = hWeapon.spawnNecromancerDrone(hUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius);
+          shape.kill(Boolean(infected));
+          if (!infected) {
             waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
           }
+          this.recordShapeKill(waveMgr, shape, hp.entry, true);
+          if (waveMgr.onHumanKilledShape) {
+            waveMgr.onHumanKilledShape(hp.entry, shape, Boolean(infected), true);
+          }
+          continue;
+        }
+
+        const shapeWeight = shape.config.weight || 1.0;
+        const hWeight = Math.max(1.0, hUnit._bodyWeight || 1.0);
+        const baseRepulsion = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
+        const hKbResist = Math.max(0, Math.min(0.9, hp.chassisConfig?.knockbackResistance || 0));
+        const playerPushFactor = (pCol.shapePlayerPushFactor / (1.0 + (hp.bodyDmgStat * 0.1))) * (1.0 - hKbResist * 0.5) / Math.sqrt(hWeight);
+        const heavyShoveMult = hWeight > 1 ? Math.min(2.2, 1.0 + (hWeight - 1) * 0.08) : 1.0;
+        const shapePushFactor = ((1.0 - pCol.shapePlayerPushFactor) / shapeWeight) * heavyShoveMult;
+
+        hUnit.vx -= nx * baseRepulsion * playerPushFactor * dt;
+        hUnit.vy -= ny * baseRepulsion * playerPushFactor * dt;
+
+        shape.vx += nx * baseRepulsion * shapePushFactor * dt;
+        shape.vy += ny * baseRepulsion * shapePushFactor * dt;
+
+        shape.takeDamage(hp.ramDmgShape * pCol.shapeRamDamageMultiplier * dt);
+        if (shape.ramDamage > 0) {
+          hUnit.takeDamage(shape.ramDamage, hChassisKey, shape);
+        }
+
+        if (Math.random() < 0.3) {
+          waveMgr.spawnShatterParticles(shape.x - nx * shape.radius, shape.y - ny * shape.radius, shape.color, 2);
+        }
+
+        if (shape.dead) {
+          this.recordShapeKill(waveMgr, shape, hp.entry, true);
+          if (waveMgr.onHumanKilledShape) {
+            waveMgr.onHumanKilledShape(hp.entry, shape, false, true);
+          } else {
+            waveMgr.score += shape.xp;
+          }
+          waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
         }
       }
 
       // 2. HUMAN vs ENEMIES
-      const nearbyEnemies = _enemyGrid.query(hUnit.x, hUnit.y, hUnit.radius, _queryBufEnemies);
+      const nearbyEnemies = _enemyGrid.query(hUnit.x, hUnit.y, hBroadphase, _queryBufEnemies);
       for (let i = 0; i < nearbyEnemies.length; i++) {
         const enemy = nearbyEnemies[i];
         if (enemy.dead) continue;
@@ -959,13 +1138,15 @@ export class PhysicsSystem {
         const { overlap, nx, ny, contactX, contactY } = _colOut;
 
         const enemyWeight = enemy.config.weight || 1.5;
+        const hWeight = Math.max(1.0, hUnit._bodyWeight || 1.0);
+        const heavyShoveMult = hWeight > 1 ? Math.min(2.2, 1.0 + (hWeight - 1) * 0.08) : 1.0;
         const enemyRepulsion = pCol.enemyRepulsionBase + overlap * pCol.enemyRepulsionOverlapFactor;
         const hKbResist = Math.max(0, Math.min(0.9, hp.chassisConfig?.knockbackResistance || 0));
         const isDashingSmasher = (hUnit.dashTimer || 0) > 0 && isSmasherDashUnit(hChassisKey, hp.chassisConfig);
         const dashKbMult = isDashingSmasher ? 0.35 : 1.0;
         const rawPlayerPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
         const enemyPlayerPush = rawPlayerPush * (1.0 - hKbResist) * dashKbMult;
-        const enemyPushFactor = (1.0 - pCol.enemyPlayerPushFactor) / enemyWeight;
+        const enemyPushFactor = ((1.0 - pCol.enemyPlayerPushFactor) / enemyWeight) * heavyShoveMult;
 
         hUnit.vx -= nx * enemyRepulsion * enemyPlayerPush * dt;
         hUnit.vy -= ny * enemyRepulsion * enemyPlayerPush * dt;
@@ -1011,10 +1192,11 @@ export class PhysicsSystem {
       }
     }
 
-    // 2b. STANDING HUMAN vs STANDING HUMAN SOFT SEPARATION
+    // 2b. STANDING HUMAN vs STANDING HUMAN SOFT SEPARATION (weight-aware)
     for (let i = 0; i < standingHumans.length; i++) {
       for (let j = i + 1; j < standingHumans.length; j++) {
-        this.resolveCircleOverlap(standingHumans[i].unit, standingHumans[j].unit, 0.5, 0.5);
+        const { pushA, pushB } = getPushRatios(standingHumans[i].unit, standingHumans[j].unit);
+        this.resolveCircleOverlap(standingHumans[i].unit, standingHumans[j].unit, pushA, pushB);
       }
     }
 
@@ -1073,17 +1255,10 @@ export class PhysicsSystem {
         if (
           enemy.isBoss &&
           !enemy.isDying &&
-          (shape.isTree || shape.config?.isTree) &&
-          !(shape.isIndestructible || shape.config?.isIndestructible)
+          isBreakableTree(shape)
         ) {
           if (this.testEntityCollision(enemy, shape, _colOut)) {
-            shape.takeDamage(Math.max(shape.hp + 10, 1000));
-            if (shape.dead) {
-              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
-              if (shape.config?.leafParticleColor) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
-              }
-            }
+            breakTreeOnContact(waveMgr, shape);
           }
           continue;
         }
@@ -1402,71 +1577,72 @@ export class PhysicsSystem {
       const allyCanInfect = Boolean(allyInfectShapeType && ally.weaponSys);
 
       if (!ally.isDowned) {
+        const allyBroadphase = getBroadphaseRadius(ally);
+        const allyWeight = Math.max(1.0, ally._bodyWeight || 1.0);
+        const allyHeavyShoveMult = allyWeight > 1 ? Math.min(2.2, 1.0 + (allyWeight - 1) * 0.08) : 1.0;
+
         // 8a. Standing Ally vs Shapes
-        const nearbyShapes = _shapeGrid.query(ally.x, ally.y, ally.radius || 25, _queryBufShapes);
+        const nearbyShapes = _shapeGrid.query(ally.x, ally.y, allyBroadphase, _queryBufShapes);
         for (let i = 0; i < nearbyShapes.length; i++) {
           const shape = nearbyShapes[i];
           if (shape.dead || shape.isPassable || shape.config?.isPassable) continue;
-          const dx = shape.x - ally.x;
-          const dy = shape.y - ally.y;
-          const minDist = ally.radius + shape.radius;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
-          const distSq = dx * dx + dy * dy;
-          if (distSq < minDist * minDist) {
-            const dist = Math.sqrt(distSq) || 0.001;
-            const overlap = minDist - dist;
-            const nx = dx / dist;
-            const ny = dy / dist;
+          if (!this.testEntityCollision(ally, shape, _colOut)) continue;
+          const { overlap, nx, ny } = _colOut;
 
-            if (shape.isSolidWall || shape.config?.isSolidWall) {
-              ally.x -= nx * overlap;
-              ally.y -= ny * overlap;
-              const inwardVel = (ally.vx || 0) * nx + (ally.vy || 0) * ny;
-              if (inwardVel > 0) {
-                ally.vx -= nx * inwardVel;
-                ally.vy -= ny * inwardVel;
+          if (shape.isSolidWall || shape.config?.isSolidWall) {
+            if (allyCfg?.breaksTreesOnContact && isBreakableTree(shape)) {
+              if (breakTreeOnContact(waveMgr, shape)) {
+                waveMgr.onAllyKilledShape?.(ally, shape, false);
               }
               continue;
             }
-
-            if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingNecromancerDroneCount() < (ally.weaponSys.maxDrones || 22)) {
-              if (shape.ramDamage > 0) ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
-              const infected = ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle, null, 0, shape.radius);
-              shape.kill(Boolean(infected));
-              if (!infected) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
-              }
-              continue;
+            ally.x -= nx * overlap;
+            ally.y -= ny * overlap;
+            const inwardVel = (ally.vx || 0) * nx + (ally.vy || 0) * ny;
+            if (inwardVel > 0) {
+              ally.vx -= nx * inwardVel;
+              ally.vy -= ny * inwardVel;
             }
+            continue;
+          }
 
-            const shapeWeight = shape.config.weight || 1.0;
-            const baseRep = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
-            const aKbResist = Math.max(0, Math.min(0.9, allyCfg?.knockbackResistance || 0));
-            const aPush = (pCol.shapePlayerPushFactor / (1.0 + allyBodyDmgStat * 0.1)) * (1.0 - aKbResist * 0.5);
-            const sPush = (1.0 - pCol.shapePlayerPushFactor) / shapeWeight;
-
-            ally.vx -= nx * baseRep * aPush * dt;
-            ally.vy -= ny * baseRep * aPush * dt;
-            shape.vx += nx * baseRep * sPush * dt;
-            shape.vy += ny * baseRep * sPush * dt;
-
-            shape.takeDamage(allyRamShape * pCol.shapeRamDamageMultiplier * dt);
-            if (shape.ramDamage > 0) {
-              ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
-            }
-            if (shape.dead) {
-              if (waveMgr.onAllyKilledShape) {
-                waveMgr.onAllyKilledShape(ally, shape, false);
-              } else {
-                waveMgr.score += shape.xp;
-              }
+          if (allyCanInfect && shape.type === allyInfectShapeType && ally.weaponSys.getLivingNecromancerDroneCount() < (ally.weaponSys.maxDrones || 22)) {
+            if (shape.ramDamage > 0) ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
+            const infected = ally.weaponSys.spawnNecromancerDrone(ally, shape.x, shape.y, shape.angle, null, 0, shape.radius);
+            shape.kill(Boolean(infected));
+            if (!infected) {
               waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
             }
+            continue;
+          }
+
+          const shapeWeight = shape.config.weight || 1.0;
+          const baseRep = pCol.shapeRepulsionBase + overlap * pCol.shapeRepulsionOverlapFactor;
+          const aKbResist = Math.max(0, Math.min(0.9, allyCfg?.knockbackResistance || 0));
+          const aPush = (pCol.shapePlayerPushFactor / (1.0 + allyBodyDmgStat * 0.1)) * (1.0 - aKbResist * 0.5) / Math.sqrt(allyWeight);
+          const sPush = ((1.0 - pCol.shapePlayerPushFactor) / shapeWeight) * allyHeavyShoveMult;
+
+          ally.vx -= nx * baseRep * aPush * dt;
+          ally.vy -= ny * baseRep * aPush * dt;
+          shape.vx += nx * baseRep * sPush * dt;
+          shape.vy += ny * baseRep * sPush * dt;
+
+          shape.takeDamage(allyRamShape * pCol.shapeRamDamageMultiplier * dt);
+          if (shape.ramDamage > 0) {
+            ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
+          }
+          if (shape.dead) {
+            if (waveMgr.onAllyKilledShape) {
+              waveMgr.onAllyKilledShape(ally, shape, false);
+            } else {
+              waveMgr.score += shape.xp;
+            }
+            waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
           }
         }
 
         // 8b. Standing Ally vs Enemies
-        const nearbyEnemies = _enemyGrid.query(ally.x, ally.y, ally.radius || 25, _queryBufEnemies);
+        const nearbyEnemies = _enemyGrid.query(ally.x, ally.y, allyBroadphase, _queryBufEnemies);
         for (let i = 0; i < nearbyEnemies.length; i++) {
           const enemy = nearbyEnemies[i];
           if (enemy.dead) continue;
@@ -1481,7 +1657,7 @@ export class PhysicsSystem {
           const dashKbMult = isDashingSmasher ? 0.35 : 1.0;
           const rawAllyPush = enemy.isBoss ? Math.max(pCol.enemyPlayerPushFactor, 0.72) : pCol.enemyPlayerPushFactor;
           const allyPush = rawAllyPush * (1.0 - allyKbResist) * dashKbMult;
-          const enemyPush = (1.0 - pCol.enemyPlayerPushFactor) / enemyWeight;
+          const enemyPush = ((1.0 - pCol.enemyPlayerPushFactor) / enemyWeight) * allyHeavyShoveMult;
 
           ally.vx -= nx * enemyRep * allyPush * dt;
           ally.vy -= ny * enemyRep * allyPush * dt;
@@ -1511,14 +1687,16 @@ export class PhysicsSystem {
           }
         }
 
-        // 8c. Soft Separation with Standing Humans & Other Standing Allies
+        // 8c. Soft Separation with Standing Humans & Other Standing Allies (weight-aware)
         for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
-          this.resolveCircleOverlap(standingHumans[hIdx].unit, ally, 0.25, 0.75);
+          const { pushA, pushB } = getPushRatios(standingHumans[hIdx].unit, ally, 3.0, 1.0);
+          this.resolveCircleOverlap(standingHumans[hIdx].unit, ally, pushA, pushB);
         }
         for (let bIdx = aIdx + 1; bIdx < allies.length; bIdx++) {
           const allyB = allies[bIdx];
           if (allyB && !allyB.dead && !allyB.destroyed && !allyB.isDying && !allyB.isDowned) {
-            this.resolveCircleOverlap(ally, allyB, 0.5, 0.5);
+            const { pushA, pushB } = getPushRatios(ally, allyB);
+            this.resolveCircleOverlap(ally, allyB, pushA, pushB);
           }
         }
       }
@@ -1570,8 +1748,11 @@ export class PhysicsSystem {
     }
     const dx = unit.x - bullet.x;
     const dy = unit.y - bullet.y;
-    const minDist = unit.radius + bullet.radius;
-    if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist || (dx * dx + dy * dy >= minDist * minDist)) {
+    const minDist = getBroadphaseRadius(unit) + bullet.radius;
+    if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) {
+      return false;
+    }
+    if (!this.testEntityCollision(unit, bullet, _colOut)) {
       return false;
     }
 

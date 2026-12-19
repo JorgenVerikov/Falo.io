@@ -1231,6 +1231,31 @@ function buildBloomPreviewData(ui, bloomVal) {
   };
 }
 
+function buildAutoSkipWavePreviewData(ui, autoSkipVal) {
+  const enabled = Boolean(autoSkipVal);
+  const activeAutoSkip = Boolean(ui.storage?.data?.settings?.autoSkipWave);
+  const isActive = activeAutoSkip === enabled;
+  return {
+    kind: 'autoSkipWave',
+    key: `auto-skip-wave-${enabled ? 'on' : 'off'}`,
+    autoSkipWave: enabled,
+    name: `Auto Skip Wave · ${enabled ? 'ON' : 'OFF'}`,
+    metaText: enabled ? 'Wave Control · Auto after 30s' : 'Wave Control · Manual Skip Button',
+    desc: enabled
+      ? 'Automatically ends regular waves after 30 seconds and advances into intermission without despawning remaining enemies. Boss waves are excluded and must be defeated.'
+      : 'Shows a Skip Wave button after 30 seconds on regular waves so you can move on without despawning remaining enemies. Boss waves are excluded.',
+    btnClass: isActive ? 'equipped' : 'equip-ready',
+    btnHtml: isActive ? (enabled ? 'AUTO SKIP ON' : 'AUTO SKIP OFF') : (enabled ? 'ENABLE AUTO SKIP' : 'DISABLE AUTO SKIP'),
+    btnDisabled: isActive,
+    onAction: () => {
+      if (isActive) return;
+      ui.storage.saveAutoSkipWaveSettings(enabled);
+      ui.applySettings();
+      ui.showToast(`AUTO SKIP WAVE ${enabled ? 'ENABLED' : 'DISABLED'}`);
+    }
+  };
+}
+
 function buildMusicPreviewData(ui, volVal) {
   const safeVol = normalizeMusicVolume(volVal);
   const activeVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
@@ -1452,6 +1477,11 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
     bloomCard?.classList.add('is-preview-active');
     controller.setPreviewItem(buildBloomPreviewData(ui, savedDisplay.bloom), { animate });
+  } else if (savedDisplay?.kind === 'autoSkipWave') {
+    const autoSkipCard = document.getElementById('settings-auto-skip-wave-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    autoSkipCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildAutoSkipWavePreviewData(ui, savedDisplay.autoSkipWave), { animate });
   } else if (savedDisplay?.kind === 'music') {
     const musicCard = document.getElementById('settings-music-card');
     document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
@@ -1481,6 +1511,7 @@ export function syncSettingsView(ui) {
   const bloomEnabled = (typeof ui.storage?.data?.settings?.bloom === 'boolean')
     ? ui.storage.data.settings.bloom
     : true;
+  const autoSkipWaveEnabled = Boolean(ui.storage?.data?.settings?.autoSkipWave);
   const musicVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
   const sfxVol = normalizeSfxVolume(ui.storage?.data?.settings?.sfxVolume);
   const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
@@ -1491,7 +1522,7 @@ export function syncSettingsView(ui) {
 
   const summaryEl = document.getElementById('settings-header-summary');
   if (summaryEl) {
-    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · BLOOM ${bloomEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel} · SFX ${sfxLabel}`;
+    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · BLOOM ${bloomEnabled ? 'ON' : 'OFF'} · AUTO SKIP ${autoSkipWaveEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel} · SFX ${sfxLabel}`;
   }
 
   const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
@@ -1551,6 +1582,8 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildShadowsPreviewData(ui, controller.currentItem.shadows), { animate: false });
     } else if (controller.currentItem.kind === 'bloom') {
       controller.setPreviewItem(buildBloomPreviewData(ui, controller.currentItem.bloom), { animate: false });
+    } else if (controller.currentItem.kind === 'autoSkipWave') {
+      controller.setPreviewItem(buildAutoSkipWavePreviewData(ui, controller.currentItem.autoSkipWave), { animate: false });
     } else if (controller.currentItem.kind === 'music') {
       controller.setPreviewItem(buildMusicPreviewData(ui, controller.currentItem.musicVolume), { animate: false });
     } else if (controller.currentItem.kind === 'sfx') {
@@ -1835,6 +1868,34 @@ export function initSettingsUI(ui) {
       ui.storage.saveBloomSettings(bloomVal);
       ui.applySettings();
       ui.showToast(`ARENA BLOOM ${bloomVal ? 'ENABLED' : 'DISABLED'}`);
+    });
+  });
+
+  // Auto skip wave card & chips dynamic hover + click
+  const autoSkipCard = document.getElementById('settings-auto-skip-wave-card');
+  const previewAutoSkipWaveSetting = (autoSkipVal) => {
+    const enabled = Boolean(autoSkipVal);
+    ui.selectedSettingsPreviewByTab.display = { kind: 'autoSkipWave', autoSkipWave: enabled };
+    setActivePreviewCard(autoSkipCard);
+    controller.setPreviewItem(buildAutoSkipWavePreviewData(ui, enabled), { animate: true });
+  };
+
+  autoSkipCard?.addEventListener('mouseenter', () => {
+    const currentAutoSkip = Boolean(ui.storage?.data?.settings?.autoSkipWave);
+    if (ui.selectedSettingsPreviewByTab.display?.kind !== 'autoSkipWave') {
+      previewAutoSkipWaveSetting(currentAutoSkip);
+    }
+  });
+
+  document.querySelectorAll('.auto-skip-wave-chip-btn').forEach(chip => {
+    const autoSkipVal = chip.getAttribute('data-auto-skip-wave') === 'true';
+    chip.addEventListener('mouseenter', () => previewAutoSkipWaveSetting(autoSkipVal));
+    chip.addEventListener('focusin', () => previewAutoSkipWaveSetting(autoSkipVal));
+    chip.addEventListener('click', () => {
+      previewAutoSkipWaveSetting(autoSkipVal);
+      ui.storage.saveAutoSkipWaveSettings(autoSkipVal);
+      ui.applySettings();
+      ui.showToast(`AUTO SKIP WAVE ${autoSkipVal ? 'ENABLED' : 'DISABLED'}`);
     });
   });
 

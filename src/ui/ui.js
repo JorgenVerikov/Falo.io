@@ -106,10 +106,23 @@ export class UIManager {
     this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
     this.aresSubtitleSkipBtn = document.getElementById('ares-subtitle-skip-btn');
     this._subtitleSkipHandler = null;
+    this.aresSubtitleSkipBtn?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
     this.aresSubtitleSkipBtn?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this._subtitleSkipHandler?.();
+    });
+    this.waveSkipBtn = document.getElementById('wave-skip-btn');
+    this._waveSkipHandler = null;
+    this.waveSkipBtn?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.waveSkipBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._waveSkipHandler?.();
     });
 
     this.levelDisplay = document.getElementById('player-level-display');
@@ -250,6 +263,9 @@ export class UIManager {
 
       if (sessionUser) {
         this.updateAuthStatusDisplay(sessionUser.email);
+        if (session?.access_token) {
+          this.storage.updateRealtimeAuth?.(session.access_token);
+        }
         // Token refreshes and same-user focus/initial events should not reload cloud data or override active state.
         if (event === 'TOKEN_REFRESHED' || currentUserId === sessionUser.id) {
           return;
@@ -402,9 +418,15 @@ export class UIManager {
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
+    if (this.allyEvolution?.isOpen?.()) {
+      this.allyEvolution.refreshIfOpen();
+    }
     this.updateAchievementsButtonCount();
     if (this.achievementsModal && !this.achievementsModal.classList.contains('hidden')) {
       this.achievements?.render();
+    }
+    if (this.enemyGlossaryModal && !this.enemyGlossaryModal.classList.contains('hidden')) {
+      this.enemyGlossary?.render?.({ animatePreview: false });
     }
     const userEmail = this.storage.currentUser ? this.storage.currentUser.email : null;
     this.updateAuthStatusDisplay(userEmail);
@@ -672,6 +694,11 @@ export class UIManager {
       this.applySettings();
     });
 
+    document.getElementById('auto-skip-wave-select')?.addEventListener('change', (e) => {
+      this.storage.saveAutoSkipWaveSettings(e.target.value === 'true');
+      this.applySettings();
+    });
+
     document.getElementById('music-volume-select')?.addEventListener('change', (e) => {
       this.storage.saveMusicSettings(parseFloat(e.target.value));
       this.applySettings();
@@ -730,6 +757,7 @@ export class UIManager {
     const refreshRate = normalizeRefreshRate(s.refreshRate || 240);
     const shadowsEnabled = (typeof s.shadows === 'boolean') ? s.shadows : true;
     const bloomEnabled = (typeof s.bloom === 'boolean') ? s.bloom : true;
+    const autoSkipWaveEnabled = Boolean(s.autoSkipWave);
     this.userUiScale = scale;
 
     this.canvasMgr.setTheme(theme);
@@ -787,6 +815,16 @@ export class UIManager {
       chip.classList.toggle('active', chipBloom === bloomEnabled);
     });
 
+    const autoSkipBadge = document.getElementById('current-auto-skip-wave-badge');
+    if (autoSkipBadge) {
+      autoSkipBadge.textContent = autoSkipWaveEnabled ? 'ON (After 30s)' : 'OFF (Manual)';
+    }
+
+    document.querySelectorAll('.auto-skip-wave-chip-btn').forEach(chip => {
+      const chipAutoSkip = chip.getAttribute('data-auto-skip-wave') === 'true';
+      chip.classList.toggle('active', chipAutoSkip === autoSkipWaveEnabled);
+    });
+
     const musicVolume = normalizeMusicVolume(s.musicVolume);
     const musicBadge = document.getElementById('current-music-badge');
     if (musicBadge) {
@@ -838,6 +876,11 @@ export class UIManager {
     const bloomSelect = document.getElementById('bloom-select');
     if (bloomSelect) {
       bloomSelect.value = bloomEnabled ? 'true' : 'false';
+    }
+
+    const autoSkipSelect = document.getElementById('auto-skip-wave-select');
+    if (autoSkipSelect) {
+      autoSkipSelect.value = autoSkipWaveEnabled ? 'true' : 'false';
     }
 
     const musicSelect = document.getElementById('music-volume-select');
@@ -1240,6 +1283,10 @@ export class UIManager {
     }
   }
 
+  setWaveSkipAction(onSkip = null) {
+    this._waveSkipHandler = typeof onSkip === 'function' ? onSkip : null;
+  }
+
   setAresSubtitle(text = '', speaker = null, mode = null) {
     if (mode && this.aresSubtitleEl) {
       this.aresSubtitleEl.classList.toggle('is-overwatch', mode === 'overwatch');
@@ -1612,6 +1659,16 @@ export class UIManager {
 
   refreshAllyEvolutionIfOpen() {
     if (this.allyEvolution) this.allyEvolution.refreshIfOpen();
+  }
+
+  openSquadPresetPicker(slotIndex = 0) {
+    if (this.allyEvolution) this.allyEvolution.openForPreset(slotIndex);
+  }
+
+  notifySquadPresetChanged() {
+    if (this.onColorChangeCallback) {
+      this.onColorChangeCallback();
+    }
   }
 
   renderShopContent() {

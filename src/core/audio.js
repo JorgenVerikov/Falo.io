@@ -647,14 +647,23 @@ export class BossMusicManager {
   }
 
   unlock() {
-    if (this._audioUnlocked || this.isBackgroundMuted) return;
+    if (this.isBackgroundMuted) return;
     const state = this._ensureTrackState(this.activeTrackKey || 'ares');
     const audio = state ? state.decks[state.activeDeckIdx] : null;
-    if (!audio || this._primingPromise) return;
-    if (this.shouldPlay && !audio.paused) {
-      this._audioUnlocked = true;
+    if (!audio) return;
+    if (this.shouldPlay) {
+      if (!audio.paused) {
+        this._audioUnlocked = true;
+        this._removeUnlockListeners();
+        audio.muted = false;
+        this.applyAudioVolume();
+        this._startFadeLoop();
+      } else {
+        this._attemptPlay();
+      }
       return;
     }
+    if (this._audioUnlocked || this._primingPromise) return;
     try {
       const wasMuted = audio.muted;
       audio.muted = true;
@@ -668,21 +677,29 @@ export class BossMusicManager {
             if (!this.shouldPlay) {
               try { audio.currentTime = 0; } catch (_) {}
             }
+            audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          } else {
+            audio.muted = false;
+            this.applyAudioVolume();
+            this._startFadeLoop();
           }
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         }).catch(() => {
           this._primingPromise = null;
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : (this.shouldPlay ? false : wasMuted);
         });
       } else {
         this._audioUnlocked = true;
-        if ((!this.shouldPlay || this.isBackgroundMuted) && !audio.paused) {
-          audio.pause();
+        if (!this.shouldPlay || this.isBackgroundMuted) {
+          if (!audio.paused) audio.pause();
           if (!this.shouldPlay) {
             try { audio.currentTime = 0; } catch (_) {}
           }
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        } else {
+          audio.muted = false;
+          this.applyAudioVolume();
+          this._startFadeLoop();
         }
-        audio.muted = this.isBackgroundMuted ? true : wasMuted;
       }
     } catch (_) {
       this._primingPromise = null;
@@ -699,7 +716,7 @@ export class BossMusicManager {
     if (!Number.isFinite(num)) return;
     this.musicVolume = Math.max(0, Math.min(1, num));
     this.applyAudioVolume();
-    if (this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
+    if (!this.isBackgroundMuted && this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
       this._attemptPlay();
     }
   }
@@ -2060,6 +2077,8 @@ export class CombatMusicManager {
     this._loadPromise = null;
     this._buffersReady = false;
     this._loadFailed = false;
+    this._loadRetryCount = 0;
+    this._nextLoadRetryAt = 0;
     this.isBackgroundMuted = false;
     this._audioUnlocked = false;
     this._pendingUnlock = false;
@@ -2137,14 +2156,21 @@ export class CombatMusicManager {
   }
 
   preload() {
-    if (this._buffersReady || this._loadFailed) return this._loadPromise;
+    if (this._buffersReady) return this._loadPromise;
     if (this._loadPromise) return this._loadPromise;
+    if (this._loadFailed) {
+      if (this._loadRetryCount >= 2 || Date.now() < this._nextLoadRetryAt) {
+        return null;
+      }
+      this._loadFailed = false;
+    }
 
     const ctx = this._ensureContext();
     if (!ctx || typeof fetch === 'undefined') return null;
 
     this._loadPromise = Promise.all(
       COMBAT_MUSIC_STEM_KEYS.map(async (key) => {
+        if (this.stemBuffers[key]) return;
         const res = await fetch(COMBAT_MUSIC_STEMS[key]);
         if (!res.ok) {
           throw new Error(`Failed to load combat stem ${key}: ${res.status}`);
@@ -2155,12 +2181,15 @@ export class CombatMusicManager {
       })
     ).then(() => {
       this._buffersReady = true;
-      if (this.isActive) {
+      this._loadFailed = false;
+      if (this.isActive && !this.isBackgroundMuted) {
         this._ensureNodesStarted();
         this._startFadeLoop();
       }
     }).catch((err) => {
       console.warn('[CombatMusic] Could not load combat music stems:', err);
+      this._loadRetryCount += 1;
+      this._nextLoadRetryAt = Date.now() + 8000;
       this._loadFailed = true;
       this._loadPromise = null;
     });
@@ -2263,8 +2292,16 @@ export class CombatMusicManager {
     if (!Number.isFinite(num)) return;
     this.musicVolume = Math.max(0, Math.min(1, num));
     this._applyGains();
-    if (!this.isBackgroundMuted && this.isActive && this._buffersReady && !this.isPlayingNodes) {
-      this._ensureNodesStarted();
+    if (!this.isBackgroundMuted && this.isActive && this.musicVolume > 0) {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        this.unlock();
+      }
+      if (this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+      if (this._needsFadeStep()) {
+        this._startFadeLoop();
+      }
     }
   }
 
@@ -2319,7 +2356,7 @@ export class CombatMusicManager {
     }
 
     if (this.isActive) {
-      if (!this._buffersReady && !this._loadFailed) {
+      if (!this._buffersReady && !this._loadPromise) {
         this.preload();
       }
       if (!this.isBackgroundMuted && this._buffersReady && !this.isPlayingNodes) {
@@ -2762,6 +2799,9 @@ export class MenuMusicManager {
       if (!audio.paused) {
         this._audioUnlocked = true;
         this._removeUnlockListeners();
+        audio.muted = false;
+        this.applyAudioVolume();
+        this._startFadeLoop();
       } else {
         this._attemptPlay();
       }
@@ -2782,21 +2822,29 @@ export class MenuMusicManager {
             if (!this.shouldPlay) {
               try { audio.currentTime = 0; } catch (_) {}
             }
+            audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          } else {
+            audio.muted = false;
+            this.applyAudioVolume();
+            this._startFadeLoop();
           }
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         }).catch(() => {
           this._primingPromise = null;
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : (this.shouldPlay ? false : wasMuted);
         });
       } else {
         this._audioUnlocked = true;
-        if ((!this.shouldPlay || this.isBackgroundMuted) && !audio.paused) {
-          audio.pause();
+        if (!this.shouldPlay || this.isBackgroundMuted) {
+          if (!audio.paused) audio.pause();
           if (!this.shouldPlay) {
             try { audio.currentTime = 0; } catch (_) {}
           }
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        } else {
+          audio.muted = false;
+          this.applyAudioVolume();
+          this._startFadeLoop();
         }
-        audio.muted = this.isBackgroundMuted ? true : wasMuted;
       }
     } catch (_) {
       this._primingPromise = null;
@@ -3068,12 +3116,13 @@ export function installAudioFocusMuteHandlers(managers = []) {
 
   const list = Array.isArray(managers) ? managers.filter(Boolean) : [];
   let pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
-  let windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
   let lastMuted = null;
 
   const syncMuteState = () => {
     const docHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
-    const isMuted = Boolean(pageHidden || docHidden || !windowFocused);
+    // Only mute when the page is actually hidden; embedded preview iframes often report
+    // document.hasFocus() === false while visible and active, which would silence all audio.
+    const isMuted = Boolean(pageHidden || docHidden);
     if (isMuted === lastMuted) return;
     lastMuted = isMuted;
     for (let i = 0; i < list.length; i++) {
@@ -3082,13 +3131,7 @@ export function installAudioFocusMuteHandlers(managers = []) {
   };
 
   const handleVisibilityChange = () => {
-    const hiddenNow = Boolean(document.hidden || document.visibilityState === 'hidden');
-    pageHidden = hiddenNow;
-    if (!hiddenNow) {
-      if (typeof document.hasFocus !== 'function' || document.hasFocus()) {
-        windowFocused = true;
-      }
-    }
+    pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
     syncMuteState();
   };
 
@@ -3099,9 +3142,6 @@ export function installAudioFocusMuteHandlers(managers = []) {
 
   const handlePageShow = () => {
     pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
-    if (!pageHidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
-      windowFocused = true;
-    }
     syncMuteState();
   };
 
@@ -3112,37 +3152,18 @@ export function installAudioFocusMuteHandlers(managers = []) {
 
   const handleResume = () => {
     pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
-    if (!pageHidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
-      windowFocused = true;
-    }
-    syncMuteState();
-  };
-
-  const handleBlur = () => {
-    if (typeof document.hasFocus === 'function' && document.hasFocus()) {
-      return;
-    }
-    windowFocused = false;
-    syncMuteState();
-  };
-
-  const handleFocus = () => {
-    pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
-    windowFocused = true;
     syncMuteState();
   };
 
   const handleActiveInteraction = () => {
     if (!document.hidden && document.visibilityState !== 'hidden') {
       pageHidden = false;
-      windowFocused = true;
       syncMuteState();
     }
   };
 
   const handleBeforeUnload = () => {
     pageHidden = true;
-    windowFocused = false;
     syncMuteState();
   };
 
@@ -3151,8 +3172,6 @@ export function installAudioFocusMuteHandlers(managers = []) {
   document.addEventListener('resume', handleResume);
   window.addEventListener('pagehide', handlePageHide);
   window.addEventListener('pageshow', handlePageShow);
-  window.addEventListener('blur', handleBlur);
-  window.addEventListener('focus', handleFocus);
   window.addEventListener('beforeunload', handleBeforeUnload);
   window.addEventListener('pointerdown', handleActiveInteraction, { passive: true, capture: true });
   window.addEventListener('keydown', handleActiveInteraction, { passive: true, capture: true });
@@ -3166,8 +3185,6 @@ export function installAudioFocusMuteHandlers(managers = []) {
     document.removeEventListener('resume', handleResume);
     window.removeEventListener('pagehide', handlePageHide);
     window.removeEventListener('pageshow', handlePageShow);
-    window.removeEventListener('blur', handleBlur);
-    window.removeEventListener('focus', handleFocus);
     window.removeEventListener('beforeunload', handleBeforeUnload);
     window.removeEventListener('pointerdown', handleActiveInteraction, true);
     window.removeEventListener('keydown', handleActiveInteraction, true);

@@ -32,10 +32,28 @@ export class TankTrackSystem {
     this._nextObjId = 1;
     this.clockSec = 0;
     this.isMobile = false;
+    this.mobileQualityTier = 0;
   }
 
   setMobileMode(isMobile) {
     this.isMobile = Boolean(isMobile);
+    if (!this.isMobile) {
+      this.mobileQualityTier = 0;
+    }
+  }
+
+  setMobileQualityTier(tier) {
+    const nextTier = Math.max(0, Math.min(2, Math.round(Number(tier) || 0)));
+    this.mobileQualityTier = nextTier;
+    if (this.isMobile && nextTier >= 2) {
+      for (const [key, trail] of this.trails.entries()) {
+        if (!trail.isLocalPlayer && key !== 'local_player') {
+          this.trails.delete(key);
+        } else if (trail.nodes.length > 20) {
+          trail.nodes.splice(0, trail.nodes.length - 20);
+        }
+      }
+    }
   }
 
   clear() {
@@ -98,11 +116,33 @@ export class TankTrackSystem {
       entity.isSpawning
     );
     const cloakAlpha = entity.cloakAlpha !== undefined ? entity.cloakAlpha : 1.0;
+    const isLocalPlayer = Boolean(opts?.isLocalPlayer || id === 'local_player');
+    const mobileTier = this.isMobile ? this.mobileQualityTier : 0;
+    if (this.isMobile && mobileTier >= 2 && !isLocalPlayer) {
+      return;
+    }
+
     const kind = opts?.kind === 'footsteps' ? 'footsteps' : 'tracks';
+    if (this.isMobile && mobileTier >= 1 && kind === 'footsteps' && !isLocalPlayer) {
+      return;
+    }
+
     const rawLifetime = opts?.lifetime ?? DEFAULT_LIFETIME_SEC;
     const rawMaxNodes = opts?.maxNodes ?? DEFAULT_MAX_NODES;
-    const lifetime = this.isMobile ? Math.max(2.5, rawLifetime * 0.65) : rawLifetime;
-    const maxNodes = this.isMobile ? Math.max(24, Math.round(rawMaxNodes * 0.45)) : rawMaxNodes;
+    let lifetime = rawLifetime;
+    let maxNodes = rawMaxNodes;
+    if (this.isMobile) {
+      if (mobileTier >= 2) {
+        lifetime = Math.min(2.5, Math.max(1.5, rawLifetime * 0.35));
+        maxNodes = Math.min(20, Math.max(10, Math.round(rawMaxNodes * 0.16)));
+      } else if (mobileTier === 1) {
+        lifetime = Math.max(2.0, rawLifetime * 0.45);
+        maxNodes = Math.max(16, Math.round(rawMaxNodes * 0.30));
+      } else {
+        lifetime = Math.max(2.5, rawLifetime * 0.65);
+        maxNodes = Math.max(24, Math.round(rawMaxNodes * 0.45));
+      }
+    }
     const strengthScale = opts?.strengthScale ?? 1.0;
 
     let trail = this.trails.get(id);
@@ -111,6 +151,7 @@ export class TankTrackSystem {
       const initSurface = sampleTerrainSurfaceAt(entity.x, entity.y);
       trail = {
         kind,
+        isLocalPlayer,
         nodes: [],
         lastX: entity.x,
         lastY: entity.y,
@@ -126,6 +167,7 @@ export class TankTrackSystem {
       this.trails.set(id, trail);
       return;
     }
+    trail.isLocalPlayer = isLocalPlayer;
 
     trail.seenThisFrame = true;
     trail.kind = kind;
@@ -156,7 +198,8 @@ export class TankTrackSystem {
     }
 
     if (kind === 'footsteps') {
-      const stepSpacing = Math.max(9.5, Math.min(28, radius * 1.42)) * (this.isMobile ? 1.35 : 1.0);
+      const mobileStepMult = this.isMobile ? (mobileTier >= 2 ? 1.85 : (mobileTier === 1 ? 1.55 : 1.35)) : 1.0;
+      const stepSpacing = Math.max(9.5, Math.min(28, radius * 1.42)) * mobileStepMult;
       if (dist < stepSpacing) return;
 
       const moveAngle = Math.atan2(dy, dx);
@@ -223,15 +266,24 @@ export class TankTrackSystem {
     }
 
     // Scale step threshold, tread gauge, tread width, and lug spacing dynamically with tank size
-    const minStampDist = Math.max(3.6, Math.min(16, radius * 0.25)) * (this.isMobile ? 1.65 : 1.0);
+    const mobileTrackMult = this.isMobile ? (mobileTier >= 2 ? 1.95 : (mobileTier === 1 ? 1.7 : 1.65)) : 1.0;
+    const minStampDist = Math.max(3.6, Math.min(16, radius * 0.25)) * mobileTrackMult;
     if (dist < minStampDist) return;
 
     const moveAngle = Math.atan2(dy, dx);
-    const halfGauge = radius * 0.68;
-    const trackWidth = Math.max(2.4, Math.min(34, radius * 0.24));
+    const useHullAngle = Boolean((entity.useHullTrackAngle || opts?.useHullAngle) && Number.isFinite(entity.hullAngle));
+    const trackAngle = useHullAngle ? entity.hullAngle : moveAngle;
+    const fx = Math.cos(trackAngle);
+    const fy = Math.sin(trackAngle);
+    const nx = -fy;
+    const ny = fx;
+    const halfGauge = radius * (opts?.halfGaugeScale ?? (useHullAngle ? 0.80 : 0.68));
+    const trackWidth = Math.max(2.4, Math.min(38, radius * (opts?.trackWidthScale ?? (useHullAngle ? 0.31 : 0.24))));
+    const rearOffset = radius * (opts?.rearOffsetScale ?? (useHullAngle ? 1.15 : 0.70));
+    const frontOffset = radius * (opts?.frontOffsetScale ?? (useHullAngle ? 1.13 : 0.70));
     const lugSpacing = Math.max(6.5, Math.min(38, radius * 0.52));
     // Larger heavy tanks/bosses press slightly deeper into the ground than tiny minions
-    const weightFactor = radius < 16 ? 0.82 : (radius > 55 ? 1.12 : 1.0);
+    const weightFactor = radius < 16 ? 0.82 : (radius > 55 ? 1.12 : (useHullAngle ? 1.1 : 1.0));
     const strength = Math.min(
       1.3,
       Math.max(0.18, cloakAlpha) *
@@ -240,26 +292,31 @@ export class TankTrackSystem {
       ((entity.dashTimer || 0) > 0 ? 1.18 : 1.0)
     );
 
-    // Break ribbon on sharp reversal (> ~112 deg) so left/right tracks don't cross in an X
+    // Break ribbon on sharp turn/pivot or forward/reverse gear switch so rear-stamped tracks don't slash sideways
     let isNewSegment = !trail.hasContinuousAnchor;
+    const moveDirSign = useHullAngle ? ((dx * fx + dy * fy) >= 0 ? 1 : -1) : 1;
+    const maxTurnBeforeBreak = useHullAngle ? 0.65 : 1.15;
     if (!isNewSegment && trail.lastAngle !== null) {
-      const turn = Math.abs(normalizeAngleDiff(moveAngle, trail.lastAngle));
-      if (turn > 1.95) {
+      const turn = Math.abs(normalizeAngleDiff(trackAngle, trail.lastAngle));
+      if (turn > maxTurnBeforeBreak || (useHullAngle && trail.lastMoveSign && trail.lastMoveSign !== moveDirSign)) {
         isNewSegment = true;
       }
     }
+    trail.lastMoveSign = moveDirSign;
 
-    const nx = -Math.sin(moveAngle);
-    const ny = Math.cos(moveAngle);
-    const surface = sampleTerrainSurfaceAt(entity.x, entity.y);
+    const backDist = moveDirSign >= 0 ? rearOffset : -frontOffset;
+    const stampX = entity.x - fx * backDist;
+    const stampY = entity.y - fy * backDist;
+
+    const surface = sampleTerrainSurfaceAt(stampX, stampY);
     // Check either tread side on desktop so tanks straddling a stream edge also pick up water;
     // on mobile use center check to cut per-step procedural terrain sampling by 3x.
     const inWater = this.isMobile
       ? (surface === 'water')
       : (
         surface === 'water' ||
-        sampleTerrainSurfaceAt(entity.x + nx * halfGauge * 0.8, entity.y + ny * halfGauge * 0.8) === 'water' ||
-        sampleTerrainSurfaceAt(entity.x - nx * halfGauge * 0.8, entity.y - ny * halfGauge * 0.8) === 'water'
+        sampleTerrainSurfaceAt(stampX + nx * halfGauge * 0.8, stampY + ny * halfGauge * 0.8) === 'water' ||
+        sampleTerrainSurfaceAt(stampX - nx * halfGauge * 0.8, stampY - ny * halfGauge * 0.8) === 'water'
       );
     if (inWater) {
       trail.wetness = 1.0;
@@ -270,8 +327,8 @@ export class TankTrackSystem {
     const wetness = trail.wetness;
 
     if (isNewSegment) {
-      const startX = trail.lastX;
-      const startY = trail.lastY;
+      const startX = trail.lastX - fx * backDist;
+      const startY = trail.lastY - fy * backDist;
       trail.nodes.push({
         x: startX,
         y: startY,
@@ -302,19 +359,19 @@ export class TankTrackSystem {
     let drawNx = nx;
     let drawNy = ny;
     if (!isNewSegment && trail.lastAngle !== null) {
-      const diff = normalizeAngleDiff(moveAngle, trail.lastAngle);
+      const diff = normalizeAngleDiff(trackAngle, trail.lastAngle);
       const midAngle = trail.lastAngle + diff * 0.65;
       drawNx = -Math.sin(midAngle);
       drawNy = Math.cos(midAngle);
     }
 
     trail.nodes.push({
-      x: entity.x,
-      y: entity.y,
-      lx: entity.x + drawNx * halfGauge,
-      ly: entity.y + drawNy * halfGauge,
-      rx: entity.x - drawNx * halfGauge,
-      ry: entity.y - drawNy * halfGauge,
+      x: stampX,
+      y: stampY,
+      lx: stampX + drawNx * halfGauge,
+      ly: stampY + drawNy * halfGauge,
+      rx: stampX - drawNx * halfGauge,
+      ry: stampY - drawNy * halfGauge,
       nx: drawNx,
       ny: drawNy,
       width: trackWidth,
@@ -332,7 +389,7 @@ export class TankTrackSystem {
 
     trail.lastX = entity.x;
     trail.lastY = entity.y;
-    trail.lastAngle = moveAngle;
+    trail.lastAngle = trackAngle;
     trail.hasContinuousAnchor = true;
   }
 
@@ -356,7 +413,9 @@ export class TankTrackSystem {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    for (const trail of this.trails.values()) {
+    const onlyLocalPlayer = this.isMobile && this.mobileQualityTier >= 2;
+    for (const [key, trail] of this.trails.entries()) {
+      if (onlyLocalPlayer && !trail.isLocalPlayer && key !== 'local_player') continue;
       const nodes = trail.nodes;
       const len = nodes.length;
       if (len === 0) continue;

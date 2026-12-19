@@ -435,6 +435,7 @@ export class BossMusicManager {
     this._rafId = null;
     this._lastTickTime = 0;
 
+    this.isBackgroundMuted = false;
     this._pendingUnlock = false;
     this._audioUnlocked = false;
     this._primingPromise = null;
@@ -602,7 +603,7 @@ export class BossMusicManager {
       // Prepare and start standby deck from loopStartSec before reaching loopEndSec
       state.isCrossfading = true;
       state.crossfadeElapsed = Math.max(0, curTime - crossfadeTriggerSec);
-      if (standbyDeck) {
+      if (standbyDeck && !this.isBackgroundMuted) {
         this._seekAudio(standbyDeck, loopCfg.loopStartSec);
         standbyDeck.muted = false;
         standbyDeck.volume = 0;
@@ -646,14 +647,23 @@ export class BossMusicManager {
   }
 
   unlock() {
-    if (this._audioUnlocked) return;
+    if (this.isBackgroundMuted) return;
     const state = this._ensureTrackState(this.activeTrackKey || 'ares');
     const audio = state ? state.decks[state.activeDeckIdx] : null;
-    if (!audio || this._primingPromise) return;
-    if (this.shouldPlay && !audio.paused) {
-      this._audioUnlocked = true;
+    if (!audio) return;
+    if (this.shouldPlay) {
+      if (!audio.paused) {
+        this._audioUnlocked = true;
+        this._removeUnlockListeners();
+        audio.muted = false;
+        this.applyAudioVolume();
+        this._startFadeLoop();
+      } else {
+        this._attemptPlay();
+      }
       return;
     }
+    if (this._audioUnlocked || this._primingPromise) return;
     try {
       const wasMuted = audio.muted;
       audio.muted = true;
@@ -662,22 +672,34 @@ export class BossMusicManager {
         this._primingPromise = p.then(() => {
           this._primingPromise = null;
           this._audioUnlocked = true;
-          if (!this.shouldPlay) {
+          if (!this.shouldPlay || this.isBackgroundMuted) {
             if (!audio.paused) audio.pause();
-            try { audio.currentTime = 0; } catch (_) {}
+            if (!this.shouldPlay) {
+              try { audio.currentTime = 0; } catch (_) {}
+            }
+            audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          } else {
+            audio.muted = false;
+            this.applyAudioVolume();
+            this._startFadeLoop();
           }
-          audio.muted = wasMuted;
         }).catch(() => {
           this._primingPromise = null;
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : (this.shouldPlay ? false : wasMuted);
         });
       } else {
         this._audioUnlocked = true;
-        if (!this.shouldPlay && !audio.paused) {
-          audio.pause();
-          try { audio.currentTime = 0; } catch (_) {}
+        if (!this.shouldPlay || this.isBackgroundMuted) {
+          if (!audio.paused) audio.pause();
+          if (!this.shouldPlay) {
+            try { audio.currentTime = 0; } catch (_) {}
+          }
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        } else {
+          audio.muted = false;
+          this.applyAudioVolume();
+          this._startFadeLoop();
         }
-        audio.muted = wasMuted;
       }
     } catch (_) {
       this._primingPromise = null;
@@ -694,7 +716,7 @@ export class BossMusicManager {
     if (!Number.isFinite(num)) return;
     this.musicVolume = Math.max(0, Math.min(1, num));
     this.applyAudioVolume();
-    if (this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
+    if (!this.isBackgroundMuted && this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
       this._attemptPlay();
     }
   }
@@ -704,7 +726,90 @@ export class BossMusicManager {
     this._startFadeLoop();
   }
 
+  setBackgroundMuted(muted) {
+    const nextMuted = Boolean(muted);
+    if (nextMuted === this.isBackgroundMuted) return;
+    this.isBackgroundMuted = nextMuted;
+
+    if (nextMuted) {
+      this._stopFadeLoop();
+      this._removeUnlockListeners();
+      for (const state of this.tracksByKey.values()) {
+        if (!state) continue;
+        for (let i = 0; i < state.decks.length; i++) {
+          const deck = state.decks[i];
+          if (!deck) continue;
+          deck.muted = true;
+          deck.volume = 0;
+          if (!deck.paused) {
+            try { deck.pause(); } catch (_) {}
+          }
+        }
+      }
+      if (this.audio) {
+        this.audio.muted = true;
+        this.audio.volume = 0;
+        if (!this.audio.paused) {
+          try { this.audio.pause(); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    if (!this.shouldPlay) {
+      if (this.targetFade === 0 && this.fadeFactor > 0) {
+        this.fadeFactor = 0;
+        this.activeTrackKey = null;
+        this._fadingOutTrackKey = null;
+        this._pauseOtherTracks(null);
+      }
+      this.applyAudioVolume();
+      return;
+    }
+
+    const state = this.activeTrackKey ? this.tracksByKey.get(this.activeTrackKey) : null;
+    if (state) {
+      const activeDeck = state.decks[state.activeDeckIdx];
+      if (activeDeck) this.audio = activeDeck;
+      for (let i = 0; i < state.decks.length; i++) {
+        const deck = state.decks[i];
+        if (!deck) continue;
+        deck.muted = false;
+      }
+      this.applyAudioVolume();
+      if (this.musicVolume > 0 && activeDeck && activeDeck.paused) {
+        this._attemptPlay();
+      }
+      if (state.isCrossfading) {
+        const standby = state.decks[1 - state.activeDeckIdx];
+        if (standby && standby.paused && this.musicVolume > 0) {
+          try {
+            const p = standby.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
+      }
+    }
+    this._startFadeLoop();
+  }
+
   applyAudioVolume() {
+    if (this.isBackgroundMuted) {
+      for (const state of this.tracksByKey.values()) {
+        if (!state) continue;
+        for (let i = 0; i < state.decks.length; i++) {
+          const deck = state.decks[i];
+          if (!deck) continue;
+          deck.muted = true;
+          deck.volume = 0;
+        }
+      }
+      if (this.audio) {
+        this.audio.muted = true;
+        this.audio.volume = 0;
+      }
+      return;
+    }
     const curvedFade = (this.targetFade === 0 && !this.shouldPlay)
       ? Math.pow(Math.max(0, this.fadeFactor), 1.45)
       : this.fadeFactor;
@@ -716,12 +821,14 @@ export class BossMusicManager {
           const deck = state.decks[i];
           if (!deck) continue;
           const gain = state.gains[i] ?? 0;
+          deck.muted = false;
           deck.volume = Math.max(0, Math.min(1, baseEffective * gain));
         }
         return;
       }
     }
     if (this.audio) {
+      this.audio.muted = false;
       this.audio.volume = baseEffective;
     }
   }
@@ -789,10 +896,11 @@ export class BossMusicManager {
     this.targetFade = 1;
     this.fadeDuration = 1.2;
     this.applyAudioVolume();
-    this._startFadeLoop();
-
-    if (audio.paused) {
-      this._attemptPlay();
+    if (!this.isBackgroundMuted) {
+      this._startFadeLoop();
+      if (audio.paused && this.musicVolume > 0) {
+        this._attemptPlay();
+      }
     }
   }
 
@@ -920,12 +1028,18 @@ export class BossMusicManager {
   }
 
   _attemptPlay() {
-    if (!this.audio || !this.shouldPlay) return;
+    if (this.isBackgroundMuted || !this.audio || !this.shouldPlay || this.musicVolume <= 0) return;
     try {
       this.audio.muted = false;
       const playPromise = this.audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(() => {
+          if (this.isBackgroundMuted || !this.shouldPlay) {
+            if (!this.audio.paused) this.audio.pause();
+            this.audio.muted = true;
+            this.audio.volume = 0;
+            return;
+          }
           this._audioUnlocked = true;
           this._removeUnlockListeners();
           this._startFadeLoop();
@@ -967,10 +1081,11 @@ export class BossMusicManager {
   }
 
   _startFadeLoop() {
-    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    if (this.isBackgroundMuted || this._rafId || typeof requestAnimationFrame === 'undefined') return;
     this._lastTickTime = performance.now();
     const tick = (now) => {
       this._rafId = null;
+      if (this.isBackgroundMuted) return;
       const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
       this._lastTickTime = now;
 
@@ -1026,6 +1141,7 @@ export class AresSpeechManager {
   constructor() {
     this.audios = { ares: null, mirage: null };
     this.audio = null;
+    this.sfxVolume = 0.75;
     this._activeProfileKey = 'ares';
     this.isPlaying = false;
     this._startDelayTimer = null;
@@ -1035,6 +1151,7 @@ export class AresSpeechManager {
     this._lastDuckState = false;
     this._entranceCompleteFired = false;
     this._callbacks = null;
+    this.isBackgroundMuted = false;
     this._pendingUnlock = false;
     this._audioUnlocked = false;
     this._unlockedProfiles = { ares: false, mirage: false };
@@ -1055,6 +1172,57 @@ export class AresSpeechManager {
     return BOSS_SPEECH_PROFILES[profileKey] || BOSS_SPEECH_PROFILES.ares;
   }
 
+  setSfxVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this.applyAudioVolume();
+  }
+
+  setBackgroundMuted(muted) {
+    const nextMuted = Boolean(muted);
+    if (nextMuted === this.isBackgroundMuted) return;
+    this.isBackgroundMuted = nextMuted;
+
+    if (nextMuted) {
+      this._removeUnlockListeners();
+      const keys = Object.keys(this.audios);
+      for (let i = 0; i < keys.length; i++) {
+        const audio = this.audios[keys[i]];
+        if (!audio) continue;
+        audio.muted = true;
+        audio.volume = 0;
+        if (!audio.paused) {
+          try { audio.pause(); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    this.applyAudioVolume();
+    if (this.isPlaying && !this._startDelayTimer && this.audio && this.audio.paused && !this.audio.ended) {
+      this._attemptPlay({ syncFromElapsed: true });
+    }
+  }
+
+  applyAudioVolume() {
+    const keys = Object.keys(this.audios);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const audio = this.audios[key];
+      if (!audio) continue;
+      if (this.isBackgroundMuted) {
+        audio.muted = true;
+        audio.volume = 0;
+        continue;
+      }
+      const profile = this._getProfile(key);
+      const baseVol = profile.volume ?? 0.95;
+      audio.muted = false;
+      audio.volume = Math.max(0, Math.min(1, baseVol * this.sfxVolume));
+    }
+  }
+
   ensureAudio(profileKey = this._activeProfileKey) {
     const safeKey = BOSS_SPEECH_PROFILES[profileKey] ? profileKey : 'ares';
     if (this.audios[safeKey]) {
@@ -1067,7 +1235,7 @@ export class AresSpeechManager {
     const profile = this._getProfile(safeKey);
     const audio = new Audio(profile.audioUrl);
     audio.preload = 'auto';
-    audio.volume = profile.volume ?? 0.95;
+    audio.volume = Math.max(0, Math.min(1, (profile.volume ?? 0.95) * this.sfxVolume));
     audio.addEventListener('ended', () => {
       if (!this.isPlaying || this._activeProfileKey !== safeKey) return;
       this._fireEntranceComplete();
@@ -1086,7 +1254,7 @@ export class AresSpeechManager {
   }
 
   _unlockProfile(profileKey) {
-    if (this._unlockedProfiles[profileKey]) return;
+    if (this._unlockedProfiles[profileKey] || this.isBackgroundMuted) return;
     const audio = this.ensureAudio(profileKey);
     if (!audio || this._primingPromises[profileKey]) return;
     if (this.isPlaying && this._activeProfileKey === profileKey && !audio.paused) {
@@ -1102,23 +1270,27 @@ export class AresSpeechManager {
           this._primingPromises[profileKey] = null;
           this._unlockedProfiles[profileKey] = true;
           this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
-          if (!this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
+          if (this.isBackgroundMuted || !this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
             if (!audio.paused) audio.pause();
-            try { audio.currentTime = 0; } catch (_) {}
+            if (!this.isBackgroundMuted) {
+              try { audio.currentTime = 0; } catch (_) {}
+            }
           }
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         }).catch(() => {
           this._primingPromises[profileKey] = null;
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         });
       } else {
         this._unlockedProfiles[profileKey] = true;
         this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
-        if (!this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
+        if (this.isBackgroundMuted || !this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
           if (!audio.paused) audio.pause();
-          try { audio.currentTime = 0; } catch (_) {}
+          if (!this.isBackgroundMuted) {
+            try { audio.currentTime = 0; } catch (_) {}
+          }
         }
-        audio.muted = wasMuted;
+        audio.muted = this.isBackgroundMuted ? true : wasMuted;
       }
     } catch (_) {
       this._primingPromises[profileKey] = null;
@@ -1337,9 +1509,10 @@ export class AresSpeechManager {
   }
 
   _attemptPlay({ syncFromElapsed = false } = {}) {
-    if (!this.audio || !this.isPlaying) return;
+    if (this.isBackgroundMuted || !this.audio || !this.isPlaying) return;
     const profile = this._getProfile(this._activeProfileKey);
     try {
+      this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
         const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : profile.endSec;
@@ -1400,6 +1573,8 @@ export class OverwatchSpeechManager {
   constructor() {
     this.audios = { overwatch: null, squad: null };
     this.audio = null;
+    this.sfxVolume = 0.75;
+    this.baseVolume = 0.95;
     this._activeStageIdx = 0;
     this.isPlaying = false;
     this._startDelayTimer = null;
@@ -1408,6 +1583,7 @@ export class OverwatchSpeechManager {
     this._lastSpeakerText = 'OVERWATCH';
     this._completeFired = false;
     this._callbacks = null;
+    this.isBackgroundMuted = false;
     this._pendingUnlock = false;
     this._audioUnlocked = false;
     this._unlockedStages = { overwatch: false, squad: false };
@@ -1428,6 +1604,56 @@ export class OverwatchSpeechManager {
     return PREWAVE_BRIEFING_STAGES[stageIdx] || PREWAVE_BRIEFING_STAGES[0];
   }
 
+  setSfxVolume(volume) {
+    const num = Number(volume);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this.applyAudioVolume();
+  }
+
+  setBackgroundMuted(muted) {
+    const nextMuted = Boolean(muted);
+    if (nextMuted === this.isBackgroundMuted) return;
+    this.isBackgroundMuted = nextMuted;
+
+    if (nextMuted) {
+      this._removeUnlockListeners();
+      const keys = Object.keys(this.audios);
+      for (let i = 0; i < keys.length; i++) {
+        const a = this.audios[keys[i]];
+        if (!a) continue;
+        a.muted = true;
+        a.volume = 0;
+        if (!a.paused) {
+          try { a.pause(); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    this.applyAudioVolume();
+    if (this.isPlaying && !this._startDelayTimer && this.audio && this.audio.paused && !this.audio.ended) {
+      this._attemptPlay({ syncFromElapsed: true });
+    }
+  }
+
+  applyAudioVolume() {
+    const effective = Math.max(0, Math.min(1, this.baseVolume * this.sfxVolume));
+    const keys = Object.keys(this.audios);
+    for (let i = 0; i < keys.length; i++) {
+      const a = this.audios[keys[i]];
+      if (a) {
+        if (this.isBackgroundMuted) {
+          a.muted = true;
+          a.volume = 0;
+        } else {
+          a.muted = false;
+          a.volume = effective;
+        }
+      }
+    }
+  }
+
   ensureAudio(stageKey = this.activeStageKey) {
     const stage = PREWAVE_BRIEFING_STAGES.find(s => s.key === stageKey) || PREWAVE_BRIEFING_STAGES[0];
     const key = stage.key;
@@ -1440,7 +1666,7 @@ export class OverwatchSpeechManager {
     if (typeof Audio === 'undefined') return null;
     const audio = new Audio(stage.audioUrl);
     audio.preload = 'auto';
-    audio.volume = 0.95;
+    audio.volume = Math.max(0, Math.min(1, this.baseVolume * this.sfxVolume));
     audio.addEventListener('ended', () => {
       if (!this.isPlaying || this.activeStageKey !== key) return;
       this._finishCurrentStage();
@@ -1458,7 +1684,7 @@ export class OverwatchSpeechManager {
   }
 
   _unlockStage(stageKey) {
-    if (this._unlockedStages[stageKey]) return;
+    if (this._unlockedStages[stageKey] || this.isBackgroundMuted) return;
     const audio = this.ensureAudio(stageKey);
     if (!audio || this._primingPromises[stageKey]) return;
     if (this.isPlaying && this.activeStageKey === stageKey && !audio.paused) {
@@ -1475,23 +1701,27 @@ export class OverwatchSpeechManager {
           this._primingPromises[stageKey] = null;
           this._unlockedStages[stageKey] = true;
           this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
-          if (!this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+          if (this.isBackgroundMuted || !this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
             if (!audio.paused) audio.pause();
-            try { audio.currentTime = 0; } catch (_) {}
+            if (!this.isBackgroundMuted) {
+              try { audio.currentTime = 0; } catch (_) {}
+            }
           }
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         }).catch(() => {
           this._primingPromises[stageKey] = null;
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
         });
       } else {
         this._unlockedStages[stageKey] = true;
         this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
-        if (!this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+        if (this.isBackgroundMuted || !this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
           if (!audio.paused) audio.pause();
-          try { audio.currentTime = 0; } catch (_) {}
+          if (!this.isBackgroundMuted) {
+            try { audio.currentTime = 0; } catch (_) {}
+          }
         }
-        audio.muted = wasMuted;
+        audio.muted = this.isBackgroundMuted ? true : wasMuted;
       }
     } catch (_) {
       this._primingPromises[stageKey] = null;
@@ -1741,9 +1971,10 @@ export class OverwatchSpeechManager {
   }
 
   _attemptPlay({ syncFromElapsed = false } = {}) {
-    if (!this.audio || !this.isPlaying) return;
+    if (this.isBackgroundMuted || !this.audio || !this.isPlaying) return;
     const stage = this._getStage();
     try {
+      this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
         const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : stage.endSec;
@@ -1846,6 +2077,9 @@ export class CombatMusicManager {
     this._loadPromise = null;
     this._buffersReady = false;
     this._loadFailed = false;
+    this._loadRetryCount = 0;
+    this._nextLoadRetryAt = 0;
+    this.isBackgroundMuted = false;
     this._audioUnlocked = false;
     this._pendingUnlock = false;
     this._rafId = null;
@@ -1922,14 +2156,21 @@ export class CombatMusicManager {
   }
 
   preload() {
-    if (this._buffersReady || this._loadFailed) return this._loadPromise;
+    if (this._buffersReady) return this._loadPromise;
     if (this._loadPromise) return this._loadPromise;
+    if (this._loadFailed) {
+      if (this._loadRetryCount >= 2 || Date.now() < this._nextLoadRetryAt) {
+        return null;
+      }
+      this._loadFailed = false;
+    }
 
     const ctx = this._ensureContext();
     if (!ctx || typeof fetch === 'undefined') return null;
 
     this._loadPromise = Promise.all(
       COMBAT_MUSIC_STEM_KEYS.map(async (key) => {
+        if (this.stemBuffers[key]) return;
         const res = await fetch(COMBAT_MUSIC_STEMS[key]);
         if (!res.ok) {
           throw new Error(`Failed to load combat stem ${key}: ${res.status}`);
@@ -1940,12 +2181,15 @@ export class CombatMusicManager {
       })
     ).then(() => {
       this._buffersReady = true;
-      if (this.isActive) {
+      this._loadFailed = false;
+      if (this.isActive && !this.isBackgroundMuted) {
         this._ensureNodesStarted();
         this._startFadeLoop();
       }
     }).catch((err) => {
       console.warn('[CombatMusic] Could not load combat music stems:', err);
+      this._loadRetryCount += 1;
+      this._nextLoadRetryAt = Date.now() + 8000;
       this._loadFailed = true;
       this._loadPromise = null;
     });
@@ -1954,6 +2198,7 @@ export class CombatMusicManager {
   }
 
   unlock() {
+    if (this.isBackgroundMuted) return;
     const ctx = this._ensureContext();
     if (!ctx) return;
     if (ctx.state === 'running') {
@@ -1968,6 +2213,10 @@ export class CombatMusicManager {
       const p = ctx.resume();
       if (p && typeof p.then === 'function') {
         p.then(() => {
+          if (this.isBackgroundMuted) {
+            try { ctx.suspend()?.catch?.(() => {}); } catch (_) {}
+            return;
+          }
           if (this.audioCtx && this.audioCtx.state === 'running') {
             this._audioUnlocked = true;
             this._removeUnlockListeners();
@@ -1981,13 +2230,78 @@ export class CombatMusicManager {
     } catch (_) {}
   }
 
+  setBackgroundMuted(muted) {
+    const nextMuted = Boolean(muted);
+    if (nextMuted === this.isBackgroundMuted) return;
+    this.isBackgroundMuted = nextMuted;
+
+    const ctx = this.audioCtx;
+    if (nextMuted) {
+      this._stopFadeLoop();
+      this._removeUnlockListeners();
+      if (ctx && this.masterGain) {
+        const now = ctx.currentTime;
+        try {
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(0, now);
+        } catch (_) {}
+        this.masterGain.gain.value = 0;
+      }
+      if (ctx && ctx.state === 'running') {
+        try {
+          const p = ctx.suspend();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+      return;
+    }
+
+    if (ctx && (this.isActive || this._hasAudibleCurrent())) {
+      if (ctx.state === 'suspended') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (!this.isBackgroundMuted && this.isActive) {
+                if (this._buffersReady && !this.isPlayingNodes) {
+                  this._ensureNodesStarted();
+                }
+                this._applyGains();
+                if (this._needsFadeStep()) this._startFadeLoop();
+              }
+            }).catch(() => {
+              this._attachUnlockListeners();
+            });
+          }
+        } catch (_) {
+          this._attachUnlockListeners();
+        }
+      }
+      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+    }
+    this._applyGains();
+    if (this._needsFadeStep() || (!this.isActive && (this.isPlayingNodes || this._hasAudibleCurrent()))) {
+      this._startFadeLoop();
+    }
+  }
+
   setMusicVolume(volume) {
     const num = Number(volume);
     if (!Number.isFinite(num)) return;
     this.musicVolume = Math.max(0, Math.min(1, num));
     this._applyGains();
-    if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
-      this._ensureNodesStarted();
+    if (!this.isBackgroundMuted && this.isActive && this.musicVolume > 0) {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        this.unlock();
+      }
+      if (this._buffersReady && !this.isPlayingNodes) {
+        this._ensureNodesStarted();
+      }
+      if (this._needsFadeStep()) {
+        this._startFadeLoop();
+      }
     }
   }
 
@@ -2042,10 +2356,10 @@ export class CombatMusicManager {
     }
 
     if (this.isActive) {
-      if (!this._buffersReady && !this._loadFailed) {
+      if (!this._buffersReady && !this._loadPromise) {
         this.preload();
       }
-      if (this._buffersReady && !this.isPlayingNodes) {
+      if (!this.isBackgroundMuted && this._buffersReady && !this.isPlayingNodes) {
         this._ensureNodesStarted();
       }
     }
@@ -2054,7 +2368,7 @@ export class CombatMusicManager {
       this._applyGains();
     }
 
-    if (this._needsFadeStep() || (!this.isActive && (this.isPlayingNodes || this._hasAudibleCurrent()))) {
+    if (!this.isBackgroundMuted && (this._needsFadeStep() || (!this.isActive && (this.isPlayingNodes || this._hasAudibleCurrent())))) {
       this._startFadeLoop();
     }
   }
@@ -2078,11 +2392,13 @@ export class CombatMusicManager {
       return;
     }
 
-    this._startFadeLoop();
+    if (!this.isBackgroundMuted) {
+      this._startFadeLoop();
+    }
   }
 
   _ensureNodesStarted() {
-    if (this.isPlayingNodes || !this._buffersReady) return;
+    if (this.isBackgroundMuted || this.isPlayingNodes || !this._buffersReady) return;
     const ctx = this._ensureContext();
     if (!ctx) return;
 
@@ -2157,9 +2473,16 @@ export class CombatMusicManager {
     if (!ctx || !this.masterGain) return;
 
     const now = ctx.currentTime;
-    const masterLevel = Math.max(0, Math.min(1, this.musicVolume * this.headroomScale * this.bossDuckFactor));
+    const masterLevel = this.isBackgroundMuted
+      ? 0
+      : Math.max(0, Math.min(1, this.musicVolume * this.headroomScale * this.bossDuckFactor));
     try {
-      this.masterGain.gain.setTargetAtTime(masterLevel, now, 0.035);
+      if (this.isBackgroundMuted) {
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0, now);
+      } else {
+        this.masterGain.gain.setTargetAtTime(masterLevel, now, 0.035);
+      }
     } catch (_) {
       this.masterGain.gain.value = masterLevel;
     }
@@ -2199,10 +2522,11 @@ export class CombatMusicManager {
   }
 
   _startFadeLoop() {
-    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    if (this.isBackgroundMuted || this._rafId || typeof requestAnimationFrame === 'undefined') return;
     this._lastTickTime = performance.now();
     const tick = (now) => {
       this._rafId = null;
+      if (this.isBackgroundMuted) return;
       const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
       this._lastTickTime = now;
 
@@ -2275,6 +2599,7 @@ export class MenuMusicManager {
     this.targetFade = 0;
     this.fadeDuration = 1.6;
 
+    this.isBackgroundMuted = false;
     this._rafId = null;
     this._lastTickTime = 0;
     this._pendingUnlock = false;
@@ -2423,7 +2748,7 @@ export class MenuMusicManager {
 
       this.isCrossfading = true;
       this.crossfadeElapsed = Math.max(0, curTime - crossfadeTriggerSec);
-      if (standbyDeck) {
+      if (standbyDeck && !this.isBackgroundMuted) {
         if (Math.abs((standbyDeck.currentTime || 0) - loopCfg.loopStartSec) > 0.08) {
           this._seekAudio(standbyDeck, loopCfg.loopStartSec);
         }
@@ -2465,6 +2790,7 @@ export class MenuMusicManager {
   }
 
   unlock() {
+    if (this.isBackgroundMuted) return;
     const decks = this._ensureDecks();
     const audio = decks ? decks[this.activeDeckIdx] : null;
     if (!audio) return;
@@ -2473,6 +2799,9 @@ export class MenuMusicManager {
       if (!audio.paused) {
         this._audioUnlocked = true;
         this._removeUnlockListeners();
+        audio.muted = false;
+        this.applyAudioVolume();
+        this._startFadeLoop();
       } else {
         this._attemptPlay();
       }
@@ -2488,26 +2817,92 @@ export class MenuMusicManager {
         this._primingPromise = p.then(() => {
           this._primingPromise = null;
           this._audioUnlocked = true;
-          if (!this.shouldPlay) {
+          if (!this.shouldPlay || this.isBackgroundMuted) {
             if (!audio.paused) audio.pause();
-            try { audio.currentTime = 0; } catch (_) {}
+            if (!this.shouldPlay) {
+              try { audio.currentTime = 0; } catch (_) {}
+            }
+            audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          } else {
+            audio.muted = false;
+            this.applyAudioVolume();
+            this._startFadeLoop();
           }
-          audio.muted = wasMuted;
         }).catch(() => {
           this._primingPromise = null;
-          audio.muted = wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : (this.shouldPlay ? false : wasMuted);
         });
       } else {
         this._audioUnlocked = true;
-        if (!this.shouldPlay && !audio.paused) {
-          audio.pause();
-          try { audio.currentTime = 0; } catch (_) {}
+        if (!this.shouldPlay || this.isBackgroundMuted) {
+          if (!audio.paused) audio.pause();
+          if (!this.shouldPlay) {
+            try { audio.currentTime = 0; } catch (_) {}
+          }
+          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        } else {
+          audio.muted = false;
+          this.applyAudioVolume();
+          this._startFadeLoop();
         }
-        audio.muted = wasMuted;
       }
     } catch (_) {
       this._primingPromise = null;
     }
+  }
+
+  setBackgroundMuted(muted) {
+    const nextMuted = Boolean(muted);
+    if (nextMuted === this.isBackgroundMuted) return;
+    this.isBackgroundMuted = nextMuted;
+
+    if (nextMuted) {
+      this._stopFadeLoop();
+      this._removeUnlockListeners();
+      for (let i = 0; i < this.decks.length; i++) {
+        const deck = this.decks[i];
+        if (!deck) continue;
+        deck.muted = true;
+        deck.volume = 0;
+        if (!deck.paused) {
+          try { deck.pause(); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    if (!this.shouldPlay) {
+      if (this.targetFade === 0 && this.fadeFactor > 0) {
+        this.fadeFactor = 0;
+        this._pauseAllDecks();
+      }
+      this.applyAudioVolume();
+      return;
+    }
+
+    for (let i = 0; i < this.decks.length; i++) {
+      const deck = this.decks[i];
+      if (!deck) continue;
+      deck.muted = false;
+    }
+    this.applyAudioVolume();
+    const activeDeck = this.decks[this.activeDeckIdx] || this.audio;
+    if (activeDeck) {
+      this.audio = activeDeck;
+      if (this.musicVolume > 0 && activeDeck.paused) {
+        this._attemptPlay();
+      }
+    }
+    if (this.isCrossfading) {
+      const standby = this.decks[1 - this.activeDeckIdx];
+      if (standby && standby.paused && this.musicVolume > 0) {
+        try {
+          const p = standby.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+    }
+    this._startFadeLoop();
   }
 
   setMusicVolume(volume) {
@@ -2515,12 +2910,21 @@ export class MenuMusicManager {
     if (!Number.isFinite(num)) return;
     this.musicVolume = Math.max(0, Math.min(1, num));
     this.applyAudioVolume();
-    if (this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
+    if (!this.isBackgroundMuted && this.shouldPlay && this.musicVolume > 0 && this.audio && this.audio.paused) {
       this._attemptPlay();
     }
   }
 
   applyAudioVolume() {
+    if (this.isBackgroundMuted) {
+      for (let i = 0; i < this.decks.length; i++) {
+        const deck = this.decks[i];
+        if (!deck) continue;
+        deck.muted = true;
+        deck.volume = 0;
+      }
+      return;
+    }
     const curvedFade = (this.targetFade === 0 && !this.shouldPlay)
       ? Math.pow(Math.max(0, this.fadeFactor), 1.45)
       : this.fadeFactor;
@@ -2529,6 +2933,7 @@ export class MenuMusicManager {
       const deck = this.decks[i];
       if (!deck) continue;
       const gain = this.gains[i] ?? 0;
+      deck.muted = false;
       deck.volume = Math.max(0, Math.min(1, baseEffective * gain));
     }
   }
@@ -2563,10 +2968,11 @@ export class MenuMusicManager {
     this.targetFade = 1;
     this.fadeDuration = Math.max(0.2, Number(fadeDuration) || 1.6);
     this.applyAudioVolume();
-    this._startFadeLoop();
-
-    if (this.musicVolume > 0 && audio.paused) {
-      this._attemptPlay();
+    if (!this.isBackgroundMuted) {
+      this._startFadeLoop();
+      if (this.musicVolume > 0 && audio.paused) {
+        this._attemptPlay();
+      }
     }
   }
 
@@ -2608,12 +3014,18 @@ export class MenuMusicManager {
   }
 
   _attemptPlay() {
-    if (!this.audio || !this.shouldPlay || this.musicVolume <= 0) return;
+    if (this.isBackgroundMuted || !this.audio || !this.shouldPlay || this.musicVolume <= 0) return;
     try {
       this.audio.muted = false;
       const playPromise = this.audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(() => {
+          if (this.isBackgroundMuted || !this.shouldPlay) {
+            if (!this.audio.paused) this.audio.pause();
+            this.audio.muted = true;
+            this.audio.volume = 0;
+            return;
+          }
           this._audioUnlocked = true;
           this._removeUnlockListeners();
           this._startFadeLoop();
@@ -2655,10 +3067,11 @@ export class MenuMusicManager {
   }
 
   _startFadeLoop() {
-    if (this._rafId || typeof requestAnimationFrame === 'undefined') return;
+    if (this.isBackgroundMuted || this._rafId || typeof requestAnimationFrame === 'undefined') return;
     this._lastTickTime = performance.now();
     const tick = (now) => {
       this._rafId = null;
+      if (this.isBackgroundMuted) return;
       const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
       this._lastTickTime = now;
 
@@ -2694,4 +3107,87 @@ export class MenuMusicManager {
       this._rafId = null;
     }
   }
+}
+
+export function installAudioFocusMuteHandlers(managers = []) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => {};
+  }
+
+  const list = Array.isArray(managers) ? managers.filter(Boolean) : [];
+  let pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
+  let lastMuted = null;
+
+  const syncMuteState = () => {
+    const docHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
+    // Only mute when the page is actually hidden; embedded preview iframes often report
+    // document.hasFocus() === false while visible and active, which would silence all audio.
+    const isMuted = Boolean(pageHidden || docHidden);
+    if (isMuted === lastMuted) return;
+    lastMuted = isMuted;
+    for (let i = 0; i < list.length; i++) {
+      list[i]?.setBackgroundMuted?.(isMuted);
+    }
+  };
+
+  const handleVisibilityChange = () => {
+    pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
+    syncMuteState();
+  };
+
+  const handlePageHide = () => {
+    pageHidden = true;
+    syncMuteState();
+  };
+
+  const handlePageShow = () => {
+    pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
+    syncMuteState();
+  };
+
+  const handleFreeze = () => {
+    pageHidden = true;
+    syncMuteState();
+  };
+
+  const handleResume = () => {
+    pageHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
+    syncMuteState();
+  };
+
+  const handleActiveInteraction = () => {
+    if (!document.hidden && document.visibilityState !== 'hidden') {
+      pageHidden = false;
+      syncMuteState();
+    }
+  };
+
+  const handleBeforeUnload = () => {
+    pageHidden = true;
+    syncMuteState();
+  };
+
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  document.addEventListener('freeze', handleFreeze);
+  document.addEventListener('resume', handleResume);
+  window.addEventListener('pagehide', handlePageHide);
+  window.addEventListener('pageshow', handlePageShow);
+  window.addEventListener('beforeunload', handleBeforeUnload);
+  window.addEventListener('pointerdown', handleActiveInteraction, { passive: true, capture: true });
+  window.addEventListener('keydown', handleActiveInteraction, { passive: true, capture: true });
+  window.addEventListener('touchstart', handleActiveInteraction, { passive: true, capture: true });
+
+  syncMuteState();
+
+  return () => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.removeEventListener('freeze', handleFreeze);
+    document.removeEventListener('resume', handleResume);
+    window.removeEventListener('pagehide', handlePageHide);
+    window.removeEventListener('pageshow', handlePageShow);
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.removeEventListener('pointerdown', handleActiveInteraction, true);
+    window.removeEventListener('keydown', handleActiveInteraction, true);
+    window.removeEventListener('touchstart', handleActiveInteraction, true);
+  };
 }

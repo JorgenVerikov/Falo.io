@@ -159,7 +159,11 @@
     }
 
     setTimeout(function() {
-      if (!finished) window.__faloLoadingScreen.finish();
+      if (!finished && window.__faloBooted) {
+        window.__faloLoadingScreen.finish();
+      } else if (!finished && !window.__faloBooted) {
+        if (labelEl) labelEl.textContent = 'Updating game files...';
+      }
     }, 10000);
   })();
   </script>
@@ -175,7 +179,6 @@
   <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
     <div class="ares-subtitle-header">
       <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
-      <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button">SKIP</button>
     </div>
     <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
@@ -213,6 +216,8 @@
     <div id="wave-banner" class="hud-panel center-top">
       <div id="wave-status" class="wave-title">WAVE 1</div>
       <div id="wave-timer-text" class="wave-timer">ENEMIES REMAINING: 4</div>
+      <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip Briefing"><span class="ares-subtitle-skip-label">SKIP</span></button>
+      <button id="wave-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip wave (available after 60s on non-boss waves)"><span class="ares-subtitle-skip-label">SKIP WAVE</span></button>
     </div>
 
     <div id="boss-hud-banner" class="boss-hud-stack hidden" aria-live="polite">
@@ -260,6 +265,11 @@
     </div>
     <div id="stat-corner-tab" class="stat-corner-tab hidden">
       <span id="stat-corner-badge" class="stat-corner-badge">x0</span>
+    </div>
+
+    <!-- Multiplayer Chat History (Minecraft-style bottom-left feed) -->
+    <div id="coop-chat-history" class="coop-chat-history hidden" aria-live="polite" aria-label="Chat History">
+      <div id="coop-chat-history-list" class="coop-chat-history-list"></div>
     </div>
 
     <!-- Multiplayer In-Game Chat Input -->
@@ -324,17 +334,57 @@
       </div>
 
       <div class="mobile-right-cluster">
-        <div class="mobile-toggles-row">
-          <button id="mobile-aimassist-btn" class="mobile-toggle-btn" type="button">ASSIST: OFF</button>
-          <button id="mobile-autofire-btn" class="mobile-toggle-btn" type="button">AUTO FIRE</button>
-          <button id="mobile-autospin-btn" class="mobile-toggle-btn" type="button">AUTO SPIN</button>
-          <button id="mobile-override-btn" class="mobile-toggle-btn" type="button">OVERRIDE</button>
+        <div class="mobile-toggles-row" role="toolbar" aria-label="Tank Automation Controls">
+          <button id="mobile-aimassist-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Aim Assist: Off" aria-label="Aim Assist: Off" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+              <line x1="12" y1="2.5" x2="12" y2="5.5" />
+              <line x1="12" y1="18.5" x2="12" y2="21.5" />
+              <line x1="2.5" y1="12" x2="5.5" y2="12" />
+              <line x1="18.5" y1="12" x2="21.5" y2="12" />
+            </svg>
+            <span id="mobile-aimassist-badge" class="mobile-toggle-badge hidden" aria-hidden="true"></span>
+          </button>
+          <button id="mobile-autofire-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Auto Fire" aria-label="Auto Fire" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9.5h8v5H4z" fill="currentColor" fill-opacity="0.22" />
+              <circle cx="16.5" cy="12" r="2" fill="currentColor" stroke="none" />
+              <circle cx="21" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              <path d="M13.5 7l2-2M13.5 17l2 2" />
+            </svg>
+          </button>
+          <button id="mobile-autospin-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Auto Spin" aria-label="Auto Spin" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 0 0-14.2-4.8" />
+              <polyline points="5.5 3.5 5.5 7 9 7" />
+              <path d="M4 13a8 8 0 0 0 14.2 4.8" />
+              <polyline points="18.5 20.5 18.5 17 15 17" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button id="mobile-override-btn" class="mobile-toggle-btn mobile-icon-toggle-btn" type="button" title="Override Auto Turrets" aria-label="Override Auto Turrets" aria-pressed="false">
+            <svg class="mobile-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 4.5l12.5 7-5.5 1.7-2.2 5.3z" fill="currentColor" fill-opacity="0.22" />
+              <path d="M14.5 14.5l4.5 4.5" />
+            </svg>
+          </button>
         </div>
         <div class="mobile-aim-controls-row">
-          <button id="mobile-dash-btn" class="mobile-dash-btn is-ready" type="button" aria-label="Dash">
-            <span class="mobile-dash-fill"></span>
-            <span class="mobile-dash-label">DASH</span>
+          <button id="mobile-scope-btn" class="mobile-scope-btn hidden" type="button" aria-label="Toggle Scope Zoom" aria-pressed="false">
+            <span class="mobile-scope-label">ZOOM</span>
           </button>
+          <div class="mobile-action-stack">
+            <button id="mobile-alt-fire-btn" class="mobile-alt-fire-btn" type="button" aria-label="Alt Fire (Hold and Drag to Aim)">
+              <span class="mobile-alt-fire-ring" aria-hidden="true"></span>
+              <span id="mobile-alt-fire-knob" class="mobile-alt-fire-knob" aria-hidden="true"></span>
+              <span class="mobile-alt-fire-label">ALT<br />FIRE</span>
+            </button>
+            <button id="mobile-dash-btn" class="mobile-dash-btn is-ready" type="button" aria-label="Dash">
+              <span class="mobile-dash-fill"></span>
+              <span class="mobile-dash-label">DASH</span>
+            </button>
+          </div>
           <button id="mobile-fire-btn" class="mobile-fire-btn hidden" type="button" aria-label="Fire Cannons">FIRE</button>
           <div id="mobile-aim-joystick" class="mobile-joystick mobile-joystick-right mode-outer" aria-label="Aiming Joystick">
             <div class="mobile-joystick-fire-ring"></div>
@@ -748,7 +798,22 @@
                     <option value="true">true</option>
                     <option value="false">false</option>
                   </select>
+                  <select id="bloom-select" class="hidden">
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </select>
+                  <select id="auto-skip-wave-select" class="hidden">
+                    <option value="false">false</option>
+                    <option value="true">true</option>
+                  </select>
                   <select id="music-volume-select" class="hidden">
+                    <option value="0">0</option>
+                    <option value="0.25">0.25</option>
+                    <option value="0.5">0.5</option>
+                    <option value="0.75">0.75</option>
+                    <option value="1">1</option>
+                  </select>
+                  <select id="sfx-volume-select" class="hidden">
                     <option value="0">0</option>
                     <option value="0.25">0.25</option>
                     <option value="0.5">0.5</option>
@@ -788,28 +853,60 @@
                 </div>
               </div>
 
-              <!-- Arena Shadows Section -->
+              <!-- Arena Shadows & Bloom Section -->
               <div class="falo-shop-section" style="--section-idx: 3;">
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      ARENA SHADOWS
+                      ARENA SHADOWS &amp; BLOOM
                     </div>
                   </div>
                 </div>
 
-                <div id="settings-shadows-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
-                  <div class="scale-bar-header">
-                    <div>
-                      <div class="falo-card-title" style="margin: 0;">ENTITY DROP SHADOWS</div>
-                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Render cartoony hard shadows and soft ambient blur shadows under tanks, shapes, and projectiles.</div>
+                <div class="settings-mobile-stack">
+                  <div id="settings-shadows-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">ENTITY DROP SHADOWS</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Render cartoony hard shadows and soft ambient blur shadows under tanks, shapes, and projectiles.</div>
+                      </div>
+                      <div id="current-shadows-badge" class="settings-scale-chip">ON (Enabled)</div>
                     </div>
-                    <div id="current-shadows-badge" class="settings-scale-chip">ON (Enabled)</div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
+                      <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                    </div>
                   </div>
 
-                  <div class="scale-chips-row">
-                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="true">ON (Cartoony + Blur)</button>
-                    <button class="scale-chip-btn shadows-chip-btn" type="button" data-shadows="false">OFF (Disabled)</button>
+                  <div id="settings-bloom-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">ARENA BLOOM</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Apply post-process bloom to river light glares, glowing shapes, projectiles, and particles.</div>
+                      </div>
+                      <div id="current-bloom-badge" class="settings-scale-chip">ON (Enabled)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="true">ON (Post-Process)</button>
+                      <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="false">OFF (Disabled)</button>
+                    </div>
+                  </div>
+
+                  <div id="settings-auto-skip-wave-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">AUTO SKIP WAVE</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Automatically skip waves that last longer than 60 seconds. Boss waves are never skipped.</div>
+                      </div>
+                      <div id="current-auto-skip-wave-badge" class="settings-scale-chip">OFF (Manual)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="false">OFF (Manual)</button>
+                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="true">ON (After 60s)</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -819,26 +916,46 @@
                 <div class="falo-section-header">
                   <div class="falo-section-title-wrap">
                     <div class="falo-section-title">
-                      AUDIO &amp; MUSIC
+                      AUDIO &amp; VOLUME
                     </div>
                   </div>
                 </div>
 
-                <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
-                  <div class="scale-bar-header">
-                    <div>
-                      <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
-                      <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
+                <div class="settings-mobile-stack">
+                  <div id="settings-music-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">MUSIC VOLUME</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for in-game music.</div>
+                      </div>
+                      <div id="current-music-badge" class="settings-scale-chip">75%</div>
                     </div>
-                    <div id="current-music-badge" class="settings-scale-chip">75%</div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
+                      <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                    </div>
                   </div>
 
-                  <div class="scale-chips-row">
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0">0% (Muted)</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.25">25%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.5">50%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="0.75">75%</button>
-                    <button class="scale-chip-btn music-chip-btn" type="button" data-music-vol="1">100%</button>
+                  <div id="settings-sfx-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">SOUND EFFECT VOLUME</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Control playback volume for voices and non-music sound effects.</div>
+                      </div>
+                      <div id="current-sfx-badge" class="settings-scale-chip">75%</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0">0% (Muted)</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.25">25%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.5">50%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="0.75">75%</button>
+                      <button class="scale-chip-btn sfx-chip-btn" type="button" data-sfx-vol="1">100%</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1867,6 +1984,21 @@
           <div id="ally-evo-sidebar-plane" class="ally-evo-sidebar-plane">
             <div class="ally-evo-sidebar-title">AI Squadmates</div>
             <div id="ally-evo-ally-list" class="ally-evo-ally-list"></div>
+
+            <div id="ally-evo-presets-section" class="ally-evo-presets-section">
+              <div class="ally-evo-sidebar-title ally-evo-presets-header">
+                <span>Presets</span>
+                <div class="ally-evo-presets-header-right">
+                  <span id="ally-evo-presets-count" class="ally-evo-presets-count">0 / 12</span>
+                  <button id="ally-evo-presets-reset-btn" type="button" class="ally-evo-presets-reset-btn hidden" title="Reset all squad slots to Random">RESET</button>
+                </div>
+              </div>
+              <form id="ally-evo-preset-form" class="ally-evo-preset-form">
+                <input id="ally-evo-preset-input" type="text" class="ally-evo-preset-input" maxlength="28" placeholder="New preset name..." autocomplete="off" spellcheck="false" aria-label="New evolution preset name" />
+                <button id="ally-evo-preset-save-btn" type="submit" class="ally-evo-preset-save-btn">SAVE</button>
+              </form>
+              <div id="ally-evo-preset-list" class="ally-evo-preset-list"></div>
+            </div>
           </div>
         </aside>
 
@@ -2110,6 +2242,107 @@
     </div>
   </div>
 
-  <script type="module" src="/src/core/main.js"></script>
+  <script>
+  (function() {
+    var BUNDLE_URL = '/assets/app.bundle.js';
+    var FALLBACK_URL = '/src/core/main.js';
+    var BACKOFF_MS = [2500, 5000, 8000, 12000];
+    var retryIndex = 0;
+    var usingFallback = false;
+
+    function setLoadingStatus(pct, text) {
+      if (window.__faloLoadingScreen) {
+        window.__faloLoadingScreen.setProgress(pct, text);
+      } else {
+        var labelEl = document.getElementById('site-loading-bar-label');
+        if (labelEl && text) labelEl.textContent = text;
+      }
+    }
+
+    function probeServerStatus() {
+      return fetch('/health', { cache: 'no-store' }).then(function(res) {
+        if (res.status === 429) return { healthy: false, rateLimited: true };
+        if (!res.ok) return { healthy: false, rateLimited: false };
+        return res.json().then(function(body) {
+          return { healthy: Boolean(body && body.ok), rateLimited: false };
+        }).catch(function() {
+          return { healthy: true, rateLimited: false };
+        });
+      }).catch(function() {
+        return { healthy: false, rateLimited: false };
+      });
+    }
+
+    function checkBundleExists() {
+      return fetch(BUNDLE_URL, { method: 'HEAD', cache: 'no-store' }).then(function(res) {
+        if (res.status === 429) return 'rate-limited';
+        return res.ok ? 'exists' : 'missing';
+      }).catch(function() {
+        return 'error';
+      });
+    }
+
+    function scheduleRetry(lastErr) {
+      if (window.__faloBooted) return;
+      if (retryIndex >= BACKOFF_MS.length) {
+        console.error('[BOOT] Exhausted boot retries:', lastErr);
+        var labelEl = document.getElementById('site-loading-bar-label');
+        if (labelEl) labelEl.textContent = 'Connection busy — please refresh in a moment';
+        return;
+      }
+
+      var baseDelay = BACKOFF_MS[retryIndex++];
+      var pct = Math.min(86, 50 + retryIndex * 8);
+      setLoadingStatus(pct, 'Reconnecting...');
+
+      setTimeout(function() {
+        if (window.__faloBooted) return;
+        probeServerStatus().then(function(status) {
+          if (window.__faloBooted) return;
+          if (status.rateLimited) {
+            setLoadingStatus(pct, 'Server busy — waiting safely...');
+            setTimeout(function() {
+              loadMainModule(true);
+            }, 6000);
+            return;
+          }
+          if (!status.healthy) {
+            scheduleRetry(lastErr);
+            return;
+          }
+          if (!usingFallback) {
+            checkBundleExists().then(function(state) {
+              if (state === 'missing') {
+                usingFallback = true;
+              }
+              loadMainModule(true);
+            });
+          } else {
+            loadMainModule(true);
+          }
+        });
+      }, baseDelay);
+    }
+
+    function loadMainModule(bustCache) {
+      if (window.__faloBooted) return;
+      var entry = usingFallback ? FALLBACK_URL : BUNDLE_URL;
+      var url = bustCache ? (entry + '?v=' + Date.now()) : entry;
+
+      import(url).then(function() {
+        setTimeout(function() {
+          if (!window.__faloBooted && !window.__faloBootStarting) {
+            scheduleRetry(new Error('Main module did not initialize'));
+          }
+        }, 3500);
+      }).catch(function(err) {
+        console.warn('[BOOT] Module load interrupted:', err && err.message ? err.message : err);
+        scheduleRetry(err);
+      });
+    }
+
+    loadMainModule(false);
+  })();
+  </script>
 </body>
 </html>

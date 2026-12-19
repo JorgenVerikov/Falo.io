@@ -1,5 +1,7 @@
-import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getOuterArmorLayers } from '../core/config.js';
-import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes } from './uiPreviews.js';
+import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
+import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
+import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
@@ -117,10 +119,10 @@ export class MainMenuController {
 
   resizeCanvas() {
     if (!this.tankCanvas || !this.tankWrap) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = this.tankWrap.getBoundingClientRect();
     const cssW = Math.max(260, Math.round(this.tankWrap.clientWidth || rect.width || 560));
     const cssH = Math.max(220, Math.round(this.tankWrap.clientHeight || rect.height || 560));
+    const dpr = getResponsiveCanvasDpr(cssW, cssH);
 
     const nextW = Math.round(cssW * dpr);
     const nextH = Math.round(cssH * dpr);
@@ -210,6 +212,84 @@ export class MainMenuController {
 
     ctx.translate(cx, cy);
 
+    const customModel = getCustomChassisModel(chassis);
+    if (customModel === 'gustav') {
+      const gRadius = Math.min(w, h) * 0.148;
+      const sway = Math.sin(this.spinAngle * 1.4) * 0.45;
+      drawGustavChassis(ctx, 0, 0, gRadius, this.tankAngle, fillColor, strokeColor, {
+        centerVisual: true,
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22,
+        leftTurretAngle: this.tankAngle - Math.PI * 0.5 + sway,
+        rightTurretAngle: this.tankAngle + Math.PI * 0.5 - sway,
+        rearLeftTurretAngle: this.tankAngle - Math.PI * 0.5 + sway,
+        rearRightTurretAngle: this.tankAngle + Math.PI * 0.5 - sway,
+        strokeWidth: Math.max(2.0, gRadius * 0.068)
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'panzer3') {
+      const pRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawPanzer3Chassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, pRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'pz38t') {
+      const pRadius = Math.min(w, h) * 0.215;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawPz38tChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, pRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'vickers') {
+      const vRadius = Math.min(w, h) * 0.22;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawVickersChassis(ctx, 0, 0, vRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, vRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'herrscher') {
+      const hRadius = Math.min(w, h) * 0.19;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawHerrscherChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, hRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (chassis.realTankPhysics) {
+      const rtRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawRealTankChassis(ctx, 0, 0, rtRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, rtRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
     if (chassis.orbitShield) {
       drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
     }
@@ -231,7 +311,7 @@ export class MainMenuController {
       );
     }
 
-    const drawTurret = (turret) => {
+    const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
 
@@ -242,11 +322,17 @@ export class MainMenuController {
       const halfBack = backWidth / 2;
       const halfFront = frontWidth / 2;
       const tLen = turret.length * scale;
-      const tY = (turret.yOffset || 0) * scale;
-      const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * scale;
+      const baseY = rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0);
+      const tY = baseY * scale;
+      const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const tFill = turret.fillColor || '#999999';
-      const tStroke = turret.strokeColor || '#666666';
+      const rawFill = turret.fillColor || '#999999';
+      const rawStroke = turret.strokeColor || '#666666';
+      const shaded = (rotaryDepth !== undefined)
+        ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+        : { fill: rawFill, stroke: rawStroke };
+      const tFill = shaded.fill;
+      const tStroke = shaded.stroke;
       const tStrokeW = turret.strokeWidth !== undefined ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5) : strokeWidth * 0.9;
 
       ctx.fillStyle = tFill;
@@ -270,6 +356,9 @@ export class MainMenuController {
       ctx.closePath();
 
       ctx.fill();
+      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+      }
       ctx.lineJoin = turret.lineJoin || 'round';
       ctx.stroke();
 
@@ -287,7 +376,10 @@ export class MainMenuController {
       ctx.restore();
     };
 
-    getTankRenderParts(chassis).forEach(part => {
+    const previewParts = chassis.rotaryBarrel
+      ? getDynamicTankRenderParts(chassis, null, this.spinAngle * 3.5)
+      : getTankRenderParts(chassis);
+    previewParts.forEach(part => {
       if (part.type === 'body') {
         drawPreviewPolygon(
           ctx, 0, 0, radius,
@@ -301,7 +393,7 @@ export class MainMenuController {
           drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
         }
       } else {
-        drawTurret(part.turret);
+        drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
       }
     });
 

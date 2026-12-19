@@ -1,4 +1,4 @@
-import { CONFIG, serializeFillKey } from '../core/config.js';
+import { CONFIG, serializeFillKey, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { findEvolutionPath, getReachableEvolutions, getChassisDisplayTier } from '../core/progression.js';
 import { generateTankPreviewDataUrl } from './uiPreviews.js';
 import { CLADES, TREE_ASSIGNMENTS } from './uiEvolutionTree.js';
@@ -22,6 +22,7 @@ const CLADE_FILTERS = [
   { key: 'pounder', label: CLADES.pounder.short, accent: CLADES.pounder.bright },
   { key: 'smasher', label: CLADES.smasher.short, accent: CLADES.smasher.bright },
   { key: 'whirlwind', label: CLADES.whirlwind.short, accent: CLADES.whirlwind.bright },
+  { key: 'otherworld', label: CLADES.otherworld.short, accent: CLADES.otherworld.bright },
   { key: 'origin', label: CLADES.origin.short, accent: CLADES.origin.bright }
 ];
 
@@ -81,12 +82,26 @@ export class AllyEvolutionController {
     this.tierBarEl = document.getElementById('ally-evo-tier-bar');
     this.gridEl = document.getElementById('ally-evo-grid');
 
+    this.headerLogoEl = this.modal?.querySelector('.falo-shop-logo') || null;
+    this.headerHintEl = this.modal?.querySelector('.evo-header-hint') || null;
+    this.sidebarTitleEl = this.modal?.querySelector('.ally-evo-sidebar-title') || null;
+    this.presetsSectionEl = document.getElementById('ally-evo-presets-section');
+    this.presetsCountEl = document.getElementById('ally-evo-presets-count');
+    this.presetsResetBtn = document.getElementById('ally-evo-presets-reset-btn');
+    this.presetFormEl = document.getElementById('ally-evo-preset-form');
+    this.presetInputEl = document.getElementById('ally-evo-preset-input');
+    this.presetSaveBtn = document.getElementById('ally-evo-preset-save-btn');
+    this.presetListEl = document.getElementById('ally-evo-preset-list');
+
+    this.mode = 'ingame';
     this.selectedAllyId = null;
     this.activeClade = 'all';
     this.activeTier = 'all';
     this.searchQuery = '';
     this.showUnavailable = false;
     this.lastRenderSig = '';
+    this._lastPresetListSig = '';
+    this._renamingPresetId = null;
     this._catalog = null;
 
     // Armory-style 3D pointer & idle sway parallax state
@@ -213,9 +228,7 @@ export class AllyEvolutionController {
       const resetBtn = e.target.closest?.('[data-action="reset-random"]');
       if (!resetBtn) return;
       if (!this.selectedAllyId) return;
-      this.ui.onOrderAllyEvolution?.(this.selectedAllyId, null);
-      this.lastRenderSig = '';
-      this.render();
+      this._applyEvolutionSelection(this.selectedAllyId, null);
     });
 
     this.cladeBarEl?.addEventListener('click', (e) => {
@@ -246,10 +259,211 @@ export class AllyEvolutionController {
       if (!this.selectedAllyId) return;
       const rawKey = card.dataset.targetChassis;
       const targetKey = rawKey === 'random' ? null : rawKey;
-      this.ui.onOrderAllyEvolution?.(this.selectedAllyId, targetKey);
+      this._applyEvolutionSelection(this.selectedAllyId, targetKey);
+    });
+
+    this.presetInputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.presetInputEl.value) {
+          this.presetInputEl.value = '';
+        } else {
+          this.presetInputEl.blur();
+        }
+      }
+    });
+
+    this.presetFormEl?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._handleCreatePreset();
+    });
+
+    this.presetsResetBtn?.addEventListener('click', () => {
+      this._handleResetAllSlots();
+    });
+
+    this.presetListEl?.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest?.('[data-preset-action]');
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.dataset.presetAction;
+        const presetId = actionBtn.dataset.presetId;
+        if (action === 'rename' && presetId) {
+          this._renamingPresetId = presetId;
+          this.lastRenderSig = '';
+          this.render();
+          requestAnimationFrame(() => {
+            const renameInput = this.presetListEl?.querySelector('.ally-evo-preset-rename-input');
+            renameInput?.focus();
+            renameInput?.select();
+          });
+        } else if (action === 'cancel-rename') {
+          this._renamingPresetId = null;
+          this.lastRenderSig = '';
+          this.render();
+        } else if (action === 'delete' && presetId) {
+          this._handleDeletePreset(presetId);
+        }
+        return;
+      }
+
+      if (e.target.closest?.('.ally-evo-preset-rename-form')) {
+        return;
+      }
+
+      const card = e.target.closest?.('[data-preset-card-id]');
+      if (!card) return;
+      const presetId = card.dataset.presetCardId;
+      if (presetId) {
+        this._handleApplyPreset(presetId);
+      }
+    });
+
+    this.presetListEl?.addEventListener('submit', (e) => {
+      const form = e.target.closest?.('.ally-evo-preset-rename-form');
+      if (!form) return;
+      e.preventDefault();
+      const presetId = form.dataset.presetId;
+      const input = form.querySelector('.ally-evo-preset-rename-input');
+      const nextName = String(input?.value || '').trim();
+      if (!nextName) {
+        this.ui.showToast?.('ENTER A PRESET NAME');
+        return;
+      }
+      if (this.ui.storage?.renameSquadEvoPreset?.(presetId, nextName)) {
+        this._renamingPresetId = null;
+        this.ui.showToast?.(`RENAMED PRESET: ${nextName.toUpperCase()}`);
+        this._syncArmoryUnderneath();
+        this.lastRenderSig = '';
+        this.render();
+      }
+    });
+
+    this.presetListEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.target.closest?.('.ally-evo-preset-rename-input')) {
+        e.preventDefault();
+        e.stopPropagation();
+        this._renamingPresetId = null;
+        this.lastRenderSig = '';
+        this.render();
+      }
+    });
+  }
+
+  _syncArmoryUnderneath() {
+    if (this.ui.armoryModal && !this.ui.armoryModal.classList.contains('hidden')) {
+      this.ui.renderShopContent?.();
+    }
+  }
+
+  _handleCreatePreset() {
+    const existing = this.ui.storage?.getSquadEvoPresets?.() || [];
+    if (existing.length >= 12) {
+      this.ui.showToast?.('MAX 12 PRESETS REACHED');
+      return;
+    }
+    const rawName = this.presetInputEl?.value || '';
+    let slotsOverride = null;
+    if (this.mode === 'ingame') {
+      const ctx = this._getContext();
+      const maxSlots = CONFIG.ALLIES?.maxAllies || 3;
+      const currentSlots = new Array(maxSlots).fill(null);
+      ctx.allies.forEach((ally, idx) => {
+        const sIdx = typeof ally.slotIndex === 'number' ? ally.slotIndex : idx;
+        if (sIdx >= 0 && sIdx < maxSlots) {
+          currentSlots[sIdx] = ally.orderedEvolution || null;
+        }
+      });
+      slotsOverride = currentSlots;
+    }
+    const created = this.ui.storage?.createSquadEvoPreset?.(rawName, slotsOverride);
+    if (created) {
+      if (this.presetInputEl) this.presetInputEl.value = '';
+      this._renamingPresetId = null;
+      this.ui.showToast?.(`SAVED PRESET: ${created.name.toUpperCase()}`);
+      this.ui.notifySquadPresetChanged?.();
+      this._syncArmoryUnderneath();
       this.lastRenderSig = '';
       this.render();
-    });
+    }
+  }
+
+  _handleApplyPreset(presetId) {
+    const presets = this.ui.storage?.getSquadEvoPresets?.() || [];
+    const target = presets.find(p => p.id === presetId);
+    if (!target) return;
+    this._renamingPresetId = null;
+    if (!this.ui.storage?.applySquadEvoPreset?.(presetId)) return;
+
+    if (this.mode === 'ingame') {
+      const ctx = this._getContext();
+      ctx.allies.forEach((ally, idx) => {
+        const sIdx = typeof ally.slotIndex === 'number' ? ally.slotIndex : idx;
+        const desired = target.slots[sIdx] || null;
+        this.ui.onOrderAllyEvolution?.(ally.id, desired);
+      });
+    }
+
+    this.ui.showToast?.(`APPLIED PRESET: ${target.name.toUpperCase()}`);
+    this.ui.notifySquadPresetChanged?.();
+    this._syncArmoryUnderneath();
+    this.lastRenderSig = '';
+    this.render();
+  }
+
+  _handleDeletePreset(presetId) {
+    const presets = this.ui.storage?.getSquadEvoPresets?.() || [];
+    const target = presets.find(p => p.id === presetId);
+    if (!target) return;
+    if (this._renamingPresetId === presetId) {
+      this._renamingPresetId = null;
+    }
+    if (this.ui.storage?.deleteSquadEvoPreset?.(presetId)) {
+      this.ui.showToast?.(`DELETED PRESET: ${target.name.toUpperCase()}`);
+      this._syncArmoryUnderneath();
+      this.lastRenderSig = '';
+      this.render();
+    }
+  }
+
+  _handleResetAllSlots() {
+    if (this.mode === 'preset') {
+      if (this.ui.storage?.resetSquadEvoSlots?.()) {
+        this.ui.showToast?.('ALL SQUAD SLOTS RESET TO RANDOM');
+        this.ui.notifySquadPresetChanged?.();
+        this._syncArmoryUnderneath();
+      }
+    } else {
+      const ctx = this._getContext();
+      ctx.allies.forEach((ally) => {
+        this.ui.onOrderAllyEvolution?.(ally.id, null);
+      });
+      this.ui.showToast?.('ALL SQUAD ORDERS RESET TO RANDOM');
+    }
+    this.lastRenderSig = '';
+    this.render();
+  }
+
+  _applyEvolutionSelection(allyId, targetKey) {
+    if (this.mode === 'preset') {
+      const slotMatch = /^preset_(\d+)$/.exec(String(allyId || ''));
+      const slotIdx = slotMatch ? parseInt(slotMatch[1], 10) : -1;
+      if (slotIdx < 0 || slotIdx >= (CONFIG.ALLIES?.maxAllies || 3)) return;
+      if (this.ui.storage?.setSquadSlotEvolution?.(slotIdx, targetKey)) {
+        const allyName = CONFIG.ALLIES?.roster?.[slotIdx]?.name || `Squadmate ${slotIdx + 1}`;
+        const label = targetKey ? (CONFIG.CHASSIS?.[targetKey]?.name || targetKey) : 'Random';
+        this.ui.showToast?.(`${allyName.toUpperCase()} PRESET: ${label.toUpperCase()}`);
+        this.ui.notifySquadPresetChanged?.();
+        if (this.ui.armoryModal && !this.ui.armoryModal.classList.contains('hidden')) {
+          this.ui.renderShopContent?.();
+        }
+      }
+    } else {
+      this.ui.onOrderAllyEvolution?.(allyId, targetKey);
+    }
+    this.lastRenderSig = '';
+    this.render();
   }
 
   isOpen() {
@@ -268,20 +482,80 @@ export class AllyEvolutionController {
     }
   }
 
+  _syncHeaderCopy() {
+    if (this.mode === 'preset') {
+      const activeId = this.ui.storage?.data?.activeSquadEvoPresetId;
+      const activePreset = activeId
+        ? (this.ui.storage?.getSquadEvoPresets?.() || []).find(p => p.id === activeId)
+        : null;
+      if (this.headerLogoEl) {
+        this.headerLogoEl.textContent = activePreset
+          ? `SQUAD PRESET · ${activePreset.name.toUpperCase()}`
+          : 'SQUAD EVOLUTION PRESET';
+      }
+      if (this.headerHintEl) {
+        this.headerHintEl.textContent = 'Assign each AI squadmate a target tank before battle · Applied automatically on spawn · ESC to return to Shop';
+      }
+      if (this.sidebarTitleEl) {
+        this.sidebarTitleEl.textContent = 'Squad Slots';
+      }
+    } else {
+      if (this.headerLogoEl) this.headerLogoEl.textContent = 'ALLY EVOLUTION ORDERS';
+      if (this.headerHintEl) {
+        this.headerHintEl.textContent = "View each AI squadmate's evolution path (default Random) and pick what they should become · M or ESC to close";
+      }
+      if (this.sidebarTitleEl) this.sidebarTitleEl.textContent = 'AI Squadmates';
+    }
+  }
+
   open(inGame = true) {
     if (!this.modal) return;
+    this.mode = 'ingame';
+    this._renamingPresetId = null;
+    this.modal.classList.remove('preset-picker-mode');
     this.modal.classList.toggle('ingame-translucent', Boolean(inGame));
+    this._syncHeaderCopy();
     this.activeClade = 'all';
     this.activeTier = 'all';
     this.searchQuery = '';
     this.showUnavailable = false;
     if (this.searchInput) this.searchInput.value = '';
+    if (this.presetInputEl) this.presetInputEl.value = '';
     if (this.showUnavailableBtn) {
       this.showUnavailableBtn.setAttribute('aria-pressed', 'false');
       this.showUnavailableBtn.classList.remove('is-active');
       this.showUnavailableBtn.textContent = 'ALL BRANCHES: OFF';
     }
     this.lastRenderSig = '';
+    this._lastPresetListSig = '';
+    this.ui.openModal(this.modal);
+    this.render();
+    this._startParallax();
+  }
+
+  openForPreset(slotIndex = 0) {
+    if (!this.modal) return;
+    const maxSlots = CONFIG.ALLIES?.maxAllies || 3;
+    const clampedSlot = Math.max(0, Math.min(maxSlots - 1, Math.floor(Number(slotIndex) || 0)));
+    this.mode = 'preset';
+    this._renamingPresetId = null;
+    this.selectedAllyId = `preset_${clampedSlot}`;
+    this.modal.classList.remove('ingame-translucent');
+    this.modal.classList.add('preset-picker-mode');
+    this._syncHeaderCopy();
+    this.activeClade = 'all';
+    this.activeTier = 'all';
+    this.searchQuery = '';
+    this.showUnavailable = false;
+    if (this.searchInput) this.searchInput.value = '';
+    if (this.presetInputEl) this.presetInputEl.value = '';
+    if (this.showUnavailableBtn) {
+      this.showUnavailableBtn.setAttribute('aria-pressed', 'false');
+      this.showUnavailableBtn.classList.remove('is-active');
+      this.showUnavailableBtn.textContent = 'ALL BRANCHES: OFF';
+    }
+    this.lastRenderSig = '';
+    this._lastPresetListSig = '';
     this.ui.openModal(this.modal);
     this.render();
     this._startParallax();
@@ -292,14 +566,20 @@ export class AllyEvolutionController {
     if (document.activeElement && this.modal.contains(document.activeElement)) {
       document.activeElement.blur();
     }
+    this._renamingPresetId = null;
     this._motionActive = false;
     if (this._rafId) {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
     }
+    const wasPreset = this.mode === 'preset';
     this.ui.closeModal(this.modal, () => {
       this._stopParallax();
-      this.modal?.classList.remove('ingame-translucent');
+      this.modal?.classList.remove('ingame-translucent', 'preset-picker-mode');
+      this.mode = 'ingame';
+      if (wasPreset && this.ui.armoryModal && !this.ui.armoryModal.classList.contains('hidden')) {
+        this.ui.renderShopContent?.();
+      }
     });
   }
 
@@ -421,6 +701,48 @@ export class AllyEvolutionController {
   }
 
   _getContext() {
+    if (this.mode === 'preset') {
+      const data = this.ui.storage?.data || {};
+      const unlockedList = Array.isArray(data.unlockedChassis) && data.unlockedChassis.length > 0
+        ? data.unlockedChassis
+        : ['basic'];
+      const unlockedSet = new Set(['basic', ...unlockedList]);
+      const slots = this.ui.storage?.getSquadEvoSlots?.() || [null, null, null];
+      const hiredAllies = Array.isArray(data.hiredAllies) ? data.hiredAllies : [];
+      const roster = Array.isArray(CONFIG.ALLIES?.roster) ? CONFIG.ALLIES.roster : [];
+      const maxAllies = CONFIG.ALLIES?.maxAllies || 3;
+      const { fillColor, strokeColor } = resolveThemeFillAndStroke(
+        data.activeColor || 'default',
+        getCustomColorInput(data),
+        '#00b2e1',
+        '#0083a8'
+      );
+      const allies = [];
+      for (let i = 0; i < maxAllies; i++) {
+        const profile = roster[i] || { name: CONFIG.ALLIES?.callsigns?.[i] || `Squadmate ${i + 1}` };
+        allies.push({
+          id: `preset_${i}`,
+          slotIndex: i,
+          name: profile.name,
+          level: 1,
+          activeChassis: 'basic',
+          orderedEvolution: slots[i] || null,
+          fillColor,
+          strokeColor,
+          isDead: false,
+          isDowned: false,
+          respawnAtWave: null,
+          isPresetSlot: true,
+          isHired: Boolean(hiredAllies[i])
+        });
+      }
+      return {
+        isCoop: false,
+        waveNumber: 1,
+        allies,
+        unlockedSet
+      };
+    }
     const ctx = this.ui.getAllyEvolutionContext?.() || {};
     const allies = Array.isArray(ctx.allies) ? ctx.allies : [];
     const unlockedList = Array.isArray(ctx.unlockedChassis) && ctx.unlockedChassis.length > 0
@@ -435,12 +757,21 @@ export class AllyEvolutionController {
     };
   }
 
+  _getPresetListSig(ctx) {
+    const presets = this.ui.storage?.getSquadEvoPresets?.() || [];
+    const activePresetId = this.ui.storage?.data?.activeSquadEvoPresetId || '';
+    const hasAnyOrder = ctx.allies.some(a => Boolean(a.orderedEvolution));
+    const presetPart = presets.map(p => `${p.id}:${p.name}:${(p.slots || []).join(',')}`).join('|');
+    return `${this.mode}|${activePresetId}|${this._renamingPresetId || ''}|${hasAnyOrder ? 1 : 0}|${presetPart}`;
+  }
+
   _buildSignature(ctx) {
     const allyPart = ctx.allies.map((a) => (
-      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${serializeFillKey(a.fillColor)}`
+      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${serializeFillKey(a.fillColor)}`
     )).join('|');
     const unlockedPart = Array.from(ctx.unlockedSet).sort().join(',');
-    return `${this.selectedAllyId || ''};${this.activeClade};${this.activeTier};${this.searchQuery};${this.showUnavailable ? 1 : 0};${ctx.waveNumber};${unlockedPart};${allyPart}`;
+    const presetSig = this._getPresetListSig(ctx);
+    return `${this.mode};${presetSig};${this.selectedAllyId || ''};${this.activeClade};${this.activeTier};${this.searchQuery};${this.showUnavailable ? 1 : 0};${ctx.waveNumber};${unlockedPart};${allyPart}`;
   }
 
   render() {
@@ -473,12 +804,22 @@ export class AllyEvolutionController {
     const unlockedPart = Array.from(ctx.unlockedSet).sort().join(',');
     const selectedColorKey = `${serializeFillKey(selectedAlly.fillColor)}:${selectedAlly.strokeColor || ''}`;
 
-    const allyListSig = `${selectedAlly.id}|` + ctx.allies.map((a) => (
-      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${serializeFillKey(a.fillColor)}:${a.strokeColor || ''}`
+    if (this.mode === 'preset') {
+      this._syncHeaderCopy();
+    }
+
+    const allyListSig = `${this.mode}|${selectedAlly.id}|` + ctx.allies.map((a) => (
+      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${serializeFillKey(a.fillColor)}:${a.strokeColor || ''}`
     )).join('|');
     if (forceAll || allyListSig !== this._lastAllyListSig) {
       this._lastAllyListSig = allyListSig;
       this._renderAllyList(ctx.allies, selectedAlly);
+    }
+
+    const presetSig = this._getPresetListSig(ctx);
+    if (forceAll || presetSig !== this._lastPresetListSig) {
+      this._lastPresetListSig = presetSig;
+      this._renderPresetsSection(ctx);
     }
 
     const filterSig = `${this.activeClade}|${this.activeTier}`;
@@ -500,6 +841,73 @@ export class AllyEvolutionController {
     }
   }
 
+  _renderPresetsSection(ctx) {
+    if (!this.presetsSectionEl || !this.presetListEl) return;
+    const presets = this.ui.storage?.getSquadEvoPresets?.() || [];
+    const activePresetId = this.ui.storage?.data?.activeSquadEvoPresetId || null;
+    const maxPresets = 12;
+    const atCap = presets.length >= maxPresets;
+    const hasAnyOrder = ctx.allies.some(a => Boolean(a.orderedEvolution));
+
+    if (this.presetsCountEl) {
+      this.presetsCountEl.textContent = `${presets.length} / ${maxPresets}`;
+    }
+    if (this.presetsResetBtn) {
+      this.presetsResetBtn.classList.toggle('hidden', !hasAnyOrder);
+    }
+    if (this.presetInputEl) {
+      this.presetInputEl.disabled = atCap;
+    }
+    if (this.presetSaveBtn) {
+      this.presetSaveBtn.disabled = atCap;
+    }
+
+    if (presets.length === 0) {
+      this.presetListEl.innerHTML = `
+        <div class="ally-evo-preset-empty">
+          Set targets for your squad above, then save a preset here for one-click switching.
+        </div>
+      `;
+      return;
+    }
+
+    this.presetListEl.innerHTML = presets.map((preset) => {
+      const isSelected = preset.id === activePresetId;
+      const isRenaming = this._renamingPresetId === preset.id;
+      const summary = (preset.slots || [null, null, null])
+        .map((key) => (key && CONFIG.CHASSIS?.[key] ? CONFIG.CHASSIS[key].name : 'Random'))
+        .join(' · ');
+
+      if (isRenaming) {
+        return `
+          <div class="ally-evo-preset-card is-renaming ${isSelected ? 'is-selected' : ''}" data-preset-card-id="${escapeHtml(preset.id)}">
+            <form class="ally-evo-preset-rename-form" data-preset-id="${escapeHtml(preset.id)}">
+              <input type="text" class="ally-evo-preset-rename-input" maxlength="28" value="${escapeHtml(preset.name)}" aria-label="Rename preset" />
+              <div class="ally-evo-preset-rename-btns">
+                <button type="submit" class="ally-evo-preset-mini-btn is-confirm">OK</button>
+                <button type="button" class="ally-evo-preset-mini-btn" data-preset-action="cancel-rename" data-preset-id="${escapeHtml(preset.id)}">✕</button>
+              </div>
+            </form>
+            <div class="ally-evo-preset-summary">${escapeHtml(summary)}</div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="ally-evo-preset-card ${isSelected ? 'is-selected' : ''}" data-preset-card-id="${escapeHtml(preset.id)}" role="button" tabindex="0" aria-pressed="${isSelected ? 'true' : 'false'}">
+          <div class="ally-evo-preset-card-top">
+            <span class="ally-evo-preset-name" title="${escapeHtml(preset.name)}">${escapeHtml(preset.name)}</span>
+            <span class="ally-evo-preset-actions">
+              <button type="button" class="ally-evo-preset-mini-btn" data-preset-action="rename" data-preset-id="${escapeHtml(preset.id)}" title="Rename preset">EDIT</button>
+              <button type="button" class="ally-evo-preset-mini-btn is-delete" data-preset-action="delete" data-preset-id="${escapeHtml(preset.id)}" title="Delete preset">✕</button>
+            </span>
+          </div>
+          <div class="ally-evo-preset-summary" title="${escapeHtml(summary)}">${escapeHtml(summary)}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
   _renderAllyList(allies, selectedAlly) {
     if (!this.allyListEl) return;
     this.allyListEl.innerHTML = allies.map((a) => {
@@ -508,10 +916,21 @@ export class AllyEvolutionController {
       const orderName = a.orderedEvolution
         ? (CONFIG.CHASSIS?.[a.orderedEvolution]?.name || a.orderedEvolution)
         : 'Random';
-      const statusText = a.isDead
-        ? (a.respawnAtWave ? `Dead · W${a.respawnAtWave}` : 'Dead')
-        : (a.isDowned ? 'Downed' : 'Active');
-      const thumbUrl = generateTankPreviewDataUrl(a.activeChassis || 'basic', a.fillColor || '#00b2e1', a.strokeColor, 48);
+      const previewChassis = (a.isPresetSlot && a.orderedEvolution && CONFIG.CHASSIS?.[a.orderedEvolution])
+        ? a.orderedEvolution
+        : (a.activeChassis || 'basic');
+      const statusText = a.isPresetSlot
+        ? (a.isHired ? 'Hired' : 'Not Hired')
+        : (a.isDead
+            ? (a.respawnAtWave ? `Dead · W${a.respawnAtWave}` : 'Dead')
+            : (a.isDowned ? 'Downed' : 'Active'));
+      const topRightBadge = a.isPresetSlot
+        ? `Slot ${(a.slotIndex ?? 0) + 1}`
+        : `Lv${a.level}`;
+      const subText = a.isPresetSlot
+        ? (a.isHired ? 'Active in Squad' : 'Hire in Armory to deploy')
+        : `${curName} · ${statusText}`;
+      const thumbUrl = generateTankPreviewDataUrl(previewChassis, a.fillColor || '#00b2e1', a.strokeColor, 48);
 
       return `
         <button type="button" class="ally-evo-ally-btn ${isSelected ? 'is-selected' : ''} ${a.isDead ? 'is-dead' : ''}" data-ally-id="${escapeHtml(a.id)}">
@@ -519,9 +938,9 @@ export class AllyEvolutionController {
           <span class="ally-evo-ally-meta">
             <span class="ally-evo-ally-top">
               <span class="ally-evo-ally-name">${escapeHtml(a.name)}</span>
-              <span class="ally-evo-ally-lvl">Lv${a.level}</span>
+              <span class="ally-evo-ally-lvl">${escapeHtml(topRightBadge)}</span>
             </span>
-            <span class="ally-evo-ally-sub">${escapeHtml(curName)} · ${escapeHtml(statusText)}</span>
+            <span class="ally-evo-ally-sub">${escapeHtml(subText)}</span>
             <span class="ally-evo-ally-order ${a.orderedEvolution ? 'is-ordered' : ''}">Path: ${escapeHtml(orderName)}</span>
           </span>
         </button>

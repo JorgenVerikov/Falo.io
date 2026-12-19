@@ -1,4 +1,4 @@
-import { CONFIG, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor, resolveSolidColor } from '../core/config.js';
+import { CONFIG, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getRotaryDrumSeamFractions, getOuterArmorLayers, getOrbitShieldNodes, computeStrokeColor, resolveSolidColor } from '../core/config.js';
 import { findEvolutionPath } from '../core/progression.js';
 import { WeaponSystem, WEAPON_TYPE } from './weapons.js';
 import { tintHexColor } from './shapes.js';
@@ -6,9 +6,139 @@ import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
 import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
+import { stepRealTankDrive, applyRealTankDrag, normalizeTankAngle } from '../core/tankPhysics.js';
+import {
+  drawRealTankChassis,
+  drawGustavChassis,
+  drawVickersChassis,
+  drawPanzer3Chassis,
+  drawPz38tChassis,
+  drawHerrscherChassis,
+  getCustomChassisModel,
+  getCustomChassisMaxExtent
+} from '../core/realTankRenderer.js';
 
 const _allyShapeQueryScratch = [];
 const _allyEnemyQueryScratch = [];
+const _allySolidObsScratch = [];
+const _navChoiceScratch = { angle: 0, clearance: 0, useReverse: false, blocked: false };
+
+function isBreakableTreeShape(shape) {
+  return Boolean(
+    shape &&
+    (shape.isTree || shape.config?.isTree) &&
+    !(shape.isIndestructible || shape.config?.isIndestructible)
+  );
+}
+
+function computeTrackedCorridorClearance(x, y, angle, maxDist, halfWidth, frontOffset, solidObs) {
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  let minClear = maxDist;
+  for (let i = 0; i < solidObs.length; i++) {
+    const s = solidObs[i];
+    const sR = s.radius || 24;
+    const dx = s.x - x;
+    const dy = s.y - y;
+    const along = dx * ux + dy * uy;
+    if (along <= 0) continue;
+    const lat = Math.abs(-dx * uy + dy * ux);
+    const hardR = Math.max(8, halfWidth - 4) + sR;
+    const blockR = halfWidth + sR;
+    if (lat >= blockR) continue;
+    const dist = Math.hypot(dx, dy);
+    // If already grazing alongside this rock within the soft margin, allow driving parallel/past
+    if (lat >= hardR && dist < blockR + frontOffset && (along / Math.max(1, dist)) < 0.35) {
+      continue;
+    }
+    const chord = Math.sqrt(Math.max(0, blockR * blockR - lat * lat));
+    const hitDist = Math.max(0, along - chord - frontOffset);
+    if (hitDist < minClear) {
+      minClear = hitDist;
+      if (minClear <= 0) return 0;
+    }
+  }
+  return minClear;
+}
+
+function computeTrackedNavChoice(x, y, hullAngle, goalAngle, lookAhead, halfWidth, frontOffset, solidObs, hullTurnSpeed, commitAngle, commitTimer, preferSide) {
+  const isHeavy = hullTurnSpeed < 1.2;
+  const goalClear = computeTrackedCorridorClearance(x, y, goalAngle, lookAhead, halfWidth, frontOffset, solidObs);
+  const directNeeded = Math.min(lookAhead * 0.72, Math.max(120, frontOffset + 120));
+  if (goalClear >= directNeeded && (commitTimer <= 0 || goalClear >= directNeeded + 90)) {
+    _navChoiceScratch.angle = goalAngle;
+    _navChoiceScratch.clearance = goalClear;
+    _navChoiceScratch.useReverse = false;
+    _navChoiceScratch.blocked = false;
+    return _navChoiceScratch;
+  }
+
+  // Test goal, hull forward, hull reverse, and 16 compass headings (zero allocations)
+  const stepCount = 16;
+  const stepRad = (Math.PI * 2) / stepCount;
+  const hasCommit = commitTimer > 0 && Number.isFinite(commitAngle);
+  const minUsableClear = Math.max(70, halfWidth * 0.55);
+
+  let bestScore = -1e9;
+  let bestAngle = goalAngle;
+  let bestClear = goalClear;
+  let bestRev = false;
+
+  for (let i = 0; i < stepCount + 3; i++) {
+    let cand;
+    if (i < stepCount) {
+      cand = normalizeTankAngle(goalAngle + i * stepRad);
+    } else if (i === stepCount) {
+      cand = goalAngle;
+    } else if (i === stepCount + 1) {
+      cand = hullAngle;
+    } else {
+      cand = normalizeTankAngle(hullAngle + Math.PI);
+    }
+
+    const clear = computeTrackedCorridorClearance(x, y, cand, lookAhead, halfWidth, frontOffset, solidObs);
+    const diffFwd = Math.abs(normalizeTankAngle(cand - hullAngle));
+    const diffRev = Math.abs(normalizeTankAngle(cand - (hullAngle + Math.PI)));
+    const useRev = isHeavy ? (diffRev < diffFwd - 0.24) : (diffRev < diffFwd - 0.45);
+    const turnDiff = useRev ? diffRev : diffFwd;
+
+    const clearNorm = Math.min(1, clear / lookAhead);
+    const alignGoal = Math.cos(normalizeTankAngle(cand - goalAngle));
+    const turnPenalty = (turnDiff / Math.PI) * (isHeavy ? 0.92 : 0.42);
+    let score = clearNorm * 2.85 + alignGoal * 1.1 - turnPenalty;
+
+    if (clear < minUsableClear) {
+      score -= 2.2 * (1 - clear / minUsableClear);
+    }
+
+    if (preferSide) {
+      const sideSin = Math.sin(normalizeTankAngle(cand - goalAngle));
+      if (sideSin * preferSide > 0.15) {
+        score += 0.45;
+      }
+    }
+
+    if (hasCommit && clear >= minUsableClear) {
+      const commitAlign = Math.cos(normalizeTankAngle(cand - commitAngle));
+      if (commitAlign > 0) {
+        score += commitAlign * 1.25;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestAngle = cand;
+      bestClear = clear;
+      bestRev = useRev;
+    }
+  }
+
+  _navChoiceScratch.angle = bestAngle;
+  _navChoiceScratch.clearance = bestClear;
+  _navChoiceScratch.useReverse = bestRev;
+  _navChoiceScratch.blocked = goalClear < directNeeded;
+  return _navChoiceScratch;
+}
 
 function getSkillPointsForLevel(level) {
   const cfg = CONFIG.PLAYER.skillPointSchedule;
@@ -103,7 +233,7 @@ const SNIPER_CHASSIS_SET = new Set([
 const HEAVY_CHASSIS_SET = new Set([
   'pounder', 'artillery', 'autoartillery', 'queller', 'force', 'foctillery', 'discharger', 'blare', 'outrider', 'unity', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
   'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
-  'glider', 'firework', 'gustav', 'munition', 'vortex', 'subverter'
+  'glider', 'firework', 'gustav', 'tiger', 'herrscher', 'munition', 'vortex', 'subverter'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
   'trapper', 'trapguard', 'autotrapguard', 'tritrapper', 'twintrapper', 'twintrapperflank', 'waarrk', 'hutch', 'cog', 'expeller', 'coalesce', 'autotwintrapper', 'megatwintrapper', 'machinetrapper', 'automachinetrapper', 'gunnertrapper', 'equalizer',
@@ -612,6 +742,24 @@ export class AllyTank {
     this.evadeInfluence = 0;
     this.orbitDir = (slotIndex % 2 === 0) ? 1 : -1;
     this.orbitTimer = 2.5 + Math.random() * 2.5;
+    this._obstacleDetourSide = (slotIndex % 2 === 0) ? 1 : -1;
+    this._obstacleDetourTimer = 0;
+    this._stuckTimer = 0;
+    this._stuckEscapeTimer = 0;
+    this._navDetourAngle = null;
+    this._navDetourTimer = 0;
+    this._navReverseMode = false;
+    this._navEscapePhase = 0;
+    this._navEscapePhaseTimer = 0;
+    this._navEscapeHeading = 0;
+    this._navEscapeDir = -1;
+    this._navEscapeSteerBias = 0;
+    this._navEscapeStartX = x;
+    this._navEscapeStartY = y;
+    this._stuckAnchorX = x;
+    this._stuckAnchorY = y;
+    this._stuckAnchorTimer = 0;
+    this._stuckConsecutiveCount = 0;
     this.currentTask = 'ESCORT';
 
     // Morale & Communication
@@ -2280,11 +2428,62 @@ export class AllyTank {
       steerDirY = this.vy / velMag;
     }
 
-    if (shouldAvoidContact && (steerDirX !== 0 || steerDirY !== 0)) {
+    const realTankCfg = chassisConfig && chassisConfig.realTankPhysics ? chassisConfig.realTankPhysics : null;
+    const canBreakTrees = Boolean(chassisConfig?.breaksTreesOnContact);
+    const activeHitbox = this._hullHitbox || chassisConfig?.hullHitbox || null;
+    const hullHalfLen = (realTankCfg && activeHitbox) ? Math.max(this.radius, activeHitbox.halfLength * this.radius) : this.radius;
+    const hullHalfWidth = (realTankCfg && activeHitbox) ? Math.max(this.radius * 0.9, activeHitbox.halfWidth * this.radius) : this.radius;
+    const navSweepRadius = realTankCfg ? Math.hypot(hullHalfLen, hullHalfWidth) : this.radius;
+    const navRadius = (realTankCfg && activeHitbox)
+      ? Math.max(
+          this.radius,
+          Math.round(this.radius * Math.min(1.45, Math.max(activeHitbox.halfWidth, activeHitbox.halfLength * 0.65)))
+        )
+      : this.radius;
+    const goalUnitX = goalDist > 0.001 ? (goalDx / goalDist) : steerDirX;
+    const goalUnitY = goalDist > 0.001 ? (goalDy / goalDist) : steerDirY;
+    this._obstacleDetourTimer = Math.max(0, (this._obstacleDetourTimer || 0) - dt);
+    this._navDetourTimer = Math.max(0, (this._navDetourTimer || 0) - dt);
+    let nearSolidWall = false;
+    let nearestSolidDist = Infinity;
+    let nearestSolidObj = null;
+    let goalInsideSolid = false;
+
+    const solidObs = _allySolidObsScratch;
+    solidObs.length = 0;
+    if (realTankCfg && shapes && shapes.length > 0) {
+      const solidQueryR = navSweepRadius + 460;
+      const solidSource = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+        ? shapes._spatialGrid.query(this.x, this.y, solidQueryR, _allyShapeQueryScratch, 48)
+        : shapes;
+      for (let i = 0; i < solidSource.length; i++) {
+        const s = solidSource[i];
+        if (!s || s.dead || s.destroyed || s.isPassable || s.config?.isPassable) continue;
+        if (!(s.isSolidWall || s.config?.isSolidWall)) continue;
+        if (canBreakTrees && isBreakableTreeShape(s)) continue;
+        const sdx = this.x - s.x;
+        const sdy = this.y - s.y;
+        const sDist = Math.hypot(sdx, sdy);
+        if (sDist > solidQueryR + (s.radius || 24)) continue;
+        solidObs.push(s);
+        if (sDist < nearestSolidDist) {
+          nearestSolidDist = sDist;
+          nearestSolidObj = s;
+        }
+        if (sDist < navSweepRadius + (s.radius || 24) + 95) {
+          nearSolidWall = true;
+        }
+        if (Math.hypot(moveGoalX - s.x, moveGoalY - s.y) < (s.radius || 24) + hullHalfWidth + 18) {
+          goalInsideSolid = true;
+        }
+      }
+    }
+
+    if ((shouldAvoidContact || (realTankCfg && !canBreakTrees)) && !realTankCfg && (steerDirX !== 0 || steerDirY !== 0)) {
       const shapeSteer = getShapeManeuverVector(
         this.x,
         this.y,
-        this.radius,
+        navRadius,
         steerDirX,
         steerDirY,
         shapes,
@@ -2298,34 +2497,77 @@ export class AllyTank {
       }
     }
 
-    // Direct 360-degree proximity repulsion from shapes (so non-rammers & healing rammers never clip into Pentagons/Squares)
+    // Direct 360-degree proximity repulsion from shapes (tracked tanks handle solid walls via corridor planner below)
     if (shapes && shapes.length > 0) {
+      const queryPad = realTankCfg ? 160 : 190;
       const repShapeSource = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
-        ? shapes._spatialGrid.query(this.x, this.y, this.radius + 190, _allyShapeQueryScratch, 40)
+        ? shapes._spatialGrid.query(this.x, this.y, navRadius + queryPad, _allyShapeQueryScratch, 40)
         : shapes;
       for (let i = 0; i < repShapeSource.length; i++) {
         const s = repShapeSource[i];
         if (!s || s.dead || s.destroyed || s.isPassable || s.config?.isPassable) continue;
         const isSolidWall = Boolean(s.isSolidWall || s.config?.isSolidWall);
+        if (canBreakTrees && isBreakableTreeShape(s)) continue;
+        if (realTankCfg && isSolidWall) continue;
         // Rammers at healthy HP intentionally collide with shapes they're targeting or minor shapes (never solid walls)
         if (!isSolidWall && !shouldAvoidContact && canSafelyRam(s)) continue;
         if (s.type === 'egg' && !this.isRetreatingToHeal) continue;
 
         const isHeavyShape = isSolidWall || (s.type === 'alpha_pentagon' || s.type === 'pentagon');
-        const baseMargin = isSolidWall ? 60 : (isHeavyShape ? 82 : 52);
+        const baseMargin = isSolidWall ? 70 : (isHeavyShape ? 82 : 52);
         const safeMargin = this.isRetreatingToHeal ? (baseMargin + 30) : baseMargin;
-        const safeDist = this.radius + (s.radius || 16) + safeMargin;
+        const effRadius = isSolidWall ? navRadius : this.radius;
+        const safeDist = effRadius + (s.radius || 16) + safeMargin;
+        const hardDist = effRadius + (s.radius || 16) + (isSolidWall ? 28 : 16);
 
         const sdx = this.x - s.x;
         const sdy = this.y - s.y;
         if (Math.abs(sdx) > safeDist || Math.abs(sdy) > safeDist) continue;
         const sDist = Math.hypot(sdx, sdy);
         if (sDist < safeDist && sDist > 0.001) {
+          const outX = sdx / sDist;
+          const outY = sdy / sDist;
           const prox = (safeDist - sDist) / safeDist;
           const pushWeight = (isHeavyShape ? 2.4 : 1.75) * (0.45 + prox * 1.15);
-          rawMoveX += (sdx / sDist) * pushWeight;
-          rawMoveY += (sdy / sDist) * pushWeight;
+          rawMoveX += outX * pushWeight;
+          rawMoveY += outY * pushWeight;
           hazardUrgency = Math.max(hazardUrgency, prox);
+
+          // Tangential wall-skirting around solid obstacles for non-tracked tanks
+          if (isSolidWall) {
+            nearSolidWall = true;
+            const inwardDot = -(rawMoveX * outX + rawMoveY * outY);
+            const goalInward = -(goalUnitX * outX + goalUnitY * outY);
+            if (inwardDot > 0 || goalInward > 0.15) {
+              const suppressFactor = sDist < hardDist
+                ? 1.0
+                : Math.min(1.0, (safeDist - sDist) / Math.max(1, safeDist - hardDist));
+
+              if (this._obstacleDetourTimer <= 0) {
+                const tangLeftX = -outY;
+                const tangLeftY = outX;
+                const alignLeft = tangLeftX * goalUnitX + tangLeftY * goalUnitY;
+                if (Math.abs(alignLeft) > 0.12) {
+                  this._obstacleDetourSide = alignLeft >= 0 ? 1 : -1;
+                } else if (!this._obstacleDetourSide) {
+                  this._obstacleDetourSide = this.orbitDir || 1;
+                }
+                this._obstacleDetourTimer = 0.65;
+              }
+
+              const tangX = -outY * (this._obstacleDetourSide || 1);
+              const tangY = outX * (this._obstacleDetourSide || 1);
+
+              if (inwardDot > 0) {
+                rawMoveX += outX * inwardDot * suppressFactor;
+                rawMoveY += outY * inwardDot * suppressFactor;
+              }
+              const skirtDrive = Math.max(0.65, Math.max(inwardDot, goalInward) + 0.5);
+              const skirtWeight = skirtDrive * suppressFactor * 1.15;
+              rawMoveX += tangX * skirtWeight;
+              rawMoveY += tangY * skirtWeight;
+            }
+          }
         }
       }
     }
@@ -2473,8 +2715,258 @@ export class AllyTank {
     }
     const riverSpeedMult = getRiverSpeedMultiplier(this.x, this.y, this.terrainSeed);
     const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
-    this.vx += this.inputMoveX * this.accel * riverSpeedMult * waterDragMult * dt;
-    this.vy += this.inputMoveY * this.accel * riverSpeedMult * waterDragMult * dt;
+    this.useHullTrackAngle = Boolean(realTankCfg);
+    let allyRealTankDrive = null;
+    if (realTankCfg) {
+      const moveStatMult = 1 + (this.stats.moveSpeed || 0) * CONFIG.PLAYER.statIncrements.moveSpeedMult;
+      const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : (this.angle || 0);
+      const hullTurnSpeed = realTankCfg.hullTurnSpeed ?? 1.2;
+      const corridorHalfW = hullHalfWidth + 14;
+      const frontOffset = hullHalfLen * 0.45;
+      const lookAhead = navSweepRadius + 240;
+      const escortBlockedSettle = (
+        goalInsideSolid &&
+        (this.currentTask === 'ESCORT' || this.currentTask === 'FOLLOW') &&
+        goalDist < navSweepRadius + 115
+      );
+      const wantsToMove = !escortBlockedSettle && Math.min(1, rawMag) > 0.16 && goalDist > stopThreshold;
+
+      // Progress-based stuck detector (catches tracked hulls oscillating or turning in place)
+      if (wantsToMove && nearSolidWall && this._navEscapePhase === 0) {
+        if (!Number.isFinite(this._stuckAnchorX) || !Number.isFinite(this._stuckAnchorY)) {
+          this._stuckAnchorX = this.x;
+          this._stuckAnchorY = this.y;
+          this._stuckAnchorTimer = 0;
+        }
+        this._stuckAnchorTimer = (this._stuckAnchorTimer || 0) + dt;
+        const checkWindow = Math.max(0.75, Math.min(1.2, 0.52 / Math.max(0.35, hullTurnSpeed)));
+        if (this._stuckAnchorTimer >= checkWindow) {
+          const netMoved = Math.hypot(this.x - this._stuckAnchorX, this.y - this._stuckAnchorY);
+          this._stuckAnchorX = this.x;
+          this._stuckAnchorY = this.y;
+          this._stuckAnchorTimer = 0;
+          if (netMoved < Math.max(40, this.radius * 0.36)) {
+            if ((this._stuckConsecutiveCount || 0) > 0) {
+              this._obstacleDetourSide = -(this._obstacleDetourSide || 1);
+            }
+            this._stuckConsecutiveCount = (this._stuckConsecutiveCount || 0) + 1;
+            const fwdClear = computeTrackedCorridorClearance(this.x, this.y, hullAngle, lookAhead, corridorHalfW, frontOffset, solidObs);
+            const revClear = computeTrackedCorridorClearance(this.x, this.y, normalizeTankAngle(hullAngle + Math.PI), lookAhead, corridorHalfW, frontOffset, solidObs);
+            this._navEscapeDir = (revClear >= fwdClear * 0.85) ? -1 : 1;
+            const escapeHeading = this._navEscapeDir < 0 ? normalizeTankAngle(hullAngle + Math.PI) : hullAngle;
+            const clearLeft = computeTrackedCorridorClearance(this.x, this.y, normalizeTankAngle(escapeHeading + 0.38), lookAhead, corridorHalfW, frontOffset, solidObs);
+            const clearRight = computeTrackedCorridorClearance(this.x, this.y, normalizeTankAngle(escapeHeading - 0.38), lookAhead, corridorHalfW, frontOffset, solidObs);
+            if (Math.abs(clearLeft - clearRight) > 18) {
+              this._navEscapeSteerBias = clearLeft > clearRight ? 1 : -1;
+            } else {
+              this._navEscapeSteerBias = this._obstacleDetourSide || 1;
+            }
+            // Also avoid turning straight into the nearest obstacle while backing out
+            if (nearestSolidObj && Math.abs(clearLeft - clearRight) <= 18) {
+              const sideDot = (nearestSolidObj.x - this.x) * (-Math.sin(hullAngle)) + (nearestSolidObj.y - this.y) * Math.cos(hullAngle);
+              this._navEscapeSteerBias = sideDot >= 0 ? -1 : 1;
+            }
+            this._navEscapeStartX = this.x;
+            this._navEscapeStartY = this.y;
+            this._navEscapePhase = 1;
+            this._navEscapePhaseTimer = Math.max(1.15, Math.min(2.35, 0.9 / Math.max(0.32, hullTurnSpeed)));
+          } else if (netMoved >= Math.max(92, this.radius * 0.72)) {
+            this._stuckConsecutiveCount = 0;
+          }
+        }
+      } else if (!nearSolidWall || !wantsToMove) {
+        this._stuckAnchorX = this.x;
+        this._stuckAnchorY = this.y;
+        this._stuckAnchorTimer = 0;
+        if (!nearSolidWall) {
+          this._stuckConsecutiveCount = 0;
+        }
+      }
+
+      // 2-Phase Escape: (1) Back out / drive free -> (2) Neutral-pivot toward clearest corridor
+      if (this._navEscapePhase === 1) {
+        this._navEscapePhaseTimer -= dt;
+        const movedFromStart = Math.hypot(this.x - (this._navEscapeStartX || this.x), this.y - (this._navEscapeStartY || this.y));
+        const clearedTrap = nearestSolidDist > navSweepRadius + 55 && movedFromStart > hullHalfLen * 0.55;
+        if (this._navEscapePhaseTimer <= 0 || clearedTrap) {
+          const desiredAngle = Math.atan2(rawMoveY || goalUnitY, rawMoveX || goalUnitX);
+          const pick = computeTrackedNavChoice(
+            this.x,
+            this.y,
+            hullAngle,
+            desiredAngle,
+            lookAhead + 100,
+            corridorHalfW,
+            frontOffset,
+            solidObs,
+            hullTurnSpeed,
+            null,
+            0,
+            this._obstacleDetourSide
+          );
+          this._navEscapeHeading = pick.angle;
+          this._navEscapePhase = 2;
+          this._navEscapePhaseTimer = Math.max(1.3, Math.min(3.1, 1.35 / Math.max(0.32, hullTurnSpeed)));
+          this._navReverseMode = Boolean(pick.useReverse);
+        } else {
+          allyRealTankDrive = stepRealTankDrive(this, dt, {
+            realTankConfig: realTankCfg,
+            baseDrag: CONFIG.PLAYER.drag,
+            accel: this.accel * riverSpeedMult * waterDragMult,
+            riverSpeedMult,
+            moveSpeedStatMult: moveStatMult,
+            isMobile: false,
+            rawThrottle: this._navEscapeDir * 0.88,
+            rawSteer: (this._navEscapeSteerBias || 1) * 0.42
+          });
+        }
+      } else if (this._navEscapePhase === 2) {
+        this._navEscapePhaseTimer -= dt;
+        const targetHeading = this._navReverseMode
+          ? normalizeTankAngle(this._navEscapeHeading + Math.PI)
+          : this._navEscapeHeading;
+        const diff = normalizeTankAngle(targetHeading - hullAngle);
+        if (Math.abs(diff) <= 0.26 || this._navEscapePhaseTimer <= 0) {
+          this._navEscapePhase = 0;
+          this._navDetourAngle = this._navEscapeHeading;
+          this._navDetourTimer = Math.max(1.8, Math.min(3.8, 1.25 / Math.max(0.32, hullTurnSpeed)));
+          this._stuckAnchorX = this.x;
+          this._stuckAnchorY = this.y;
+          this._stuckAnchorTimer = 0;
+        } else {
+          allyRealTankDrive = stepRealTankDrive(this, dt, {
+            realTankConfig: realTankCfg,
+            baseDrag: CONFIG.PLAYER.drag,
+            accel: this.accel * riverSpeedMult * waterDragMult,
+            riverSpeedMult,
+            moveSpeedStatMult: moveStatMult,
+            isMobile: false,
+            rawThrottle: 0,
+            rawSteer: Math.max(-1, Math.min(1, diff / 0.3))
+          });
+        }
+      }
+
+      // For fixed-turret railway/casemate hulls, pivot hull toward active combat target when nearly stationary
+      if (!allyRealTankDrive && realTankCfg.fixedTurretToHull && combatTarget && smoothedMag < 0.25 && !nearSolidWall && !wantsToMove) {
+        const aimDx = (this.aimWorldX ?? combatTarget.x) - this.x;
+        const aimDy = (this.aimWorldY ?? combatTarget.y) - this.y;
+        const aimDist = Math.hypot(aimDx, aimDy);
+        if (aimDist > 1) {
+          const aimHeading = Math.atan2(aimDy, aimDx);
+          const diff = normalizeTankAngle(aimHeading - hullAngle);
+          const rawSteer = Math.max(-1, Math.min(1, diff / 0.28));
+          allyRealTankDrive = stepRealTankDrive(this, dt, {
+            realTankConfig: realTankCfg,
+            baseDrag: CONFIG.PLAYER.drag,
+            accel: this.accel * riverSpeedMult * waterDragMult,
+            riverSpeedMult,
+            moveSpeedStatMult: moveStatMult,
+            isMobile: false,
+            rawThrottle: 0,
+            rawSteer
+          });
+        }
+      }
+
+      if (!allyRealTankDrive) {
+        if (!wantsToMove) {
+          this._navReverseMode = false;
+          allyRealTankDrive = stepRealTankDrive(this, dt, {
+            realTankConfig: realTankCfg,
+            baseDrag: CONFIG.PLAYER.drag,
+            accel: this.accel * riverSpeedMult * waterDragMult,
+            riverSpeedMult,
+            moveSpeedStatMult: moveStatMult,
+            isMobile: false,
+            rawThrottle: 0,
+            rawSteer: 0
+          });
+        } else {
+          const desiredAngle = Math.atan2(rawMoveY, rawMoveX);
+          let navAngle = desiredAngle;
+          let navWantsRev = false;
+          if (solidObs.length > 0) {
+            const pick = computeTrackedNavChoice(
+              this.x,
+              this.y,
+              hullAngle,
+              desiredAngle,
+              lookAhead,
+              corridorHalfW,
+              frontOffset,
+              solidObs,
+              hullTurnSpeed,
+              this._navDetourAngle,
+              this._navDetourTimer,
+              this._obstacleDetourSide
+            );
+            navAngle = pick.angle;
+            navWantsRev = pick.useReverse;
+            if (pick.blocked) {
+              const sideDiff = Math.sin(normalizeTankAngle(pick.angle - desiredAngle));
+              if (Math.abs(sideDiff) > 0.14) {
+                this._obstacleDetourSide = sideDiff >= 0 ? 1 : -1;
+              }
+              this._navDetourAngle = pick.angle;
+              this._navDetourTimer = Math.max(
+                this._navDetourTimer,
+                Math.max(1.3, Math.min(3.2, 0.95 / Math.max(0.32, hullTurnSpeed)))
+              );
+            } else if (this._navDetourTimer <= 0) {
+              this._navDetourAngle = null;
+            }
+          } else {
+            this._navDetourAngle = null;
+            this._navDetourTimer = 0;
+          }
+
+          // Tracked drive controller with forward/reverse hysteresis (prevents 140° flip-flopping)
+          const diffFwd = normalizeTankAngle(navAngle - hullAngle);
+          const diffRev = normalizeTankAngle(navAngle - (hullAngle + Math.PI));
+          const absFwd = Math.abs(diffFwd);
+          const absRev = Math.abs(diffRev);
+          if (this._navReverseMode) {
+            if (!navWantsRev && absFwd < Math.PI * 0.60) {
+              this._navReverseMode = false;
+            }
+          } else if (absFwd > Math.PI * 0.84 || (navWantsRev && absRev < Math.PI * 0.46)) {
+            this._navReverseMode = true;
+          }
+
+          const activeDiff = this._navReverseMode ? diffRev : diffFwd;
+          const absDiff = Math.abs(activeDiff);
+          const driveSign = this._navReverseMode ? -1 : 1;
+          const rawSteer = Math.max(-1, Math.min(1, activeDiff / 0.36));
+          const throttleScale = Math.min(1, Math.max(0.45, rawMag));
+          let rawThrottle = 0;
+          if (absDiff > Math.PI * 0.42 && nearSolidWall) {
+            // Neutral-steer pivot first when heavily misaligned near rocks instead of ramming nose-first
+            rawThrottle = 0;
+          } else if (absDiff > Math.PI * 0.56) {
+            rawThrottle = driveSign * 0.08 * throttleScale;
+          } else {
+            rawThrottle = driveSign * Math.max(0.22, Math.min(1, Math.cos(activeDiff))) * throttleScale;
+          }
+
+          allyRealTankDrive = stepRealTankDrive(this, dt, {
+            realTankConfig: realTankCfg,
+            baseDrag: CONFIG.PLAYER.drag,
+            accel: this.accel * riverSpeedMult * waterDragMult,
+            riverSpeedMult,
+            moveSpeedStatMult: moveStatMult,
+            isMobile: false,
+            rawThrottle,
+            rawSteer
+          });
+        }
+      }
+    } else {
+      this.vx += this.inputMoveX * this.accel * riverSpeedMult * waterDragMult * dt;
+      this.vy += this.inputMoveY * this.accel * riverSpeedMult * waterDragMult * dt;
+      this.hullAngle = this.angle;
+      this.hullAngVel = 0;
+    }
 
     // ====================================================
     // 3. HUMAN-LIKE SMOOTH CURSOR AIMING & WEAPON CONTROL
@@ -2547,7 +3039,23 @@ export class AllyTank {
         desiredAngle = Math.atan2(this.inputMoveY, this.inputMoveX);
       }
 
-      if (chassisConfig.alwaysAutoSpin) {
+      if (realTankCfg?.fixedTurretToHull) {
+        this.angle = Number.isFinite(this.hullAngle) ? this.hullAngle : this.angle;
+        const absDiff = Math.abs(Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle)));
+        if (this.isFiringLatched) {
+          this.isFiringLatched = absDiff < 0.35;
+        } else {
+          this.isFiringLatched = absDiff < 0.22 && this.aimReactionTimer <= 0.04;
+        }
+        let canFireManualTurret = false;
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            canFireManualTurret = true;
+            break;
+          }
+        }
+        shouldFire = canFireManualTurret && this.isFiringLatched;
+      } else if (chassisConfig.alwaysAutoSpin) {
         this.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
       } else {
         // Spring-damped turret rotation (smooth acceleration & deceleration, zero snap)
@@ -2716,7 +3224,9 @@ export class AllyTank {
         desiredAngle = Math.atan2(this.inputMoveY, this.inputMoveX);
       }
 
-      if (chassisConfig.alwaysAutoSpin) {
+      if (realTankCfg?.fixedTurretToHull) {
+        this.angle = Number.isFinite(this.hullAngle) ? this.hullAngle : this.angle;
+      } else if (chassisConfig.alwaysAutoSpin) {
         this.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
       } else {
         const diff = Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle));
@@ -2978,15 +3488,25 @@ export class AllyTank {
       enemies,
       shapes
     );
+    this.rotarySpin = this.weaponSys.rotarySpin || 0;
+    this.rotaryPhase = this.weaponSys.rotaryPhase || 0;
 
     this.vx += recoilImpulse.x;
     this.vy += recoilImpulse.y;
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-    const effDrag = CONFIG.PLAYER.drag * waterDragMult;
-    this.vx -= this.vx * effDrag * dt;
-    this.vy -= this.vy * effDrag * dt;
+    if (realTankCfg) {
+      applyRealTankDrag(this, dt, {
+        realTankConfig: realTankCfg,
+        waterDragMult,
+        throttle: allyRealTankDrive ? allyRealTankDrive.throttle : 0
+      });
+    } else {
+      const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+      this.vx -= this.vx * effDrag * dt;
+      this.vy -= this.vy * effDrag * dt;
+    }
 
     // Stealth handling for Stalker / Manager / Landmine allies
     if (chassisConfig.stealth) {
@@ -3036,7 +3556,7 @@ export class AllyTank {
     if (this.destroyed) return;
     const ctx = canvasMgr.ctx;
 
-    this.weaponSys.draw(ctx);
+    this.weaponSys.draw(ctx, null, 'under');
 
     const chassis = CONFIG.CHASSIS[this.activeChassis] || CONFIG.CHASSIS.basic;
     const { x, y, angle, radius } = this;
@@ -3046,7 +3566,10 @@ export class AllyTank {
     const downedDim = this.isDowned ? 0.62 : 1.0;
     const cloakAlpha = this.isDowned ? 1.0 : (this.cloakAlpha !== undefined ? this.cloakAlpha : 1.0);
     const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * downedDim));
-    if (this.isDying && deathAlpha <= 0.002) return;
+    if (this.isDying && deathAlpha <= 0.002) {
+      this.weaponSys.draw(ctx, null, 'over');
+      return;
+    }
 
     const flashRatio = (!this.isDying && !this.isDowned && this.flashTimer > 0)
       ? Math.min(1, this.flashTimer / 0.09)
@@ -3057,7 +3580,8 @@ export class AllyTank {
     if (unitAlpha > 0.002) {
       const turrets = chassis.turrets || [];
       const armorLayers = getOuterArmorLayers(chassis);
-      let maxReach = radius * 1.5;
+      const customModel = getCustomChassisModel(chassis);
+      let maxReach = getCustomChassisMaxExtent(chassis, radius);
       for (let i = 0; i < armorLayers.length; i++) {
         maxReach = Math.max(maxReach, radius * (armorLayers[i].radiusMultiplier || 1.5));
       }
@@ -3078,6 +3602,210 @@ export class AllyTank {
       } else {
         ctx.save();
         ctx.globalAlpha = unitAlpha;
+      }
+
+      if (customModel === 'gustav') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const left0 = tStates && tStates[6] ? tStates[6] : null;
+        const left1 = tStates && tStates[7] ? tStates[7] : null;
+        const right0 = tStates && tStates[8] ? tStates[8] : null;
+        const right1 = tStates && tStates[9] ? tStates[9] : null;
+        const rearLeft0 = tStates && tStates[10] ? tStates[10] : null;
+        const rearLeft1 = tStates && tStates[11] ? tStates[11] : null;
+        const rearRight0 = tStates && tStates[12] ? tStates[12] : null;
+        const rearRight1 = tStates && tStates[13] ? tStates[13] : null;
+        const drawAngle = (chassis.realTankPhysics?.fixedTurretToHull && Number.isFinite(this.hullAngle))
+          ? this.hullAngle
+          : angle;
+        drawGustavChassis(ctx, x, y, radius, drawAngle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          leftTurretAngle: left0 && Number.isFinite(left0.worldAngle) ? left0.worldAngle : (drawAngle - Math.PI * 0.5),
+          leftRecoil0: left0 ? (left0.recoilOffset || 0) : 0,
+          leftRecoil1: left1 ? (left1.recoilOffset || 0) : 0,
+          rightTurretAngle: right0 && Number.isFinite(right0.worldAngle) ? right0.worldAngle : (drawAngle + Math.PI * 0.5),
+          rightRecoil0: right0 ? (right0.recoilOffset || 0) : 0,
+          rightRecoil1: right1 ? (right1.recoilOffset || 0) : 0,
+          rearLeftTurretAngle: rearLeft0 && Number.isFinite(rearLeft0.worldAngle) ? rearLeft0.worldAngle : (drawAngle - Math.PI * 0.5),
+          rearLeftRecoil0: rearLeft0 ? (rearLeft0.recoilOffset || 0) : 0,
+          rearLeftRecoil1: rearLeft1 ? (rearLeft1.recoilOffset || 0) : 0,
+          rearRightTurretAngle: rearRight0 && Number.isFinite(rearRight0.worldAngle) ? rearRight0.worldAngle : (drawAngle + Math.PI * 0.5),
+          rearRightRecoil0: rearRight0 ? (rearRight0.recoilOffset || 0) : 0,
+          rearRightRecoil1: rearRight1 ? (rearRight1.recoilOffset || 0) : 0,
+          strokeWidth: Math.max(2.2, Math.min(3.8, radius * 0.056))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'vickers') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawVickersChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          secondaryRecoil,
+          coaxHeat: this.weaponSys?.heat ?? 0,
+          coaxOverheated: Boolean(this.weaponSys?.isOverheated),
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'panzer3') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawPanzer3Chassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          secondaryRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          coaxHeat: this.weaponSys?.heat ?? 0,
+          coaxOverheated: Boolean(this.weaponSys?.isOverheated),
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'pz38t') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawPz38tChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          secondaryRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          coaxHeat: this.weaponSys?.heat ?? 0,
+          coaxOverheated: Boolean(this.weaponSys?.isOverheated),
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'herrscher') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+        const bowState = tStates && tStates[3] ? tStates[3] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawHerrscherChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          secondaryRecoil,
+          cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+          cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+          bowCannonAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowCannonRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          coaxHeat: this.weaponSys?.heat ?? 0,
+          coaxOverheated: Boolean(this.weaponSys?.isOverheated),
+          strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (chassis.realTankPhysics) {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+        const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+        const bowState = tStates && tStates[3] ? tStates[3] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawRealTankChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          secondaryRecoil,
+          cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+          cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+          bowCannonAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowCannonRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          coaxHeat: this.weaponSys?.heat ?? 0,
+          coaxOverheated: Boolean(this.weaponSys?.isOverheated),
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.072))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
       }
 
       if (chassis.orbitShield) {
@@ -3109,12 +3837,17 @@ export class AllyTank {
         );
       }
 
-      const drawSingleTurret = (turret, index) => {
+      const drawSingleTurret = (turret, index, rotaryYOffset = null, rotaryDepth = undefined) => {
         const tState = this.weaponSys.turretStates[index];
         const recoil = tState ? tState.recoilOffset : 0;
 
-        const baseFill = turret.fillColor || '#999999';
-        const baseStroke = turret.strokeColor || '#727272';
+        const rawFill = turret.fillColor || '#999999';
+        const rawStroke = turret.strokeColor || '#727272';
+        const shaded = (rotaryDepth !== undefined)
+          ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+          : { fill: rawFill, stroke: rawStroke };
+        const baseFill = shaded.fill;
+        const baseStroke = shaded.stroke;
         const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
         const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
         const barrelStrokeW = turret.strokeWidth ?? 3.5;
@@ -3153,10 +3886,17 @@ export class AllyTank {
         const barrelWidth = turret.width * sizeScale;
         const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
         const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
-        const yOff = (turret.yOffset || 0) * sizeScale;
+        const yOff = (rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0)) * sizeScale;
 
-        const barrelOptions = (turret.vertices || turret.lineJoin)
-          ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
+        const rotarySeams = (turret.rotaryDrum && chassis.rotaryBarrel)
+          ? getRotaryDrumSeamFractions(chassis.rotaryBarrel, Number.isFinite(this.rotaryPhase) ? this.rotaryPhase : 0)
+          : null;
+        const barrelOptions = (turret.vertices || turret.lineJoin || rotarySeams)
+          ? {
+              ...(turret.vertices ? { vertices: turret.vertices, scale: sizeScale } : {}),
+              ...(turret.lineJoin ? { lineJoin: turret.lineJoin } : {}),
+              ...(rotarySeams ? { rotarySeams } : {})
+            }
           : null;
 
         canvasMgr.drawTurretBarrel(x, y, barrelWidth, barrelLen, angle + turret.angleOffset, xOff, yOff, frontWidth, barrelFill, barrelStroke, barrelStrokeW, barrelOptions);
@@ -3164,7 +3904,10 @@ export class AllyTank {
 
       const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(this.fillColor, bodyFlashTint) : this.fillColor;
       const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(this.strokeColor, bodyFlashTint * 0.85) : this.strokeColor;
-      const renderParts = getTankRenderParts(chassis, turrets);
+      const allyRotaryPhase = Number.isFinite(this.rotaryPhase) ? this.rotaryPhase : 0;
+      const renderParts = chassis.rotaryBarrel
+        ? getDynamicTankRenderParts(chassis, turrets, allyRotaryPhase)
+        : getTankRenderParts(chassis, turrets);
       for (let i = 0; i < renderParts.length; i++) {
         const part = renderParts[i];
         if (part.type === 'body') {
@@ -3187,7 +3930,7 @@ export class AllyTank {
             canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, this.outerArmorTime);
           }
         } else {
-          drawSingleTurret(part.turret, part.index);
+          drawSingleTurret(part.turret, part.index, part.rotaryYOffset ?? null, part.rotaryDepth);
         }
       }
 
@@ -3209,6 +3952,8 @@ export class AllyTank {
         ctx.restore();
       }
     }
+
+    this.weaponSys.draw(ctx, null, 'over');
 
     if (showOverlays) {
       this.drawOverlays(canvasMgr);

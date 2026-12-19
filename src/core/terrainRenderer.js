@@ -9,7 +9,7 @@ const CHUNK_SIZE = 512;      // World units per chunk
 const NOISE_RES = 128;       // Noise grid samples per chunk (4 world units / sample)
 const NOISE_RES_MOBILE = 64; // 4x fewer noise samples per chunk on mobile (8 world units / sample, bilinear upscaled)
 const MAX_CACHED_CHUNKS = 56;
-const MAX_CACHED_CHUNKS_MOBILE = 32;
+const MAX_CACHED_CHUNKS_MOBILE = 28;
 const MAX_NEW_CHUNKS_PER_FRAME_MOBILE = 1;
 const DETAIL_CELL = 52;      // World-space cell size for grass tufts & dirt pebbles
 let isMobileTerrainMode = false;
@@ -176,6 +176,7 @@ function clearChunkCachesOnly() {
     }
     cache.clear();
   }
+  cloudShadowCache.clear();
 }
 
 function hash2D(ix, iy, seed = 0) {
@@ -271,6 +272,13 @@ function sampleGrassShadeField(wx, wy, seed = activeTerrainSeed) {
 
 const _riverOut = { water: 0, bank: 0, flowAngle: 0 };
 
+function sampleRiverChannelScalar(wx, wy, rs0, rs1, rs2) {
+  const mwX = (valueNoise2D(wx * 0.00068, wy * 0.00068, rs0) - 0.5) * 440;
+  const mwY = (valueNoise2D(wx * 0.00068 + 31.4, wy * 0.00068 - 17.8, rs1) - 0.5) * 440;
+  const freq = 0.00036;
+  return valueNoise2D((wx + mwX) * freq, (wy + mwY) * freq, rs2) - 0.5;
+}
+
 /**
  * Evaluates wide meandering rivers continuously in world space.
  * Returns { water: [0..1], bank: [0..1], flowAngle: radians }.
@@ -284,42 +292,40 @@ export function sampleRiverField(wx, wy, seed = activeTerrainSeed, out = _riverO
   const rs4 = (s ^ 0x510e527f) | 0;
 
   const presence = valueNoise2D(wx * 0.00022, wy * 0.00022, rs3);
-  const widthMask = smoothstep(0.16, 0.34, presence);
-  if (widthMask <= 0.01) {
+  const widthMask = smoothstep(0.15, 0.35, presence);
+  if (widthMask <= 0.001) {
     out.water = 0;
     out.bank = 0;
     out.flowAngle = 0;
     return out;
   }
 
-  const mwX = (valueNoise2D(wx * 0.00068, wy * 0.00068, rs0) - 0.5) * 440;
-  const mwY = (valueNoise2D(wx * 0.00068 + 31.4, wy * 0.00068 - 17.8, rs1) - 0.5) * 440;
-  const qx = wx + mwX;
-  const qy = wy + mwY;
-
-  const freq = 0.00036;
-  const s0 = valueNoise2D(qx * freq, qy * freq, rs2) - 0.5;
-  if (Math.abs(s0) > 0.28) {
+  const s0 = sampleRiverChannelScalar(wx, wy, rs0, rs1, rs2);
+  if (Math.abs(s0) > 0.38) {
     out.water = 0;
     out.bank = 0;
     out.flowAngle = 0;
     return out;
   }
 
-  const eps = 24;
-  const sx = valueNoise2D((qx + eps) * freq, qy * freq, rs2) - 0.5;
-  const sy = valueNoise2D(qx * freq, (qy + eps) * freq, rs2) - 0.5;
-  const gx = (sx - s0) / eps;
-  const gy = (sy - s0) / eps;
-  const grad = Math.max(0.00014, Math.hypot(gx, gy));
+  // World-space central differences avoid domain-warp shear artifacts and asymmetric shore edges
+  const eps = 20;
+  const gx = (sampleRiverChannelScalar(wx + eps, wy, rs0, rs1, rs2) - sampleRiverChannelScalar(wx - eps, wy, rs0, rs1, rs2)) / (eps * 2);
+  const gy = (sampleRiverChannelScalar(wx, wy + eps, rs0, rs1, rs2) - sampleRiverChannelScalar(wx, wy - eps, rs0, rs1, rs2)) / (eps * 2);
+  const grad = Math.hypot(gx, gy, 0.00016);
   const distPx = Math.abs(s0) / grad;
 
-  const halfW = (105 + valueNoise2D(wx * 0.0011, wy * 0.0011, rs4) * 65) * widthMask;
-  const water = 1 - smoothstep(Math.max(8, halfW - 24), halfW + 8, distPx);
-  const bank = 1 - smoothstep(halfW + 2, halfW + 42, distPx);
+  const baseHalfW = 105 + valueNoise2D(wx * 0.0011, wy * 0.0011, rs4) * 65;
+  const halfW = baseHalfW * lerp(0.16, 1.0, widthMask);
+  const waterProfile = 1 - smoothstep(halfW - 24, halfW + 8, distPx);
+  const bankProfile = 1 - smoothstep(halfW + 2, halfW + 42, distPx);
 
-  out.water = water;
-  out.bank = bank;
+  // Smoothly shallow and feather river ends before widthMask reaches the cutoff
+  const waterFade = smoothstep(0.04, 0.24, widthMask);
+  const bankFade = smoothstep(0.005, 0.14, widthMask);
+
+  out.water = waterProfile * waterFade;
+  out.bank = bankProfile * bankFade;
   out.flowAngle = Math.atan2(gx, -gy);
   return out;
 }
@@ -687,14 +693,16 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
   nctx.putImageData(img, 0, 0);
 
   let riverMaskCanvas = null;
+  let riverMaskRes = noiseRes;
   if (maxWater > 0.04) {
     mctx.putImageData(maskImg, 0, 0);
     riverMaskCanvas = document.createElement('canvas');
-    riverMaskCanvas.width = noiseRes;
-    riverMaskCanvas.height = noiseRes;
+    // Keep the 1px bleed border intact so multi-chunk overlay upscaling is seamless across chunk edges
+    riverMaskCanvas.width = gridDim;
+    riverMaskCanvas.height = gridDim;
     const rmCtx = riverMaskCanvas.getContext('2d');
-    rmCtx.imageSmoothingEnabled = true;
-    rmCtx.drawImage(maskSrcCanvas, 1, 1, noiseRes, noiseRes, 0, 0, noiseRes, noiseRes);
+    rmCtx.imageSmoothingEnabled = false;
+    rmCtx.drawImage(maskSrcCanvas, 0, 0);
   }
 
   const chunkCanvas = acquireChunkCanvas();
@@ -821,7 +829,7 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
 
   const riverData = maxWater > 0.04 ? buildChunkRiverData(worldOriginX, worldOriginY, seed) : null;
 
-  return { canvas: chunkCanvas, riverData, riverMaskCanvas, flowerBloomCanvas };
+  return { canvas: chunkCanvas, riverData, riverMaskCanvas, riverMaskRes, flowerBloomCanvas };
 }
 
 function buildChunkRiverData(worldOriginX, worldOriginY, seed) {
@@ -1152,12 +1160,31 @@ function getCloudShadowMaps(themeName) {
   if (typeof document === 'undefined') return null;
 
   const isDark = safeTheme === 'dark';
-  const twoPi = Math.PI * 2;
   const size = 256;
   const invSize = 1 / size;
   const shadowRgb = isDark ? [4, 9, 20] : [14, 30, 54];
 
-  const buildLayer = (seedOffset, clusterCols, clusterRows, puffsPerCluster, scaleMul) => {
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+
+  const periodicValueNoise = (u, v, period, seed) => {
+    const x = ((u % 1) + 1) % 1 * period;
+    const y = ((v % 1) + 1) % 1 * period;
+    const x0 = Math.floor(x) % period;
+    const y0 = Math.floor(y) % period;
+    const x1 = (x0 + 1) % period;
+    const y1 = (y0 + 1) % period;
+    const fx = fade(x - Math.floor(x));
+    const fy = fade(y - Math.floor(y));
+
+    const n00 = hash2D(x0, y0, seed);
+    const n10 = hash2D(x1, y0, seed);
+    const n01 = hash2D(x0, y1, seed);
+    const n11 = hash2D(x1, y1, seed);
+
+    return lerp(lerp(n00, n10, fx), lerp(n01, n11, fx), fy);
+  };
+
+  const buildLayer = (seedOffset, basePeriod, octaves, coverLow, coverHigh) => {
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
@@ -1165,81 +1192,35 @@ function getCloudShadowMaps(themeName) {
     const img = cCtx.createImageData(size, size);
     const data = img.data;
 
-    const lobes = [];
-    const sA = activeTerrainSeed ^ seedOffset;
-    const sB = (activeTerrainSeed + 0x9e3779b9) ^ (seedOffset * 3);
-
-    for (let gy = 0; gy < clusterRows; gy++) {
-      for (let gx = 0; gx < clusterCols; gx++) {
-        // Leave occasional open sky clearings for sunlit variety
-        if (hash2D(gx + 11, gy + 7, sA) < 0.20) continue;
-        const baseU = (gx + 0.22 + hash2D(gx * 3 + 1, gy * 5 + 2, sA) * 0.56) / clusterCols;
-        const baseV = (gy + 0.22 + hash2D(gx * 7 + 3, gy * 2 + 9, sB) * 0.56) / clusterRows;
-        const clusterScale = (0.82 + hash2D(gx + 19, gy + 23, sB) * 0.44) * scaleMul;
-
-        for (let p = 0; p < puffsPerCluster; p++) {
-          const ang = hash2D(gx * 13 + p, gy * 17 + p, sA) * twoPi;
-          const dist = Math.sqrt(hash2D(gx * 29 + p, gy * 31 + p, sB)) * 0.115 * clusterScale;
-          const cx = ((baseU + Math.cos(ang) * dist * 1.28) % 1 + 1) % 1;
-          const cy = ((baseV + Math.sin(ang) * dist * 0.92) % 1 + 1) % 1;
-          const rx = (0.068 + hash2D(p * 11 + gx, gy * 13 + p, sA) * 0.062) * clusterScale;
-          const ry = (0.052 + hash2D(p * 17 + gy, gx * 19 + p, sB) * 0.048) * clusterScale;
-          lobes.push({
-            cx,
-            cy,
-            rx,
-            ry,
-            invRx2: 1 / (rx * rx),
-            invRy2: 1 / (ry * ry),
-            strength: 0.78 + hash2D(p + 41, gx + gy * 7, sA) * 0.42
-          });
-        }
-      }
-    }
+    const sBase = (activeTerrainSeed ^ seedOffset) >>> 0;
+    const sWarpX = (sBase + 0x45d9f3b) >>> 0;
+    const sWarpY = (sBase + 0x119de1f3) >>> 0;
+    const weights = [0.54, 0.28, 0.13, 0.05];
 
     for (let py = 0; py < size; py++) {
       const v = py * invSize;
       for (let px = 0; px < size; px++) {
         const u = px * invSize;
-        const wu = u
-          + 0.024 * Math.sin(twoPi * (2 * u + 1 * v + 0.17))
-          + 0.011 * Math.cos(twoPi * (3 * u - 3 * v + 0.53));
-        const wv = v
-          + 0.022 * Math.sin(twoPi * (1 * u - 2 * v + 0.41))
-          + 0.010 * Math.cos(twoPi * (3 * u + 2 * v + 0.79));
 
-        const billow = 0.5 + 0.5 * (
-          Math.sin(twoPi * (3 * wu + 2 * wv + 0.12)) * 0.52 +
-          Math.cos(twoPi * (5 * wu - 4 * wv + 0.64)) * 0.32 +
-          Math.sin(twoPi * (7 * wu + 6 * wv + 0.31)) * 0.16
-        );
+        // Gentle low-frequency domain warp keeps clouds softly rounded without striping
+        const wx = (periodicValueNoise(u, v, basePeriod, sWarpX) - 0.5) * 0.085;
+        const wy = (periodicValueNoise(u, v, basePeriod, sWarpY) - 0.5) * 0.085;
+        const wu = u + wx;
+        const wv = v + wy;
 
-        let maxF = 0;
-        let sumF = 0;
-        for (let l = 0; l < lobes.length; l++) {
-          const lobe = lobes[l];
-          let dx = wu - lobe.cx;
-          if (dx > 0.5) dx -= 1;
-          else if (dx < -0.5) dx += 1;
-          if (dx > lobe.rx || dx < -lobe.rx) continue;
-
-          let dy = wv - lobe.cy;
-          if (dy > 0.5) dy -= 1;
-          else if (dy < -0.5) dy += 1;
-          if (dy > lobe.ry || dy < -lobe.ry) continue;
-
-          const d2 = dx * dx * lobe.invRx2 + dy * dy * lobe.invRy2;
-          if (d2 >= 1) continue;
-          const f = 1 - d2;
-          const puff = f * f * lobe.strength;
-          if (puff > maxF) maxF = puff;
-          sumF += puff * 0.70;
+        let n = 0;
+        let wSum = 0;
+        for (let o = 0; o < octaves; o++) {
+          const p = basePeriod * (1 << o);
+          const w = weights[o] ?? 0.04;
+          n += periodicValueNoise(wu, wv, p, (sBase + o * 0x9e3779b9) >>> 0) * w;
+          wSum += w;
         }
+        const fbm = n / wSum;
 
-        const merged = lerp(maxF, 1 - Math.exp(-sumF), 0.34);
-        const density = merged * (0.80 + 0.34 * billow);
-        const alpha = smoothstep(0.22, 0.68, density);
-        if (alpha > 0.008) {
+        // Smooth edge transition with even interior density so clouds never look blotchy
+        const alpha = smoothstep(coverLow, coverHigh, fbm);
+        if (alpha > 0.004) {
           const idx = (py * size + px) * 4;
           data[idx] = shadowRgb[0];
           data[idx + 1] = shadowRgb[1];
@@ -1254,8 +1235,8 @@ function getCloudShadowMaps(themeName) {
   };
 
   cached = {
-    primaryCanvas: buildLayer(0x3a91c7d5, 3, 2, 9, 1.0),
-    secondaryCanvas: buildLayer(0x74b5e219, 2, 2, 8, 1.15)
+    primaryCanvas: buildLayer(0x3a91c7d5, 3, 4, 0.51, 0.69),
+    secondaryCanvas: buildLayer(0x74b5e219, 2, 3, 0.55, 0.75)
   };
   cloudShadowCache.set(safeTheme, cached);
   return cached;
@@ -1319,12 +1300,14 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
   const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
   const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
   const resScale = isMobileTerrainMode
-    ? (mobileTerrainQualityTier >= 1
-      ? Math.max(0.22, Math.min(0.36, worldToPx * 0.55))
-      : Math.max(0.28, Math.min(0.46, worldToPx * 0.65)))
+    ? (mobileTerrainQualityTier >= 2
+      ? Math.max(0.18, Math.min(0.28, worldToPx * 0.44))
+      : (mobileTerrainQualityTier >= 1
+        ? Math.max(0.22, Math.min(0.32, worldToPx * 0.50))
+        : Math.max(0.26, Math.min(0.42, worldToPx * 0.60))))
     : Math.max(0.45, Math.min(1.0, worldToPx));
   const maxRiverDim = isMobileTerrainMode
-    ? (mobileTerrainQualityTier >= 1 ? 384 : 480)
+    ? (mobileTerrainQualityTier >= 2 ? 256 : (mobileTerrainQualityTier >= 1 ? 320 : 448))
     : 1280;
   const rw = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewW * resScale)));
   const rh = Math.min(maxRiverDim, Math.max(64, Math.ceil(viewH * resScale)));
@@ -1365,7 +1348,16 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
   for (let e = 0; e < entries.length; e++) {
     const entry = entries[e];
     if (!entry.riverMaskCanvas) continue;
-    mctx.drawImage(entry.riverMaskCanvas, entry.wx, entry.wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+    const maskRes = entry.riverMaskRes || NOISE_RES;
+    if (entry.riverMaskCanvas.width >= maskRes + 2 && entry.riverMaskCanvas.height >= maskRes + 2) {
+      mctx.drawImage(
+        entry.riverMaskCanvas,
+        1, 1, maskRes, maskRes,
+        entry.wx, entry.wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5
+      );
+    } else {
+      mctx.drawImage(entry.riverMaskCanvas, entry.wx, entry.wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+    }
   }
   mctx.restore();
 
@@ -1468,7 +1460,7 @@ function drawAnimatedRiverOverlay(ctx, entries, palette, minX, minY, maxX, maxY,
     }
   }
 
-  const skipHeavyWaterDetails = isMobileTerrainMode && mobileTerrainQualityTier >= 2;
+  const skipHeavyWaterDetails = isMobileTerrainMode && mobileTerrainQualityTier >= 1;
 
   // 5. Soft flow-aligned current ribbons gently conveying downstream velocity
   if (!skipHeavyWaterDetails) {
@@ -1600,9 +1592,15 @@ function getOrCreateChunkEntry(cx, cy, themeName) {
   const cache = getThemeChunkCache(themeName);
   const key = `${cx},${cy}`;
   let entry = cache.get(key);
-  if (entry) {
+  if (entry && entry.seed === activeTerrainSeed) {
     entry.lastUsed = ++frameUseCounter;
     return entry;
+  }
+  if (entry) {
+    cache.delete(key);
+    if (entry.canvas && chunkCanvasPool.length < MAX_CACHED_CHUNKS) {
+      chunkCanvasPool.push(entry.canvas);
+    }
   }
 
   // Evict least-recently-used chunk if cache is full
@@ -1627,11 +1625,13 @@ function getOrCreateChunkEntry(cx, cy, themeName) {
 
   const built = buildTerrainChunk(cx, cy, themeName, activeTerrainSeed);
   entry = {
+    seed: activeTerrainSeed,
     wx: cx * CHUNK_SIZE,
     wy: cy * CHUNK_SIZE,
     canvas: built.canvas,
     riverData: built.riverData,
     riverMaskCanvas: built.riverMaskCanvas,
+    riverMaskRes: built.riverMaskRes,
     flowerBloomCanvas: built.flowerBloomCanvas,
     lastUsed: ++frameUseCounter
   };
@@ -1673,7 +1673,7 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
   let hasAnimatedRiver = false;
   const cache = getThemeChunkCache(themeName);
   const maxNewChunksThisFrame = isMobileTerrainMode
-    ? (cache.size < 4 ? 4 : MAX_NEW_CHUNKS_PER_FRAME_MOBILE)
+    ? (cache.size < 9 ? 9 : MAX_NEW_CHUNKS_PER_FRAME_MOBILE)
     : Infinity;
   let newChunksBuilt = 0;
   const fallbackFill = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
@@ -1686,7 +1686,7 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
       const wx = cx * CHUNK_SIZE;
       const key = `${cx},${cy}`;
       let entry = cache.get(key);
-      if (entry) {
+      if (entry && entry.seed === activeTerrainSeed) {
         entry.lastUsed = ++frameUseCounter;
       } else if (newChunksBuilt < maxNewChunksThisFrame) {
         entry = getOrCreateChunkEntry(cx, cy, themeName);
@@ -1743,7 +1743,7 @@ export function drawWorldFlowerBloom(ctx, themeName, minX, minY, maxX, maxY) {
 
 export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, timeSec) {
   if (!ctx || typeof document === 'undefined') return;
-  if (isMobileTerrainMode && mobileTerrainQualityTier >= 2) return;
+  if (isMobileTerrainMode && mobileTerrainQualityTier >= 1) return;
   const w = maxX - minX;
   const h = maxY - minY;
   if (w <= 0 || h <= 0) return;
@@ -1765,8 +1765,8 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
     cloudMaps.primaryCanvas,
     minX, minY, w, h,
     t * 17, t * 9.5,
-    -0.18, 5.4, 4.9,
-    isMobileTerrainMode ? (isDark ? 0.22 : 0.19) : (isDark ? 0.19 : 0.16),
+    -0.16, 5.2, 5.2,
+    isMobileTerrainMode ? (isDark ? 0.20 : 0.17) : (isDark ? 0.18 : 0.15),
     'source-over'
   );
 
@@ -1777,8 +1777,8 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
       cloudMaps.secondaryCanvas,
       minX, minY, w, h,
       t * 10.5 + 380, t * 6.0 - 240,
-      0.22, 7.1, 6.4,
-      isDark ? 0.12 : 0.10,
+      0.20, 7.0, 7.0,
+      isDark ? 0.09 : 0.07,
       'source-over'
     );
   }

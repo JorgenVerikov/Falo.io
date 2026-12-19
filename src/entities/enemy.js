@@ -267,6 +267,7 @@ export class EnemyUnit {
     this.isRetreating = false;
     this.isLastStand = false;
     this.despawned = false;
+    this.spawnAge = 0;
     this.remainingWaveEnemies = 99;
     this.lastMoraleRetreatCheckRemaining = null;
     this.squadRetreatLastCheckedRemaining = null;
@@ -444,6 +445,7 @@ export class EnemyUnit {
   decideDesperationState(remainingInWave = 99) {
     if (this.neverRetreat) return;
     if (this.isRetreating || this.isLastStand) return;
+    if ((this.spawnAge ?? 99) < 2.8 && this.hp >= this.maxHp * 0.99) return;
 
     const retreatChanceMultiplier = getRetreatChanceMultiplier(remainingInWave);
     if (retreatChanceMultiplier <= 0) return;
@@ -530,6 +532,7 @@ export class EnemyUnit {
   }
 
   update(dt, playerArg, enemyBullets, playerMoveSpeedStat = 0, allEnemies = [], playerProjectiles = [], remainingWaveEnemies = null, shapes = [], allies = [], frameNowMs = null) {
+    this.spawnAge = (this.spawnAge || 0) + dt;
     this.allEnemiesRef = allEnemies;
     if (remainingWaveEnemies !== null && remainingWaveEnemies !== undefined) {
       this.remainingWaveEnemies = remainingWaveEnemies;

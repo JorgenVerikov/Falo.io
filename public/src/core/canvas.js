@@ -1,16 +1,28 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from './config.js';
-import { drawWorldTerrain } from './terrainRenderer.js';
+import {
+  drawWorldTerrain,
+  drawWorldFlowerBloom,
+  drawWorldCloudShadows,
+  setTerrainMobileMode,
+  setTerrainQualityTier
+} from './terrainRenderer.js';
+import { detectIsMobileDevice, detectLowEndMobileDevice, getResponsiveCanvasDpr } from './mobileControls.js';
 
 export class CanvasManager {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d', { alpha: false });
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = detectIsMobileDevice();
+    this.mobileQualityTier = (this.isMobile && detectLowEndMobileDevice()) ? 1 : 0; // 0 = high mobile, 1 = balanced mobile, 2 = max-FPS mobile
+    setTerrainMobileMode(this.isMobile);
+    setTerrainQualityTier(this.mobileQualityTier);
+    this.dpr = getResponsiveCanvasDpr(window.innerWidth, window.innerHeight, this.isMobile);
     
     this.width = 0;
     this.height = 0;
     this.theme = 'light';
     this.shadowsEnabled = true;
+    this.bloomEnabled = true;
     this._dashArcVisAlpha = 0;
     this._dashArcHoldTimer = 0;
     this._dashArcLastTimeMs = 0;
@@ -20,9 +32,47 @@ export class CanvasManager {
     window.addEventListener('orientationchange', () => {
       setTimeout(() => this.resize(), 100);
     });
+    window.addEventListener('falo:devicemodechange', (e) => {
+      if (e?.detail && typeof e.detail.isMobile === 'boolean') {
+        this.setMobileMode(e.detail.isMobile);
+      }
+    });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => this.resize());
     }
+  }
+
+  setMobileMode(isMobile) {
+    const next = Boolean(isMobile);
+    if (this.isMobile === next) return;
+    this.isMobile = next;
+    this.mobileQualityTier = (next && detectLowEndMobileDevice()) ? 1 : 0;
+    setTerrainMobileMode(next);
+    setTerrainQualityTier(this.mobileQualityTier);
+    if (this.mobileQualityTier >= 1) {
+      this.releaseBloomBuffers();
+    }
+    this.resize();
+  }
+
+  setMobileQualityTier(tier) {
+    const clamped = this.isMobile ? Math.max(0, Math.min(2, Number(tier) | 0)) : 0;
+    if (this.mobileQualityTier === clamped) return;
+    this.mobileQualityTier = clamped;
+    setTerrainQualityTier(clamped);
+    if (clamped >= 1) {
+      this.releaseBloomBuffers();
+    }
+    if (clamped >= 2) {
+      this.releaseShadowBuffers();
+    }
+    this.resize();
+  }
+
+  needsOffscreenEntityPass() {
+    if (this.isMobile && this.mobileQualityTier >= 2) return false;
+    const bloomActive = this.bloomEnabled && (!this.isMobile || this.mobileQualityTier === 0);
+    return Boolean(this.shadowsEnabled || bloomActive);
   }
 
   setTheme(themeName) {
@@ -33,6 +83,13 @@ export class CanvasManager {
     this.shadowsEnabled = Boolean(enabled);
     if (!this.shadowsEnabled) {
       this.releaseShadowBuffers();
+    }
+  }
+
+  setBloomEnabled(enabled) {
+    this.bloomEnabled = Boolean(enabled);
+    if (!this.bloomEnabled) {
+      this.releaseBloomBuffers();
     }
   }
 
@@ -51,10 +108,30 @@ export class CanvasManager {
     }
   }
 
+  releaseBloomBuffers() {
+    if (this._bloomSrcCanvas) {
+      this._bloomSrcCanvas.width = 1;
+      this._bloomSrcCanvas.height = 1;
+    }
+    if (this._bloomBlurCanvas) {
+      this._bloomBlurCanvas.width = 1;
+      this._bloomBlurCanvas.height = 1;
+    }
+    if (this._bloomWideCanvas) {
+      this._bloomWideCanvas.width = 1;
+      this._bloomWideCanvas.height = 1;
+    }
+  }
+
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
+    let nextDpr = getResponsiveCanvasDpr(this.width, this.height, this.isMobile);
+    if (this.isMobile && this.mobileQualityTier > 0) {
+      const tierScale = this.mobileQualityTier >= 2 ? 0.72 : 0.85;
+      nextDpr = Math.max(this.mobileQualityTier >= 2 ? 0.62 : 0.70, Math.round(nextDpr * tierScale * 100) / 100);
+    }
+    this.dpr = nextDpr;
 
     const nextW = Math.max(1, Math.floor(this.width * this.dpr));
     const nextH = Math.max(1, Math.floor(this.height * this.dpr));
@@ -68,6 +145,7 @@ export class CanvasManager {
   }
 
   clear() {
+    this._hasEntityBufferThisFrame = false;
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.fillStyle = (this.theme === 'light') ? CONFIG.ARENA.lightBg : CONFIG.ARENA.darkBg;
@@ -174,10 +252,21 @@ export class CanvasManager {
     this.endCamera();
     this.ctx = this._shadowSavedCtx;
     this._shadowSavedCtx = null;
+    this._hasEntityBufferThisFrame = true;
 
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
+
+    if (!this.shadowsEnabled) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+      ctx.restore();
+      return;
+    }
+
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.35, zoom * this.dpr);
     const cartoonyX = -5.5 * s;
@@ -185,8 +274,45 @@ export class CanvasManager {
     const blurY = 7.5 * s;
     const blurR = Math.min(24, 14 * s);
 
-    // 1. Soft ambient drop-shadow computed on a 1/4-scale (1/16th pixels) buffer
-    //    to avoid running a full-resolution Gaussian blur across the entire viewport.
+    // Mobile fast path: reuse a single downscaled solid silhouette canvas for both soft & offset
+    // shadows instead of running a Gaussian blur filter and full-res ctx.shadowColor pass every frame.
+    if (this.isMobile) {
+      const ds = this.mobileQualityTier >= 1 ? 0.20 : 0.30;
+      const sw = Math.max(1, Math.ceil(w * ds));
+      const sh = Math.max(1, Math.ceil(h * ds));
+      if (!this._shadowSrcCanvas) {
+        this._shadowSrcCanvas = document.createElement('canvas');
+        this._shadowSrcCtx = this._shadowSrcCanvas.getContext('2d');
+      }
+      if (this._shadowSrcCanvas.width !== sw || this._shadowSrcCanvas.height !== sh) {
+        this._shadowSrcCanvas.width = sw;
+        this._shadowSrcCanvas.height = sh;
+      }
+      const sctx = this._shadowSrcCtx;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'copy';
+      sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = '#000000';
+      sctx.fillRect(0, 0, sw, sh);
+      sctx.globalCompositeOperation = 'source-over';
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      if (this.mobileQualityTier === 0) {
+        ctx.globalAlpha = 0.20;
+        ctx.drawImage(this._shadowSrcCanvas, 0, blurY, w, h);
+      }
+      ctx.globalAlpha = this.mobileQualityTier >= 1 ? 0.38 : 0.34;
+      ctx.drawImage(this._shadowSrcCanvas, cartoonyX, cartoonyY, w, h);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(this._entityCanvas, 0, 0);
+      ctx.restore();
+      return;
+    }
+
+    // 1. Desktop: Soft ambient drop-shadow computed on a 1/4-scale buffer
     const ds = 0.25;
     const sw = Math.max(1, Math.ceil(w * ds));
     const sh = Math.max(1, Math.ceil(h * ds));
@@ -244,6 +370,173 @@ export class CanvasManager {
     ctx.shadowOffsetX = cartoonyX;
     ctx.shadowOffsetY = cartoonyY;
     ctx.drawImage(this._entityCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  drawCloudShadows(camera, timeSec) {
+    if (!this.shadowsEnabled || !camera) return;
+    const zoom = camera.zoom || 0.85;
+    const halfW = (this.width / 2) / zoom + 160;
+    const halfH = (this.height / 2) / zoom + 160;
+    this.beginCamera(camera);
+    drawWorldCloudShadows(
+      this.ctx,
+      this.theme,
+      camera.x - halfW,
+      camera.y - halfH,
+      camera.x + halfW,
+      camera.y + halfH,
+      timeSec
+    );
+    this.endCamera();
+  }
+
+  applyBloomPostProcess(camera) {
+    const hasEntities = Boolean(this._hasEntityBufferThisFrame && this._entityCanvas);
+    this._hasEntityBufferThisFrame = false;
+    if (!this.bloomEnabled) return;
+    if (this.isMobile && this.mobileQualityTier >= 1) return;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (w < 2 || h < 2) return;
+
+    if (!this._bloomSrcCanvas) {
+      this._bloomSrcCanvas = document.createElement('canvas');
+      this._bloomSrcCtx = this._bloomSrcCanvas.getContext('2d', { alpha: false });
+    }
+    const sctx = this._bloomSrcCtx;
+    if (!sctx || typeof sctx.filter !== 'string') return;
+
+    const ds = this.isMobile ? 0.20 : 0.5;
+    const sw = Math.max(2, Math.ceil(w * ds));
+    const sh = Math.max(2, Math.ceil(h * ds));
+    if (this._bloomSrcCanvas.width !== sw || this._bloomSrcCanvas.height !== sh) {
+      this._bloomSrcCanvas.width = sw;
+      this._bloomSrcCanvas.height = sh;
+    }
+
+    const isDark = this.theme === 'dark';
+    const terrainBrightFilter = isDark
+      ? 'brightness(0.44) contrast(5.2) brightness(1.38) saturate(1.08)'
+      : 'brightness(0.49) contrast(5.8) brightness(1.76) saturate(1.16)';
+    const entityBrightFilter = isDark
+      ? 'brightness(0.44) contrast(3.8) brightness(1.48) saturate(1.12)'
+      : 'brightness(0.54) contrast(3.5) brightness(1.88) saturate(1.22)';
+
+    const entityOnlyMobileBloom = this.isMobile && this.mobileQualityTier >= 1 && hasEntities;
+
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.imageSmoothingEnabled = true;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.fillStyle = '#000000';
+    sctx.fillRect(0, 0, sw, sh);
+
+    if (!entityOnlyMobileBloom) {
+      sctx.filter = terrainBrightFilter;
+      sctx.drawImage(this.canvas, 0, 0, sw, sh);
+      sctx.filter = 'none';
+
+      // Flower bright-pass: feeds pure petal colors directly into the post-process bloom
+      // buffer so flowers stay crisp and emit a soft true-colored bloom aura only when bloom is on.
+      if (camera) {
+        const zoom = camera.zoom || 0.85;
+        const halfW = (this.width / 2) / zoom + 80;
+        const halfH = (this.height / 2) / zoom + 80;
+        const rx = sw / w;
+        const ry = sh / h;
+        sctx.save();
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.translate(this.width * 0.5 * this.dpr * rx, this.height * 0.5 * this.dpr * ry);
+        sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
+        sctx.translate(-camera.x, -camera.y);
+        sctx.globalCompositeOperation = 'lighten';
+        sctx.globalAlpha = isDark ? 0.26 : 0.60;
+        drawWorldFlowerBloom(
+          sctx,
+          this.theme,
+          camera.x - halfW,
+          camera.y - halfH,
+          camera.x + halfW,
+          camera.y + halfH
+        );
+        sctx.restore();
+      }
+    }
+
+    // Entity bright-pass: captures bright tanks, shapes, and projectiles in true color
+    // without letting ground grass/dirt bloom or turning dark hulls/barrels glowing.
+    if (hasEntities) {
+      sctx.globalCompositeOperation = entityOnlyMobileBloom ? 'source-over' : 'lighten';
+      sctx.filter = entityBrightFilter;
+      sctx.drawImage(this._entityCanvas, 0, 0, sw, sh);
+      sctx.filter = 'none';
+      sctx.globalCompositeOperation = 'source-over';
+    }
+
+    if (!this._bloomBlurCanvas) {
+      this._bloomBlurCanvas = document.createElement('canvas');
+      this._bloomBlurCtx = this._bloomBlurCanvas.getContext('2d', { alpha: false });
+    }
+    if (this._bloomBlurCanvas.width !== sw || this._bloomBlurCanvas.height !== sh) {
+      this._bloomBlurCanvas.width = sw;
+      this._bloomBlurCanvas.height = sh;
+    }
+
+    const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
+    const s = Math.max(0.45, zoom * this.dpr);
+    const blurScale = ds / 0.5;
+    const innerBlur = Math.max(2.6, Math.min(13.5, 7.6 * s * blurScale * (this.isMobile ? 1.25 : 1.0)));
+
+    const bctx = this._bloomBlurCtx;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.imageSmoothingEnabled = true;
+    bctx.fillStyle = '#000000';
+    bctx.fillRect(0, 0, sw, sh);
+    bctx.filter = `blur(${innerBlur.toFixed(1)}px)`;
+    bctx.drawImage(this._bloomSrcCanvas, 0, 0);
+    bctx.filter = 'none';
+
+    const ctx = this.ctx;
+    if (this.isMobile) {
+      // Single-pass bloom composite on mobile cuts blur filters & full-viewport additive fills in half
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = isDark ? 0.30 : 0.48;
+      ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+
+    const ww = Math.max(2, Math.ceil(sw * 0.5));
+    const wh = Math.max(2, Math.ceil(sh * 0.5));
+    if (!this._bloomWideCanvas) {
+      this._bloomWideCanvas = document.createElement('canvas');
+      this._bloomWideCtx = this._bloomWideCanvas.getContext('2d', { alpha: false });
+    }
+    if (this._bloomWideCanvas.width !== ww || this._bloomWideCanvas.height !== wh) {
+      this._bloomWideCanvas.width = ww;
+      this._bloomWideCanvas.height = wh;
+    }
+    const wctx = this._bloomWideCtx;
+    const wideBlur = Math.max(6.4, Math.min(26.0, innerBlur * 1.85));
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.imageSmoothingEnabled = true;
+    wctx.fillStyle = '#000000';
+    wctx.fillRect(0, 0, ww, wh);
+    wctx.filter = `blur(${wideBlur.toFixed(1)}px)`;
+    wctx.drawImage(this._bloomBlurCanvas, 0, 0, ww, wh);
+    wctx.filter = 'none';
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = isDark ? 0.22 : 0.36;
+    ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
+    ctx.globalAlpha = isDark ? 0.17 : 0.33;
+    ctx.drawImage(this._bloomWideCanvas, 0, 0, w, h);
     ctx.restore();
   }
 
@@ -464,7 +757,40 @@ export class CanvasManager {
     ctx.closePath();
 
     ctx.fill();
+    if (options && Array.isArray(options.rotarySeams) && options.rotarySeams.length > 0 && !verts) {
+      const halfBack = width / 2;
+      const halfFront = frontWidth / 2;
+      ctx.save();
+      ctx.clip();
+      ctx.lineWidth = Math.max(1.2, strokeWidth * 0.85);
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      for (let i = 0; i < options.rotarySeams.length; i++) {
+        const u = options.rotarySeams[i];
+        ctx.moveTo(bx, offsetY + u * halfBack);
+        ctx.lineTo(bx + length, offsetY + u * halfFront);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.lineJoin = (options && options.lineJoin) ? options.lineJoin : 'round';
+    ctx.beginPath();
+    if (verts) {
+      for (let i = 0; i < verts.length; i++) {
+        const vx = bx + (verts[i][0] ?? verts[i].x ?? 0) * scale;
+        const vy = offsetY + (verts[i][1] ?? verts[i].y ?? 0) * scale;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+    } else {
+      const halfBack = width / 2;
+      const halfFront = frontWidth / 2;
+      ctx.moveTo(bx, offsetY - halfBack);
+      ctx.lineTo(bx + length, offsetY - halfFront);
+      ctx.lineTo(bx + length, offsetY + halfFront);
+      ctx.lineTo(bx, offsetY + halfBack);
+    }
+    ctx.closePath();
     ctx.stroke();
 
     ctx.restore();
@@ -645,7 +971,10 @@ export class CanvasManager {
       this._layerCanvas = document.createElement('canvas');
       this._layerCtx = this._layerCanvas.getContext('2d');
     }
-    const size = Math.max(64, Math.ceil(halfExtent * 2 * pixelScale));
+    const effectiveScale = this.isMobile
+      ? Math.min(pixelScale, this.mobileQualityTier >= 2 ? 0.85 : (this.mobileQualityTier >= 1 ? 1.0 : 1.15))
+      : pixelScale;
+    const size = Math.max(64, Math.ceil(halfExtent * 2 * effectiveScale));
     if (this._layerCanvas.width !== size || this._layerCanvas.height !== size) {
       this._layerCanvas.width = size;
       this._layerCanvas.height = size;
@@ -656,12 +985,12 @@ export class CanvasManager {
     lctx.clearRect(0, 0, size, size);
     lctx.save();
     lctx.translate(size / 2, size / 2);
-    lctx.scale(pixelScale, pixelScale);
+    lctx.scale(effectiveScale, effectiveScale);
     lctx.translate(-centerX, -centerY);
 
     this._savedCtx = this.ctx;
     this.ctx = lctx;
-    this._layerMeta = { centerX, centerY, pixelScale, size };
+    this._layerMeta = { centerX, centerY, pixelScale: effectiveScale, size };
   }
 
   endOffscreenLayer(alpha = 1.0) {

@@ -1,6 +1,47 @@
-import { CONFIG, computeStrokeColor, getTankRenderParts, getOuterArmorLayers, getOrbitShieldNodes, applyCanvasFill, applyCanvasStroke, serializeFillKey, isReducedMotionActive, getAnimatedSvgGradientStops, getStaticSvgGradientStops } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getRotaryDrumSeamFractions, getOuterArmorLayers, getOrbitShieldNodes, applyCanvasFill, applyCanvasStroke, serializeFillKey, isReducedMotionActive, getAnimatedSvgGradientStops, getStaticSvgGradientStops } from '../core/config.js';
+import {
+  drawRealTankChassis,
+  buildRealTankSvg,
+  drawGustavChassis,
+  buildGustavSvg,
+  drawVickersChassis,
+  buildVickersSvg,
+  drawPanzer3Chassis,
+  buildPanzer3Svg,
+  drawPz38tChassis,
+  buildPz38tSvg,
+  drawHerrscherChassis,
+  buildHerrscherSvg,
+  getCustomChassisModel
+} from '../core/realTankRenderer.js';
 
 let nextTankSvgGradId = 1;
+
+export function drawRotaryDrumSeams(ctx, bX, bY, length, halfBack, halfFront, rotaryCfg, rotaryPhase, strokeColor, strokeWidth) {
+  const seams = getRotaryDrumSeamFractions(rotaryCfg, rotaryPhase);
+  if (!seams.length) return;
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = Math.max(1.0, strokeWidth * 0.85);
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  for (let i = 0; i < seams.length; i++) {
+    const u = seams[i];
+    ctx.moveTo(bX, bY + u * halfBack);
+    ctx.lineTo(bX + length, bY + u * halfFront);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Re-trace barrel trapezoid so the caller's ctx.stroke() draws the outer edge outlines
+  ctx.beginPath();
+  ctx.moveTo(bX, bY - halfBack);
+  ctx.lineTo(bX + length, bY - halfFront);
+  ctx.lineTo(bX + length, bY + halfFront);
+  ctx.lineTo(bX, bY + halfBack);
+  ctx.closePath();
+}
 
 export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0) {
   ctx.save();
@@ -278,6 +319,143 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   const height = ctx.canvas.height;
   ctx.clearRect(0, 0, width, height);
 
+  const customModel = getCustomChassisModel(chassis);
+  if (customModel === 'gustav') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const gRadius = Math.max(5.5, halfBox / 2.92);
+    ctx.save();
+    drawGustavChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      gRadius,
+      spinAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        centerVisual: true,
+        strokeWidth: Math.max(1.15, Math.min(2.2, gRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'panzer3') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const pRadius = Math.max(8, halfBox / 2.25);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawPanzer3Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      pRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, pRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'pz38t') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const pRadius = Math.max(8, halfBox / 2.2);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawPz38tChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      pRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, pRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'vickers') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const vRadius = Math.max(8, halfBox / 2.15);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawVickersChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      vRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, vRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'herrscher') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const hRadius = Math.max(8, halfBox / 2.52);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawHerrscherChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      hRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, hRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (chassis.realTankPhysics) {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const rtRadius = Math.max(8, halfBox / 2.25);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawRealTankChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      rtRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, rtRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
   const previewScale = 18 / (CONFIG.PLAYER.radius || 25);
   const bodyMult = chassis.radiusMultiplier || 1.0;
   const radius = 18 * bodyMult;
@@ -330,7 +508,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   }
 
   const sides = chassis.sides || 0;
-  const drawTurret = (turret) => {
+  const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
     ctx.save();
     ctx.rotate(spinAngle + (turret.angleOffset || 0));
 
@@ -341,11 +519,17 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     const halfBack = backWidth / 2;
     const halfFront = frontWidth / 2;
     const tLen = turret.length * turretScale;
-    const tY = (turret.yOffset || 0) * turretScale;
-    const bY = ((turret.yOffset || 0) + (turret.barrelYOffset || 0)) * turretScale;
+    const baseY = rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0);
+    const tY = baseY * turretScale;
+    const bY = (baseY + (turret.barrelYOffset || 0)) * turretScale;
 
-    const tFill = turret.fillColor || '#999999';
-    const tStroke = turret.strokeColor || '#727272';
+    const rawFill = turret.fillColor || '#999999';
+    const rawStroke = turret.strokeColor || '#727272';
+    const shaded = (rotaryDepth !== undefined)
+      ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+      : { fill: rawFill, stroke: rawStroke };
+    const tFill = shaded.fill;
+    const tStroke = shaded.stroke;
     const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.6, turret.strokeWidth * turretScale) : 2.5;
     ctx.fillStyle = tFill;
     ctx.strokeStyle = tStroke;
@@ -368,6 +552,9 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     ctx.closePath();
 
     ctx.fill();
+    if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+      drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, spinAngle * 3.5, tStroke, tStrokeW);
+    }
     ctx.lineJoin = turret.lineJoin || 'round';
     ctx.stroke();
 
@@ -385,14 +572,17 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     ctx.restore();
   };
 
-  getTankRenderParts(chassis).forEach(part => {
+  const previewParts = chassis.rotaryBarrel
+    ? getDynamicTankRenderParts(chassis, null, spinAngle * 3.5)
+    : getTankRenderParts(chassis);
+  previewParts.forEach(part => {
     if (part.type === 'body') {
       drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), playerFillColor, playerStrokeColor, 3.5);
       if (chassis.bodyEmblem) {
         drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0, spinAngle);
       }
     } else {
-      drawTurret(part.turret);
+      drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
     }
   });
 
@@ -470,6 +660,114 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     }
   }
 
+  const staticBodyFill = (color && typeof color === 'object' && color.isGradient)
+    ? { ...color, animated: false }
+    : color;
+
+  const customModel = getCustomChassisModel(cfg);
+  if (customModel === 'gustav') {
+    const gRadius = center * 0.315;
+    ctx.save();
+    ctx.translate(center, center);
+    drawGustavChassis(ctx, 0, 0, gRadius, -Math.PI * 0.34, staticBodyFill, strokeColor, {
+      centerVisual: true,
+      strokeWidth: Math.max(1.3, 1.9 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'panzer3') {
+    const pRadius = center * 0.42;
+    ctx.save();
+    ctx.translate(center, center);
+    drawPanzer3Chassis(ctx, 0, 0, pRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'pz38t') {
+    const pRadius = center * 0.43;
+    ctx.save();
+    ctx.translate(center, center);
+    drawPz38tChassis(ctx, 0, 0, pRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'vickers') {
+    const vRadius = center * 0.44;
+    ctx.save();
+    ctx.translate(center, center);
+    drawVickersChassis(ctx, 0, 0, vRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'herrscher') {
+    const hRadius = center * 0.37;
+    ctx.save();
+    ctx.translate(center, center);
+    drawHerrscherChassis(ctx, 0, 0, hRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (cfg.realTankPhysics) {
+    const rtRadius = center * 0.42;
+    ctx.save();
+    ctx.translate(center, center);
+    drawRealTankChassis(ctx, 0, 0, rtRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
   const maxExtent = Math.max(
     bodyRadius,
     armorRadius,
@@ -506,18 +804,24 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     );
   }
 
-  const drawPreviewTurret = (t) => {
+  const drawPreviewTurret = (t, rotaryYOffset = null, rotaryDepth = undefined) => {
     const angle = t.angleOffset || 0;
     const tLen = (t.length || 48) * turretScale;
     const tWidth = (t.width || 20) * turretScale;
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
     const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
-    const yOff = (t.yOffset || 0) * turretScale;
-    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+    const baseY = rotaryYOffset !== null ? rotaryYOffset : (t.yOffset || 0);
+    const yOff = baseY * turretScale;
+    const bY = (baseY + (t.barrelYOffset || 0)) * turretScale;
 
-    const tFill = t.fillColor || '#999999';
-    const tStroke = t.strokeColor || '#555555';
+    const rawFill = t.fillColor || '#999999';
+    const rawStroke = t.strokeColor || '#555555';
+    const shaded = (rotaryDepth !== undefined)
+      ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+      : { fill: rawFill, stroke: rawStroke };
+    const tFill = shaded.fill;
+    const tStroke = shaded.stroke;
     const tStrokeW = (t.strokeWidth !== undefined ? 2.5 * (t.strokeWidth / 3.5) : 2.5) * dpr;
 
     ctx.save();
@@ -543,6 +847,9 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     }
     ctx.closePath();
     ctx.fill();
+    if (t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices)) {
+      drawRotaryDrumSeams(ctx, bX, bY, tLen, tWidth / 2, tFront / 2, cfg.rotaryBarrel, 0, tStroke, tStrokeW);
+    }
     ctx.stroke();
 
     if (t.isAutoTurret && !t.hideMount) {
@@ -558,11 +865,10 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     ctx.restore();
   };
 
-  const staticBodyFill = (color && typeof color === 'object' && color.isGradient)
-    ? { ...color, animated: false }
-    : color;
-
-  getTankRenderParts(cfg).forEach(part => {
+  const staticParts = cfg.rotaryBarrel
+    ? getDynamicTankRenderParts(cfg, null, 0.45)
+    : getTankRenderParts(cfg);
+  staticParts.forEach(part => {
     if (part.type === 'body') {
       drawPreviewPolygon(
         ctx,
@@ -579,7 +885,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
         drawPreviewBodyEmblem(ctx, 0, 0, bodyRadius, 0, cfg.bodyEmblem, 2.6 * dpr);
       }
     } else {
-      drawPreviewTurret(part.turret);
+      drawPreviewTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
     }
   });
 
@@ -598,8 +904,173 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   return dataUrl;
 }
 
+function shadeHexForSvg(hex, delta) {
+  if (typeof hex !== 'string' || !hex.startsWith('#') || hex.length !== 7) return hex;
+  const num = parseInt(hex.slice(1), 16);
+  if (!Number.isFinite(num)) return hex;
+  const ch = (v) => {
+    const out = delta < 0
+      ? Math.round(v * (1 + delta))
+      : Math.round(v + (255 - v) * delta);
+    return Math.max(0, Math.min(255, out));
+  };
+  const r = ch((num >> 16) & 255);
+  const g = ch((num >> 8) & 255);
+  const b = ch(num & 255);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function buildCustomModelSvgExtra(color, stroke, gradSpan = 36, turretLighten = 0.06) {
+  const isGrad = Boolean(color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors.length > 0);
+  const animateSpin = !isReducedMotionActive();
+  if (!isGrad) {
+    return {
+      animateSpin,
+      withShadow: true,
+      turretLighten
+    };
+  }
+
+  const uid = nextTankSvgGradId++;
+  const cols = color.colors;
+  const stops = Array.isArray(color.stops) && color.stops.length === cols.length
+    ? color.stops
+    : cols.map((_, i) => i / Math.max(1, cols.length - 1));
+  const resolvedStroke = stroke || color.stroke || computeStrokeColor(cols[0]);
+  const useCustomSolidStroke = Boolean(color.hasCustomStroke && resolvedStroke);
+  const shouldAnimateGrad = cols.length > 1 && color.animated !== false && animateSpin;
+  const animatedStops = shouldAnimateGrad ? getAnimatedSvgGradientStops(cols) : null;
+
+  const diag = gradSpan * Math.SQRT1_2;
+  const gx1 = (-diag).toFixed(2);
+  const gy1 = (-diag).toFixed(2);
+  const gx2 = (diag).toFixed(2);
+  const gy2 = (diag).toFixed(2);
+
+  let axisAnim = '';
+  if (animatedStops) {
+    const swayAngles = [0, 0.18, 0.26, 0.18, 0, -0.18, -0.26, -0.18, 0];
+    const x1Vals = [];
+    const y1Vals = [];
+    const x2Vals = [];
+    const y2Vals = [];
+    for (let k = 0; k < swayAngles.length; k++) {
+      const theta = Math.PI * 0.25 + swayAngles[k];
+      const dx = gradSpan * Math.cos(theta);
+      const dy = gradSpan * Math.sin(theta);
+      x1Vals.push((-dx).toFixed(2));
+      y1Vals.push((-dy).toFixed(2));
+      x2Vals.push((dx).toFixed(2));
+      y2Vals.push((dy).toFixed(2));
+    }
+    axisAnim = [
+      `<animate attributeName="x1" values="${x1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+      `<animate attributeName="y1" values="${y1Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+      `<animate attributeName="x2" values="${x2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`,
+      `<animate attributeName="y2" values="${y2Vals.join(';')}" dur="14.96s" repeatCount="indefinite"/>`
+    ].join('');
+  }
+
+  const staticStops = animatedStops ? null : getStaticSvgGradientStops(cols, stops);
+  const makeGradTag = (id, shadeDelta = 0, useStroke = false) => {
+    let stopsMarkup = '';
+    if (animatedStops) {
+      stopsMarkup = animatedStops.map(s => {
+        if (useStroke) {
+          return `<stop offset="${s.offsetPct}%" stop-color="${s.initialStroke}"><animate attributeName="stop-color" values="${s.strokeValues}" dur="9s" repeatCount="indefinite"/></stop>`;
+        }
+        const initial = shadeDelta === 0 ? s.initialFill : shadeHexForSvg(s.initialFill, shadeDelta);
+        const values = shadeDelta === 0
+          ? s.fillValues
+          : s.fillValues.split(';').map(h => shadeHexForSvg(h, shadeDelta)).join(';');
+        return `<stop offset="${s.offsetPct}%" stop-color="${initial}"><animate attributeName="stop-color" values="${values}" dur="9s" repeatCount="indefinite"/></stop>`;
+      }).join('');
+    } else if (staticStops) {
+      stopsMarkup = staticStops.map(s => {
+        const hex = useStroke
+          ? s.strokeHex
+          : (shadeDelta === 0 ? s.fillHex : shadeHexForSvg(s.fillHex, shadeDelta));
+        return `<stop offset="${s.offsetPct}%" stop-color="${hex}"/>`;
+      }).join('');
+    } else {
+      stopsMarkup = cols.map((c, i) => {
+        const hex = useStroke
+          ? computeStrokeColor(c)
+          : (shadeDelta === 0 ? c : shadeHexForSvg(c, shadeDelta));
+        return `<stop offset="${Math.round((Number(stops[i]) || 0) * 100)}%" stop-color="${hex}"/>`;
+      }).join('');
+    }
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}">${axisAnim}${stopsMarkup}</linearGradient>`;
+  };
+
+  const baseId = `tankGrad_${uid}`;
+  const midId = `tankGradMid_${uid}`;
+  const darkId = `tankGradDark_${uid}`;
+  const lightId = `tankGradLight_${uid}`;
+  const roofId = `tankGradRoof_${uid}`;
+  const strokeId = `tankGradStroke_${uid}`;
+
+  const includeStrokeGrad = cols.length > 1 && !useCustomSolidStroke;
+  const defsList = [
+    makeGradTag(baseId, 0, false),
+    makeGradTag(midId, -0.09, false),
+    makeGradTag(darkId, -0.16, false),
+    makeGradTag(lightId, 0.14, false),
+    makeGradTag(roofId, turretLighten, false)
+  ];
+  if (includeStrokeGrad) {
+    defsList.push(makeGradTag(strokeId, 0, true));
+  }
+
+  return {
+    gradDef: `<defs>${defsList.join('')}</defs>`,
+    fillAttr: `url(#${baseId})`,
+    hullMidAttr: `url(#${midId})`,
+    hullDarkAttr: `url(#${darkId})`,
+    hullLightAttr: `url(#${lightId})`,
+    turretRoofAttr: `url(#${roofId})`,
+    strokeAttr: includeStrokeGrad ? `url(#${strokeId})` : resolvedStroke,
+    turretLighten,
+    animateSpin,
+    withShadow: true
+  };
+}
+
 export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, size = 110) {
   const cfg = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
+  const customModel = getCustomChassisModel(cfg);
+  if (customModel) {
+    const resolvedFill = (color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors[0])
+      ? color.colors[0]
+      : (typeof color === 'string' ? color : '#00b2e1');
+    const resolvedStroke = stroke || computeStrokeColor(resolvedFill);
+    const spanByModel = {
+      gustav: 38,
+      herrscher: 36,
+      tiger: 36,
+      vickers: 34,
+      panzer3: 34,
+      pz38t: 32
+    };
+    const roofLighten = (customModel === 'pz38t' || customModel === 'herrscher') ? 0.06 : 0.05;
+    const extra = buildCustomModelSvgExtra(color, resolvedStroke, spanByModel[customModel] || 36, roofLighten);
+    if (customModel === 'gustav') {
+      return buildGustavSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'panzer3') {
+      return buildPanzer3Svg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'pz38t') {
+      return buildPz38tSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'vickers') {
+      return buildVickersSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'herrscher') {
+      return buildHerrscherSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    return buildRealTankSvg(resolvedFill, resolvedStroke, size, extra);
+  }
   const center = size / 2;
   const baseScale = (size / 100) * 0.85;
   const bodyMult = cfg.radiusMultiplier || 1.0;
@@ -761,7 +1232,10 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, Math.max(1.2, svgStroke * 0.85));
   }
 
-  const orderedSvg = getTankRenderParts(cfg).map(part => {
+  const svgParts = cfg.rotaryBarrel
+    ? getDynamicTankRenderParts(cfg, null, 0.45)
+    : getTankRenderParts(cfg);
+  const orderedSvg = svgParts.map(part => {
     if (part.type === 'body') return bodySvg;
     const t = part.turret;
     const angle = baseAngle + (((t.angleOffset || 0) * 180) / Math.PI);
@@ -770,8 +1244,9 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const tFront = (t.frontWidth || t.width || 20) * turretScale;
     const xOff = (t.xOffset || 0) * turretScale;
     const bX = ((t.xOffset || 0) + (t.barrelXOffset || 0)) * turretScale;
-    const yOff = (t.yOffset || 0) * turretScale;
-    const bY = ((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
+    const baseY = part.rotaryYOffset !== undefined ? part.rotaryYOffset : (t.yOffset || 0);
+    const yOff = baseY * turretScale;
+    const bY = (baseY + (t.barrelYOffset || 0)) * turretScale;
 
     const polyPts = Array.isArray(t.vertices) && t.vertices.length >= 3
       ? t.vertices.map(v => `${bX + (v[0] ?? v.x ?? 0) * turretScale},${bY + (v[1] ?? v.y ?? 0) * turretScale}`).join(' ')
@@ -781,14 +1256,27 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
           `${bX + tLen},${bY + tFront / 2}`,
           `${bX},${bY + tWidth / 2}`
         ].join(' ');
-    const tFill = t.fillColor || '#999999';
-    const tStroke = t.strokeColor || '#555555';
+    const shaded = (part.rotaryDepth !== undefined)
+      ? getRotaryBarrelColors(part.rotaryDepth, t.fillColor || '#999999', t.strokeColor || '#555555')
+      : { fill: t.fillColor || '#999999', stroke: t.strokeColor || '#555555' };
+    const tFill = shaded.fill;
+    const tStroke = shaded.stroke;
     const tStrokeW = t.strokeWidth !== undefined ? Math.max(1.2, Math.round(t.strokeWidth * turretScale * 10) / 10) : turretStroke;
     const mountSvg = (t.isAutoTurret && !t.hideMount)
       ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}"/>`
       : '';
+    const seamsSvg = (t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices))
+      ? getRotaryDrumSeamFractions(cfg.rotaryBarrel, 0)
+          .map(u => `<line x1="${bX}" y1="${bY + u * (tWidth / 2)}" x2="${bX + tLen}" y2="${bY + u * (tFront / 2)}" stroke="${tStroke}" stroke-width="${Math.max(1.0, tStrokeW * 0.85)}" stroke-linecap="butt"/>`)
+          .join('')
+      : '';
+    const borderSvg = seamsSvg
+      ? `<polygon points="${polyPts}" fill="none" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>`
+      : '';
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
       <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      ${seamsSvg}
+      ${borderSvg}
       ${mountSvg}
     </g>`;
   }).join('');

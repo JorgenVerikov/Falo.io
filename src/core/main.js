@@ -27,7 +27,7 @@ import {
 import { UIManager } from '../ui/ui.js';
 import { CONFIG, getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getOuterArmorLayers, isSniperLeanChassis } from './config.js';
 import { HUDUpdater } from './hudUpdater.js';
-import { MobileControls } from './mobileControls.js';
+import { MobileControls, detectLowEndMobileDevice } from './mobileControls.js';
 import {
   getSkillPointsEarnedUpToLevel,
   getCurrentMilestone,
@@ -42,6 +42,7 @@ import {
   drawUnitDownedRing,
   drawMobileAimReticle
 } from './worldRenderer.js';
+import { stepRealTankDrive, applyRealTankDrag } from './tankPhysics.js';
 import {
   renderCoopEntities,
   renderCoopParticles,
@@ -65,6 +66,8 @@ import {
   getRiverSpeedMultiplier
 } from './terrainRenderer.js';
 import { TankTrackSystem } from './trackMarks.js';
+import { ExhaustSmokeSystem } from './exhaustSmoke.js';
+import { getTankTrackProfile, getTankExhaustProfile } from './realTankRenderer.js';
 
 export { getXPRequiredForLevel, getTotalXPForLevel, computeStrokeColor, getSkillPointsEarnedUpToLevel };
 
@@ -172,6 +175,10 @@ const player = {
   radius: CONFIG.PLAYER.radius,
   accel: CONFIG.PLAYER.acceleration,
   angle: 0,
+  hullAngle: 0,
+  trackOffsetL: 0,
+  trackOffsetR: 0,
+  useHullTrackAngle: false,
   outerArmorTime: 0,
   fillColor: '#00b2e1',
   strokeColor: '#0083a8',
@@ -261,6 +268,7 @@ const aresSpeechMgr = new AresSpeechManager();
 const overwatchSpeechMgr = new OverwatchSpeechManager();
 const coopClient = new CoopClient();
 const tankTracks = new TankTrackSystem();
+const exhaustSmoke = new ExhaustSmokeSystem();
 let uiMgr;
 let mobileControls;
 let coopLobbyUI = null;
@@ -692,6 +700,14 @@ async function initGame() {
     const names = respawnedAllies.map(a => String(a.name || 'Ally').toUpperCase()).join(', ');
     uiMgr?.showToast(`${names} REJOINED THE SQUAD!`);
   };
+  waveMgr.autoSkipWave = Boolean(storageMgr.data?.settings?.autoSkipWave);
+  waveMgr.onWaveSkipped = (skippedWave) => {
+    uiMgr?.showToast(`WAVE ${skippedWave} SKIPPED`);
+  };
+  uiMgr.setWaveSkipAction(() => {
+    if (state.isCoopMode || state.inMenu || state.isGameOver) return;
+    waveMgr.skipWave(player);
+  });
 
   mobileControls = new MobileControls({
     onToggleAutoFire: toggleAutoFire,
@@ -702,12 +718,22 @@ async function initGame() {
     onDash: triggerPlayerDash
   });
   mobileControls.setSettings(storageMgr.data.settings);
+  const applyMobileQualityTier = (tier) => {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(tier) || 0)));
+    canvasMgr?.setMobileQualityTier?.(clamped);
+    tankTracks?.setMobileQualityTier?.(clamped);
+    exhaustSmoke?.setMobileQualityTier?.(clamped);
+    waveMgr?.setMobileQualityTier?.(clamped);
+  };
   const syncSubsystemsMobileMode = (isMobile) => {
     const flag = Boolean(isMobile);
+    const initialTier = (flag && detectLowEndMobileDevice()) ? 1 : 0;
     canvasMgr?.setMobileMode?.(flag);
     tankTracks?.setMobileMode?.(flag);
+    exhaustSmoke?.setMobileMode?.(flag);
     waveMgr?.setMobileMode?.(flag);
     coopClient?.setMobileMode?.(flag);
+    applyMobileQualityTier(initialTier);
   };
   syncSubsystemsMobileMode(mobileControls.isMobile);
   window.addEventListener('falo:devicemodechange', (e) => {
@@ -717,6 +743,9 @@ async function initGame() {
   });
   uiMgr.onSettingsApplied = (settings) => {
     mobileControls?.setSettings(settings);
+    if (waveMgr) {
+      waveMgr.autoSkipWave = Boolean(settings?.autoSkipWave);
+    }
     const vol = normalizeMusicVolume(settings?.musicVolume);
     const sfxVol = normalizeSfxVolume(settings?.sfxVolume);
     bossMusicMgr.setMusicVolume(vol);
@@ -868,8 +897,13 @@ async function initGame() {
     }
   };
 
-    storageMgr.onDataChanged = (newData) => {
+    let lastRealtimeToastAt = 0;
+    storageMgr.onDataChanged = (newData, _isCloud, meta) => {
       applyCrewAndStatModifiers();
+      if (waveMgr) {
+        waveMgr.autoSkipWave = Boolean(newData?.settings?.autoSkipWave);
+      }
+      mobileControls?.setSettings?.(newData?.settings);
       const vol = normalizeMusicVolume(newData?.settings?.musicVolume);
       const sfxVol = normalizeSfxVolume(newData?.settings?.sfxVolume);
       bossMusicMgr.setMusicVolume(vol);
@@ -883,6 +917,13 @@ async function initGame() {
       if (uiMgr) {
         uiMgr.updateAuthStatusDisplay?.(storageMgr.currentUser?.email || null);
         uiMgr.refreshAllUIFromStorage();
+        if (meta?.source === 'realtime') {
+          const now = Date.now();
+          if (now - lastRealtimeToastAt > 3000) {
+            lastRealtimeToastAt = now;
+            uiMgr.showToast('CLOUD SAVE SYNCED');
+          }
+        }
       }
       coopLobbyUI?.refreshPilotHeader();
       if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
@@ -938,6 +979,7 @@ function unloadGame() {
   combatMusicMgr.stop();
   waveMgr.clearAll();
   tankTracks.clear();
+  exhaustSmoke.clear();
   canvasMgr.releaseShadowBuffers();
   weaponSys.projectiles = [];
   weaponSys.drones = [];
@@ -1169,6 +1211,7 @@ function loadAndStartGame() {
   waveMgr.clearAll();
   randomizeTerrainSeed();
   tankTracks.clear();
+  exhaustSmoke.clear();
   combatMusicMgr.preload();
   overwatchSpeechMgr.ensureAudio('overwatch');
   overwatchSpeechMgr.ensureAudio('squad');
@@ -1362,6 +1405,7 @@ function enterCoopMatch(msg) {
     randomizeTerrainSeed();
   }
   tankTracks.clear();
+  exhaustSmoke.clear();
   const selfEntity = world?.players?.find(p => p.id === state.coopSelfId);
   camera.x = selfEntity ? selfEntity.x : 0;
   camera.y = selfEntity ? selfEntity.y : 0;
@@ -1769,7 +1813,7 @@ function updateCoopFrame(dt) {
   const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
 
   // Step local prediction FIRST so interpolated snapshot, camera, aim, and rendering all share the same frame
-  coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY }, self, chassisConfig);
+  coopClient.stepLocalPrediction(dt, { seq: activeSeq, moveX, moveY, isMobile: isMobileMode }, self, chassisConfig);
 
   const snap = coopClient.getInterpolatedWorld(now);
   if (!snap) return;
@@ -1781,6 +1825,10 @@ function updateCoopFrame(dt) {
     player.vx = selfEntity.vx || 0;
     player.vy = selfEntity.vy || 0;
     player.angle = selfEntity.a || 0;
+    player.hullAngle = selfEntity.ha !== undefined ? selfEntity.ha : (selfEntity.a || 0);
+    player.trackOffsetL = selfEntity.tl || 0;
+    player.trackOffsetR = selfEntity.tr || 0;
+    player.useHullTrackAngle = Boolean(chassisConfig?.realTankPhysics);
     player.radius = selfEntity.r || player.radius;
     player.hp = selfEntity.hp;
     player.maxHp = selfEntity.mhp || player.maxHp;
@@ -1815,7 +1863,9 @@ function updateCoopFrame(dt) {
   let camTargetX = player.x;
   let camTargetY = player.y;
   const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
-  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : (isRightDown || shiftDown));
+  const hasSecondaryFireCoop = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
+  const scopeShiftOnlyCoop = Boolean(chassisConfig?.scopeShiftOnly);
+  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : ((hasSecondaryFireCoop || scopeShiftOnlyCoop) ? shiftDown : (isRightDown || shiftDown)));
 
   if (hasCameraScope && isScopeHeld && !player.isDowned) {
     if (isMobileMode) {
@@ -1859,7 +1909,7 @@ function updateCoopFrame(dt) {
     const zEase = 1 - Math.pow(1 - zProgress, 3);
     const startZ = camera.spawnZoomStart || (camera.targetZoom * 0.42);
     camera.zoom = startZ + (camera.targetZoom - startZ) * zEase;
-    if (canvasMgr?.canvas) {
+    if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(1 - zProgress, 1.35) * 10;
       canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
     }
@@ -2603,16 +2653,16 @@ function setupInputs() {
         uiMgr.hideSettings();
         return;
       }
+      if (uiMgr.allyEvolutionModal && !uiMgr.allyEvolutionModal.classList.contains('hidden')) {
+        uiMgr.hideAllyEvolution();
+        return;
+      }
       if (uiMgr.armoryModal && !uiMgr.armoryModal.classList.contains('hidden')) {
         uiMgr.hideArmory();
         return;
       }
       if (uiMgr.evolutionTreeModal && !uiMgr.evolutionTreeModal.classList.contains('hidden')) {
         uiMgr.hideEvolutionTree();
-        return;
-      }
-      if (uiMgr.allyEvolutionModal && !uiMgr.allyEvolutionModal.classList.contains('hidden')) {
-        uiMgr.hideAllyEvolution();
         return;
       }
       if (uiMgr.enemyGlossaryModal && !uiMgr.enemyGlossaryModal.classList.contains('hidden')) {
@@ -2891,13 +2941,15 @@ function updatePlayer(dt) {
     }
   }
 
-  let dirX = 0;
-  let dirY = 0;
+  let rawThrottle = 0;
+  let rawSteer = 0;
+  if (input.keys['w'] || input.keys['arrowup']) rawThrottle += 1;
+  if (input.keys['s'] || input.keys['arrowdown']) rawThrottle -= 1;
+  if (input.keys['a'] || input.keys['arrowleft']) rawSteer -= 1;
+  if (input.keys['d'] || input.keys['arrowright']) rawSteer += 1;
 
-  if (input.keys['w'] || input.keys['arrowup']) dirY -= 1;
-  if (input.keys['s'] || input.keys['arrowdown']) dirY += 1;
-  if (input.keys['a'] || input.keys['arrowleft']) dirX -= 1;
-  if (input.keys['d'] || input.keys['arrowright']) dirX += 1;
+  let dirX = rawSteer;
+  let dirY = -rawThrottle;
 
   if (dirX !== 0 && dirY !== 0) {
     dirX *= 0.7071;
@@ -2914,13 +2966,38 @@ function updatePlayer(dt) {
     }
   }
 
+  const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
   const riverSpeedMult = getRiverSpeedMultiplier(player.x, player.y);
   const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
   const accel = (player.accel || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult;
-  player.vx += dirX * accel * dt;
-  player.vy += dirY * accel * dt;
+  const realTankCfg = chassisConfig && chassisConfig.realTankPhysics ? chassisConfig.realTankPhysics : null;
+  player.useHullTrackAngle = Boolean(realTankCfg);
+  let realTankDrive = null;
+  let weaponMoveDirX = dirX;
+  let weaponMoveDirY = dirY;
+  if (realTankCfg) {
+    const moveStatMult = 1 + (state.stats.moveSpeed || 0) * CONFIG.PLAYER.statIncrements.moveSpeedMult;
+    realTankDrive = stepRealTankDrive(player, dt, {
+      realTankConfig: realTankCfg,
+      baseDrag: CONFIG.PLAYER.drag,
+      accel,
+      riverSpeedMult,
+      moveSpeedStatMult: moveStatMult,
+      isMobile: isMobileMode,
+      moveX: mobileControls?.moveVec?.x || 0,
+      moveY: mobileControls?.moveVec?.y || 0,
+      rawThrottle,
+      rawSteer
+    });
+    weaponMoveDirX = realTankDrive.dashDirX;
+    weaponMoveDirY = realTankDrive.dashDirY;
+  } else {
+    player.vx += dirX * accel * dt;
+    player.vy += dirY * accel * dt;
+    player.hullAngle = player.angle;
+    player.hullAngVel = 0;
+  }
 
-  const isMobileMode = Boolean(mobileControls && mobileControls.isMobile);
   mobileControls?.stepFrame();
   if (isMobileMode && !player.isDying && !player.isSpawning) {
     mobileControls.updateAimAssist({
@@ -2942,7 +3019,12 @@ function updatePlayer(dt) {
   const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
   const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
   const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
-  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift'])));
+  const scopeShiftOnly = Boolean(chassisConfig?.scopeShiftOnly);
+  const isScopeHeld = hasCameraScope && (isMobileMode
+    ? mobileScopeActive
+    : ((hasSecondaryFire || scopeShiftOnly)
+      ? Boolean(input.keys && input.keys['shift'])
+      : (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))));
   const isAimLocked = hasRightClickAimLock && rightDown;
   const detonatePressed = hasRightClickDetonate && rightDown && !input.mouse.wasRightDown;
   input.mouse.wasRightDown = rightDown;
@@ -2951,7 +3033,8 @@ function updatePlayer(dt) {
     (!hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && (isMobileMode ? mobileAltFiring : (!hasCameraScope && input.mouse.isRightDown)));
   const primarySharedFire = Boolean(input.keys && input.keys[' ']) || state.autoFire || mobileFiring;
   const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
-  const secondarySharedFire = Boolean(input.keys && input.keys[' ']) || (state.autoFire && secondaryAutoAllowed);
+  const secondarySpaceAllowed = chassisConfig?.secondarySpaceFire !== false;
+  const secondarySharedFire = (secondarySpaceAllowed && Boolean(input.keys && input.keys[' '])) || (state.autoFire && secondaryAutoAllowed);
   const isFiring = pointerFiring || primarySharedFire;
   const weaponFireInput = hasSecondaryFire
     ? {
@@ -3025,8 +3108,8 @@ function updatePlayer(dt) {
       autoCycleCharge: Boolean(state.autoFire && !manualPrimaryHeld),
       detonatePressed,
       dashPressed,
-      moveDirX: dirX,
-      moveDirY: dirY
+      moveDirX: weaponMoveDirX,
+      moveDirY: weaponMoveDirY
     },
     waveMgr.enemies,
     waveMgr.shapes
@@ -3037,9 +3120,17 @@ function updatePlayer(dt) {
   player.x += player.vx * dt;
   player.y += player.vy * dt;
 
-  const effDrag = CONFIG.PLAYER.drag * waterDragMult;
-  player.vx -= player.vx * effDrag * dt;
-  player.vy -= player.vy * effDrag * dt;
+  if (realTankCfg) {
+    applyRealTankDrag(player, dt, {
+      realTankConfig: realTankCfg,
+      waterDragMult,
+      throttle: realTankDrive ? realTankDrive.throttle : 0
+    });
+  } else {
+    const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+    player.vx -= player.vx * effDrag * dt;
+    player.vy -= player.vy * effDrag * dt;
+  }
 
   if (chassisConfig.stealth) {
     const sCfg = chassisConfig.stealth;
@@ -3134,7 +3225,7 @@ function updatePlayer(dt) {
     const zEase = 1 - Math.pow(1 - zProgress, 3);
     const startZ = camera.spawnZoomStart || (camera.targetZoom * 0.42);
     camera.zoom = startZ + (camera.targetZoom - startZ) * zEase;
-    if (canvasMgr?.canvas) {
+    if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(1 - zProgress, 1.35) * 10;
       canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
     }
@@ -3146,7 +3237,9 @@ function updatePlayer(dt) {
   input.mouse.worldX = (input.mouse.screenX - canvasMgr.width / 2) / camera.zoom + camera.x;
   input.mouse.worldY = (input.mouse.screenY - canvasMgr.height / 2) / camera.zoom + camera.y;
 
-  if (state.autoSpin) {
+  if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+    player.angle = Number.isFinite(player.hullAngle) ? player.hullAngle : player.angle;
+  } else if (state.autoSpin) {
     const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
       ? Math.min(1.35, chassisConfig.turnSpeed)
       : 1.35;
@@ -3174,9 +3267,20 @@ function updatePlayer(dt) {
     }
 
     if (targetAngle !== null) {
-      if (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0) {
+      const rotaryCfg = weaponSys?.rotaryCfg;
+      const rotarySpin = rotaryCfg ? (weaponSys.rotarySpin || 0) : 0;
+      const baseTurnSpeed = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
+        ? chassisConfig.turnSpeed
+        : null;
+      let effectiveTurnSpeed = baseTurnSpeed;
+      if (rotaryCfg && rotarySpin > 0.01) {
+        const minTurn = rotaryCfg.spinningTurnSpeed ?? 2.35;
+        const freeTurn = baseTurnSpeed ?? 10.5;
+        effectiveTurnSpeed = freeTurn + (minTurn - freeTurn) * Math.min(1, rotarySpin);
+      }
+      if (typeof effectiveTurnSpeed === 'number' && effectiveTurnSpeed > 0) {
         const diff = Math.atan2(Math.sin(targetAngle - player.angle), Math.cos(targetAngle - player.angle));
-        const maxStep = chassisConfig.turnSpeed * dt;
+        const maxStep = effectiveTurnSpeed * dt;
         player.angle = Math.abs(diff) <= maxStep
           ? targetAngle
           : Math.atan2(Math.sin(player.angle + Math.sign(diff) * maxStep), Math.cos(player.angle + Math.sign(diff) * maxStep));
@@ -3192,6 +3296,10 @@ function syncLocalPlayerRenderFields() {
   player.activeChassis = state.activeChassis;
   player.outerArmorTime = state.outerArmorTime;
   player.turretStates = weaponSys.turretStates;
+  player.weaponHeat = weaponSys.heat || 0;
+  player.isOverheated = Boolean(weaponSys.isOverheated);
+  player.rotarySpin = weaponSys.rotarySpin || 0;
+  player.rotaryPhase = weaponSys.rotaryPhase || 0;
   player.isSpectating = false;
 }
 
@@ -3344,12 +3452,21 @@ const mobilePerfGov = {
 function updateAdaptiveMobileQuality(rawDt, targetHz) {
   const isMobile = Boolean(mobileControls && mobileControls.isMobile);
   const inActiveGameplay = Boolean(state.isPlaying && !state.isGameOver && !state.inMenu && !waveMgr.isPaused);
+  const floorTier = (isMobile && detectLowEndMobileDevice()) ? 1 : 0;
+  const setAllTiers = (tier) => {
+    const clamped = Math.max(0, Math.min(2, Math.round(Number(tier) || 0)));
+    canvasMgr?.setMobileQualityTier?.(clamped);
+    tankTracks?.setMobileQualityTier?.(clamped);
+    exhaustSmoke?.setMobileQualityTier?.(clamped);
+    waveMgr?.setMobileQualityTier?.(clamped);
+  };
   if (!isMobile || !inActiveGameplay) {
     mobilePerfGov.elapsed = 0;
     mobilePerfGov.frames = 0;
     mobilePerfGov.goodWindows = 0;
-    if (canvasMgr && canvasMgr.mobileQualityTier !== 0 && (!isMobile || state.inMenu)) {
-      canvasMgr.setMobileQualityTier(0);
+    const resetTier = !isMobile ? 0 : floorTier;
+    if (canvasMgr && canvasMgr.mobileQualityTier !== resetTier && (!isMobile || state.inMenu)) {
+      setAllTiers(resetTier);
     }
     return;
   }
@@ -3361,27 +3478,31 @@ function updateAdaptiveMobileQuality(rawDt, targetHz) {
     mobilePerfGov.cooldown = Math.max(0, mobilePerfGov.cooldown - rawDt);
   }
 
-  if (mobilePerfGov.elapsed < 1.8) return;
+  if (mobilePerfGov.elapsed < 1.1) return;
   const avgFps = mobilePerfGov.frames / mobilePerfGov.elapsed;
   mobilePerfGov.elapsed = 0;
   mobilePerfGov.frames = 0;
 
   const refHz = Math.min(60, targetHz || 60);
   const lowThresh = Math.min(46, refHz * 0.80);
-  const highThresh = Math.min(56, refHz * 0.93);
+  const highThresh = Math.min(55, refHz * 0.92);
 
-  if (avgFps < lowThresh) {
+  if (avgFps < 28 && canvasMgr.mobileQualityTier < 2) {
+    mobilePerfGov.goodWindows = 0;
+    setAllTiers(2);
+    mobilePerfGov.cooldown = 1.8;
+  } else if (avgFps < lowThresh) {
     mobilePerfGov.goodWindows = 0;
     if (mobilePerfGov.cooldown <= 0 && canvasMgr.mobileQualityTier < 2) {
-      canvasMgr.setMobileQualityTier(canvasMgr.mobileQualityTier + 1);
-      mobilePerfGov.cooldown = 3.2;
+      setAllTiers(canvasMgr.mobileQualityTier + 1);
+      mobilePerfGov.cooldown = 1.8;
     }
-  } else if (avgFps >= highThresh && canvasMgr.mobileQualityTier > 0) {
+  } else if (avgFps >= highThresh && canvasMgr.mobileQualityTier > floorTier) {
     mobilePerfGov.goodWindows += 1;
-    if (mobilePerfGov.goodWindows >= 2 && mobilePerfGov.cooldown <= 0) {
-      canvasMgr.setMobileQualityTier(canvasMgr.mobileQualityTier - 1);
+    if (mobilePerfGov.goodWindows >= 3 && mobilePerfGov.cooldown <= 0) {
+      setAllTiers(canvasMgr.mobileQualityTier - 1);
       mobilePerfGov.goodWindows = 0;
-      mobilePerfGov.cooldown = 4.0;
+      mobilePerfGov.cooldown = 5.0;
     }
   } else {
     mobilePerfGov.goodWindows = 0;
@@ -3514,7 +3635,7 @@ function gameLoop(timestamp) {
     const zp = 1 - (camera.exitZoomTimer / (camera.exitZoomDuration || 0.56));
     const zEase = 1 - Math.pow(1 - zp, 3);
     camera.zoom = camera.exitZoomStart + (camera.exitZoomEnd - camera.exitZoomStart) * zEase;
-    if (canvasMgr?.canvas) {
+    if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(zp, 0.85) * 10;
       canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
     }
@@ -3535,39 +3656,88 @@ function gameLoop(timestamp) {
 
       if (coopSnap && !coopSnap.isPaused) {
         tankTracks.update(dt);
+        exhaustSmoke.update(dt);
+        const skipHeavyMobileEffects = Boolean(canvasMgr?.isMobile && canvasMgr.mobileQualityTier >= 2);
         if (Array.isArray(coopSnap.players)) {
           for (let i = 0; i < coopSnap.players.length; i++) {
             const cp = coopSnap.players[i];
             if (!cp) continue;
-            tankTracks.recordTank(`p_${cp.id}`, {
-              x: cp.x,
-              y: cp.y,
-              radius: cp.r,
-              isDying: Boolean(cp.dy),
-              dead: Boolean(cp.dead),
-              isSpectating: Boolean(cp.spec),
-              isSpawning: Boolean(cp.spw),
-              cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0,
-              dashTimer: cp.dt || 0
-            }, { lifetime: 9.0, maxNodes: 220 });
+            const isLocalCoopPlayer = cp.id === state.coopSelfId;
+            if (!skipHeavyMobileEffects || isLocalCoopPlayer) {
+              const cpChassis = CONFIG.CHASSIS[cp.ch];
+              const cpTrackProfile = getTankTrackProfile(cpChassis);
+              tankTracks.recordTank(`p_${cp.id}`, {
+                x: cp.x,
+                y: cp.y,
+                radius: cp.r,
+                hullAngle: cp.ha,
+                useHullTrackAngle: Boolean(cpChassis?.realTankPhysics),
+                isDying: Boolean(cp.dy),
+                dead: Boolean(cp.dead),
+                isSpectating: Boolean(cp.spec),
+                isSpawning: Boolean(cp.spw),
+                cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0,
+                dashTimer: cp.dt || 0
+              }, cpTrackProfile ? { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer, ...cpTrackProfile } : { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer });
+            }
+            if (!skipHeavyMobileEffects) {
+              const cpExhaust = getTankExhaustProfile(CONFIG.CHASSIS[cp.ch]);
+              if (cpExhaust) {
+                exhaustSmoke.recordTank(`p_${cp.id}`, {
+                  x: cp.x,
+                  y: cp.y,
+                  vx: cp.vx,
+                  vy: cp.vy,
+                  radius: cp.r,
+                  hullAngle: cp.ha,
+                  angle: cp.a,
+                  isDying: Boolean(cp.dy),
+                  dead: Boolean(cp.dead),
+                  isSpectating: Boolean(cp.spec),
+                  isSpawning: Boolean(cp.spw),
+                  cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0,
+                  dashTimer: cp.dt || 0
+                }, cpExhaust, dt);
+              }
+            }
           }
         }
-        if (Array.isArray(coopSnap.allies)) {
+        if (!skipHeavyMobileEffects && Array.isArray(coopSnap.allies)) {
           for (let i = 0; i < coopSnap.allies.length; i++) {
             const ca = coopSnap.allies[i];
             if (!ca) continue;
+            const caChassis = CONFIG.CHASSIS[ca.ch];
+            const caTrackProfile = getTankTrackProfile(caChassis);
             tankTracks.recordTank(`ally_${ca.id}`, {
               x: ca.x,
               y: ca.y,
               radius: ca.r,
+              hullAngle: ca.ha,
+              useHullTrackAngle: Boolean(caChassis?.realTankPhysics),
               isDying: Boolean(ca.dy),
               dead: Boolean(ca.dead),
               cloakAlpha: ca.ca !== undefined ? ca.ca : 1.0,
               dashTimer: ca.dt || 0
-            }, { lifetime: 7.5, maxNodes: 140 });
+            }, caTrackProfile ? { lifetime: 7.5, maxNodes: 140, ...caTrackProfile } : { lifetime: 7.5, maxNodes: 140 });
+            const caExhaust = getTankExhaustProfile(caChassis);
+            if (caExhaust) {
+              exhaustSmoke.recordTank(`ally_${ca.id}`, {
+                x: ca.x,
+                y: ca.y,
+                vx: ca.vx,
+                vy: ca.vy,
+                radius: ca.r,
+                hullAngle: ca.ha,
+                angle: ca.a,
+                isDying: Boolean(ca.dy),
+                dead: Boolean(ca.dead),
+                cloakAlpha: ca.ca !== undefined ? ca.ca : 1.0,
+                dashTimer: ca.dt || 0
+              }, caExhaust, dt);
+            }
           }
         }
-        if (Array.isArray(coopSnap.drones)) {
+        if (!skipHeavyMobileEffects && Array.isArray(coopSnap.drones)) {
           for (let i = 0; i < coopSnap.drones.length; i++) {
             const cd = coopSnap.drones[i];
             if (!cd || !cd.mn) continue;
@@ -3580,7 +3750,7 @@ function gameLoop(timestamp) {
             }, { lifetime: 6.0, maxNodes: 85 });
           }
         }
-        if (Array.isArray(coopSnap.enemies)) {
+        if (!skipHeavyMobileEffects && Array.isArray(coopSnap.enemies)) {
           for (let i = 0; i < coopSnap.enemies.length; i++) {
             const ce = coopSnap.enemies[i];
             if (!ce || ce.ibd) continue;
@@ -3612,6 +3782,7 @@ function gameLoop(timestamp) {
           renderCoopEntities(cm, coopSnap);
         },
         drawParticles: (cm) => {
+          exhaustSmoke.draw(cm.ctx, cm._camBounds);
           renderCoopParticles(cm, coopClient.particles);
         },
         drawOverlays: (cm) => {
@@ -3668,11 +3839,25 @@ function gameLoop(timestamp) {
 
       if (!waveMgr.isPaused) {
         tankTracks.update(dt);
+        exhaustSmoke.update(dt);
+        const skipHeavyMobileEffects = Boolean(canvasMgr?.isMobile && canvasMgr.mobileQualityTier >= 2);
         if (state.isPlaying && !state.isGameOver) {
-          tankTracks.recordTank('local_player', player, { lifetime: 9.0, maxNodes: 220 });
+          const playerChassisCfg = CONFIG.CHASSIS[state.activeChassis];
+          const playerTrackProfile = getTankTrackProfile(playerChassisCfg);
+          tankTracks.recordTank(
+            'local_player',
+            player,
+            playerTrackProfile ? { lifetime: 9.0, maxNodes: 220, isLocalPlayer: true, ...playerTrackProfile } : { lifetime: 9.0, maxNodes: 220, isLocalPlayer: true }
+          );
+          if (!skipHeavyMobileEffects) {
+            const playerExhaust = getTankExhaustProfile(playerChassisCfg);
+            if (playerExhaust) {
+              exhaustSmoke.recordTank('local_player', player, playerExhaust, dt);
+            }
+          }
         }
         // Player Spawner Tank minions
-        if (Array.isArray(weaponSys?.drones)) {
+        if (!skipHeavyMobileEffects && Array.isArray(weaponSys?.drones)) {
           for (let i = 0; i < weaponSys.drones.length; i++) {
             const d = weaponSys.drones[i];
             if (!d || d.destroyed || !d.isMinion) continue;
@@ -3681,12 +3866,22 @@ function gameLoop(timestamp) {
           }
         }
         // Allied tanks & their Spawner Tank minions
-        if (Array.isArray(waveMgr?.allies)) {
+        if (!skipHeavyMobileEffects && Array.isArray(waveMgr?.allies)) {
           for (let i = 0; i < waveMgr.allies.length; i++) {
             const a = waveMgr.allies[i];
             if (!a) continue;
             if (isWithinMobileTrackBounds(a.x, a.y)) {
-              tankTracks.recordTank(`ally_${a.unitId ?? i}`, a, { lifetime: 7.5, maxNodes: 140 });
+              const allyChassisCfg = CONFIG.CHASSIS[a.activeChassis];
+              const allyTrackProfile = getTankTrackProfile(allyChassisCfg);
+              tankTracks.recordTank(
+                `ally_${a.unitId ?? i}`,
+                a,
+                allyTrackProfile ? { lifetime: 7.5, maxNodes: 140, ...allyTrackProfile } : { lifetime: 7.5, maxNodes: 140 }
+              );
+              const allyExhaust = getTankExhaustProfile(allyChassisCfg);
+              if (allyExhaust) {
+                exhaustSmoke.recordTank(`ally_${a.unitId ?? i}`, a, allyExhaust, dt);
+              }
             }
             const aDrones = a.weaponSys?.drones;
             if (Array.isArray(aDrones)) {
@@ -3700,7 +3895,7 @@ function gameLoop(timestamp) {
           }
         }
         // Enemy tanks, bosses, and infantry footsteps (excluding flying drones & boss drones)
-        if (Array.isArray(waveMgr?.enemies)) {
+        if (!skipHeavyMobileEffects && Array.isArray(waveMgr?.enemies)) {
           for (let i = 0; i < waveMgr.enemies.length; i++) {
             const e = waveMgr.enemies[i];
             if (!e || e.destroyed) continue;
@@ -3722,12 +3917,14 @@ function gameLoop(timestamp) {
         },
         drawEntities: (cm) => {
           waveMgr.draw(cm, { skipOverlays: true, skipParticles: true });
-          weaponSys.draw(cm.ctx, cm._camBounds);
+          weaponSys.draw(cm.ctx, cm._camBounds, 'under');
           if (!state.isGameOver || player.isDying) {
             drawTankChassis(cm, player, { showOverlays: false });
           }
+          weaponSys.draw(cm.ctx, cm._camBounds, 'over');
         },
         drawParticles: (cm) => {
+          exhaustSmoke.draw(cm.ctx, cm._camBounds);
           waveMgr.drawParticles(cm);
         },
         drawOverlays: (cm) => {

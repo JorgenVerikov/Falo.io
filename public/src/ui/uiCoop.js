@@ -263,7 +263,13 @@ export class CoopLobbyUI {
       strokeColor,
       unlockedChassis: Array.isArray(data.unlockedChassis) ? [...data.unlockedChassis] : ['basic'],
       crewLevels: { ...(data.crewLevels || {}) },
-      hiredAllies: Array.isArray(data.hiredAllies) ? data.hiredAllies.map(a => ({ ...a })) : []
+      squadEvoSlots: Array.isArray(data.squadEvoSlots) ? data.squadEvoSlots.slice(0, 3) : [null, null, null],
+      hiredAllies: Array.isArray(data.hiredAllies)
+        ? data.hiredAllies.map((a, idx) => ({
+            ...a,
+            evolutionOrder: a?.evolutionOrder ?? data.squadEvoSlots?.[idx] ?? null
+          }))
+        : []
     };
   }
 

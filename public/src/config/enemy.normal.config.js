@@ -8,6 +8,7 @@ export const NORMAL_ENEMIES_CONFIG = {
     minWave: 1,
     name: 'Drone',
     enemyClass: 'Standard',
+    isDrone: true,
     sides: 3,
     radiusMultiplier: 0.7,
     hp: 25,

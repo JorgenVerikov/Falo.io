@@ -6,14 +6,14 @@ import {
   setTerrainMobileMode,
   setTerrainQualityTier
 } from './terrainRenderer.js';
-import { detectIsMobileDevice, getResponsiveCanvasDpr } from './mobileControls.js';
+import { detectIsMobileDevice, detectLowEndMobileDevice, getResponsiveCanvasDpr } from './mobileControls.js';
 
 export class CanvasManager {
   constructor(canvasId) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.isMobile = detectIsMobileDevice();
-    this.mobileQualityTier = 0; // 0 = high mobile, 1 = balanced mobile, 2 = max-FPS mobile
+    this.mobileQualityTier = (this.isMobile && detectLowEndMobileDevice()) ? 1 : 0; // 0 = high mobile, 1 = balanced mobile, 2 = max-FPS mobile
     setTerrainMobileMode(this.isMobile);
     setTerrainQualityTier(this.mobileQualityTier);
     this.dpr = getResponsiveCanvasDpr(window.innerWidth, window.innerHeight, this.isMobile);
@@ -46,11 +46,12 @@ export class CanvasManager {
     const next = Boolean(isMobile);
     if (this.isMobile === next) return;
     this.isMobile = next;
-    if (!next) {
-      this.mobileQualityTier = 0;
-    }
+    this.mobileQualityTier = (next && detectLowEndMobileDevice()) ? 1 : 0;
     setTerrainMobileMode(next);
     setTerrainQualityTier(this.mobileQualityTier);
+    if (this.mobileQualityTier >= 1) {
+      this.releaseBloomBuffers();
+    }
     this.resize();
   }
 
@@ -59,10 +60,19 @@ export class CanvasManager {
     if (this.mobileQualityTier === clamped) return;
     this.mobileQualityTier = clamped;
     setTerrainQualityTier(clamped);
-    if (clamped >= 2) {
+    if (clamped >= 1) {
       this.releaseBloomBuffers();
     }
+    if (clamped >= 2) {
+      this.releaseShadowBuffers();
+    }
     this.resize();
+  }
+
+  needsOffscreenEntityPass() {
+    if (this.isMobile && this.mobileQualityTier >= 2) return false;
+    const bloomActive = this.bloomEnabled && (!this.isMobile || this.mobileQualityTier === 0);
+    return Boolean(this.shadowsEnabled || bloomActive);
   }
 
   setTheme(themeName) {
@@ -118,8 +128,8 @@ export class CanvasManager {
     this.height = window.innerHeight;
     let nextDpr = getResponsiveCanvasDpr(this.width, this.height, this.isMobile);
     if (this.isMobile && this.mobileQualityTier > 0) {
-      const tierScale = this.mobileQualityTier >= 2 ? 0.78 : 0.88;
-      nextDpr = Math.max(0.68, Math.round(nextDpr * tierScale * 100) / 100);
+      const tierScale = this.mobileQualityTier >= 2 ? 0.72 : 0.85;
+      nextDpr = Math.max(this.mobileQualityTier >= 2 ? 0.62 : 0.70, Math.round(nextDpr * tierScale * 100) / 100);
     }
     this.dpr = nextDpr;
 
@@ -267,7 +277,7 @@ export class CanvasManager {
     // Mobile fast path: reuse a single downscaled solid silhouette canvas for both soft & offset
     // shadows instead of running a Gaussian blur filter and full-res ctx.shadowColor pass every frame.
     if (this.isMobile) {
-      const ds = this.mobileQualityTier >= 1 ? 0.25 : 0.34;
+      const ds = this.mobileQualityTier >= 1 ? 0.20 : 0.30;
       const sw = Math.max(1, Math.ceil(w * ds));
       const sh = Math.max(1, Math.ceil(h * ds));
       if (!this._shadowSrcCanvas) {
@@ -385,7 +395,7 @@ export class CanvasManager {
     const hasEntities = Boolean(this._hasEntityBufferThisFrame && this._entityCanvas);
     this._hasEntityBufferThisFrame = false;
     if (!this.bloomEnabled) return;
-    if (this.isMobile && this.mobileQualityTier >= 2) return;
+    if (this.isMobile && this.mobileQualityTier >= 1) return;
     const w = this.canvas.width;
     const h = this.canvas.height;
     if (w < 2 || h < 2) return;
@@ -397,9 +407,7 @@ export class CanvasManager {
     const sctx = this._bloomSrcCtx;
     if (!sctx || typeof sctx.filter !== 'string') return;
 
-    const ds = this.isMobile
-      ? (this.mobileQualityTier >= 1 ? 0.18 : 0.24)
-      : 0.5;
+    const ds = this.isMobile ? 0.20 : 0.5;
     const sw = Math.max(2, Math.ceil(w * ds));
     const sh = Math.max(2, Math.ceil(h * ds));
     if (this._bloomSrcCanvas.width !== sw || this._bloomSrcCanvas.height !== sh) {
@@ -749,7 +757,40 @@ export class CanvasManager {
     ctx.closePath();
 
     ctx.fill();
+    if (options && Array.isArray(options.rotarySeams) && options.rotarySeams.length > 0 && !verts) {
+      const halfBack = width / 2;
+      const halfFront = frontWidth / 2;
+      ctx.save();
+      ctx.clip();
+      ctx.lineWidth = Math.max(1.2, strokeWidth * 0.85);
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      for (let i = 0; i < options.rotarySeams.length; i++) {
+        const u = options.rotarySeams[i];
+        ctx.moveTo(bx, offsetY + u * halfBack);
+        ctx.lineTo(bx + length, offsetY + u * halfFront);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.lineJoin = (options && options.lineJoin) ? options.lineJoin : 'round';
+    ctx.beginPath();
+    if (verts) {
+      for (let i = 0; i < verts.length; i++) {
+        const vx = bx + (verts[i][0] ?? verts[i].x ?? 0) * scale;
+        const vy = offsetY + (verts[i][1] ?? verts[i].y ?? 0) * scale;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+    } else {
+      const halfBack = width / 2;
+      const halfFront = frontWidth / 2;
+      ctx.moveTo(bx, offsetY - halfBack);
+      ctx.lineTo(bx + length, offsetY - halfFront);
+      ctx.lineTo(bx + length, offsetY + halfFront);
+      ctx.lineTo(bx, offsetY + halfBack);
+    }
+    ctx.closePath();
     ctx.stroke();
 
     ctx.restore();
@@ -930,7 +971,9 @@ export class CanvasManager {
       this._layerCanvas = document.createElement('canvas');
       this._layerCtx = this._layerCanvas.getContext('2d');
     }
-    const effectiveScale = this.isMobile ? Math.min(pixelScale, 1.25) : pixelScale;
+    const effectiveScale = this.isMobile
+      ? Math.min(pixelScale, this.mobileQualityTier >= 2 ? 0.85 : (this.mobileQualityTier >= 1 ? 1.0 : 1.15))
+      : pixelScale;
     const size = Math.max(64, Math.ceil(halfExtent * 2 * effectiveScale));
     if (this._layerCanvas.width !== size || this._layerCanvas.height !== size) {
       this._layerCanvas.width = size;

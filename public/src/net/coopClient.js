@@ -1,5 +1,7 @@
 import { Particle } from '../entities/shapes.js';
 import { CONFIG, resolveThemeFillAndStroke, computeStrokeColor } from '../core/config.js';
+import { getRiverSpeedMultiplier, getTerrainSeed } from '../core/terrainRenderer.js';
+import { stepRealTankMovement } from '../core/tankPhysics.js';
 
 const MIN_INTERP_DELAY_MS = 46;
 const MAX_INTERP_DELAY_MS = 125;
@@ -90,6 +92,15 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
 
     if (opts.lerpA && prev.a != null && next.a != null) {
       item.a = lerpAngle(prev.a, next.a, t);
+    }
+    if (opts.lerpA && prev.ha != null && next.ha != null) {
+      item.ha = lerpAngle(prev.ha, next.ha, t);
+    }
+    if (prev.tl != null && next.tl != null) {
+      item.tl = lerp(prev.tl, next.tl, t);
+    }
+    if (prev.tr != null && next.tr != null) {
+      item.tr = lerp(prev.tr, next.tr, t);
     }
     if (opts.lerpRa && prev.ra != null && next.ra != null) {
       item.ra = lerpAngle(prev.ra, next.ra, t);
@@ -257,6 +268,7 @@ export class CoopClient {
 
     this._snapshotBuffer = [];
     this.particles = [];
+    this.isMobile = false;
     this.pingMs = null;
     this._pingTimer = null;
 
@@ -1111,6 +1123,10 @@ export class CoopClient {
         vx: selfEntity.vx || 0,
         vy: selfEntity.vy || 0,
         angle: selfEntity.a || 0,
+        hullAngle: selfEntity.ha !== undefined ? selfEntity.ha : (selfEntity.a || 0),
+        trackOffsetL: selfEntity.tl || 0,
+        trackOffsetR: selfEntity.tr || 0,
+        radius: selfEntity.r || CONFIG.PLAYER.radius || 25,
         outerArmorTime: selfEntity.oat || 0,
         errX: 0,
         errY: 0
@@ -1118,24 +1134,47 @@ export class CoopClient {
     }
 
     const p = this._predSelf;
+    p.radius = selfEntity.r || p.radius || CONFIG.PLAYER.radius || 25;
     const errDecay = Math.exp(-16 * safeDt);
     p.errX *= errDecay;
     p.errY *= errDecay;
     if (Math.abs(p.errX) < 0.05) p.errX = 0;
     if (Math.abs(p.errY) < 0.05) p.errY = 0;
 
-    const accel = selfState.acc || CONFIG.PLAYER.acceleration;
-    const drag = CONFIG.PLAYER.drag;
+    const riverSeed = this.latestWorld?.terrainSeed ?? getTerrainSeed();
+    const riverSpeedMult = getRiverSpeedMultiplier(p.x, p.y, riverSeed);
+    const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+    const accel = (selfState.acc || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult;
+    const drag = CONFIG.PLAYER.drag * waterDragMult;
     const dragKeep = Math.max(0, 1 - drag * safeDt);
     const moveX = moveInput?.moveX || 0;
     const moveY = moveInput?.moveY || 0;
+    const isMobile = Boolean(moveInput?.isMobile);
+    const realTankCfg = chassisConfig && chassisConfig.realTankPhysics ? chassisConfig.realTankPhysics : null;
 
-    p.vx += moveX * accel * safeDt;
-    p.vy += moveY * accel * safeDt;
-    p.x += p.vx * safeDt;
-    p.y += p.vy * safeDt;
-    p.vx *= dragKeep;
-    p.vy *= dragKeep;
+    if (realTankCfg) {
+      const moveStatMult = 1 + ((selfState.stats?.moveSpeed || 0) * CONFIG.PLAYER.statIncrements.moveSpeedMult);
+      stepRealTankMovement(p, safeDt, {
+        realTankConfig: realTankCfg,
+        baseDrag: CONFIG.PLAYER.drag,
+        accel,
+        riverSpeedMult,
+        waterDragMult,
+        moveSpeedStatMult: moveStatMult,
+        isMobile,
+        moveX,
+        moveY
+      });
+    } else {
+      p.vx += moveX * accel * safeDt;
+      p.vy += moveY * accel * safeDt;
+      p.x += p.vx * safeDt;
+      p.y += p.vy * safeDt;
+      p.vx *= dragKeep;
+      p.vy *= dragKeep;
+      p.hullAngle = p.angle;
+      p.hullAngVel = 0;
+    }
 
     const wallRes = this._resolveSolidWallCollision(
       p.x,
@@ -1168,6 +1207,7 @@ export class CoopClient {
       prevPending.dt = Math.min(0.08, prevPending.dt + safeDt);
       prevPending.moveX = moveX;
       prevPending.moveY = moveY;
+      prevPending.isMobile = isMobile;
       prevPending.accel = accel;
     } else {
       this._pendingInputs.push({
@@ -1175,6 +1215,7 @@ export class CoopClient {
         dt: safeDt,
         moveX,
         moveY,
+        isMobile,
         accel
       });
     }
@@ -1189,6 +1230,9 @@ export class CoopClient {
       vx: p.vx,
       vy: p.vy,
       angle: p.angle,
+      hullAngle: p.hullAngle,
+      trackOffsetL: p.trackOffsetL,
+      trackOffsetR: p.trackOffsetR,
       outerArmorTime: p.outerArmorTime
     };
   }
@@ -1198,10 +1242,12 @@ export class CoopClient {
     const safeDt = Math.min(0.05, Math.max(0.0005, dt || 0.016));
     const p = this._predSelf;
     const isMobileMode = Boolean(aimOpts.isMobile);
-    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock) && !isMobileMode;
+    const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
     const isAimLocked = hasRightClickAimLock && Boolean(aimOpts.isRightDown);
 
-    if (aimOpts.autoSpin) {
+    if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+      p.angle = Number.isFinite(p.hullAngle) ? p.hullAngle : p.angle;
+    } else if (aimOpts.autoSpin) {
       const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
         ? Math.min(1.35, chassisConfig.turnSpeed)
         : 1.35;
@@ -1295,6 +1341,10 @@ export class CoopClient {
         vx: selfEntity.vx || 0,
         vy: selfEntity.vy || 0,
         angle: selfEntity.a || 0,
+        hullAngle: selfEntity.ha !== undefined ? selfEntity.ha : (selfEntity.a || 0),
+        trackOffsetL: selfEntity.tl || 0,
+        trackOffsetR: selfEntity.tr || 0,
+        radius: selfEntity.r || CONFIG.PLAYER.radius || 25,
         outerArmorTime: selfEntity.oat || 0,
         errX: 0,
         errY: 0
@@ -1304,52 +1354,84 @@ export class CoopClient {
 
     const drag = CONFIG.PLAYER.drag;
     const playerRadius = selfEntity.r || CONFIG.PLAYER.radius || 25;
-    let simX = selfEntity.x;
-    let simY = selfEntity.y;
-    let simVx = selfEntity.vx || 0;
-    let simVy = selfEntity.vy || 0;
+    const activeChassisCfg = CONFIG.CHASSIS[selfState.activeChassis || selfEntity.ch || 'basic'];
+    const realTankCfg = activeChassisCfg && activeChassisCfg.realTankPhysics ? activeChassisCfg.realTankPhysics : null;
+    const simUnit = {
+      x: selfEntity.x,
+      y: selfEntity.y,
+      vx: selfEntity.vx || 0,
+      vy: selfEntity.vy || 0,
+      angle: selfEntity.a || 0,
+      hullAngle: selfEntity.ha !== undefined ? selfEntity.ha : (selfEntity.a || 0),
+      trackOffsetL: selfEntity.tl || 0,
+      trackOffsetR: selfEntity.tr || 0,
+      radius: playerRadius
+    };
 
     // Limit replay window to prevent runaway prediction if packets stalled
     let totalReplaySec = 0;
     const maxReplaySec = 0.22;
+    const riverSeed = world?.terrainSeed ?? this.latestWorld?.terrainSeed ?? getTerrainSeed();
+    const moveStatMult = 1 + ((selfState.stats?.moveSpeed || 0) * CONFIG.PLAYER.statIncrements.moveSpeedMult);
     for (let i = 0; i < this._pendingInputs.length; i++) {
       const st = this._pendingInputs[i];
       const stepDt = Math.min(st.dt, Math.max(0, maxReplaySec - totalReplaySec));
       if (stepDt <= 0.0001) break;
       totalReplaySec += stepDt;
-      const dragKeep = Math.max(0, 1 - drag * stepDt);
-      simVx += st.moveX * st.accel * stepDt;
-      simVy += st.moveY * st.accel * stepDt;
-      simX += simVx * stepDt;
-      simY += simVy * stepDt;
-      simVx *= dragKeep;
-      simVy *= dragKeep;
-      const wallRes = this._resolveSolidWallCollision(simX, simY, simVx, simVy, playerRadius, world.shapes);
-      simX = wallRes.x;
-      simY = wallRes.y;
-      simVx = wallRes.vx;
-      simVy = wallRes.vy;
+      const riverSpeedMult = getRiverSpeedMultiplier(simUnit.x, simUnit.y, riverSeed);
+      const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+      if (realTankCfg) {
+        stepRealTankMovement(simUnit, stepDt, {
+          realTankConfig: realTankCfg,
+          baseDrag: drag,
+          accel: (selfState.acc || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult,
+          riverSpeedMult,
+          waterDragMult,
+          moveSpeedStatMult: moveStatMult,
+          isMobile: Boolean(st.isMobile),
+          moveX: st.moveX,
+          moveY: st.moveY
+        });
+      } else {
+        const dragKeep = Math.max(0, 1 - drag * waterDragMult * stepDt);
+        simUnit.vx += st.moveX * st.accel * riverSpeedMult * waterDragMult * stepDt;
+        simUnit.vy += st.moveY * st.accel * riverSpeedMult * waterDragMult * stepDt;
+        simUnit.x += simUnit.vx * stepDt;
+        simUnit.y += simUnit.vy * stepDt;
+        simUnit.vx *= dragKeep;
+        simUnit.vy *= dragKeep;
+      }
+      const wallRes = this._resolveSolidWallCollision(simUnit.x, simUnit.y, simUnit.vx, simUnit.vy, playerRadius, world.shapes);
+      simUnit.x = wallRes.x;
+      simUnit.y = wallRes.y;
+      simUnit.vx = wallRes.vx;
+      simUnit.vy = wallRes.vy;
     }
 
     const visX = this._predSelf.x + this._predSelf.errX;
     const visY = this._predSelf.y + this._predSelf.errY;
-    const errDist = Math.hypot(visX - simX, visY - simY);
+    const errDist = Math.hypot(visX - simUnit.x, visY - simUnit.y);
 
     if (errDist > 220) {
       this._predSelf.errX = 0;
       this._predSelf.errY = 0;
     } else if (errDist > 0.35) {
-      this._predSelf.errX = visX - simX;
-      this._predSelf.errY = visY - simY;
+      this._predSelf.errX = visX - simUnit.x;
+      this._predSelf.errY = visY - simUnit.y;
     } else {
       this._predSelf.errX = 0;
       this._predSelf.errY = 0;
     }
 
-    this._predSelf.x = simX;
-    this._predSelf.y = simY;
-    this._predSelf.vx = simVx;
-    this._predSelf.vy = simVy;
+    this._predSelf.x = simUnit.x;
+    this._predSelf.y = simUnit.y;
+    this._predSelf.vx = simUnit.vx;
+    this._predSelf.vy = simUnit.vy;
+    if (realTankCfg) {
+      this._predSelf.hullAngle = simUnit.hullAngle;
+      this._predSelf.trackOffsetL = simUnit.trackOffsetL;
+      this._predSelf.trackOffsetR = simUnit.trackOffsetR;
+    }
 
     if (Math.abs((selfEntity.oat || 0) - this._predSelf.outerArmorTime) > 0.3) {
       this._predSelf.outerArmorTime = selfEntity.oat || 0;
@@ -1414,9 +1496,15 @@ export class CoopClient {
     }
   }
 
+  setMobileMode(isMobile) {
+    this.isMobile = Boolean(isMobile);
+  }
+
   spawnParticlesFromEvent(ev) {
-    const count = Math.min(24, Math.max(1, Number(ev.count) || 6));
-    const roomLeft = MAX_LOCAL_PARTICLES - this.particles.length;
+    const rawCount = Math.min(24, Math.max(1, Number(ev.count) || 6));
+    const count = this.isMobile ? Math.max(1, Math.round(rawCount * 0.6)) : rawCount;
+    const maxParticles = this.isMobile ? 160 : MAX_LOCAL_PARTICLES;
+    const roomLeft = maxParticles - this.particles.length;
     const spawnCount = Math.min(count, Math.max(0, roomLeft));
     for (let i = 0; i < spawnCount; i++) {
       this.particles.push(new Particle(ev.x || 0, ev.y || 0, ev.color || '#ffffff'));
@@ -1588,6 +1676,9 @@ export class CoopClient {
             vx: ps.vx,
             vy: ps.vy,
             a: ps.angle,
+            ha: base.ha !== undefined ? ps.hullAngle : base.ha,
+            tl: base.tl !== undefined ? ps.trackOffsetL : base.tl,
+            tr: base.tr !== undefined ? ps.trackOffsetR : base.tr,
             oat: ps.outerArmorTime
           };
         }

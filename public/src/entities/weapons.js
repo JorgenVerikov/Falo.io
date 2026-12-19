@@ -1,5 +1,6 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from '../core/config.js';
-import { WEAPON_TYPE } from '../config/weapons.config.js';
+import { WEAPON_TYPE, resolveRotaryBarrelState } from '../config/weapons.config.js';
+import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
 
 export { WEAPON_TYPE };
 
@@ -456,6 +457,7 @@ export class Projectile {
     this.isSetTrap = Boolean(options.isSetTrap);
     this.isBoomerang = Boolean(options.isBoomerang);
     this.isHealing = Boolean(options.isHealing);
+    this.drawAboveTank = Boolean(options.drawAboveTank);
     this.infectsShapes = Boolean(options.infectsShapes);
     this.isHoming = Boolean(options.isHoming);
     this.homingRange = options.homingRange ?? 780;
@@ -1622,7 +1624,8 @@ export class Drone {
       return;
     }
 
-    const maxSpd = this.speed;
+    const riverMult = this.isMinion ? getRiverSpeedMultiplier(this.x, this.y, player?.terrainSeed) : 1.0;
+    const maxSpd = this.speed * riverMult;
     const mode = this.isAutoDrone ? 'IDLE' : (controlState ? controlState.mode : 'IDLE');
     let desiredVx = 0;
     let desiredVy = 0;
@@ -2492,11 +2495,13 @@ export class WeaponSystem {
         trapDrag: w.trapDrag ?? t.trapDrag,
         isAutoTurret: Boolean(t.isAutoTurret || w.isAutoTurret),
         uncontrolled: Boolean(t.uncontrolled || w.uncontrolled),
+        mountOnHull: Boolean(t.mountOnHull || w.mountOnHull),
         manualAutoAim: Boolean(t.manualAutoAim || w.manualAutoAim),
         isAutoDrone: Boolean(t.isAutoDrone || w.isAutoDrone),
         isSatellite: Boolean(t.isSatellite || w.isSatellite),
         isNecroSpawner: Boolean(t.isNecroSpawner || w.isNecroSpawner),
         hidden: Boolean(t.hidden || w.hidden),
+        drawAboveTank: Boolean(t.drawAboveTank || w.drawAboveTank),
         manualDroneSpawn: Boolean(w.manualDroneSpawn ?? t.manualDroneSpawn ?? chassis.manualDroneSpawn),
         droneLifetimePenScale: w.droneLifetimePenScale ?? t.droneLifetimePenScale ?? 0,
         maxDronesForType: w.maxDronesForType ?? t.maxDronesForType ?? null,
@@ -2511,6 +2516,8 @@ export class WeaponSystem {
         fillColor: t.fillColor,
         strokeColor: t.strokeColor,
         strokeWidth: t.strokeWidth,
+        rotaryIndex: t.rotaryIndex,
+        rotaryDrum: Boolean(t.rotaryDrum),
         autoRange: w.autoRange ?? t.autoRange,
         autoFov: w.autoFov ?? t.autoFov,
         autoTurnSpeed: w.autoTurnSpeed ?? t.autoTurnSpeed,
@@ -2610,6 +2617,10 @@ export class WeaponSystem {
 
     // Firing mode and state tracking
     this.firingMode = chassis.firingMode || 'simultaneous';
+    this.rotaryCfg = chassis.rotaryBarrel || null;
+    this.rotarySpin = 0;
+    this.rotaryPhase = 0;
+    this.wasRotaryReady = false;
     this.wasFiring = false;
     this.wasDroneFiring = false;
     this._autoGroupResults?.clear();
@@ -2865,7 +2876,10 @@ export class WeaponSystem {
           return;
         }
       }
-      const mountAngle = normalizeAngle(player.angle + (turret.angleOffset || 0));
+      const baseMountAngle = (turret.mountOnHull && Number.isFinite(player.hullAngle))
+        ? player.hullAngle
+        : player.angle;
+      const mountAngle = normalizeAngle(baseMountAngle + (turret.angleOffset || 0));
       const mountXOff = (turret.xOffset || 0) * autoSizeScale;
       const mountYOff = (turret.yOffset || 0) * autoSizeScale;
       const mx = player.x + Math.cos(mountAngle) * mountXOff - Math.sin(mountAngle) * mountYOff;
@@ -3076,10 +3090,32 @@ export class WeaponSystem {
       }
     }
 
+    // 2b. Rotary barrel wind-up & spin-down (Gatling Gun, rotary Nailgun)
+    let rotaryReady = true;
+    if (this.rotaryCfg) {
+      const wantsSpin = primaryFiring && !this.isOverheated;
+      if (wantsSpin) {
+        const spinUpTime = Math.max(0.1, this.rotaryCfg.spinUpTime ?? 0.85);
+        this.rotarySpin = Math.min(1, this.rotarySpin + dt / spinUpTime);
+      } else {
+        const spinDownTime = Math.max(0.1, this.rotaryCfg.spinDownTime ?? 1.15);
+        this.rotarySpin = Math.max(0, this.rotarySpin - dt / spinDownTime);
+      }
+      if (this.rotarySpin > 0) {
+        const maxSpinSpeed = this.rotaryCfg.maxSpinSpeed ?? 16.0;
+        const speedCurve = this.rotarySpin * (0.25 + 0.75 * this.rotarySpin);
+        this.rotaryPhase = (this.rotaryPhase + maxSpinSpeed * speedCurve * dt) % (Math.PI * 2);
+      }
+      rotaryReady = this.rotarySpin >= (this.rotaryCfg.fireThreshold ?? 0.88);
+    }
+
     // 3. Firing Execution
     // When beginning to fire from idle in alternating mode, offset delayed turrets by their fireDelay phase per trigger
     if (isAlternating) {
-      if (primaryFiring && !this.wasPrimaryFiring) {
+      const triggerEdge = this.rotaryCfg
+        ? (rotaryReady && !this.wasRotaryReady)
+        : (primaryFiring && !this.wasPrimaryFiring);
+      if (triggerEdge) {
         const primaryTurrets = this._primaryManualTurrets;
         let allPrimaryReady = true;
         for (let i = 0; i < primaryTurrets.length; i++) {
@@ -3116,13 +3152,17 @@ export class WeaponSystem {
     }
     this.wasPrimaryFiring = primaryFiring;
     this.wasSecondaryFiring = secondaryFiring;
+    this.wasRotaryReady = rotaryReady;
     this.wasFiring = anyManualFiring;
 
     // Each turret fires as fast as its own firerate (no bottlenecking queue)
     const autoCycleCharge = Boolean(controlState && controlState.autoCycleCharge);
     shootingTurrets.forEach(turret => {
       const state = this.turretStates[turret.index];
-      const wantsToFire = turret.isAutoTurret ? state.autoShouldFire : isTurretManualFiring(turret);
+      const isRotaryPrimary = Boolean(this.rotaryCfg && !turret.isAutoTurret && turret.fireTrigger !== 'secondary');
+      const wantsToFire = turret.isAutoTurret
+        ? state.autoShouldFire
+        : (isTurretManualFiring(turret) && (!isRotaryPrimary || rotaryReady));
 
       if (turret.type === WEAPON_TYPE.ENERGY && turret.chargeWeapon) {
         const fullCost = turret.costPerShot || 50;
@@ -3208,6 +3248,8 @@ export class WeaponSystem {
         } else if (turret.type === WEAPON_TYPE.ENERGY && state.energy >= turret.costPerShot) {
           state.energy -= turret.costPerShot;
           state.energyRechargeDelayTimer = turret.rechargeDelaySec || 0;
+          canFire = true;
+        } else if (turret.type === WEAPON_TYPE.COOLDOWN) {
           canFire = true;
         }
 
@@ -3675,7 +3717,7 @@ export class WeaponSystem {
         if (!attractAttacking) {
           for (let j = 0; j < shapes.length; j++) {
             const s = shapes[j];
-            if (!s || s.dead || s.destroyed) continue;
+            if (!s || s.dead || s.destroyed || s.isPassable || s.config?.isPassable || s.config?.ignoreAutoTarget) continue;
             const hitR = (s.radius || 20) + 24;
             const dx = tx - s.x;
             const dy = ty - s.y;
@@ -4199,9 +4241,12 @@ export class WeaponSystem {
       recoilScale = lerp(cs.minRecoilMult ?? 0.35, cs.maxRecoilMult ?? 1.40);
     }
 
-    if (turret.playsRecoil) {
+    const hasRotaryDrumPeer = !turret.isAutoTurret && turret.rotaryIndex !== undefined;
+    if (turret.playsRecoil || hasRotaryDrumPeer) {
       const kick = (turret.barrelRecoilAmount ?? 10) * recoilScale;
-      turretState.recoilOffset = kick;
+      if (turret.playsRecoil) {
+        turretState.recoilOffset = kick;
+      }
       if (!turret.isAutoTurret) {
         this.turrets.forEach((other, idx) => {
           if (
@@ -4209,12 +4254,13 @@ export class WeaponSystem {
             !other.isAutoTurret &&
             other.playsRecoil &&
             Math.abs((other.angleOffset || 0) - (turret.angleOffset || 0)) < 0.01 &&
-            Math.abs((other.yOffset || 0) - (turret.yOffset || 0)) < 0.01
+            Math.abs((other.yOffset || 0) - (turret.yOffset || 0)) < 0.01 &&
+            (other.rotaryDrum || (turret.playsRecoil && other.rotaryIndex === turret.rotaryIndex))
           ) {
             this.turretStates[idx].recoilOffset = (other.barrelRecoilAmount ?? kick);
           }
         });
-      } else if (turret.autoGroup) {
+      } else if (turret.autoGroup && turret.playsRecoil) {
         this.turrets.forEach((other, idx) => {
           if (!other.shootsBullet && other.playsRecoil && other.autoGroup === turret.autoGroup) {
             this.turretStates[idx].recoilOffset = (other.barrelRecoilAmount ?? kick);
@@ -4225,7 +4271,10 @@ export class WeaponSystem {
 
     let impulse = { x: 0, y: 0 };
 
-    const mountAngle = angle + turret.angleOffset;
+    const baseMountAngle = (turret.mountOnHull && Number.isFinite(player.hullAngle))
+      ? player.hullAngle
+      : angle;
+    const mountAngle = baseMountAngle + turret.angleOffset;
     const fireAngle = (turret.isAutoTurret && turretState && turretState.worldAngle !== null && turretState.worldAngle !== undefined)
       ? turretState.worldAngle
       : mountAngle;
@@ -4253,8 +4302,11 @@ export class WeaponSystem {
       } else {
         const perpAngle = fireAngle + Math.PI / 2;
         const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
-        spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (turret.yOffset * sizeScale);
-        spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (turret.yOffset * sizeScale);
+        const rawYOff = (this.rotaryCfg && typeof turret.rotaryIndex === 'number')
+          ? resolveRotaryBarrelState(this.rotaryCfg, turret.rotaryIndex, this.rotaryPhase).yOffset
+          : turret.yOffset;
+        spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
+        spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
       }
 
       const bulletFill = player.fillColor || '#00b2e1';
@@ -4314,6 +4366,9 @@ export class WeaponSystem {
         }
         if (turret.isHealing) {
           baseProjOpts.isHealing = true;
+        }
+        if (turret.drawAboveTank) {
+          baseProjOpts.drawAboveTank = true;
         }
         if (turret.isSetTrap) {
           baseProjOpts.isSetTrap = true;
@@ -4483,9 +4538,12 @@ export class WeaponSystem {
     return impulse;
   }
 
-  draw(ctx, bounds = null) {
+  draw(ctx, bounds = null, layer = 'all') {
+    const drawUnder = layer !== 'over';
+    const drawOver = layer !== 'under';
     for (let i = 0; i < this.projectiles.length; i++) {
       const p = this.projectiles[i];
+      if (p.drawAboveTank ? !drawOver : !drawUnder) continue;
       if (bounds) {
         const pad = (p.radius || 16) * 2.5 + 48;
         if (p.x + pad < bounds.minX || p.x - pad > bounds.maxX || p.y + pad < bounds.minY || p.y - pad > bounds.maxY) {
@@ -4494,6 +4552,7 @@ export class WeaponSystem {
       }
       p.draw(ctx);
     }
+    if (!drawUnder) return;
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i];
       if (bounds) {

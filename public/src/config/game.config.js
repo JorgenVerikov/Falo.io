@@ -4,8 +4,8 @@
  */
 
 export const CREW_CONFIG = {
-  baseUpgradeCost: 100,
-  costMultiplier: 1.25,
+  baseUpgradeCost: 700,
+  costMultiplier: 1.48,
   loaderBonus: 0.05,
   gunnerBonus: 0.05,
   driverBonus: 0.05,
@@ -14,7 +14,7 @@ export const CREW_CONFIG = {
 
 export const META_CONFIG = {
   scoreToCoinRatio: 0.10,
-  colorWheelCost: 5000
+  colorWheelCost: 25000
 };
 
 /**
@@ -43,50 +43,50 @@ export function computeStrokeColor(hex) {
 
 export const COLOR_THEMES = {
   default: { name: 'Classic Cyan', color: '#00b2e1', stroke: '#0083a8', cost: 0, rarity: 'Common', desc: 'Standard-issue cyan primer applied across Gestaldian frontier patrols since the early border garrisons, prized for easy recognition in formation.' },
-  crimson: { name: 'Crimson Red', color: '#cf5c5c', stroke: '#943d3d', cost: 500, rarity: 'Common', desc: 'Matte red workshop primer mixed for Gestaldian sparring hulls and close-quarters trench sweepers at Copper Gate.' },
-  lime: { name: 'Field Emerald', color: '#3b9c64', stroke: '#286e45', cost: 500, rarity: 'Common', desc: 'Matte emerald enamel issued to forward salvage crews and field medics operating behind active artillery lanes.' },
-  neon: { name: 'Telemetry Violet', color: '#b394d9', stroke: '#7b609e', cost: 500, rarity: 'Common', desc: 'Muted violet telemetry lacquer formulated by High Spire opticians to help spotters track friendly hulls through dense smoke.' },
-  amber: { name: 'Convoy Amber', color: '#d97f3e', stroke: '#965424', cost: 500, rarity: 'Common', desc: 'Matte amber enamel mixed for Gestaldian convoy pathfinders marking safe supply lanes through dust storms.' },
-  olive: { name: 'Trench Olive', color: '#768948', stroke: '#576535', cost: 500, rarity: 'Common', desc: 'Muted olive-drab field coat favored by frontline artillery crews dug into grassy ridges and border earthworks.' },
-  teal: { name: 'Abyssal Teal', color: '#227c7a', stroke: '#155250', cost: 600, rarity: 'Common', desc: 'Waterproof dark-teal hull paint originally stocked for Gestaldian floodgate patrols and canal garrisons.' },
-  sandstone: { name: 'Dune Khaki', color: '#d6c29f', stroke: '#99886b', cost: 600, rarity: 'Common', desc: 'Matte sandstone camouflage applied to long-range scout units operating across the Red Ditch and Glass Flats.' },
-  industrial_iron: { name: 'Industrial Iron', color: '#7c8288', stroke: '#52575c', cost: 500, rarity: 'Common', desc: 'Unpainted cast-iron primer rolled at the Gestaldian Central Foundry for bulk defense hulls deployed straight off the line.' },
-  desert_ochre: { name: 'Desert Ochre', color: '#b88b32', stroke: '#7d5d1e', cost: 600, rarity: 'Common', desc: 'Dust-toned ochre pigment mixed for outer-perimeter patrols guarding dry supply roads south of Red Ditch.' },
-  steel_blue: { name: 'Steel Blue', color: '#607d96', stroke: '#415669', cost: 600, rarity: 'Common', desc: 'Weatherproof blue-gray lacquer brushed onto river-basin barges and bridgehead hulls to slow rust in damp fog.' },
-  verdigris_copper: { name: 'Verdigris Copper', color: '#5f9e8f', stroke: '#3e6b60', cost: 700, rarity: 'Common', desc: 'Oxidized copper-patina coat salvaged from reclaimed depot roofing and applied to stationary defense hulls near Copper Gate.' },
+  crimson: { name: 'Crimson Red', color: '#cf5c5c', stroke: '#943d3d', cost: 2000, rarity: 'Common', desc: 'Matte red workshop primer mixed for Gestaldian sparring hulls and close-quarters trench sweepers at Copper Gate.' },
+  lime: { name: 'Field Emerald', color: '#3b9c64', stroke: '#286e45', cost: 2000, rarity: 'Common', desc: 'Matte emerald enamel issued to forward salvage crews and field medics operating behind active artillery lanes.' },
+  neon: { name: 'Telemetry Violet', color: '#b394d9', stroke: '#7b609e', cost: 2000, rarity: 'Common', desc: 'Muted violet telemetry lacquer formulated by High Spire opticians to help spotters track friendly hulls through dense smoke.' },
+  amber: { name: 'Convoy Amber', color: '#d97f3e', stroke: '#965424', cost: 2000, rarity: 'Common', desc: 'Matte amber enamel mixed for Gestaldian convoy pathfinders marking safe supply lanes through dust storms.' },
+  olive: { name: 'Trench Olive', color: '#768948', stroke: '#576535', cost: 2000, rarity: 'Common', desc: 'Muted olive-drab field coat favored by frontline artillery crews dug into grassy ridges and border earthworks.' },
+  teal: { name: 'Abyssal Teal', color: '#227c7a', stroke: '#155250', cost: 2400, rarity: 'Common', desc: 'Waterproof dark-teal hull paint originally stocked for Gestaldian floodgate patrols and canal garrisons.' },
+  sandstone: { name: 'Dune Khaki', color: '#d6c29f', stroke: '#99886b', cost: 2400, rarity: 'Common', desc: 'Matte sandstone camouflage applied to long-range scout units operating across the Red Ditch and Glass Flats.' },
+  industrial_iron: { name: 'Industrial Iron', color: '#7c8288', stroke: '#52575c', cost: 2000, rarity: 'Common', desc: 'Unpainted cast-iron primer rolled at the Gestaldian Central Foundry for bulk defense hulls deployed straight off the line.' },
+  desert_ochre: { name: 'Desert Ochre', color: '#b88b32', stroke: '#7d5d1e', cost: 2400, rarity: 'Common', desc: 'Dust-toned ochre pigment mixed for outer-perimeter patrols guarding dry supply roads south of Red Ditch.' },
+  steel_blue: { name: 'Steel Blue', color: '#607d96', stroke: '#415669', cost: 2400, rarity: 'Common', desc: 'Weatherproof blue-gray lacquer brushed onto river-basin barges and bridgehead hulls to slow rust in damp fog.' },
+  verdigris_copper: { name: 'Verdigris Copper', color: '#5f9e8f', stroke: '#3e6b60', cost: 2800, rarity: 'Common', desc: 'Oxidized copper-patina coat salvaged from reclaimed depot roofing and applied to stationary defense hulls near Copper Gate.' },
 
-  gestald_blue: { name: 'Gestald Blue', color: '#2474d6', stroke: '#1b569e', cost: 900, rarity: 'Rare', desc: 'Regulation cobalt blue worn by Gestaldian garrison regulars stationed along the inner defense line and citadel approaches.' },
-  frost: { name: 'Glacier White', color: '#e8f1fa', stroke: '#8a9bb0', cost: 1000, rarity: 'Rare', desc: 'Frosted winter ceramic finish engineered for high-altitude ridge pickets to blend against snowdrifts and pale fog.' },
-  mint: { name: 'Wintergreen Mint', color: '#6ee7b7', stroke: '#47ab84', cost: 1000, rarity: 'Rare', desc: 'Cool mint-green workshop primer tested by High Spire cooling engineers to reflect excess thermal radiation.' },
-  bronze: { name: 'Foundry Bronze', color: '#b86f42', stroke: '#885231', cost: 1100, rarity: 'Rare', desc: "Heat-tempered bronze-oxide plating poured in Gestald's oldest heavy ironworks for reinforced siege hulls." },
-  dark: { name: 'Stealth Obsidian', color: '#464b54', stroke: '#262930', cost: 1200, rarity: 'Rare', desc: 'Matte gunmetal-charcoal coating developed for Gestaldian night scouts and ambush crews holding ruined urban sectors.' },
-  indigo: { name: 'Twilight Indigo', color: '#5558d9', stroke: '#3c3ea3', cost: 1200, rarity: 'Rare', desc: 'Deep indigo evening lacquer issued to night-shift perimeter guards stationed along the outer signal towers.' },
-  cobalt_armor: { name: 'Cobalt Armor', color: '#172d6e', stroke: '#0f1d47', cost: 1200, rarity: 'Rare', desc: 'Heavy navy-cobalt plating laminated at Breakwater Wall for vanguard hulls tasked with holding breached causeways.' },
-  rust_warden: { name: 'Rust Warden', color: '#9c432d', stroke: '#61271a', cost: 1300, rarity: 'Rare', desc: 'Baked iron-oxide plating seasoned through extended campaigns along the flooded trenches of Redoubt Four.' },
-  citrine_shield: { name: 'Citrine Shield', color: '#d4c46a', stroke: '#8c803b', cost: 1300, rarity: 'Rare', desc: 'Mineral-tinted brass laminate milled at Iron Arch to reinforce forward shields against heavy Vastonian shellfire.' },
-  emerald_bastion: { name: 'Emerald Bastion', color: '#1e6b4b', stroke: '#11422e', cost: 1400, rarity: 'Rare', desc: 'Thick pine-jade composite plating issued to fortress defense crews stationed around East Cistern and Harbor Trench.' },
+  gestald_blue: { name: 'Gestald Blue', color: '#2474d6', stroke: '#1b569e', cost: 4200, rarity: 'Rare', desc: 'Regulation cobalt blue worn by Gestaldian garrison regulars stationed along the inner defense line and citadel approaches.' },
+  frost: { name: 'Glacier White', color: '#e8f1fa', stroke: '#8a9bb0', cost: 4800, rarity: 'Rare', desc: 'Frosted winter ceramic finish engineered for high-altitude ridge pickets to blend against snowdrifts and pale fog.' },
+  mint: { name: 'Wintergreen Mint', color: '#6ee7b7', stroke: '#47ab84', cost: 4800, rarity: 'Rare', desc: 'Cool mint-green workshop primer tested by High Spire cooling engineers to reflect excess thermal radiation.' },
+  bronze: { name: 'Foundry Bronze', color: '#b86f42', stroke: '#885231', cost: 5200, rarity: 'Rare', desc: "Heat-tempered bronze-oxide plating poured in Gestald's oldest heavy ironworks for reinforced siege hulls." },
+  dark: { name: 'Stealth Obsidian', color: '#464b54', stroke: '#262930', cost: 5600, rarity: 'Rare', desc: 'Matte gunmetal-charcoal coating developed for Gestaldian night scouts and ambush crews holding ruined urban sectors.' },
+  indigo: { name: 'Twilight Indigo', color: '#5558d9', stroke: '#3c3ea3', cost: 5600, rarity: 'Rare', desc: 'Deep indigo evening lacquer issued to night-shift perimeter guards stationed along the outer signal towers.' },
+  cobalt_armor: { name: 'Cobalt Armor', color: '#172d6e', stroke: '#0f1d47', cost: 5600, rarity: 'Rare', desc: 'Heavy navy-cobalt plating laminated at Breakwater Wall for vanguard hulls tasked with holding breached causeways.' },
+  rust_warden: { name: 'Rust Warden', color: '#9c432d', stroke: '#61271a', cost: 6200, rarity: 'Rare', desc: 'Baked iron-oxide plating seasoned through extended campaigns along the flooded trenches of Redoubt Four.' },
+  citrine_shield: { name: 'Citrine Shield', color: '#d4c46a', stroke: '#8c803b', cost: 6200, rarity: 'Rare', desc: 'Mineral-tinted brass laminate milled at Iron Arch to reinforce forward shields against heavy Vastonian shellfire.' },
+  emerald_bastion: { name: 'Emerald Bastion', color: '#1e6b4b', stroke: '#11422e', cost: 6800, rarity: 'Rare', desc: 'Thick pine-jade composite plating issued to fortress defense crews stationed around East Cistern and Harbor Trench.' },
 
-  coral: { name: 'Electric Coral', color: '#ff745c', stroke: '#bd5644', cost: 1500, rarity: 'Epic', desc: 'Warm coral-vermilion alloy glaze worn by fast courier squadrons running dispatches across open border flats.' },
-  vastonia_red: { name: 'Vastonia Red', color: '#A8152A', stroke: '#810E21', cost: 1600, rarity: 'Epic', desc: 'Crimson livery carried by a Vastonian group that decided to join Gestald and fight alongside the Gestald Forces.' },
-  plum: { name: 'Imperial Plum', color: '#8b2671', stroke: '#671c54', cost: 1700, rarity: 'Epic', desc: 'Deep plum ceremonial coat reserved for veteran garrison commanders overseeing multi-sector bastion defenses.' },
-  chartreuse: { name: 'Volt Acid', color: '#b4f028', stroke: '#85b21e', cost: 1800, rarity: 'Epic', desc: 'Experimental fluorescent yellow-green tracer paint coated onto capacitor test hulls from Vault Seven.' },
-  plasma_azure: { name: 'Plasma Azure', color: '#38bdf8', stroke: '#0c4a6e', cost: 1900, rarity: 'Epic', desc: 'Charged sky-azure ceramic finish tested in Vault Four to vent capacitor heat across high-output coil hulls.' },
-  amethyst_shroud: { name: 'Amethyst Shroud', color: '#9333ea', stroke: '#581c87', cost: 2000, rarity: 'Epic', desc: 'Deep ultraviolet alloy glaze engineered by High Spire opticians to scatter Vastonian Watcher telemetry locks.' },
-  solar_flare: { name: 'Solar Flare', color: '#f97316', stroke: '#c2410c', cost: 2100, rarity: 'Epic', desc: 'High-output orange thermal coating adapted from foundry reactor shielding for frontline siege hulls at Iron Kiln.' },
-  obsidian_gilded: { name: 'Obsidian Gilded', color: '#111827', stroke: '#b45309', cost: 2300, rarity: 'Epic', desc: 'Dark basalt composite armor trimmed with gold-leaf insignia for senior bastion officers at Citadel Gate.' },
+  coral: { name: 'Electric Coral', color: '#ff745c', stroke: '#bd5644', cost: 9000, rarity: 'Epic', desc: 'Warm coral-vermilion alloy glaze worn by fast courier squadrons running dispatches across open border flats.' },
+  vastonia_red: { name: 'Vastonia Red', color: '#A8152A', stroke: '#810E21', cost: 9800, rarity: 'Epic', desc: 'Crimson livery carried by a Vastonian group that decided to join Gestald and fight alongside the Gestald Forces.' },
+  plum: { name: 'Imperial Plum', color: '#8b2671', stroke: '#671c54', cost: 10500, rarity: 'Epic', desc: 'Deep plum ceremonial coat reserved for veteran garrison commanders overseeing multi-sector bastion defenses.' },
+  chartreuse: { name: 'Volt Acid', color: '#b4f028', stroke: '#85b21e', cost: 11000, rarity: 'Epic', desc: 'Experimental fluorescent yellow-green tracer paint coated onto capacitor test hulls from Vault Seven.' },
+  plasma_azure: { name: 'Plasma Azure', color: '#38bdf8', stroke: '#0c4a6e', cost: 11800, rarity: 'Epic', desc: 'Charged sky-azure ceramic finish tested in Vault Four to vent capacitor heat across high-output coil hulls.' },
+  amethyst_shroud: { name: 'Amethyst Shroud', color: '#9333ea', stroke: '#581c87', cost: 12500, rarity: 'Epic', desc: 'Deep ultraviolet alloy glaze engineered by High Spire opticians to scatter Vastonian Watcher telemetry locks.' },
+  solar_flare: { name: 'Solar Flare', color: '#f97316', stroke: '#c2410c', cost: 13200, rarity: 'Epic', desc: 'High-output orange thermal coating adapted from foundry reactor shielding for frontline siege hulls at Iron Kiln.' },
+  obsidian_gilded: { name: 'Obsidian Gilded', color: '#111827', stroke: '#b45309', cost: 14500, rarity: 'Epic', desc: 'Dark basalt composite armor trimmed with gold-leaf insignia for senior bastion officers at Citadel Gate.' },
 
-  magenta: { name: 'Hyper Magenta', color: '#e82c98', stroke: '#ac2171', cost: 2200, rarity: 'Legendary', desc: 'Radiant magenta resonance finish calibrated after salvaged pentagonal field cores to mark elite vanguard units.' },
-  closer: { name: 'Closer', color: '#ffe100', stroke: '#bda600', cost: 2500, rarity: 'Legendary', desc: "Arena's closed, go home. High-visibility yellow plating modeled after the autonomous sweepers sent to clear overrun sectors." },
-  pastel: { name: 'Pastel Dream', color: '#f472b6', stroke: '#be4b87', cost: 2500, rarity: 'Legendary', desc: 'Soft rose-pink commemorative finish painted onto veteran escort hulls returning from long perimeter rotations.' },
-  void_slate: { name: 'Void Slate', color: '#1e1b2e', stroke: '#55457d', cost: 2600, rarity: 'Legendary', desc: 'Low-reflectance midnight violet plating finished with a faint luminescent trim for visibility in dark corridors.' },
-  neon_matrix: { name: 'Neon Matrix', color: '#22c55e', stroke: '#14532d', cost: 2800, rarity: 'Legendary', desc: 'Signal-laced emerald lattice developed at Signal Hub Four to keep squad markers legible under blackout interference.' },
-  supernova_gold: { name: 'Supernova Gold', color: '#fbbf24', stroke: '#b45309', cost: 3000, rarity: 'Legendary', desc: 'Polished ceremonial aurum plating forged in the Central Foundry for distinguished Gestaldian defense commanders.' },
-  cyber_syndicate: { name: 'Cyber Syndicate', color: '#f43f5e', stroke: '#881337', cost: 3200, rarity: 'Legendary', desc: 'Bright crimson-rose stealth casing issued to long-range recon wings operating behind Vastonian lines.' },
+  magenta: { name: 'Hyper Magenta', color: '#e82c98', stroke: '#ac2171', cost: 16500, rarity: 'Legendary', desc: 'Radiant magenta resonance finish calibrated after salvaged pentagonal field cores to mark elite vanguard units.' },
+  closer: { name: 'Closer', color: '#ffe100', stroke: '#bda600', cost: 18500, rarity: 'Legendary', desc: "Arena's closed, go home. High-visibility yellow plating modeled after the autonomous sweepers sent to clear overrun sectors." },
+  pastel: { name: 'Pastel Dream', color: '#f472b6', stroke: '#be4b87', cost: 18500, rarity: 'Legendary', desc: 'Soft rose-pink commemorative finish painted onto veteran escort hulls returning from long perimeter rotations.' },
+  void_slate: { name: 'Void Slate', color: '#1e1b2e', stroke: '#55457d', cost: 19500, rarity: 'Legendary', desc: 'Low-reflectance midnight violet plating finished with a faint luminescent trim for visibility in dark corridors.' },
+  neon_matrix: { name: 'Neon Matrix', color: '#22c55e', stroke: '#14532d', cost: 21000, rarity: 'Legendary', desc: 'Signal-laced emerald lattice developed at Signal Hub Four to keep squad markers legible under blackout interference.' },
+  supernova_gold: { name: 'Supernova Gold', color: '#fbbf24', stroke: '#b45309', cost: 22500, rarity: 'Legendary', desc: 'Polished ceremonial aurum plating forged in the Central Foundry for distinguished Gestaldian defense commanders.' },
+  cyber_syndicate: { name: 'Cyber Syndicate', color: '#f43f5e', stroke: '#881337', cost: 24000, rarity: 'Legendary', desc: 'Bright crimson-rose stealth casing issued to long-range recon wings operating behind Vastonian lines.' },
 
-  astral_pulse: { name: 'Astral Pulse', rarity: 'Mythical', cost: 5000, isGradient: true, gradientColors: ['#38bdf8', '#818cf8', '#c084fc'], gradientStops: [0, 0.5, 1], stroke: '#4f46e5', desc: 'Experimental High Spire prism finish blending sky cyan, periwinkle, and soft violet telemetry bands across reinforced vanguard hulls.' },
-  solar_nova: { name: 'Solar Nova', rarity: 'Mythical', cost: 6000, isGradient: true, gradientColors: ['#fcd34d', '#f97316', '#e11d48'], gradientStops: [0, 0.5, 1], stroke: '#be123c', desc: 'Multi-layered thermal glaze cured in Central Foundry blast kilns, shifting smoothly from sunlit gold through amber orange to crimson rose.' },
-  neon_aurora: { name: 'Neon Aurora', rarity: 'Mythical', cost: 7500, isGradient: true, gradientColors: ['#34d399', '#22d3ee', '#3b82f6'], gradientStops: [0, 0.5, 1], stroke: '#0e7490', desc: 'Cold-climate luminescent coat formulated for northern ridge pickets, sweeping evenly from mint emerald through aqua cyan to cobalt blue.' },
-  void_singularity: { name: 'Void Singularity', rarity: 'Mythical', cost: 10000, isGradient: true, gradientColors: ['#312e81', '#7c3aed', '#e879f9'], gradientStops: [0, 0.52, 1], stroke: '#4c1d95', desc: 'Prototype Vault Seven interference laminate shifting from deep midnight indigo through royal violet to a luminous orchid rim.' }
+  astral_pulse: { name: 'Astral Pulse', rarity: 'Mythical', cost: 38000, isGradient: true, gradientColors: ['#38bdf8', '#818cf8', '#c084fc'], gradientStops: [0, 0.5, 1], stroke: '#4f46e5', desc: 'Experimental High Spire prism finish blending sky cyan, periwinkle, and soft violet telemetry bands across reinforced vanguard hulls.' },
+  solar_nova: { name: 'Solar Nova', rarity: 'Mythical', cost: 45000, isGradient: true, gradientColors: ['#fcd34d', '#f97316', '#e11d48'], gradientStops: [0, 0.5, 1], stroke: '#be123c', desc: 'Multi-layered thermal glaze cured in Central Foundry blast kilns, shifting smoothly from sunlit gold through amber orange to crimson rose.' },
+  neon_aurora: { name: 'Neon Aurora', rarity: 'Mythical', cost: 56000, isGradient: true, gradientColors: ['#34d399', '#22d3ee', '#3b82f6'], gradientStops: [0, 0.5, 1], stroke: '#0e7490', desc: 'Cold-climate luminescent coat formulated for northern ridge pickets, sweeping evenly from mint emerald through aqua cyan to cobalt blue.' },
+  void_singularity: { name: 'Void Singularity', rarity: 'Mythical', cost: 75000, isGradient: true, gradientColors: ['#312e81', '#7c3aed', '#e879f9'], gradientStops: [0, 0.52, 1], stroke: '#4c1d95', desc: 'Prototype Vault Seven interference laminate shifting from deep midnight indigo through royal violet to a luminous orchid rim.' }
 };
 
 // Non-enumerable aliases for backward compatibility with existing guest save states
@@ -577,7 +577,7 @@ export function applyCanvasStroke(ctx, fill, stroke, cx = 0, cy = 0, radius = 20
 
 export const ALLY_CONFIG = {
   maxAllies: 3,
-  slotCosts: [600, 1200, 2000],
+  slotCosts: [8000, 20000, 45000],
   bleedoutDuration: 15.0,
   reviveDuration: 5.0,
   reviveRadius: 105,
@@ -669,7 +669,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/5/7/7/7/7',
     desc: 'Rapid stream of penetrating bullets with an independent auto turret.',
     targetPath: ['machinegun', 'gunner', 'autogunner'],
-    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'blare', 'outrider', 'unity', 'gunner'],
+    fallbackTargets: ['streamliner', 'autominigun', 'cropduster', 'zipper', 'widget', 'machgun', 'nailgun', 'machinegunner', 'battery', 'rimfire', 'volley', 'corvette', 'equalizer', 'heat', 'combo', 'auto4', 'autoauto3', 'mega3', 'crowbar', 'pinwheel', 'cyclone', 'overgunner', 'gunnertrapper', 'mortar', 'beekeeper', 'autoartillery', 'foctillery', 'force', 'discharger', 'blare', 'outrider', 'unity', 'gatlinggun', 'gunner'],
     stats: [0, 0, 0, 5, 7, 7, 7, 7],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed']
   },

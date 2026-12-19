@@ -11,7 +11,7 @@ export const TIER6_CHASSIS_CONFIG = {
     reqLevel: 75,
     tier: 5,
     upgradesFrom: ['basic'],
-    shopCost: 2500,
+    shopCost: 75000,
     cameraZoom: 0.65,
     sides: 5,
     radiusMultiplier: 1.1,
@@ -88,23 +88,50 @@ export const TIER6_CHASSIS_CONFIG = {
   },
 
   gustav: {
-    name: 'Gustav',
-    desc: 'Heavy railway siege artillery evolving from Decimator; fires colossal 80cm armor-piercing shells that detonate into HE shrapnel with wide siege vision, right-click/Shift camera scoping, and two side-mounted auto twin turrets for flank defense.',
+    name: 'Reinhard',
+    desc: 'Heavy railway siege artillery evolving from Decimator; drives on twin steel railway bogies (W/S throttle, A/D carriage steering) with its colossal cannon fixed to the hull centerline, HE shrapnel detonation, Shift camera scoping, and four integrated flank auto twin turrets (alt-fire to shoot when overridden).',
     reqLevel: 75,
     tier: 5,
     upgradesFrom: ['decimator'],
-    shopCost: 2500,
-    cameraZoom: 0.62,
+    shopCost: 75000,
+    cameraZoom: 0.58,
     cameraScope: {
       distanceMultiplier: 1.55,
       maxDistance: 1250
     },
+    scopeShiftOnly: true,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
     sides: 6,
     bodyAngleOffset: 0,
-    radiusMultiplier: 2.5,
+    customModel: 'gustav',
+    radiusMultiplier: 5.0,
     speedMultiplier: 0.5,
-    turnSpeed: 0.75,
+    turnSpeed: 0.48,
     damageResistance: 0.5,
+    knockbackResistance: 0.88,
+    bodyWeight: 18,
+    breaksTreesOnContact: true,
+    hullHitbox: {
+      offsetX: -0.05,
+      offsetY: 0,
+      halfLength: 2.09,
+      halfWidth: 1.02
+    },
+    realTankPhysics: {
+      model: 'gustav',
+      fixedTurretToHull: true,
+      hullTurnSpeed: 0.48,
+      hullTurnAccel: 0.95,
+      hullTurnDecel: 2.6,
+      reverseSpeedMult: 0.68,
+      forwardDrag: 3.0,
+      lateralDrag: 15.0,
+      brakeDrag: 7.2,
+      neutralTurnMult: 1.0,
+      mobileTurnSpeedMult: 1.15,
+      treadGaugeFactor: 0.84
+    },
     turrets: [
       // Rear breech block & ammunition hoist superstructure
       createBarrelTurret(
@@ -125,19 +152,19 @@ export const TIER6_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 18,
-          length: 44,
+          length: 40,
           frontWidth: 15,
           angleOffset: 0,
-          xOffset: 52,
+          xOffset: 44,
           yOffset: 0,
           playsRecoil: true,
-          barrelRecoilAmount: 20,
-          barrelRecoilDecay: 40,
+          barrelRecoilAmount: 16,
+          barrelRecoilDecay: 36,
           layer: -2
         },
         {
-          damage: 50,
-          penetration: 5,
+          damage: 20,
+          penetration: 2.8,
           bulletSpeed: 1.45,
           bulletSize: 1,
           reload: 7,
@@ -167,8 +194,8 @@ export const TIER6_CHASSIS_CONFIG = {
               rings: 2,
               perRing: 10,
               ringSpeeds: [0.65, 1.05],
-              damage: 0.75,
-              penetration: 0.65,
+              damage: 0.5,
+              penetration: 0.45,
               bulletRadius: 6.5,
               lifetime: 0.75,
               bulletShape: 'polygon',
@@ -238,56 +265,264 @@ export const TIER6_CHASSIS_CONFIG = {
         },
         { reload: 1.65 }
       ),
-      // Two side-mounted autonomous twin defense turrets (exact Twin tank proportions scaled to mountRadius 7.5)
-      ...[-90, 90].flatMap((angleOffset, sideIdx) =>
-        [-3.9, 3.9].map((barrelYOffset, barrelIdx) =>
-          createBarrelTurret(
-            {
-              width: 6.0,
-              length: 14.4,
-              frontWidth: 6.0,
-              angleOffset,
-              xOffset: 11.5,
-              yOffset: 0,
-              barrelYOffset,
-              isAutoTurret: true,
-              uncontrolled: true,
-              hideMount: barrelIdx === 0,
-              autoGroup: `gustav_side_${sideIdx}`,
-              mountRadius: 7.5,
-              layer: 1,
-              playsRecoil: true,
-              barrelRecoilAmount: 2.8,
-              barrelRecoilDecay: 12
-            },
-            {
-              damage: 0.65,
-              penetration: 0.85,
-              bulletSpeed: 1.18,
-              bulletSize: 1.22,
-              reload: 0.95,
-              spread: 0.65,
-              recoil: 0.04,
-              knockback: 0.75,
-              launchSpeed: 1,
-              bulletsPerShot: 1,
-              lifetime: 2.1,
-              fireDelay: barrelIdx === 0 ? 0 : 0.5,
-              bulletShape: 'circle',
-              bulletAngleOffset: 0,
-              bulletSpinSpeed: 0
-            },
-            {
-              type: 'THERMAL',
-              heatPerShot: 0.45,
-              coolRate: 18,
-              overheatLockoutTime: 2.0,
-              autoFov: 220,
-              autoRange: 620,
-              autoTurnSpeed: 9.5
-            }
+      // Four integrated flank autonomous twin defense turrets seated on the front and rear side girder decks
+      ...[
+        { yLocal: 11.0, groupOffset: 0 },   // Front pair: mountX = +0.44r, mountY = ±0.74r (indices 6..9)
+        { yLocal: -31.0, groupOffset: 2 }   // Rear pair:  mountX = -1.24r, mountY = ±0.74r (indices 10..13)
+      ].flatMap(({ yLocal, groupOffset }) =>
+        [-90, 90].flatMap((angleOffset, sideIdx) =>
+          [-2.1, 2.1].map((barrelYOffset, barrelIdx) =>
+            createBarrelTurret(
+              {
+                width: 3.3,
+                length: 8.5,
+                frontWidth: 3.3,
+                angleOffset,
+                xOffset: 18.5,
+                yOffset: sideIdx === 0 ? yLocal : -yLocal,
+                barrelYOffset,
+                isAutoTurret: true,
+                uncontrolled: true,
+                fireTrigger: 'secondary',
+                hideMount: barrelIdx === 0,
+                autoGroup: `gustav_side_${groupOffset + sideIdx}`,
+                mountRadius: 4.4,
+                layer: 1,
+                drawAboveTank: true,
+                playsRecoil: true,
+                barrelRecoilAmount: 1.9,
+                barrelRecoilDecay: 12
+              },
+              {
+                damage: 0.48,
+                penetration: 0.62,
+                bulletSpeed: 1.18,
+                bulletSize: 1.22,
+                reload: 0.95,
+                spread: 0.65,
+                recoil: 0.04,
+                knockback: 0.75,
+                launchSpeed: 1,
+                bulletsPerShot: 1,
+                lifetime: 2.1,
+                fireDelay: barrelIdx === 0 ? 0 : 0.5,
+                bulletShape: 'circle',
+                bulletAngleOffset: 0,
+                bulletSpinSpeed: 0
+              },
+              {
+                type: 'THERMAL',
+                heatPerShot: 0.45,
+                coolRate: 18,
+                overheatLockoutTime: 2.0,
+                autoFov: 220,
+                autoRange: 620,
+                autoTurnSpeed: 9.5
+              }
+            )
           )
         )
+      )
+    ]
+  },
+
+  herrscher: {
+    name: 'Herrscher',
+    desc: 'Heavy sloped breakthrough tank evolving from Eisenwolf; drives with a wide armored hull (W/S throttle, A/D hull steering) beneath a long swept turret carrying an extended single-breech heavy cannon (5.8s base reload), heat-managed right-click coaxial MG, 360-degree cupola auto turret, forward bow hull auto cannon, and Shift/Scope optics.',
+    reqLevel: 75,
+    tier: 5,
+    upgradesFrom: ['tiger'],
+    shopCost: 75000,
+    cameraZoom: 0.58,
+    cameraScope: {
+      distanceMultiplier: 1.55,
+      maxDistance: 1200
+    },
+    sides: 4,
+    customModel: 'herrscher',
+    radiusMultiplier: 1.64,
+    speedMultiplier: 0.73,
+    turnSpeed: 1.08,
+    damageResistance: 0.42,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'herrscher',
+      hullTurnSpeed: 1.24,
+      hullTurnAccel: 2.8,
+      hullTurnDecel: 5.8,
+      reverseSpeedMult: 0.58,
+      forwardDrag: 3.3,
+      lateralDrag: 14.0,
+      brakeDrag: 7.8,
+      neutralTurnMult: 0.96,
+      mobileTurnSpeedMult: 1.16,
+      treadGaugeFactor: 0.85
+    },
+    turrets: [
+      // Primary: Extended single-breech heavy main cannon (5.8s base reload; muzzle tip at (24 + 35.5) / 25 = 2.38r)
+      createBarrelTurret(
+        {
+          width: 10.5,
+          length: 35.5,
+          frontWidth: 8.5,
+          angleOffset: 0,
+          xOffset: 24,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 11.5,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 12.5,
+          penetration: 4.2,
+          bulletSpeed: 2.9,
+          bulletSize: 0.88,
+          reload: 0.5,
+          spread: 0.012,
+          recoil: 6.2,
+          knockback: 2.8,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 5.8,
+          minRefillSec: 2.4,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire; muzzle tip at 1.04r, y = 0.20r)
+      createBarrelTurret(
+        {
+          width: 4.5,
+          length: 11.0,
+          frontWidth: 4.0,
+          angleOffset: 0,
+          xOffset: 15,
+          yOffset: 5.0,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.6,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.55,
+          penetration: 0.72,
+          bulletSpeed: 1.85,
+          bulletSize: 0.64,
+          reload: 0.145,
+          spread: 0.13,
+          recoil: 0.06,
+          knockback: 0.28,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.85,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.2,
+          coolRate: 24,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      // Auto Turret: Commander's cupola pintle turret (360-degree traversal on turret roof at (-0.25r, -0.24r))
+      createBarrelTurret(
+        {
+          width: 5.5,
+          length: 8.25,
+          frontWidth: 5.0,
+          angleOffset: 0,
+          xOffset: -6.25,
+          yOffset: -6.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.8,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.46,
+          penetration: 0.75,
+          bulletSpeed: 1.65,
+          bulletSize: 0.60,
+          reload: 0.36,
+          spread: 0.15,
+          recoil: 0.03,
+          knockback: 0.32,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 360,
+          autoRange: 760,
+          autoTurnSpeed: 9.8
+        }
+      ),
+      // Auto Cannon: Bow hull ball-mount auto cannon (anchored to sloped front-right glacis at (1.12r, 0.32r))
+      createBarrelTurret(
+        {
+          width: 6.5,
+          length: 8.5,
+          frontWidth: 5.5,
+          angleOffset: 0,
+          xOffset: 28.0,
+          yOffset: 8.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.4,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 1.1,
+          penetration: 1.3,
+          bulletSpeed: 1.9,
+          bulletSize: 0.74,
+          reload: 0.64,
+          spread: 0.075,
+          recoil: 0.1,
+          knockback: 0.78,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 84,
+          autoRange: 800,
+          autoTurnSpeed: 7.8
+        }
       )
     ]
   }

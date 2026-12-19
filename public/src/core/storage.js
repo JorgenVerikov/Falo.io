@@ -1,4 +1,4 @@
-import { getSupabase, getUser } from './auth.js';
+import { getSupabase, getUser, syncRealtimeAuth } from './auth.js';
 import {
   ACHIEVEMENTS_CONFIG,
   ACHIEVEMENT_BY_ID,
@@ -16,24 +16,33 @@ const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
 
 const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
 const MUSIC_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
+const SFX_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
 const MOBILE_FIRE_MODES = ['outer', 'button', 'release'];
 const MOBILE_AIM_ASSISTS = ['off', 'soft', 'lock'];
 
-export function normalizeMusicVolume(value) {
+function normalizeVolumePreset(value, presets = MUSIC_VOLUME_PRESETS) {
   if (value === undefined || value === null || value === '') return 0.75;
   const num = Number(value);
   if (!Number.isFinite(num)) return 0.75;
   const clamped = Math.max(0, Math.min(1, num));
-  let closest = MUSIC_VOLUME_PRESETS[0];
+  let closest = presets[0];
   let bestDiff = Math.abs(clamped - closest);
-  for (let i = 1; i < MUSIC_VOLUME_PRESETS.length; i++) {
-    const diff = Math.abs(clamped - MUSIC_VOLUME_PRESETS[i]);
+  for (let i = 1; i < presets.length; i++) {
+    const diff = Math.abs(clamped - presets[i]);
     if (diff < bestDiff) {
       bestDiff = diff;
-      closest = MUSIC_VOLUME_PRESETS[i];
+      closest = presets[i];
     }
   }
   return closest;
+}
+
+export function normalizeMusicVolume(value) {
+  return normalizeVolumePreset(value, MUSIC_VOLUME_PRESETS);
+}
+
+export function normalizeSfxVolume(value) {
+  return normalizeVolumePreset(value, SFX_VOLUME_PRESETS);
 }
 
 export function normalizeMobileFireMode(value) {
@@ -103,7 +112,10 @@ const DEFAULT_DATA = {
     uiScale: 1.0,
     refreshRate: 240,
     shadows: true,
+    bloom: true,
+    autoSkipWave: false,
     musicVolume: 0.75,
+    sfxVolume: 0.75,
     mobileFireMode: 'outer',
     mobileAimAssist: 'off',
     _explicitTheme: false,
@@ -116,8 +128,54 @@ const DEFAULT_DATA = {
     commander: 0
   },
   hiredAllies: [],
+  squadEvoSlots: [null, null, null],
+  squadEvoPresets: [],
+  activeSquadEvoPresetId: null,
   legalConsent: null
 };
+
+const MAX_SQUAD_EVO_SLOTS = 3;
+const MAX_SQUAD_EVO_PRESETS = 12;
+
+function normalizeChassisOrderKey(key) {
+  if (typeof key !== 'string') return null;
+  let k = key.trim();
+  if (!k || k === 'basic' || k === 'random') return null;
+  if (k === 'quadtank') k = 'hexatank';
+  else if (k === 'overclock' || k === 'dualclock') k = 'foreman';
+  else if (k === 'clockdriver') k = 'foredriver';
+  return k.slice(0, 48);
+}
+
+function normalizeSquadEvoSlotsArray(rawSlots, fallbackHiredAllies = null) {
+  const result = [];
+  for (let i = 0; i < MAX_SQUAD_EVO_SLOTS; i++) {
+    const rawVal = Array.isArray(rawSlots) ? rawSlots[i] : undefined;
+    const fallbackVal = Array.isArray(fallbackHiredAllies) ? fallbackHiredAllies[i]?.evolutionOrder : undefined;
+    const chosen = rawVal !== undefined ? rawVal : fallbackVal;
+    result.push(normalizeChassisOrderKey(chosen));
+  }
+  return result;
+}
+
+function normalizeSquadEvoPresetsList(rawPresets) {
+  if (!Array.isArray(rawPresets)) return [];
+  const seenIds = new Set();
+  const list = [];
+  for (let i = 0; i < rawPresets.length && list.length < MAX_SQUAD_EVO_PRESETS; i++) {
+    const p = rawPresets[i];
+    if (!p || typeof p !== 'object') continue;
+    const rawId = typeof p.id === 'string' ? p.id.trim().slice(0, 64) : '';
+    const id = rawId && !seenIds.has(rawId) ? rawId : `preset_${list.length + 1}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const rawName = typeof p.name === 'string' ? p.name.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 28) : '';
+    const name = rawName || `Preset ${list.length + 1}`;
+    const slots = normalizeSquadEvoSlotsArray(p.slots, null);
+    list.push({ id, name, slots });
+  }
+  return list;
+}
 
 function isNetworkFetchError(err) {
   if (!err) return false;
@@ -126,10 +184,31 @@ function isNetworkFetchError(err) {
   return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('network request failed');
 }
 
-const BACKGROUND_KILL_LOCAL_SAVE_MS = 5000;
-const BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS = 20000;
-const BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS = 3000;
-const FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS = 600;
+function canonicalizeJson(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map(canonicalizeJson).join(',') + ']';
+  }
+  const keys = Object.keys(value).sort();
+  const pairs = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = value[k];
+    if (v === undefined) continue;
+    pairs.push(JSON.stringify(k) + ':' + canonicalizeJson(v));
+  }
+  return '{' + pairs.join(',') + '}';
+}
+
+const BACKGROUND_KILL_LOCAL_SAVE_MS = 2500;
+const BACKGROUND_CLOUD_SYNC_MIN_INTERVAL_MS = 8000;
+const BACKGROUND_CLOUD_SYNC_DEBOUNCE_MS = 1500;
+const FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS = 120;
+const REALTIME_FALLBACK_POLL_MS = 4000;
+const REALTIME_RETRY_BASE_MS = 1500;
+const REALTIME_RETRY_MAX_MS = 15000;
 
 export class StorageManager {
   constructor() {
@@ -149,13 +228,37 @@ export class StorageManager {
     this._pendingSyncIsBackground = false;
     this._hasLoggedCloudSync = false;
     this._activeSyncPromise = null;
+    this._lastCloudPayloadJson = null;
+
+    this._realtimeChannel = null;
+    this._realtimeUserId = null;
+    this._realtimeSubscribed = false;
+    this._realtimeRetryTimer = null;
+    this._realtimeRetryAttempt = 0;
+    this._realtimeFallbackPollTimer = null;
+    this._realtimeStopRequested = false;
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('online', () => {
-        if (this.currentUser && this.pendingCloudSync) {
+      const handleResumeOrOnline = () => {
+        if (!this.currentUser) return;
+        if (this.pendingCloudSync) {
           this.syncToCloud(this.data, { quiet: true });
+        } else {
+          this.refreshCloudSaveIfClean({ minIntervalMs: 1000 });
         }
-      });
+        if (!this._realtimeSubscribed) {
+          this.startCloudRealtime();
+        }
+      };
+      window.addEventListener('online', handleResumeOrOnline);
+      window.addEventListener('focus', handleResumeOrOnline);
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            handleResumeOrOnline();
+          }
+        });
+      }
       window.addEventListener('pagehide', () => {
         this.flushPendingLocalSave();
       });
@@ -202,7 +305,10 @@ export class StorageManager {
       ? normalizeRefreshRate(rawSettings.refreshRate)
       : 240;
     const effectiveShadows = (typeof rawSettings.shadows === 'boolean') ? rawSettings.shadows : true;
+    const effectiveBloom = (typeof rawSettings.bloom === 'boolean') ? rawSettings.bloom : true;
+    const effectiveAutoSkipWave = Boolean(rawSettings.autoSkipWave);
     const effectiveMusicVolume = normalizeMusicVolume(rawSettings.musicVolume);
+    const effectiveSfxVolume = normalizeSfxVolume(rawSettings.sfxVolume);
     const effectiveMobileFireMode = normalizeMobileFireMode(rawSettings.mobileFireMode);
     const effectiveMobileAimAssist = normalizeMobileAimAssist(rawSettings.mobileAimAssist);
 
@@ -277,7 +383,10 @@ export class StorageManager {
         theme: effectiveTheme,
         refreshRate: effectiveRefresh,
         shadows: effectiveShadows,
+        bloom: effectiveBloom,
+        autoSkipWave: effectiveAutoSkipWave,
         musicVolume: effectiveMusicVolume,
+        sfxVolume: effectiveSfxVolume,
         mobileFireMode: effectiveMobileFireMode,
         mobileAimAssist: effectiveMobileAimAssist
       },
@@ -302,14 +411,30 @@ export class StorageManager {
       achievementStats,
       unlockedAchievements: Array.from(unlockedAchSet),
       crewLevels: { ...DEFAULT_DATA.crewLevels, ...(data.crewLevels || {}) },
-      hiredAllies: Array.isArray(data.hiredAllies)
-        ? data.hiredAllies.slice(0, 3).map((ally, idx) => ({
-            id: ally?.id || `ally_${idx + 1}`,
-            name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
-            buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
-            colorIdx: idx % 3
-          }))
-        : [],
+      ...(() => {
+        const normalizedPresets = normalizeSquadEvoPresetsList(data.squadEvoPresets);
+        const rawActiveId = typeof data.activeSquadEvoPresetId === 'string' ? data.activeSquadEvoPresetId.trim() : null;
+        const activePreset = rawActiveId ? normalizedPresets.find(p => p.id === rawActiveId) : null;
+        const activeSquadEvoPresetId = activePreset ? activePreset.id : null;
+        const squadEvoSlots = Array.isArray(data.squadEvoSlots)
+          ? normalizeSquadEvoSlotsArray(data.squadEvoSlots, data.hiredAllies)
+          : (activePreset ? [...activePreset.slots] : normalizeSquadEvoSlotsArray(null, data.hiredAllies));
+        const hiredAllies = Array.isArray(data.hiredAllies)
+          ? data.hiredAllies.slice(0, 3).map((ally, idx) => ({
+              id: ally?.id || `ally_${idx + 1}`,
+              name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
+              buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
+              colorIdx: idx % 3,
+              evolutionOrder: squadEvoSlots[idx] || null
+            }))
+          : [];
+        return {
+          hiredAllies,
+          squadEvoSlots,
+          squadEvoPresets: normalizedPresets,
+          activeSquadEvoPresetId
+        };
+      })(),
       legalConsent: (
         data.legalConsent &&
         typeof data.legalConsent === 'object' &&
@@ -332,12 +457,14 @@ export class StorageManager {
     this.currentUser = await getUser();
 
     if (!this.currentUser) {
+      this.stopCloudRealtime();
       this.data = this.loadGuestData();
       this.localRevision = 0;
       this.lastSyncedRevision = 0;
       this.lastCloudSyncAt = 0;
       this.pendingCloudSync = false;
       this._queuedCloudSync = false;
+      this._lastCloudPayloadJson = null;
       console.log('[STORAGE] Guest mode active: Using guest LocalStorage.');
       if (this.onDataChanged) {
         this.onDataChanged(this.data, false);
@@ -387,6 +514,7 @@ export class StorageManager {
             }
           } else if (cloudRow && cloudRow.save_data) {
             userSave = cloudRow.save_data;
+            this._lastCloudPayloadJson = canonicalizeJson(cloudRow.save_data);
             this.lastCloudSyncAt = Date.now();
             console.log('[STORAGE] Cloud save loaded for authenticated user.');
           } else {
@@ -421,13 +549,199 @@ export class StorageManager {
     }
 
     console.log('[STORAGE] User save active.');
+    this.startCloudRealtime();
     if (this.onDataChanged) {
       this.onDataChanged(this.data, true);
     }
     return this.data;
   }
 
-  async refreshCloudSaveIfClean({ minIntervalMs = 4000 } = {}) {
+  _startRealtimeFallbackPoll() {
+    if (this._realtimeFallbackPollTimer || !this.currentUser) return;
+    this._realtimeFallbackPollTimer = setInterval(() => {
+      if (!this.currentUser || this._realtimeSubscribed) {
+        this._stopRealtimeFallbackPoll();
+        return;
+      }
+      this.refreshCloudSaveIfClean({ minIntervalMs: REALTIME_FALLBACK_POLL_MS - 500, source: 'realtime' });
+    }, REALTIME_FALLBACK_POLL_MS);
+  }
+
+  _stopRealtimeFallbackPoll() {
+    if (this._realtimeFallbackPollTimer) {
+      clearInterval(this._realtimeFallbackPollTimer);
+      this._realtimeFallbackPollTimer = null;
+    }
+  }
+
+  _scheduleRealtimeReconnect(targetUserId) {
+    if (this._realtimeStopRequested || !this.currentUser || this.currentUser.id !== targetUserId) return;
+    if (this._realtimeRetryTimer) return;
+    const delay = Math.min(
+      REALTIME_RETRY_MAX_MS,
+      REALTIME_RETRY_BASE_MS * Math.pow(2, this._realtimeRetryAttempt)
+    );
+    this._realtimeRetryAttempt = Math.min(this._realtimeRetryAttempt + 1, 6);
+    this._realtimeRetryTimer = setTimeout(() => {
+      this._realtimeRetryTimer = null;
+      if (!this._realtimeStopRequested && this.currentUser && this.currentUser.id === targetUserId) {
+        this.startCloudRealtime({ forceRestart: true });
+      }
+    }, delay);
+  }
+
+  async updateRealtimeAuth(accessToken = null) {
+    await syncRealtimeAuth(accessToken);
+    if (this.currentUser && !this._realtimeSubscribed) {
+      this.startCloudRealtime();
+    }
+  }
+
+  async startCloudRealtime({ forceRestart = false } = {}) {
+    if (!this.currentUser) return false;
+    const targetUserId = this.currentUser.id;
+    const client = getSupabase();
+    if (!client || typeof client.channel !== 'function') {
+      this._startRealtimeFallbackPoll();
+      return false;
+    }
+
+    if (
+      !forceRestart &&
+      this._realtimeChannel &&
+      this._realtimeUserId === targetUserId
+    ) {
+      return true;
+    }
+
+    this.stopCloudRealtime();
+    this._realtimeStopRequested = false;
+    this._realtimeUserId = targetUserId;
+
+    try {
+      await syncRealtimeAuth();
+    } catch (_) {}
+
+    if (this._realtimeStopRequested || !this.currentUser || this.currentUser.id !== targetUserId) {
+      return false;
+    }
+
+    const channelName = `player_saves:${targetUserId}`;
+    const channel = client
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'player_saves',
+          filter: `user_id=eq.${targetUserId}`
+        },
+        (payload) => {
+          this._handleRealtimeSavePayload(payload, targetUserId);
+        }
+      )
+      .subscribe((status, err) => {
+        if (this._realtimeChannel !== channel) return;
+        if (status === 'SUBSCRIBED') {
+          this._realtimeSubscribed = true;
+          this._realtimeRetryAttempt = 0;
+          this._stopRealtimeFallbackPoll();
+          console.log('[STORAGE] Cloud realtime sync active.');
+          // Catch any update made while the WebSocket was connecting
+          this.refreshCloudSaveIfClean({ minIntervalMs: 0, source: 'realtime' });
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          this._realtimeSubscribed = false;
+          if (!this._realtimeStopRequested && this.currentUser?.id === targetUserId) {
+            if (err) {
+              console.warn('[STORAGE] Cloud realtime disconnected; using fallback sync:', err);
+            }
+            this._startRealtimeFallbackPoll();
+            this._scheduleRealtimeReconnect(targetUserId);
+          }
+        }
+      });
+
+    this._realtimeChannel = channel;
+    return true;
+  }
+
+  stopCloudRealtime() {
+    this._realtimeStopRequested = true;
+    this._realtimeSubscribed = false;
+    this._realtimeRetryAttempt = 0;
+    if (this._realtimeRetryTimer) {
+      clearTimeout(this._realtimeRetryTimer);
+      this._realtimeRetryTimer = null;
+    }
+    this._stopRealtimeFallbackPoll();
+    const channel = this._realtimeChannel;
+    this._realtimeChannel = null;
+    this._realtimeUserId = null;
+    if (channel) {
+      const client = getSupabase();
+      if (client && typeof client.removeChannel === 'function') {
+        try {
+          client.removeChannel(channel);
+        } catch (_) {}
+      }
+    }
+  }
+
+  _applyRemoteSaveData(rawSaveData, { source = 'realtime', forceDefaults = false } = {}) {
+    if (!this.currentUser) return false;
+    if (!forceDefaults && (!rawSaveData || typeof rawSaveData !== 'object')) return false;
+
+    const incomingCanonical = forceDefaults
+      ? canonicalizeJson(DEFAULT_DATA)
+      : canonicalizeJson(rawSaveData);
+
+    if (incomingCanonical === this._lastCloudPayloadJson && source === 'realtime') {
+      return false;
+    }
+    if (incomingCanonical === canonicalizeJson(this.data) && !forceDefaults) {
+      this._lastCloudPayloadJson = incomingCanonical;
+      this.lastCloudSyncAt = Date.now();
+      return false;
+    }
+
+    if (this.enemyKillsSaveTimer) {
+      clearTimeout(this.enemyKillsSaveTimer);
+      this.enemyKillsSaveTimer = null;
+    }
+
+    this.data = this.mergeWithDefaults(forceDefaults ? DEFAULT_DATA : rawSaveData);
+    if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
+      writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
+    }
+    this._lastCloudPayloadJson = incomingCanonical;
+    this.lastSyncedRevision = this.localRevision;
+    this.lastCloudSyncAt = Date.now();
+    this._writeLocalCache();
+
+    if (this.onDataChanged) {
+      this.onDataChanged(this.data, true, { source });
+    }
+    return true;
+  }
+
+  _handleRealtimeSavePayload(payload, targetUserId) {
+    if (!this.currentUser || this.currentUser.id !== targetUserId) return;
+    if (!payload) return;
+    // Do not clobber an active local foreground write in flight
+    if (this.isSyncing || this.syncDebounceTimer || this._queuedCloudSync || this.pendingCloudSync) {
+      return;
+    }
+    if (payload.eventType === 'DELETE') {
+      this._applyRemoteSaveData(null, { source: 'realtime', forceDefaults: true });
+      return;
+    }
+    const rawSave = payload.new?.save_data;
+    if (!rawSave || typeof rawSave !== 'object') return;
+    this._applyRemoteSaveData(rawSave, { source: 'realtime' });
+  }
+
+  async refreshCloudSaveIfClean({ minIntervalMs = 4000, source = 'refresh' } = {}) {
     if (!this.currentUser) return false;
     if (this.isSyncing || this.pendingCloudSync || this.syncDebounceTimer || this.enemyKillsSaveTimer || this._queuedCloudSync) {
       return false;
@@ -435,7 +749,7 @@ export class StorageManager {
     if (this.localRevision !== this.lastSyncedRevision) {
       return false;
     }
-    if (Date.now() - this.lastCloudSyncAt < minIntervalMs) {
+    if (minIntervalMs > 0 && Date.now() - this.lastCloudSyncAt < minIntervalMs) {
       return false;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -460,14 +774,7 @@ export class StorageManager {
       }
       if (this.localRevision !== startRev) return false;
 
-      this.data = this.mergeWithDefaults(cloudRow.save_data);
-      this.lastSyncedRevision = this.localRevision;
-      this.lastCloudSyncAt = Date.now();
-      this._writeLocalCache();
-      if (this.onDataChanged) {
-        this.onDataChanged(this.data, true);
-      }
-      return true;
+      return this._applyRemoteSaveData(cloudRow.save_data, { source });
     } catch {
       return false;
     }
@@ -550,12 +857,14 @@ export class StorageManager {
       await this.syncToCloud(this.data, { force: true });
     }
 
+    this.stopCloudRealtime();
     this.currentUser = null;
     this.localRevision = 0;
     this.lastSyncedRevision = 0;
     this.lastCloudSyncAt = 0;
     this.pendingCloudSync = false;
     this._hasLoggedCloudSync = false;
+    this._lastCloudPayloadJson = null;
     this.data = this.loadGuestData();
     console.log('[STORAGE] User signed out. Restored guest profile data.');
 
@@ -616,7 +925,11 @@ export class StorageManager {
 
     const syncRevision = this.localRevision;
     const targetUserId = this.currentUser.id;
-    const syncPayload = payload || this.data;
+    let syncPayload = payload || this.data;
+    try {
+      syncPayload = JSON.parse(JSON.stringify(syncPayload));
+    } catch (_) {}
+    const payloadCanonical = canonicalizeJson(syncPayload);
 
     const runSync = (async () => {
       try {
@@ -642,6 +955,7 @@ export class StorageManager {
         } else {
           this.lastSyncedRevision = Math.max(this.lastSyncedRevision, syncRevision);
           this.lastCloudSyncAt = Date.now();
+          this._lastCloudPayloadJson = payloadCanonical;
           if (!quiet || !this._hasLoggedCloudSync) {
             this._hasLoggedCloudSync = true;
             console.log('[STORAGE] Cloud sync complete.');
@@ -934,7 +1248,7 @@ export class StorageManager {
     return false;
   }
 
-  unlockColorWheel(cost = 500) {
+  unlockColorWheel(cost = 25000) {
     if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
       this.data.coins -= cost;
       this.data.unlockedColorWheel = true;
@@ -996,6 +1310,12 @@ export class StorageManager {
     } else if (typeof this.data.settings.shadows !== 'boolean') {
       this.data.settings.shadows = true;
     }
+    if (typeof this.data.settings.bloom !== 'boolean') {
+      this.data.settings.bloom = true;
+    }
+    if (typeof this.data.settings.autoSkipWave !== 'boolean') {
+      this.data.settings.autoSkipWave = false;
+    }
     if (mobileFireMode !== undefined) {
       this.data.settings.mobileFireMode = normalizeMobileFireMode(mobileFireMode);
     } else {
@@ -1007,12 +1327,28 @@ export class StorageManager {
       this.data.settings.mobileAimAssist = normalizeMobileAimAssist(this.data.settings.mobileAimAssist);
     }
     this.data.settings.musicVolume = normalizeMusicVolume(this.data.settings.musicVolume);
+    this.data.settings.sfxVolume = normalizeSfxVolume(this.data.settings.sfxVolume);
     this.data.settings._explicitTheme = true;
+    this.save();
+  }
+
+  saveBloomSettings(bloom) {
+    this.data.settings.bloom = Boolean(bloom);
+    this.save();
+  }
+
+  saveAutoSkipWaveSettings(autoSkipWave) {
+    this.data.settings.autoSkipWave = Boolean(autoSkipWave);
     this.save();
   }
 
   saveMusicSettings(musicVolume) {
     this.data.settings.musicVolume = normalizeMusicVolume(musicVolume);
+    this.save();
+  }
+
+  saveSfxSettings(sfxVolume) {
+    this.data.settings.sfxVolume = normalizeSfxVolume(sfxVolume);
     this.save();
   }
 
@@ -1043,13 +1379,15 @@ export class StorageManager {
 
     const slotIdx = this.data.hiredAllies.length;
     const pickedName = ALLY_CONFIG.roster?.[slotIdx]?.name || ALLY_CONFIG.callsigns?.[slotIdx] || `Ally ${slotIdx + 1}`;
+    const presetOrder = Array.isArray(this.data.squadEvoSlots) ? (this.data.squadEvoSlots[slotIdx] || null) : null;
 
     this.data.coins -= cost;
     this.data.hiredAllies.push({
       id: `ally_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       name: pickedName,
       buildPref: buildPref || 'auto',
-      colorIdx: slotIdx % 3
+      colorIdx: slotIdx % 3,
+      evolutionOrder: presetOrder
     });
     this.save();
     return true;
@@ -1059,10 +1397,12 @@ export class StorageManager {
     if (!Array.isArray(this.data.hiredAllies)) return false;
     if (slotIndex < 0 || slotIndex >= this.data.hiredAllies.length) return false;
     this.data.hiredAllies.splice(slotIndex, 1);
+    const slots = this.getSquadEvoSlots();
     this.data.hiredAllies = this.data.hiredAllies.map((ally, idx) => ({
       ...ally,
       name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
-      colorIdx: idx % 3
+      colorIdx: idx % 3,
+      evolutionOrder: slots[idx] || null
     }));
     this.save();
     return true;
@@ -1073,6 +1413,128 @@ export class StorageManager {
     const ally = this.data.hiredAllies[slotIndex];
     if (!ally) return false;
     ally.buildPref = buildPref || 'auto';
+    this.save();
+    return true;
+  }
+
+  _syncHiredAlliesEvolutionOrders() {
+    const slots = this.getSquadEvoSlots();
+    if (!Array.isArray(this.data.hiredAllies)) return;
+    for (let i = 0; i < this.data.hiredAllies.length; i++) {
+      if (this.data.hiredAllies[i]) {
+        this.data.hiredAllies[i].evolutionOrder = slots[i] || null;
+      }
+    }
+  }
+
+  getSquadEvoSlots() {
+    if (!Array.isArray(this.data.squadEvoSlots) || this.data.squadEvoSlots.length !== MAX_SQUAD_EVO_SLOTS) {
+      this.data.squadEvoSlots = normalizeSquadEvoSlotsArray(this.data.squadEvoSlots, this.data.hiredAllies);
+    }
+    return this.data.squadEvoSlots;
+  }
+
+  getSquadEvoPresets() {
+    if (!Array.isArray(this.data.squadEvoPresets)) {
+      this.data.squadEvoPresets = [];
+    }
+    return this.data.squadEvoPresets;
+  }
+
+  setSquadSlotEvolution(slotIndex, chassisKey = null) {
+    if (slotIndex < 0 || slotIndex >= MAX_SQUAD_EVO_SLOTS) return false;
+    const normalizedKey = normalizeChassisOrderKey(chassisKey);
+    if (normalizedKey) {
+      const unlocked = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
+      if (!unlocked.includes(normalizedKey)) return false;
+    }
+    const slots = this.getSquadEvoSlots();
+    slots[slotIndex] = normalizedKey;
+    if (this.data.activeSquadEvoPresetId) {
+      const activePreset = this.getSquadEvoPresets().find(p => p.id === this.data.activeSquadEvoPresetId);
+      const matchesActive = activePreset
+        && Array.isArray(activePreset.slots)
+        && slots.every((val, i) => (val || null) === (activePreset.slots[i] || null));
+      if (!matchesActive) {
+        this.data.activeSquadEvoPresetId = null;
+      }
+    }
+    this._syncHiredAlliesEvolutionOrders();
+    this.save();
+    return true;
+  }
+
+  resetSquadEvoSlots() {
+    this.data.squadEvoSlots = [null, null, null];
+    if (this.data.activeSquadEvoPresetId) {
+      const activePreset = this.getSquadEvoPresets().find(p => p.id === this.data.activeSquadEvoPresetId);
+      const matchesActive = activePreset
+        && Array.isArray(activePreset.slots)
+        && activePreset.slots.every((val) => !val);
+      if (!matchesActive) {
+        this.data.activeSquadEvoPresetId = null;
+      }
+    }
+    this._syncHiredAlliesEvolutionOrders();
+    this.save();
+    return true;
+  }
+
+  createSquadEvoPreset(rawName = '', rawSlots = null) {
+    const presets = this.getSquadEvoPresets();
+    if (presets.length >= MAX_SQUAD_EVO_PRESETS) return null;
+    const cleanName = typeof rawName === 'string'
+      ? rawName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 28)
+      : '';
+    const name = cleanName || `Preset ${presets.length + 1}`;
+    const sourceSlots = Array.isArray(rawSlots)
+      ? normalizeSquadEvoSlotsArray(rawSlots, null)
+      : [...this.getSquadEvoSlots()];
+    const id = `preset_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const preset = { id, name, slots: sourceSlots };
+    presets.push(preset);
+    this.data.activeSquadEvoPresetId = id;
+    this.data.squadEvoSlots = [...sourceSlots];
+    this._syncHiredAlliesEvolutionOrders();
+    this.save();
+    return preset;
+  }
+
+  applySquadEvoPreset(presetId) {
+    if (!presetId) {
+      this.data.activeSquadEvoPresetId = null;
+      this.save();
+      return true;
+    }
+    const preset = this.getSquadEvoPresets().find(p => p.id === presetId);
+    if (!preset) return false;
+    this.data.activeSquadEvoPresetId = preset.id;
+    this.data.squadEvoSlots = normalizeSquadEvoSlotsArray(preset.slots, null);
+    this._syncHiredAlliesEvolutionOrders();
+    this.save();
+    return true;
+  }
+
+  renameSquadEvoPreset(presetId, rawName) {
+    const preset = this.getSquadEvoPresets().find(p => p.id === presetId);
+    if (!preset) return false;
+    const cleanName = typeof rawName === 'string'
+      ? rawName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 28)
+      : '';
+    if (!cleanName) return false;
+    preset.name = cleanName;
+    this.save();
+    return true;
+  }
+
+  deleteSquadEvoPreset(presetId) {
+    const presets = this.getSquadEvoPresets();
+    const idx = presets.findIndex(p => p.id === presetId);
+    if (idx === -1) return false;
+    presets.splice(idx, 1);
+    if (this.data.activeSquadEvoPresetId === presetId) {
+      this.data.activeSquadEvoPresetId = null;
+    }
     this.save();
     return true;
   }
@@ -1133,11 +1595,13 @@ export class StorageManager {
       );
     }
     if (Array.isArray(updates.hiredAllies)) {
+      const slots = this.getSquadEvoSlots();
       this.data.hiredAllies = updates.hiredAllies.slice(0, 3).map((ally, idx) => ({
         id: ally?.id || `ally_${idx + 1}`,
         name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
         buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
-        colorIdx: idx % 3
+        colorIdx: idx % 3,
+        evolutionOrder: normalizeChassisOrderKey(ally?.evolutionOrder) ?? slots[idx] ?? null
       }));
     }
 

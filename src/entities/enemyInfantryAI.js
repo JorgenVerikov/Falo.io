@@ -167,6 +167,7 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
       }
     }
     if (mySquadCount <= retreatMaxSize && !unit.isRetreating && !unit.isLastStand &&
+        ((unit.spawnAge ?? 99) >= 2.8 || unit.hp < unit.maxHp * 0.99) &&
         getRetreatChanceMultiplier(remainingEnemies) > 0 && unit.squadRetreatLastCheckedRemaining !== remainingEnemies) {
       unit.squadRetreatLastCheckedRemaining = remainingEnemies;
       const chance = (mySquadCount <= 1)

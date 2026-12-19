@@ -9,6 +9,7 @@ import { updateSpecializedEnemyBehavior } from './enemySpecializedAI.js';
 import { updateInfantryEnemyBehavior } from './enemyInfantryAI.js';
 import { updateBossBehavior, updateBossSpawner, updateBossWeapons, selectBossAdaptiveTarget, isSmasherClassUnit, BOSS_SMASHER_IGNORE_PENALTY } from './enemyBoss.js';
 import { getRetreatChanceMultiplier } from './enemyRetreat.js';
+import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
 
 export { Particle, ResourceShape, ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem };
 
@@ -266,6 +267,7 @@ export class EnemyUnit {
     this.isRetreating = false;
     this.isLastStand = false;
     this.despawned = false;
+    this.spawnAge = 0;
     this.remainingWaveEnemies = 99;
     this.lastMoraleRetreatCheckRemaining = null;
     this.squadRetreatLastCheckedRemaining = null;
@@ -443,6 +445,7 @@ export class EnemyUnit {
   decideDesperationState(remainingInWave = 99) {
     if (this.neverRetreat) return;
     if (this.isRetreating || this.isLastStand) return;
+    if ((this.spawnAge ?? 99) < 2.8 && this.hp >= this.maxHp * 0.99) return;
 
     const retreatChanceMultiplier = getRetreatChanceMultiplier(remainingInWave);
     if (retreatChanceMultiplier <= 0) return;
@@ -529,6 +532,7 @@ export class EnemyUnit {
   }
 
   update(dt, playerArg, enemyBullets, playerMoveSpeedStat = 0, allEnemies = [], playerProjectiles = [], remainingWaveEnemies = null, shapes = [], allies = [], frameNowMs = null) {
+    this.spawnAge = (this.spawnAge || 0) + dt;
     this.allEnemiesRef = allEnemies;
     if (remainingWaveEnemies !== null && remainingWaveEnemies !== undefined) {
       this.remainingWaveEnemies = remainingWaveEnemies;
@@ -1311,9 +1315,19 @@ export class EnemyUnit {
       }
     }
 
-    // 7. Integrate Physics
-    const accel = this.accel || ((CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500);
-    const drag = this.config.drag || 4.0;
+    // 7. Integrate Physics (bosses and flying drones glide unhindered across rivers; ground tanks slow down)
+    const isRiverExempt = Boolean(
+      this.isBoss ||
+      this.isBossDrone ||
+      this.config?.isDrone ||
+      this.archetypeKey === 'chaser' ||
+      this.archetypeKey === 'phantom'
+    );
+    const riverSpeedMult = isRiverExempt ? 1.0 : getRiverSpeedMultiplier(this.x, this.y, this.terrainSeed);
+    const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
+    const baseAccel = this.accel || ((CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500);
+    const accel = baseAccel * riverSpeedMult * waterDragMult;
+    const drag = (this.config.drag || 4.0) * waterDragMult;
 
     this.vx += dirX * accel * dt;
     this.vy += dirY * accel * dt;

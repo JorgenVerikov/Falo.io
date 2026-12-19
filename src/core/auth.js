@@ -36,6 +36,11 @@ export function getSupabase() {
           autoRefreshToken: true,
           detectSessionInUrl: true,
           lock: runAuthLock
+        },
+        realtime: {
+          params: {
+            eventsPerSecond: 10
+          }
         }
       });
     } else {
@@ -333,6 +338,24 @@ export async function getUser() {
   }
 }
 
+export async function syncRealtimeAuth(accessToken = null) {
+  const client = getSupabase();
+  if (!client || !client.realtime || typeof client.realtime.setAuth !== 'function') return;
+  try {
+    if (accessToken) {
+      client.realtime.setAuth(accessToken);
+      return;
+    }
+    const sessionRes = await withTimeout(client.auth.getSession(), 1500, null);
+    const token = sessionRes?.data?.session?.access_token;
+    if (token) {
+      client.realtime.setAuth(token);
+    }
+  } catch (err) {
+    console.warn('[AUTH] Failed to sync realtime auth token:', err);
+  }
+}
+
 /**
  * Listen to auth state changes (login, logout, token refresh)
  */
@@ -341,6 +364,11 @@ export function onAuthStateChange(callback) {
   if (!client) return { unsubscribe: () => {} };
 
   const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+    if (session?.access_token && client.realtime && typeof client.realtime.setAuth === 'function') {
+      try {
+        client.realtime.setAuth(session.access_token);
+      } catch (_) {}
+    }
     callback(event, session);
   });
 

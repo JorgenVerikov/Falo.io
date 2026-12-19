@@ -179,7 +179,6 @@
   <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
     <div class="ares-subtitle-header">
       <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
-      <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button">SKIP</button>
     </div>
     <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
@@ -217,6 +216,8 @@
     <div id="wave-banner" class="hud-panel center-top">
       <div id="wave-status" class="wave-title">WAVE 1</div>
       <div id="wave-timer-text" class="wave-timer">ENEMIES REMAINING: 4</div>
+      <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip Briefing"><span class="ares-subtitle-skip-label">SKIP</span></button>
+      <button id="wave-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip wave (available after 30s on non-boss waves)"><span class="ares-subtitle-skip-label">SKIP WAVE</span></button>
     </div>
 
     <div id="boss-hud-banner" class="boss-hud-stack hidden" aria-live="polite">
@@ -801,6 +802,10 @@
                     <option value="true">true</option>
                     <option value="false">false</option>
                   </select>
+                  <select id="auto-skip-wave-select" class="hidden">
+                    <option value="false">false</option>
+                    <option value="true">true</option>
+                  </select>
                   <select id="music-volume-select" class="hidden">
                     <option value="0">0</option>
                     <option value="0.25">0.25</option>
@@ -886,6 +891,21 @@
                     <div class="scale-chips-row">
                       <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="true">ON (Post-Process)</button>
                       <button class="scale-chip-btn bloom-chip-btn" type="button" data-bloom="false">OFF (Disabled)</button>
+                    </div>
+                  </div>
+
+                  <div id="settings-auto-skip-wave-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common">
+                    <div class="scale-bar-header">
+                      <div>
+                        <div class="falo-card-title" style="margin: 0;">AUTO SKIP WAVE</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Automatically skip waves that last longer than 30 seconds without despawning remaining enemies. Boss waves are never skipped.</div>
+                      </div>
+                      <div id="current-auto-skip-wave-badge" class="settings-scale-chip">OFF (Manual)</div>
+                    </div>
+
+                    <div class="scale-chips-row">
+                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="false">OFF (Manual)</button>
+                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="true">ON (After 30s)</button>
                     </div>
                   </div>
                 </div>
@@ -1964,6 +1984,21 @@
           <div id="ally-evo-sidebar-plane" class="ally-evo-sidebar-plane">
             <div class="ally-evo-sidebar-title">AI Squadmates</div>
             <div id="ally-evo-ally-list" class="ally-evo-ally-list"></div>
+
+            <div id="ally-evo-presets-section" class="ally-evo-presets-section">
+              <div class="ally-evo-sidebar-title ally-evo-presets-header">
+                <span>Presets</span>
+                <div class="ally-evo-presets-header-right">
+                  <span id="ally-evo-presets-count" class="ally-evo-presets-count">0 / 12</span>
+                  <button id="ally-evo-presets-reset-btn" type="button" class="ally-evo-presets-reset-btn hidden" title="Reset all squad slots to Random">RESET</button>
+                </div>
+              </div>
+              <form id="ally-evo-preset-form" class="ally-evo-preset-form">
+                <input id="ally-evo-preset-input" type="text" class="ally-evo-preset-input" maxlength="28" placeholder="New preset name..." autocomplete="off" spellcheck="false" aria-label="New evolution preset name" />
+                <button id="ally-evo-preset-save-btn" type="submit" class="ally-evo-preset-save-btn">SAVE</button>
+              </form>
+              <div id="ally-evo-preset-list" class="ally-evo-preset-list"></div>
+            </div>
           </div>
         </aside>
 

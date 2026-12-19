@@ -2,7 +2,7 @@
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
 import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
-import { normalizeRefreshRate, normalizeMusicVolume } from '../core/storage.js';
+import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -106,10 +106,23 @@ export class UIManager {
     this.aresSubtitleTextEl = document.getElementById('ares-subtitle-text');
     this.aresSubtitleSkipBtn = document.getElementById('ares-subtitle-skip-btn');
     this._subtitleSkipHandler = null;
+    this.aresSubtitleSkipBtn?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
     this.aresSubtitleSkipBtn?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this._subtitleSkipHandler?.();
+    });
+    this.waveSkipBtn = document.getElementById('wave-skip-btn');
+    this._waveSkipHandler = null;
+    this.waveSkipBtn?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.waveSkipBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._waveSkipHandler?.();
     });
 
     this.levelDisplay = document.getElementById('player-level-display');
@@ -250,6 +263,9 @@ export class UIManager {
 
       if (sessionUser) {
         this.updateAuthStatusDisplay(sessionUser.email);
+        if (session?.access_token) {
+          this.storage.updateRealtimeAuth?.(session.access_token);
+        }
         // Token refreshes and same-user focus/initial events should not reload cloud data or override active state.
         if (event === 'TOKEN_REFRESHED' || currentUserId === sessionUser.id) {
           return;
@@ -402,9 +418,15 @@ export class UIManager {
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
+    if (this.allyEvolution?.isOpen?.()) {
+      this.allyEvolution.refreshIfOpen();
+    }
     this.updateAchievementsButtonCount();
     if (this.achievementsModal && !this.achievementsModal.classList.contains('hidden')) {
       this.achievements?.render();
+    }
+    if (this.enemyGlossaryModal && !this.enemyGlossaryModal.classList.contains('hidden')) {
+      this.enemyGlossary?.render?.({ animatePreview: false });
     }
     const userEmail = this.storage.currentUser ? this.storage.currentUser.email : null;
     this.updateAuthStatusDisplay(userEmail);
@@ -667,8 +689,23 @@ export class UIManager {
       this.applySettings();
     });
 
+    document.getElementById('bloom-select')?.addEventListener('change', (e) => {
+      this.storage.saveBloomSettings(e.target.value === 'true');
+      this.applySettings();
+    });
+
+    document.getElementById('auto-skip-wave-select')?.addEventListener('change', (e) => {
+      this.storage.saveAutoSkipWaveSettings(e.target.value === 'true');
+      this.applySettings();
+    });
+
     document.getElementById('music-volume-select')?.addEventListener('change', (e) => {
       this.storage.saveMusicSettings(parseFloat(e.target.value));
+      this.applySettings();
+    });
+
+    document.getElementById('sfx-volume-select')?.addEventListener('change', (e) => {
+      this.storage.saveSfxSettings(parseFloat(e.target.value));
       this.applySettings();
     });
 
@@ -710,6 +747,7 @@ export class UIManager {
     const effectiveScale = this.getEffectiveUiScale(userScale);
     this.currentUiScale = effectiveScale;
     document.documentElement.style.setProperty('--ui-scale', effectiveScale);
+    this.syncCoopChatHistoryOffset();
   }
 
   applySettings() {
@@ -718,10 +756,13 @@ export class UIManager {
     const scale = parseFloat(s.uiScale) || 1.0;
     const refreshRate = normalizeRefreshRate(s.refreshRate || 240);
     const shadowsEnabled = (typeof s.shadows === 'boolean') ? s.shadows : true;
+    const bloomEnabled = (typeof s.bloom === 'boolean') ? s.bloom : true;
+    const autoSkipWaveEnabled = Boolean(s.autoSkipWave);
     this.userUiScale = scale;
 
     this.canvasMgr.setTheme(theme);
     this.canvasMgr.setShadowsEnabled(shadowsEnabled);
+    this.canvasMgr.setBloomEnabled(bloomEnabled);
     this.applyResponsiveUiScale();
 
     if (this.playerNameInput) {
@@ -764,6 +805,26 @@ export class UIManager {
       chip.classList.toggle('active', chipShadows === shadowsEnabled);
     });
 
+    const bloomBadge = document.getElementById('current-bloom-badge');
+    if (bloomBadge) {
+      bloomBadge.textContent = bloomEnabled ? 'ON (Enabled)' : 'OFF (Disabled)';
+    }
+
+    document.querySelectorAll('.bloom-chip-btn').forEach(chip => {
+      const chipBloom = chip.getAttribute('data-bloom') === 'true';
+      chip.classList.toggle('active', chipBloom === bloomEnabled);
+    });
+
+    const autoSkipBadge = document.getElementById('current-auto-skip-wave-badge');
+    if (autoSkipBadge) {
+      autoSkipBadge.textContent = autoSkipWaveEnabled ? 'ON (After 60s)' : 'OFF (Manual)';
+    }
+
+    document.querySelectorAll('.auto-skip-wave-chip-btn').forEach(chip => {
+      const chipAutoSkip = chip.getAttribute('data-auto-skip-wave') === 'true';
+      chip.classList.toggle('active', chipAutoSkip === autoSkipWaveEnabled);
+    });
+
     const musicVolume = normalizeMusicVolume(s.musicVolume);
     const musicBadge = document.getElementById('current-music-badge');
     if (musicBadge) {
@@ -773,6 +834,17 @@ export class UIManager {
     document.querySelectorAll('.music-chip-btn').forEach(chip => {
       const chipVol = normalizeMusicVolume(chip.getAttribute('data-music-vol'));
       chip.classList.toggle('active', Math.abs(chipVol - musicVolume) < 0.01);
+    });
+
+    const sfxVolume = normalizeSfxVolume(s.sfxVolume);
+    const sfxBadge = document.getElementById('current-sfx-badge');
+    if (sfxBadge) {
+      sfxBadge.textContent = sfxVolume <= 0 ? '0% (Muted)' : `${Math.round(sfxVolume * 100)}%`;
+    }
+
+    document.querySelectorAll('.sfx-chip-btn').forEach(chip => {
+      const chipVol = normalizeSfxVolume(chip.getAttribute('data-sfx-vol'));
+      chip.classList.toggle('active', Math.abs(chipVol - sfxVolume) < 0.01);
     });
 
     const themeSelect = document.getElementById('theme-select');
@@ -801,9 +873,24 @@ export class UIManager {
       shadowsSelect.value = shadowsEnabled ? 'true' : 'false';
     }
 
+    const bloomSelect = document.getElementById('bloom-select');
+    if (bloomSelect) {
+      bloomSelect.value = bloomEnabled ? 'true' : 'false';
+    }
+
+    const autoSkipSelect = document.getElementById('auto-skip-wave-select');
+    if (autoSkipSelect) {
+      autoSkipSelect.value = autoSkipWaveEnabled ? 'true' : 'false';
+    }
+
     const musicSelect = document.getElementById('music-volume-select');
     if (musicSelect) {
       musicSelect.value = String(musicVolume);
+    }
+
+    const sfxSelect = document.getElementById('sfx-volume-select');
+    if (sfxSelect) {
+      sfxSelect.value = String(sfxVolume);
     }
 
     if (typeof this.onSettingsApplied === 'function') {
@@ -844,10 +931,36 @@ export class UIManager {
     } else {
       this.statPointBadge.classList.add('hidden');
     }
+
+    this.syncCoopChatHistoryOffset();
+  }
+
+  syncCoopChatHistoryOffset() {
+    const chatHistory = document.getElementById('coop-chat-history');
+    if (!chatHistory) return;
+    const scale = this.currentUiScale || 1.0;
+    const isStatPanelVisible = Boolean(this.statPanel && !this.statPanel.classList.contains('hidden'));
+    if (!isStatPanelVisible) {
+      chatHistory.style.setProperty('--chat-lift-y', '0px');
+      chatHistory.classList.remove('is-lifted');
+      return;
+    }
+
+    const panelHeight = this.statPanel.offsetHeight || Math.round(212 * scale);
+    const hasBadge = Boolean(
+      this.statPointsAvailable > 0 &&
+      this.statPointBadge &&
+      !this.statPointBadge.classList.contains('hidden')
+    );
+    const extraClearance = hasBadge ? Math.round(38 * scale) : Math.round(14 * scale);
+    const liftPx = Math.round(panelHeight + extraClearance);
+    chatHistory.style.setProperty('--chat-lift-y', `${liftPx}px`);
+    chatHistory.classList.add('is-lifted');
   }
 
   showInGameHUD() {
     if (this.uiContainer) this.uiContainer.classList.remove('hidden');
+    this.syncCoopChatHistoryOffset();
   }
 
   hideInGameHUD() {
@@ -859,6 +972,12 @@ export class UIManager {
     if (this.faloPanel) this.faloPanel.classList.add('hidden');
     if (this.statPanel) this.statPanel.classList.add('hidden');
     if (this.statCornerTab) this.statCornerTab.classList.add('hidden');
+    const chatHistory = document.getElementById('coop-chat-history');
+    if (chatHistory) {
+      chatHistory.classList.add('hidden');
+      chatHistory.classList.remove('is-open', 'is-lifted');
+      chatHistory.style.setProperty('--chat-lift-y', '0px');
+    }
     const squadHud = document.getElementById('ally-squad-hud');
     if (squadHud) squadHud.classList.add('hidden');
     const squadCornerTab = document.getElementById('ally-squad-corner-tab');
@@ -1162,6 +1281,10 @@ export class UIManager {
     if (this.aresSubtitleSkipBtn) {
       this.aresSubtitleSkipBtn.classList.toggle('hidden', !visible || !this._subtitleSkipHandler);
     }
+  }
+
+  setWaveSkipAction(onSkip = null) {
+    this._waveSkipHandler = typeof onSkip === 'function' ? onSkip : null;
   }
 
   setAresSubtitle(text = '', speaker = null, mode = null) {
@@ -1536,6 +1659,16 @@ export class UIManager {
 
   refreshAllyEvolutionIfOpen() {
     if (this.allyEvolution) this.allyEvolution.refreshIfOpen();
+  }
+
+  openSquadPresetPicker(slotIndex = 0) {
+    if (this.allyEvolution) this.allyEvolution.openForPreset(slotIndex);
+  }
+
+  notifySquadPresetChanged() {
+    if (this.onColorChangeCallback) {
+      this.onColorChangeCallback();
+    }
   }
 
   renderShopContent() {

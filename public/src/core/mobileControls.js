@@ -23,6 +23,42 @@ export function detectIsMobileDevice() {
   return false;
 }
 
+export function detectLowEndMobileDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const cores = Number(navigator.hardwareConcurrency);
+  const mem = Number(navigator.deviceMemory);
+  if (Number.isFinite(mem) && mem > 0 && mem <= 3) return true;
+  if (Number.isFinite(cores) && cores > 0 && cores <= 4) return true;
+  return false;
+}
+
+export function getResponsiveCanvasDpr(
+  cssWidth = 0,
+  cssHeight = 0,
+  isMobile = detectIsMobileDevice(),
+  { maxDesktopDpr = 2, maxMobileDpr = 1.25, minMobileDpr = 0.72, maxMobilePixels = null } = {}
+) {
+  const rawDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
+    ? Math.max(1, window.devicePixelRatio)
+    : 1;
+  if (!isMobile) {
+    return Math.min(rawDpr, maxDesktopDpr);
+  }
+  const effectiveMaxPixels = maxMobilePixels !== null
+    ? maxMobilePixels
+    : (detectLowEndMobileDevice() ? 640000 : 820000);
+  let mobileDpr = rawDpr >= 1.75
+    ? maxMobileDpr
+    : Math.max(0.85, Math.min(maxMobileDpr, rawDpr * 0.85));
+  const area = Math.max(1, (Number(cssWidth) || 0) * (Number(cssHeight) || 0));
+  if (effectiveMaxPixels > 0 && area > 1) {
+    const budgetCap = Math.sqrt(effectiveMaxPixels / area);
+    mobileDpr = Math.min(mobileDpr, budgetCap);
+  }
+  mobileDpr = Math.max(minMobileDpr, Math.min(maxMobileDpr, mobileDpr));
+  return Math.round(mobileDpr * 100) / 100;
+}
+
 function normalizeAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
@@ -31,9 +67,33 @@ function shortestAngleDiff(fromAngle, toAngle) {
   return Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle));
 }
 
+const NON_TARGET_PROP_TYPES = new Set(['oak_tree', 'bush', 'stone', 'rock']);
+
+function isNonTargetProp(entity, shapeType) {
+  if (!entity) return false;
+  if (
+    entity.isTree || entity.isBush || entity.isStone || entity.isRock ||
+    entity.isIndestructible || entity.isSolidWall
+  ) {
+    return true;
+  }
+  const cfg = entity.config;
+  if (
+    cfg && (
+      cfg.isTree || cfg.isBush || cfg.isStone || cfg.isRock ||
+      cfg.isIndestructible || cfg.isSolidWall
+    )
+  ) {
+    return true;
+  }
+  return NON_TARGET_PROP_TYPES.has(shapeType);
+}
+
 function extractTargetMeta(entity, isEnemy) {
   if (!entity) return null;
   if (entity.dead || entity.destroyed || entity.isDying || entity.dy) return null;
+  const shapeType = entity.type ?? entity.t ?? '';
+  if (!isEnemy && isNonTargetProp(entity, shapeType)) return null;
   const x = Number(entity.x);
   const y = Number(entity.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -41,7 +101,6 @@ function extractTargetMeta(entity, isEnemy) {
   const vx = Number(entity.vx) || 0;
   const vy = Number(entity.vy) || 0;
   const cloak = entity.cloakAlpha !== undefined ? entity.cloakAlpha : (entity.ca !== undefined ? entity.ca : 1.0);
-  const shapeType = entity.type ?? entity.t ?? '';
   const isBoss = Boolean(entity.isBoss || entity.ib);
   return {
     id: entity.unitId ?? entity.id ?? null,
@@ -121,7 +180,7 @@ export function computeMobileAimAssist({
   let coneLimit = 0;
 
   if (safeMode === 'soft') {
-    const enemyCone = 0.52; // ~30 deg half-cone
+    const enemyCone = 0.68; // ~39 deg half-cone — enemies always take priority over shapes
     const shapeCone = 0.28; // ~16 deg half-cone
 
     let bestScore = Infinity;
@@ -267,6 +326,8 @@ export class MobileControls {
       angle: 0,
       rawAngle: 0,
       isFiring: false,
+      isAltFiring: false,
+      isScoping: false,
       magnitude: 0,
       assistTarget: null
     };
@@ -274,6 +335,16 @@ export class MobileControls {
     this._stickFiring = false;
     this._fireBtnHeld = false;
     this._fireBtnPointerId = null;
+    this._altFireBtnHeld = false;
+    this._altFireBtnPointerId = null;
+    this._altFireOriginX = 0;
+    this._altFireOriginY = 0;
+    this._mainAimActive = false;
+    this._mainAimMag = 0;
+    this._altAimActive = false;
+    this._altAimMag = 0;
+    this._scopeAvailable = false;
+    this._scopeActive = false;
     this._releaseArmed = false;
     this._releaseFireUntilMs = 0;
     this._lastAssistTargetId = null;
@@ -285,10 +356,15 @@ export class MobileControls {
     this.aimKnobEl = document.getElementById('mobile-aim-knob');
     this.aimLabelEl = document.getElementById('mobile-aim-label');
     this.fireBtn = document.getElementById('mobile-fire-btn');
+    this.altFireBtn = document.getElementById('mobile-alt-fire-btn');
+    this.altFireKnobEl = document.getElementById('mobile-alt-fire-knob');
+    this.scopeBtn = document.getElementById('mobile-scope-btn');
+    this.scopeLabelEl = this.scopeBtn?.querySelector('.mobile-scope-label') || null;
     this.dashBtn = document.getElementById('mobile-dash-btn');
     this.dashFillEl = this.dashBtn?.querySelector('.mobile-dash-fill') || null;
     this.dashLabelEl = this.dashBtn?.querySelector('.mobile-dash-label') || null;
     this.aimAssistBtn = document.getElementById('mobile-aimassist-btn');
+    this.aimAssistBadgeEl = document.getElementById('mobile-aimassist-badge');
     this.autoFireBtn = document.getElementById('mobile-autofire-btn');
     this.autoSpinBtn = document.getElementById('mobile-autospin-btn');
     this.overrideBtn = document.getElementById('mobile-override-btn');
@@ -321,16 +397,15 @@ export class MobileControls {
     });
 
     this.bindJoystick(this.aimPadEl, this.aimKnobEl, (nx, ny, mag, active, meta = {}) => {
-      this.rawAim.active = active;
-      this.rawAim.mag = mag;
-      this.aimState.active = active;
-      this.aimState.magnitude = mag;
+      this._mainAimActive = Boolean(active);
+      this._mainAimMag = active ? mag : 0;
+      this.syncAimActiveState();
 
       if (active && mag >= 0.14) {
         const nextRawAngle = Math.atan2(ny, nx);
         this.rawAim.angle = nextRawAngle;
         this.aimState.rawAngle = nextRawAngle;
-        if (!this.aimState.hasAimed) {
+        if (!this.aimState.hasAimed || this.aimAssistMode === 'off') {
           this.aimState.angle = nextRawAngle;
         }
         this.aimState.hasAimed = true;
@@ -409,16 +484,66 @@ export class MobileControls {
 
     if (this.aimAssistBtn) {
       const labelMap = {
-        off: 'ASSIST: OFF',
-        soft: 'ASSIST: SOFT',
-        lock: 'ASSIST: LOCK'
+        off: 'Aim Assist: Off',
+        soft: 'Aim Assist: Soft',
+        lock: 'Aim Assist: Lock'
       };
-      this.aimAssistBtn.textContent = labelMap[this.aimAssistMode] || 'ASSIST: OFF';
+      const badgeMap = {
+        off: '',
+        soft: 'S',
+        lock: 'L'
+      };
+      const assistLabel = labelMap[this.aimAssistMode] || 'Aim Assist: Off';
+      const assistBadge = badgeMap[this.aimAssistMode] || '';
+      this.aimAssistBtn.setAttribute('title', assistLabel);
+      this.aimAssistBtn.setAttribute('aria-label', assistLabel);
+      this.aimAssistBtn.setAttribute('aria-pressed', this.aimAssistMode !== 'off' ? 'true' : 'false');
       this.aimAssistBtn.classList.toggle('active', this.aimAssistMode !== 'off');
       this.aimAssistBtn.classList.toggle('assist-lock', this.aimAssistMode === 'lock');
+      if (this.aimAssistBadgeEl) {
+        this.aimAssistBadgeEl.textContent = assistBadge;
+        this.aimAssistBadgeEl.classList.toggle('hidden', !assistBadge);
+      }
     }
 
     this.syncFiringState();
+  }
+
+  syncChassisCapabilities(chassisConfig) {
+    const hasScope = Boolean(chassisConfig && chassisConfig.cameraScope);
+    if (this._scopeAvailable !== hasScope) {
+      this._scopeAvailable = hasScope;
+      if (!hasScope) {
+        this._scopeActive = false;
+      }
+      if (this.scopeBtn) {
+        this.scopeBtn.classList.toggle('hidden', !hasScope);
+      }
+      this.syncScopeVisuals();
+    }
+  }
+
+  syncScopeVisuals() {
+    const active = Boolean(this._scopeAvailable && this._scopeActive);
+    this.aimState.isScoping = active;
+    if (this.scopeBtn) {
+      this.scopeBtn.classList.toggle('active', active);
+      this.scopeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    if (this.scopeLabelEl) {
+      this.scopeLabelEl.textContent = active ? 'ZOOMED' : 'ZOOM';
+    }
+  }
+
+  syncAimActiveState() {
+    const active = Boolean(this._mainAimActive || this._altAimActive);
+    const mag = this._mainAimActive
+      ? this._mainAimMag
+      : (this._altAimActive ? this._altAimMag : 0);
+    this.rawAim.active = active;
+    this.rawAim.mag = mag;
+    this.aimState.active = active;
+    this.aimState.magnitude = mag;
   }
 
   syncFiringState() {
@@ -426,10 +551,11 @@ export class MobileControls {
     const releasePulseActive = this.fireMode === 'release' && now < this._releaseFireUntilMs;
     const isFiring = this._stickFiring || this._fireBtnHeld || releasePulseActive;
     this.aimState.isFiring = Boolean(isFiring);
+    this.aimState.isAltFiring = Boolean(this._altFireBtnHeld);
 
     const isAimingOnly = Boolean(
-      this.aimState.active &&
-      this.aimState.magnitude >= 0.14 &&
+      this._mainAimActive &&
+      this._mainAimMag >= 0.14 &&
       !isFiring
     );
 
@@ -441,6 +567,11 @@ export class MobileControls {
 
     if (this.fireBtn) {
       this.fireBtn.classList.toggle('active', Boolean(this._fireBtnHeld));
+    }
+
+    if (this.altFireBtn) {
+      this.altFireBtn.classList.toggle('active', Boolean(this._altFireBtnHeld));
+      this.altFireBtn.classList.toggle('is-aiming', Boolean(this._altFireBtnHeld && this._altAimActive));
     }
 
     if (this.aimLabelEl) {
@@ -735,29 +866,44 @@ export class MobileControls {
     this.rawAim.mag = 0;
     this.aimState.active = false;
     this.aimState.isFiring = false;
+    this.aimState.isAltFiring = false;
+    this.aimState.isScoping = false;
     this.aimState.magnitude = 0;
     this.aimState.assistTarget = null;
     this._stickFiring = false;
     this._fireBtnHeld = false;
     this._fireBtnPointerId = null;
+    this._altFireBtnHeld = false;
+    this._altFireBtnPointerId = null;
+    this._mainAimActive = false;
+    this._mainAimMag = 0;
+    this._altAimActive = false;
+    this._altAimMag = 0;
+    this._scopeActive = false;
     this._releaseArmed = false;
     this._releaseFireUntilMs = 0;
     if (this.moveKnobEl) this.moveKnobEl.style.transform = 'translate(-50%, -50%)';
     if (this.aimKnobEl) this.aimKnobEl.style.transform = 'translate(-50%, -50%)';
+    if (this.altFireKnobEl) this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
     this.movePadEl?.classList.remove('active');
     this.aimPadEl?.classList.remove('active');
+    this.altFireBtn?.classList.remove('active', 'is-aiming');
+    this.syncScopeVisuals();
     this.syncFiringState();
   }
 
   syncToggleStates(autoFire, autoSpin, overrideAuto = false) {
     if (this.autoFireBtn) {
       this.autoFireBtn.classList.toggle('active', Boolean(autoFire));
+      this.autoFireBtn.setAttribute('aria-pressed', autoFire ? 'true' : 'false');
     }
     if (this.autoSpinBtn) {
       this.autoSpinBtn.classList.toggle('active', Boolean(autoSpin));
+      this.autoSpinBtn.setAttribute('aria-pressed', autoSpin ? 'true' : 'false');
     }
     if (this.overrideBtn) {
       this.overrideBtn.classList.toggle('active', Boolean(overrideAuto));
+      this.overrideBtn.setAttribute('aria-pressed', overrideAuto ? 'true' : 'false');
     }
   }
 
@@ -845,6 +991,105 @@ export class MobileControls {
     bindTap(this.autoSpinBtn, () => this.onToggleAutoSpin());
     bindTap(this.overrideBtn, () => this.onToggleOverride());
     bindTap(this.dashBtn, () => this.onDash());
+    bindTap(this.scopeBtn, () => {
+      if (!this._scopeAvailable) return;
+      this._scopeActive = !this._scopeActive;
+      this.syncScopeVisuals();
+    });
+
+    if (this.altFireBtn) {
+      const updateAltFireAim = (clientX, clientY) => {
+        const dx = clientX - this._altFireOriginX;
+        const dy = clientY - this._altFireOriginY;
+        const dist = Math.hypot(dx, dy);
+        const rect = this.altFireBtn.getBoundingClientRect();
+        const btnWidth = rect.width > 0 ? rect.width : 54;
+        const maxRadius = Math.max(18, btnWidth * 0.48);
+        const visualMaxRadius = Math.max(12, btnWidth * 0.36);
+        const deadzonePx = this._altAimActive ? 4 : 7;
+
+        if (dist >= deadzonePx) {
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const mag = Math.min(1, dist / maxRadius);
+          const knobDist = Math.min(dist, visualMaxRadius);
+          this._altAimActive = true;
+          this._altAimMag = mag;
+
+          if (this.altFireKnobEl) {
+            this.altFireKnobEl.style.transform = `translate(calc(-50% + ${(ux * knobDist).toFixed(1)}px), calc(-50% + ${(uy * knobDist).toFixed(1)}px))`;
+          }
+
+          if (!this._mainAimActive) {
+            const nextRawAngle = Math.atan2(uy, ux);
+            this.rawAim.angle = nextRawAngle;
+            this.aimState.rawAngle = nextRawAngle;
+            if (!this.aimState.hasAimed || this.aimAssistMode === 'off') {
+              this.aimState.angle = nextRawAngle;
+            }
+            this.aimState.hasAimed = true;
+          }
+        } else if (this._altAimActive) {
+          this._altAimMag = 0;
+          if (this.altFireKnobEl) {
+            this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+          }
+        }
+
+        this.syncAimActiveState();
+        this.syncFiringState();
+      };
+
+      this.altFireBtn.addEventListener('pointerdown', (e) => {
+        if (this._altFireBtnPointerId !== null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this._altFireBtnPointerId = e.pointerId;
+        this._altFireBtnHeld = true;
+        this._altFireOriginX = e.clientX;
+        this._altFireOriginY = e.clientY;
+        this._altAimActive = false;
+        this._altAimMag = 0;
+        if (this.altFireKnobEl) {
+          this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+        }
+        try {
+          this.altFireBtn.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // ignore capture failure
+        }
+        this.syncAimActiveState();
+        this.syncFiringState();
+      });
+
+      const onAltFireMove = (e) => {
+        if (e.pointerId !== this._altFireBtnPointerId) return;
+        if (e.cancelable) e.preventDefault();
+        updateAltFireAim(e.clientX, e.clientY);
+      };
+
+      this.altFireBtn.addEventListener('pointermove', onAltFireMove);
+      window.addEventListener('pointermove', onAltFireMove, { passive: false });
+
+      const releaseAltFireBtn = (e) => {
+        if (e.pointerId !== this._altFireBtnPointerId) return;
+        if (e.cancelable) e.preventDefault();
+        this._altFireBtnPointerId = null;
+        this._altFireBtnHeld = false;
+        this._altAimActive = false;
+        this._altAimMag = 0;
+        if (this.altFireKnobEl) {
+          this.altFireKnobEl.style.transform = 'translate(-50%, -50%)';
+        }
+        this.syncAimActiveState();
+        this.syncFiringState();
+      };
+
+      this.altFireBtn.addEventListener('pointerup', releaseAltFireBtn);
+      this.altFireBtn.addEventListener('pointercancel', releaseAltFireBtn);
+      window.addEventListener('pointerup', releaseAltFireBtn);
+      window.addEventListener('pointercancel', releaseAltFireBtn);
+    }
 
     if (this.fireBtn) {
       this.fireBtn.addEventListener('pointerdown', (e) => {

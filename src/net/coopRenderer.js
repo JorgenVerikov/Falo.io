@@ -21,6 +21,9 @@ const _tankAdapter = {
   x: 0,
   y: 0,
   angle: 0,
+  hullAngle: 0,
+  trackOffsetL: 0,
+  trackOffsetR: 0,
   radius: 25,
   hp: 100,
   maxHp: 100,
@@ -330,6 +333,9 @@ function _hydrateTankAdapter(u, isHuman) {
   _tankAdapter.x = u.x;
   _tankAdapter.y = u.y;
   _tankAdapter.angle = u.a || 0;
+  _tankAdapter.hullAngle = u.ha !== undefined ? u.ha : (u.a || 0);
+  _tankAdapter.trackOffsetL = u.tl || 0;
+  _tankAdapter.trackOffsetR = u.tr || 0;
   _tankAdapter.radius = u.r || 25;
   _tankAdapter.hp = u.hp;
   _tankAdapter.maxHp = u.mhp || 100;
@@ -438,8 +444,13 @@ export function renderCoopEntities(canvasMgr, snap) {
 
   // 5. Friendly Projectiles & Drones
   const projectiles = snap.projectiles || [];
+  let hasOverProjectiles = false;
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
+    if (p.ov) {
+      hasOverProjectiles = true;
+      continue;
+    }
     if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
     _hydrateProjectileAdapter(p).draw(ctx);
   }
@@ -457,6 +468,16 @@ export function renderCoopEntities(canvasMgr, snap) {
     const p = players[i];
     if (!p || p.spec || p.dead || p.destroyed) continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
+  }
+
+  // 7. Above-tank Friendly Projectiles (e.g. Gustav deck-mounted auto twin turrets)
+  if (hasOverProjectiles) {
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p.ov) continue;
+      if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
+      _hydrateProjectileAdapter(p).draw(ctx);
+    }
   }
 }
 

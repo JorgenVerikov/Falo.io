@@ -20,6 +20,7 @@ import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
 import { ARES_ENTRANCE_TOTAL_DURATION_SEC, MIRAGE_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
 import { getRiverSpeedMultiplier } from '../src/core/terrainRenderer.js';
+import { stepRealTankDrive, applyRealTankDrag } from '../src/core/tankPhysics.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -108,6 +109,17 @@ export function sanitizeProfile(raw = {}) {
     commander: clampCrew(rawCrew.commander)
   };
 
+  const sanitizeOrderKey = (rawKey) => {
+    if (typeof rawKey !== 'string') return null;
+    const k = rawKey.trim().slice(0, 48);
+    if (!k || k === 'basic' || k === 'random') return null;
+    return (CONFIG.CHASSIS?.[k] && validChassis.has(k)) ? k : null;
+  };
+
+  const squadEvoSlots = [0, 1, 2].map((idx) => (
+    sanitizeOrderKey(Array.isArray(raw.squadEvoSlots) ? raw.squadEvoSlots[idx] : null)
+  ));
+
   const hiredAllies = Array.isArray(raw.hiredAllies)
     ? raw.hiredAllies.slice(0, 3).map((ally, idx) => {
         const allyName = typeof ally?.name === 'string'
@@ -117,7 +129,8 @@ export function sanitizeProfile(raw = {}) {
           id: typeof ally?.id === 'string' ? ally.id.slice(0, 40) : `ally_${idx + 1}`,
           name: allyName || `Unit ${idx + 1}`,
           buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref.slice(0, 32) : 'auto',
-          colorIdx: Math.max(0, Math.min(5, Math.floor(Number(ally?.colorIdx ?? idx) || 0)))
+          colorIdx: Math.max(0, Math.min(5, Math.floor(Number(ally?.colorIdx ?? idx) || 0))),
+          evolutionOrder: sanitizeOrderKey(ally?.evolutionOrder) ?? squadEvoSlots[idx] ?? null
         };
       })
     : [];
@@ -132,6 +145,7 @@ export function sanitizeProfile(raw = {}) {
     strokeColor: colors.strokeColor,
     unlockedChassis: Array.from(validChassis),
     crewLevels,
+    squadEvoSlots,
     hiredAllies
   };
 }
@@ -2301,8 +2315,30 @@ export class CoopWorld {
     const riverSpeedMult = getRiverSpeedMultiplier(p.x, p.y, this.terrainSeed);
     const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
     const accel = (p.accel || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult;
-    p.vx += inp.moveX * accel * dt;
-    p.vy += inp.moveY * accel * dt;
+    const realTankCfg = chassisConfig && chassisConfig.realTankPhysics ? chassisConfig.realTankPhysics : null;
+    let realTankDrive = null;
+    let weaponMoveDirX = inp.moveX || 0;
+    let weaponMoveDirY = inp.moveY || 0;
+    if (realTankCfg) {
+      const moveStatMult = 1 + (p.stats.moveSpeed || 0) * CONFIG.PLAYER.statIncrements.moveSpeedMult;
+      realTankDrive = stepRealTankDrive(p, dt, {
+        realTankConfig: realTankCfg,
+        baseDrag: CONFIG.PLAYER.drag,
+        accel,
+        riverSpeedMult,
+        moveSpeedStatMult: moveStatMult,
+        isMobile: Boolean(inp.isMobile),
+        moveX: inp.moveX || 0,
+        moveY: inp.moveY || 0
+      });
+      weaponMoveDirX = realTankDrive.dashDirX;
+      weaponMoveDirY = realTankDrive.dashDirY;
+    } else {
+      p.vx += inp.moveX * accel * dt;
+      p.vy += inp.moveY * accel * dt;
+      p.hullAngle = p.angle;
+      p.hullAngVel = 0;
+    }
 
     const isMobileMode = inp.isMobile;
     const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
@@ -2317,7 +2353,9 @@ export class CoopWorld {
     inp.detonatePressedLatch = false;
     inp.wasRightDown = inp.isRightDown;
 
-    if (inp.autoSpin) {
+    if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+      p.angle = Number.isFinite(p.hullAngle) ? p.hullAngle : p.angle;
+    } else if (inp.autoSpin) {
       const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
         ? Math.min(1.35, chassisConfig.turnSpeed)
         : 1.35;
@@ -2357,7 +2395,8 @@ export class CoopWorld {
       (!hasRightClickAimLock && !hasRightClickDetonate && !hasSecondaryFire && !hasManualDroneSpawn && !hasSatelliteControl && (isMobileMode ? inp.isRightDown : (!hasCameraScope && inp.isRightDown)));
     const primarySharedFire = inp.spaceDown || inp.autoFire || (isMobileMode && inp.isDown);
     const secondaryAutoAllowed = chassisConfig?.secondaryAutoFire !== false;
-    const secondarySharedFire = inp.spaceDown || (inp.autoFire && secondaryAutoAllowed);
+    const secondarySpaceAllowed = chassisConfig?.secondarySpaceFire !== false;
+    const secondarySharedFire = (secondarySpaceAllowed && inp.spaceDown) || (inp.autoFire && secondaryAutoAllowed);
     const isFiring = pointerFiring || primarySharedFire;
     const weaponFireInput = hasSecondaryFire
       ? {
@@ -2427,8 +2466,8 @@ export class CoopWorld {
         autoCycleCharge: Boolean(inp.autoFire && !manualPrimaryHeld),
         detonatePressed,
         dashPressed,
-        moveDirX: inp.moveX || 0,
-        moveDirY: inp.moveY || 0
+        moveDirX: weaponMoveDirX,
+        moveDirY: weaponMoveDirY
       },
       this.waveMgr.enemies,
       this.waveMgr.shapes
@@ -2438,9 +2477,17 @@ export class CoopWorld {
     p.vy += recoilImpulse.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    const effDrag = CONFIG.PLAYER.drag * waterDragMult;
-    p.vx -= p.vx * effDrag * dt;
-    p.vy -= p.vy * effDrag * dt;
+    if (realTankCfg) {
+      applyRealTankDrag(p, dt, {
+        realTankConfig: realTankCfg,
+        waterDragMult,
+        throttle: realTankDrive ? realTankDrive.throttle : 0
+      });
+    } else {
+      const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+      p.vx -= p.vx * effDrag * dt;
+      p.vy -= p.vy * effDrag * dt;
+    }
 
     if (chassisConfig.stealth) {
       const sCfg = chassisConfig.stealth;
@@ -2798,6 +2845,7 @@ export class CoopWorld {
     if (proj.shape && proj.shape !== 'circle') out.sh = proj.shape;
     if (proj.sides) out.sd = proj.sides;
     if (proj.isTrap) out.it = 1;
+    if (proj.drawAboveTank) out.ov = 1;
     if (proj.innerRadiusRatio !== undefined && (proj.isTrap || proj.shape === 'trap' || proj.shape === 'star')) {
       out.ir = roundNum(proj.innerRadiusRatio, 2);
     }
@@ -3022,6 +3070,11 @@ export class CoopWorld {
       if (p.profile?.activeColor === 'custom' && p.profile?.customColorConfig?.mode === 'gradient') {
         playerOut.ccc = p.profile.customColorConfig;
       }
+      if (CONFIG.CHASSIS[p.activeChassis]?.realTankPhysics) {
+        playerOut.ha = roundNum(Number.isFinite(p.hullAngle) ? p.hullAngle : p.angle, 3);
+        playerOut.tl = roundNum(p.trackOffsetL || 0, 1);
+        playerOut.tr = roundNum(p.trackOffsetR || 0, 1);
+      }
       players[pi] = playerOut;
     }
 
@@ -3065,6 +3118,9 @@ export class CoopWorld {
         mhp: Number.isFinite(a.maxHp) ? Math.round(a.maxHp) : 999999,
         gm: a.godMode ? 1 : 0,
         ch: a.activeChassis,
+        ha: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(Number.isFinite(a.hullAngle) ? a.hullAngle : a.angle, 3) : undefined,
+        tl: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(a.trackOffsetL || 0, 1) : undefined,
+        tr: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(a.trackOffsetR || 0, 1) : undefined,
         lvl: a.level,
         fc: a.fillColor,
         sc: a.strokeColor,

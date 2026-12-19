@@ -11,7 +11,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.85,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -101,7 +101,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -151,7 +151,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.82,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -203,7 +203,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.85,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -328,7 +328,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.85,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -379,7 +379,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.83,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -431,7 +431,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.85,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -531,7 +531,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.75,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -611,7 +611,7 @@ export const TIER2_CHASSIS_CONFIG = {
     reqLevel: 15,
     tier: 1,
     upgradesFrom: ['basic'],
-    shopCost: 500,
+    shopCost: 1500,
     cameraZoom: 0.80,
     sides: 0,
     radiusMultiplier: 1.0,
@@ -681,6 +681,119 @@ export const TIER2_CHASSIS_CONFIG = {
             isSatellite: true,
             spawnEjectTimer: 0.08
           }
+        }
+      )
+    ]
+  },
+
+  vickers: {
+    name: 'Jackal',
+    desc: 'A light tracked tank evolving from Basic Tank with a riveted hull, independent hull steering (W/S throttle, A/D pivot), a rotating turret with rear bustle, an offset main cannon, and a heat-managed coaxial MG on right-click or alt-fire.',
+    reqLevel: 15,
+    tier: 1,
+    upgradesFrom: ['basic'],
+    shopCost: 1500,
+    cameraZoom: 0.80,
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 'vickers',
+    radiusMultiplier: 1.18,
+    speedMultiplier: 0.86,
+    turnSpeed: 1.55,
+    damageResistance: 0.08,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'vickers',
+      hullTurnSpeed: 1.85,
+      hullTurnAccel: 4.0,
+      hullTurnDecel: 7.0,
+      reverseSpeedMult: 0.68,
+      forwardDrag: 3.6,
+      lateralDrag: 13.5,
+      brakeDrag: 7.5,
+      neutralTurnMult: 1.0,
+      mobileTurnSpeedMult: 1.2,
+      treadGaugeFactor: 0.82
+    },
+    turrets: [
+      // Primary: Offset main cannon (right side of turret; muzzle tip at (16 + 26) / 25 = 1.68r)
+      createBarrelTurret(
+        {
+          width: 6.2,
+          length: 26,
+          frontWidth: 5.0,
+          angleOffset: 0,
+          xOffset: 16,
+          yOffset: 3.8,
+          playsRecoil: true,
+          barrelRecoilAmount: 7,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 1.3,
+          penetration: 0.9,
+          bulletSpeed: 1.55,
+          bulletSize: 0.6,
+          reload: 0.5,
+          spread: 0.04,
+          recoil: 2.0,
+          knockback: 1.0,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 2.8,
+          minRefillSec: 1.5,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial Vickers MG (left side of turret; muzzle tip at (14 + 12) / 25 = 1.04r)
+      createBarrelTurret(
+        {
+          width: 3.6,
+          length: 12,
+          frontWidth: 3.4,
+          angleOffset: 0,
+          xOffset: 14,
+          yOffset: -3.2,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.2,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.14,
+          penetration: 0.30,
+          bulletSpeed: 1.35,
+          bulletSize: 0.4,
+          reload: 0.20,
+          spread: 0.18,
+          recoil: 0.03,
+          knockback: 0.15,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 4.2,
+          coolRate: 24,
+          overheatLockoutTime: 2.0
         }
       )
     ]

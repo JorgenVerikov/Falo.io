@@ -21,6 +21,9 @@ const _tankAdapter = {
   x: 0,
   y: 0,
   angle: 0,
+  hullAngle: 0,
+  trackOffsetL: 0,
+  trackOffsetR: 0,
   radius: 25,
   hp: 100,
   maxHp: 100,
@@ -74,12 +77,19 @@ function _isOutsideBounds(bounds, x, y, pad) {
 }
 
 function _hydrateShapeAdapter(s) {
-  const cfg = CONFIG.SHAPES[s.t] || CONFIG.SHAPES.square;
+  const cfg = CONFIG.SHAPES.types?.[s.t] || CONFIG.SHAPES.types?.square || {};
   _shapeAdapter.type = s.t;
   _shapeAdapter.config = cfg;
-  _shapeAdapter.isOakTree = s.t === 'oak_tree';
-  _shapeAdapter.isStone = s.t === 'stone';
-  _shapeAdapter.unbreakable = Boolean(cfg?.unbreakable);
+  _shapeAdapter.isTree = Boolean(cfg.isTree || s.t === 'oak_tree');
+  _shapeAdapter.isStone = Boolean(cfg.isStone || s.t === 'stone');
+  _shapeAdapter.isBush = Boolean(cfg.isBush || s.t === 'bush');
+  _shapeAdapter.isPassable = Boolean(cfg.isPassable);
+  _shapeAdapter.isSolidWall = Boolean(cfg.isSolidWall);
+  _shapeAdapter.isIndestructible = Boolean(cfg.isIndestructible);
+  _shapeAdapter.sides = cfg.sides ?? 0;
+  _shapeAdapter.color = cfg.color || '#ffe869';
+  _shapeAdapter.stroke = cfg.stroke || '#caba4d';
+  _shapeAdapter.destroyed = false;
   _shapeAdapter.x = s.x;
   _shapeAdapter.y = s.y;
   _shapeAdapter.angle = s.a || 0;
@@ -323,6 +333,9 @@ function _hydrateTankAdapter(u, isHuman) {
   _tankAdapter.x = u.x;
   _tankAdapter.y = u.y;
   _tankAdapter.angle = u.a || 0;
+  _tankAdapter.hullAngle = u.ha !== undefined ? u.ha : (u.a || 0);
+  _tankAdapter.trackOffsetL = u.tl || 0;
+  _tankAdapter.trackOffsetR = u.tr || 0;
   _tankAdapter.radius = u.r || 25;
   _tankAdapter.hp = u.hp;
   _tankAdapter.maxHp = u.mhp || 100;
@@ -394,10 +407,11 @@ export function renderCoopEntities(canvasMgr, snap) {
   const ctx = canvasMgr.ctx;
   const bounds = canvasMgr._camBounds;
 
-  // 1. Shapes (including oak tree trunks & stones)
+  // 1. Shapes (including oak tree trunks & stones; bushes render in overlay canopy pass)
   const shapes = snap.shapes || [];
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
+    if (s.t === 'bush') continue;
     const pad = (s.r || 24) * (s.t === 'oak_tree' ? 3.2 : 1.8) + 20;
     if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
     _hydrateShapeAdapter(s).draw(canvasMgr, false);
@@ -430,8 +444,13 @@ export function renderCoopEntities(canvasMgr, snap) {
 
   // 5. Friendly Projectiles & Drones
   const projectiles = snap.projectiles || [];
+  let hasOverProjectiles = false;
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
+    if (p.ov) {
+      hasOverProjectiles = true;
+      continue;
+    }
     if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
     _hydrateProjectileAdapter(p).draw(ctx);
   }
@@ -450,6 +469,42 @@ export function renderCoopEntities(canvasMgr, snap) {
     if (!p || p.spec || p.dead || p.destroyed) continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
   }
+
+  // 7. Above-tank Friendly Projectiles (e.g. Gustav deck-mounted auto twin turrets)
+  if (hasOverProjectiles) {
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p.ov) continue;
+      if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
+      _hydrateProjectileAdapter(p).draw(ctx);
+    }
+  }
+}
+
+export function renderCoopParticles(canvasMgr, particles) {
+  if (!particles || particles.length === 0) return;
+  const ctx = canvasMgr.ctx;
+  const bounds = canvasMgr._camBounds;
+  for (let i = 0; i < particles.length; i++) {
+    const pt = particles[i];
+    if (!pt) continue;
+    const life = pt.lifetime ?? pt.life ?? 0;
+    const maxLife = Math.max(0.01, pt.maxLifetime ?? pt.maxLife ?? 1);
+    const radius = pt.radius ?? pt.size ?? 4;
+    if (life <= 0) continue;
+    if (_isOutsideBounds(bounds, pt.x, pt.y, radius + 16)) continue;
+    if (typeof pt.draw === 'function') {
+      pt.draw(ctx);
+    } else {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, life / maxLife));
+      ctx.fillStyle = pt.color || '#ffffff';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 }
 
 /**
@@ -465,24 +520,20 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
   const selfWeaponHud = opts.selfWeaponHud || null;
   const mouseWorld = opts.mouseWorld || null;
 
-  // 1. Particles
-  if (particles && particles.length > 0) {
-    for (let i = 0; i < particles.length; i++) {
-      const pt = particles[i];
-      if (!pt || pt.life <= 0) continue;
-      if (_isOutsideBounds(bounds, pt.x, pt.y, (pt.size || 6) + 16)) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / Math.max(0.01, pt.maxLife)));
-      ctx.fillStyle = pt.color || '#ffffff';
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size || 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+  // 1. Particles (optional when rendered earlier before bloom pass)
+  if (!opts.skipParticles) {
+    renderCoopParticles(canvasMgr, particles);
   }
 
-  // 2. Oak Tree Canopies (semi-transparent leaves & top health bar above tanks/bullets)
+  // 2. Bush & Oak Tree Canopies (dense bushes, then semi-transparent tree leaves above tanks/bullets)
   const shapes = snap.shapes || [];
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'bush') continue;
+    const pad = (s.r || 66) + 32;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
     if (s.t !== 'oak_tree') continue;
@@ -494,7 +545,7 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
   // 3. Regular Shape Overlays (HP bars)
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
-    if (s.t === 'oak_tree' || s.t === 'stone') continue;
+    if (s.t === 'oak_tree' || s.t === 'stone' || s.t === 'bush') continue;
     if (_isOutsideBounds(bounds, s.x, s.y, (s.r || 24) * 1.8 + 20)) continue;
     _hydrateShapeAdapter(s).drawOverlays(ctx);
   }
@@ -518,7 +569,7 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
     const pad = (e.r || 30) * 3.0 + 40;
     if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
     const enemyView = _hydrateEnemyAdapter(e);
-    enemyView.drawOverlays(canvasMgr);
+    enemyView.drawOverlays(ctx);
     if (debugMode && enemyView.isBoss && !enemyView.isDying) {
       if ((enemyView.sides || 0) >= 3) {
         canvasMgr.drawDebugPolygon(
