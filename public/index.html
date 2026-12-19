@@ -217,7 +217,7 @@
       <div id="wave-status" class="wave-title">WAVE 1</div>
       <div id="wave-timer-text" class="wave-timer">ENEMIES REMAINING: 4</div>
       <button id="ares-subtitle-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip Briefing"><span class="ares-subtitle-skip-label">SKIP</span></button>
-      <button id="wave-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip wave (available after 60s on non-boss waves)"><span class="ares-subtitle-skip-label">SKIP WAVE</span></button>
+      <button id="wave-skip-btn" class="ares-subtitle-skip-btn hidden" type="button" title="Skip wave (available after 30s on non-boss waves)"><span class="ares-subtitle-skip-label">SKIP WAVE</span></button>
     </div>
 
     <div id="boss-hud-banner" class="boss-hud-stack hidden" aria-live="polite">
@@ -898,14 +898,14 @@
                     <div class="scale-bar-header">
                       <div>
                         <div class="falo-card-title" style="margin: 0;">AUTO SKIP WAVE</div>
-                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Automatically skip waves that last longer than 60 seconds. Boss waves are never skipped.</div>
+                        <div class="falo-card-subdesc" style="margin: 2px 0 0 0;">Automatically skip waves that last longer than 30 seconds without despawning remaining enemies. Boss waves are never skipped.</div>
                       </div>
                       <div id="current-auto-skip-wave-badge" class="settings-scale-chip">OFF (Manual)</div>
                     </div>
 
                     <div class="scale-chips-row">
                       <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="false">OFF (Manual)</button>
-                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="true">ON (After 60s)</button>
+                      <button class="scale-chip-btn auto-skip-wave-chip-btn" type="button" data-auto-skip-wave="true">ON (After 30s)</button>
                     </div>
                   </div>
                 </div>

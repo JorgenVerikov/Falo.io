@@ -16,7 +16,15 @@ import {
   drawVickersChassis,
   drawPanzer3Chassis,
   drawPz38tChassis,
+  drawBt7Chassis,
+  drawM3StuartChassis,
+  drawShermanChassis,
+  drawT34Chassis,
+  drawKv1Chassis,
+  drawPershingChassis,
   drawHerrscherChassis,
+  drawT28Chassis,
+  drawIs2Chassis,
   getCustomChassisModel,
   getCustomChassisMaxExtent
 } from './realTankRenderer.js';
@@ -214,6 +222,66 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     return;
   }
 
+  if (customModel === 'sherman') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawShermanChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 't34') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawT34Chassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
   if (customModel === 'pz38t') {
     const tStates = unit.turretStates || null;
     const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
@@ -221,6 +289,66 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     const bowState = tStates && tStates[2] ? tStates[2] : null;
     const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
     drawPz38tChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'bt7') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const rearState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawBt7Chassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      rearTurretAngle: rearState && Number.isFinite(rearState.worldAngle) ? rearState.worldAngle : (angle + Math.PI),
+      rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'm3stuart') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawM3StuartChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
       bodyFlashTint,
       detailFlashTint,
       trackOffsetL: unit.trackOffsetL || 0,
@@ -262,6 +390,137 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
       bowCannonAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
       bowCannonRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'kv1') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const rearState = tStates && tStates[2] ? tStates[2] : null;
+    const bowState = tStates && tStates[3] ? tStates[3] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawKv1Chassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      rearTurretAngle: rearState && Number.isFinite(rearState.worldAngle) ? rearState.worldAngle : (angle + Math.PI),
+      rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'pershing') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+    const bowState = tStates && tStates[3] ? tStates[3] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawPershingChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+      cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 't28') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+    const drawAngle = (chassis.realTankPhysics?.fixedTurretToHull && Number.isFinite(unit.hullAngle))
+      ? unit.hullAngle
+      : angle;
+    drawT28Chassis(ctx, x, y, radius, drawAngle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : drawAngle,
+      cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.8, radius * 0.068))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'is2') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const rearState = tStates && tStates[2] ? tStates[2] : null;
+    const cupolaState = tStates && tStates[3] ? tStates[3] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawIs2Chassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      rearTurretAngle: rearState && Number.isFinite(rearState.worldAngle) ? rearState.worldAngle : (angle + Math.PI),
+      rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
+      cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+      cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
       coaxHeat: unit.weaponHeat ?? 0,
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))

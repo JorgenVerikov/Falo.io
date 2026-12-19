@@ -224,7 +224,7 @@ export function isSniperLeanChassis(chassisKey, chassisConfig) {
 export const BREECH_LOADER_CHASSIS_SET = new Set([
   'sniper', 'marksman', 'rifle', 'autorifle', 'crossbow', 'armsman', 'revolver',
   'nimrod', 'fork', 'bushwhacker', 'assassin', 'autoassassin', 'hitman', 'deadeye',
-  'hunter', 'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'gustav', 'tiger', 'herrscher', 'vickers', 'pz38t', 'panzer3'
+  'hunter', 'autohunter', 'xhunter', 'poacher', 'ordnance', 'predator', 'gustav', 'tiger', 'herrscher', 'vickers', 'pz38t', 'panzer3', 'bt7', 'm3stuart', 'sherman', 't34', 'kv1', 'pershing', 't28', 'is2'
 ]);
 
 export const BREECH_LOADER_TURRET_CHASSIS_SET = new Set([

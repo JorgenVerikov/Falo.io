@@ -543,7 +543,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   revolutioner: {
     name: 'Revolutioner',
-    desc: 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that parry incoming projectiles faster toward the nearest enemy, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.',
+    desc: 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that have a 1-in-5 chance to parry incoming bullets faster toward the nearest enemy, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['pion'],
@@ -553,9 +553,9 @@ export const TIER5_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.8,
     speedMultiplier: 1.25,
-    damageResistance: 0.25,
-    maxHpMultiplier: 1.65,
-    knockbackResistance: 0.60,
+    damageResistance: 0.15,
+    maxHpMultiplier: 1.42,
+    knockbackResistance: 0.48,
     hasDashAbility: true,
     dashCooldownSec: 4,
     statRules: {
@@ -581,7 +581,8 @@ export const TIER5_CHASSIS_CONFIG = {
       nodeStroke: '#343444',
       spinSpeed: 1.05,
       initialAngle: -Math.PI * 0.75,
-      deflectPenetrationDrain: 1.8
+      deflectPenetrationDrain: 1.8,
+      parryChance: 0.2
     },
     turrets: [
       createBarrelTurret(
@@ -8835,6 +8836,408 @@ export const TIER5_CHASSIS_CONFIG = {
           autoFov: 84,
           autoRange: 760,
           autoTurnSpeed: 7.5
+        }
+      )
+    ]
+  },
+
+  kv1: {
+    name: 'Bronya',
+    desc: 'Heavy breakthrough tank evolving from Volk; pairs thick slab-sided armor and an angular welded turret with a sturdy single-breech main cannon, heat-managed coaxial MG, rear-turret ball-mount auto MG, front-left bow hull auto gun, and Shift/Scope optics.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['t34'],
+    shopCost: 28000,
+    customModel: 'kv1',
+    cameraZoom: 0.64,
+    cameraScope: {
+      distanceMultiplier: 1.45,
+      maxDistance: 1050
+    },
+    sides: 4,
+    radiusMultiplier: 1.50,
+    speedMultiplier: 0.74,
+    turnSpeed: 1.15,
+    damageResistance: 0.41,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'kv1',
+      hullTurnSpeed: 1.32,
+      hullTurnAccel: 3.0,
+      hullTurnDecel: 6.0,
+      reverseSpeedMult: 0.60,
+      forwardDrag: 3.5,
+      lateralDrag: 13.8,
+      brakeDrag: 7.6,
+      neutralTurnMult: 0.96,
+      mobileTurnSpeedMult: 1.16,
+      treadGaugeFactor: 0.82
+    },
+    turrets: [
+      // Primary: Single-breech heavy brawler cannon (5.5s base reload; muzzle tip at (22 + 24) / 25 = 1.84r)
+      createBarrelTurret(
+        {
+          width: 10,
+          length: 24,
+          frontWidth: 8.4,
+          angleOffset: 0,
+          xOffset: 22,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 9.5,
+          barrelRecoilDecay: 25,
+          layer: 0
+        },
+        {
+          damage: 8.8,
+          penetration: 3.4,
+          bulletSpeed: 2.45,
+          bulletSize: 0.8,
+          reload: 0.5,
+          spread: 0.018,
+          recoil: 5.2,
+          knockback: 2.3,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.8,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 5.5,
+          minRefillSec: 2.4,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire)
+      createBarrelTurret(
+        {
+          width: 4.5,
+          length: 10,
+          frontWidth: 4.0,
+          angleOffset: 0,
+          xOffset: 13,
+          yOffset: -5.0,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.5,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.46,
+          penetration: 0.64,
+          bulletSpeed: 1.74,
+          bulletSize: 0.60,
+          reload: 0.16,
+          spread: 0.14,
+          recoil: 0.05,
+          knockback: 0.24,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.75,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.5,
+          coolRate: 22.5,
+          overheatLockoutTime: 2.15
+        }
+      ),
+      // Auto MG: Rear-turret ball-mount defensive auto MG (angleOffset 180 flips +xOffset to turret rear bustle at (-0.78r, 0))
+      createBarrelTurret(
+        {
+          width: 5.0,
+          length: 7.5,
+          frontWidth: 4.2,
+          angleOffset: 180,
+          xOffset: 19.5,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.6,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.44,
+          penetration: 0.68,
+          bulletSpeed: 1.62,
+          bulletSize: 0.56,
+          reload: 0.38,
+          spread: 0.14,
+          recoil: 0.03,
+          knockback: 0.32,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 112,
+          autoRange: 680,
+          autoTurnSpeed: 8.5
+        }
+      ),
+      // Auto Gun: Front-left bow hull ball-mount auto gun (anchored to hull glacis at (1.04r, -0.32r))
+      createBarrelTurret(
+        {
+          width: 6.0,
+          length: 7.5,
+          frontWidth: 5.2,
+          angleOffset: 0,
+          xOffset: 26.0,
+          yOffset: -8.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.2,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.90,
+          penetration: 1.10,
+          bulletSpeed: 1.78,
+          bulletSize: 0.70,
+          reload: 0.68,
+          spread: 0.08,
+          recoil: 0.09,
+          knockback: 0.68,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.25,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 84,
+          autoRange: 740,
+          autoTurnSpeed: 7.5
+        }
+      )
+    ]
+  },
+
+  pershing: {
+    name: 'Grizzly',
+    desc: 'Heavy tracked assault tank evolving from Mustang; pairs a sculpted cast turret and long muzzle-braked single-breech main cannon with a heat-managed coaxial MG, 360-degree top roof pintle auto turret, front-right bow hull auto gun, and Shift/Scope optics.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['sherman'],
+    shopCost: 28000,
+    customModel: 'pershing',
+    cameraZoom: 0.64,
+    cameraScope: {
+      distanceMultiplier: 1.45,
+      maxDistance: 1050
+    },
+    sides: 4,
+    radiusMultiplier: 1.46,
+    speedMultiplier: 0.82,
+    turnSpeed: 1.38,
+    damageResistance: 0.34,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'pershing',
+      hullTurnSpeed: 1.52,
+      hullTurnAccel: 3.5,
+      hullTurnDecel: 6.4,
+      reverseSpeedMult: 0.65,
+      forwardDrag: 3.3,
+      lateralDrag: 13.4,
+      brakeDrag: 7.5,
+      neutralTurnMult: 1.04,
+      mobileTurnSpeedMult: 1.2,
+      treadGaugeFactor: 0.80
+    },
+    turrets: [
+      // Primary: Long high-velocity single-breech heavy cannon (6.15s base reload; muzzle tip at (24 + 32) / 25 = 2.24r)
+      createBarrelTurret(
+        {
+          width: 9.8,
+          length: 32,
+          frontWidth: 7.8,
+          angleOffset: 0,
+          xOffset: 24,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 10.5,
+          barrelRecoilDecay: 26,
+          layer: 0
+        },
+        {
+          damage: 9.8,
+          penetration: 3.8,
+          bulletSpeed: 2.75,
+          bulletSize: 0.78,
+          reload: 0.5,
+          spread: 0.012,
+          recoil: 5.6,
+          knockback: 2.45,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.05,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 6.15,
+          minRefillSec: 2.65,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire)
+      createBarrelTurret(
+        {
+          width: 4.5,
+          length: 10,
+          frontWidth: 4.0,
+          angleOffset: 0,
+          xOffset: 14,
+          yOffset: 5.0,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.5,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.48,
+          penetration: 0.66,
+          bulletSpeed: 1.78,
+          bulletSize: 0.60,
+          reload: 0.15,
+          spread: 0.13,
+          recoil: 0.06,
+          knockback: 0.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.78,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.5,
+          coolRate: 23,
+          overheatLockoutTime: 2.1
+        }
+      ),
+      // Auto Turret: 360-degree top roof pintle heavy machine gun (anchored to turret roof at (-0.44r, -0.06r))
+      createBarrelTurret(
+        {
+          width: 5.4,
+          length: 10.5,
+          frontWidth: 4.4,
+          angleOffset: 0,
+          xOffset: -11.0,
+          yOffset: -1.5,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.0,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.52,
+          penetration: 0.78,
+          bulletSpeed: 1.72,
+          bulletSize: 0.58,
+          reload: 0.34,
+          spread: 0.13,
+          recoil: 0.04,
+          knockback: 0.34,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 360,
+          autoRange: 760,
+          autoTurnSpeed: 10.5
+        }
+      ),
+      // Auto Gun: Front-right bow hull ball-mount auto gun (anchored to hull glacis at (1.00r, 0.35r))
+      createBarrelTurret(
+        {
+          width: 6.0,
+          length: 7.5,
+          frontWidth: 5.2,
+          angleOffset: 0,
+          xOffset: 25.0,
+          yOffset: 8.8,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.2,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.88,
+          penetration: 1.08,
+          bulletSpeed: 1.80,
+          bulletSize: 0.68,
+          reload: 0.70,
+          spread: 0.08,
+          recoil: 0.09,
+          knockback: 0.64,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.25,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 84,
+          autoRange: 750,
+          autoTurnSpeed: 7.6
         }
       )
     ]

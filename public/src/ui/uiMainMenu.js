@@ -1,7 +1,7 @@
 import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
@@ -242,11 +242,83 @@ export class MainMenuController {
       return;
     }
 
+    if (customModel === 'sherman') {
+      const sRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawShermanChassis(ctx, 0, 0, sRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, sRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 't34') {
+      const tRadius = Math.min(w, h) * 0.202;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawT34Chassis(ctx, 0, 0, tRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, tRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'kv1') {
+      const kRadius = Math.min(w, h) * 0.205;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawKv1Chassis(ctx, 0, 0, kRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, kRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'pershing') {
+      const pRadius = Math.min(w, h) * 0.195;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawPershingChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, pRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'pz38t') {
       const pRadius = Math.min(w, h) * 0.215;
       const hullPreviewAngle = Math.PI * 0.86;
       drawPz38tChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
         strokeWidth: Math.max(2.4, pRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'bt7') {
+      const bRadius = Math.min(w, h) * 0.21;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawBt7Chassis(ctx, 0, 0, bRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, bRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'm3stuart') {
+      const sRadius = Math.min(w, h) * 0.215;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawM3StuartChassis(ctx, 0, 0, sRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, sRadius * 0.064),
         trackOffsetL: this.spinAngle * 24,
         trackOffsetR: this.spinAngle * 24
       });

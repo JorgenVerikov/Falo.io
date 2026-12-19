@@ -961,7 +961,7 @@ export class HUDUpdater {
         hideOverheat = true;
       }
       const thermalTitle = isSecondaryOnlyThermal
-        ? ((weaponSys.chassisKey === 'tiger' || weaponSys.chassisKey === 'herrscher' || weaponSys.chassisKey === 'vickers' || weaponSys.chassisKey === 'panzer3' || weaponSys.chassisKey === 'pz38t') ? 'THERMAL GAUGE' : 'SECONDARY THERMAL')
+        ? ((weaponSys.chassisKey === 'tiger' || weaponSys.chassisKey === 'herrscher' || weaponSys.chassisKey === 'vickers' || weaponSys.chassisKey === 'panzer3' || weaponSys.chassisKey === 'pz38t' || weaponSys.chassisKey === 'bt7' || weaponSys.chassisKey === 'm3stuart' || weaponSys.chassisKey === 'sherman' || weaponSys.chassisKey === 't34' || weaponSys.chassisKey === 'kv1' || weaponSys.chassisKey === 'pershing') ? 'THERMAL GAUGE' : 'SECONDARY THERMAL')
         : 'BARREL THERMAL GAUGE';
       gauges.push({
         kind: 'bar',

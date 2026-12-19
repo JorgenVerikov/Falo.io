@@ -917,6 +917,21 @@ export class PhysicsSystem {
         });
       }
 
+      // Orbit shields roll once per bullet per unit (default 1/5 chance) so bullets cannot re-roll every frame inside a node.
+      const parryChance = Math.max(0, Math.min(1, unitCfg.orbitShield.parryChance ?? 0.2));
+      if (parryChance < 1) {
+        if (bullet._failedOrbitShields && bullet._failedOrbitShields.has(unit)) {
+          return false;
+        }
+        if (Math.random() >= parryChance) {
+          if (!bullet._failedOrbitShields) {
+            bullet._failedOrbitShields = new WeakSet();
+          }
+          bullet._failedOrbitShields.add(unit);
+          return false;
+        }
+      }
+
       const spawnX = node.x + nx * (minDist + 1.5);
       const spawnY = node.y + ny * (minDist + 1.5);
 

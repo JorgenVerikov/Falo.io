@@ -525,5 +525,365 @@ export const TIER6_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  t28: {
+    name: 'Ironclad',
+    desc: 'Turretless quad-track super-heavy casemate evolving from Grizzly; drives its fixed hull cannon directly with W/S throttle and A/D hull steering, pairing thick frontal armor and a long muzzle-braked main cannon with a heat-managed coaxial MG, 360-degree top cupola pintle auto turret, and Shift/Scope optics.',
+    reqLevel: 75,
+    tier: 5,
+    upgradesFrom: ['pershing'],
+    shopCost: 75000,
+    cameraZoom: 0.56,
+    cameraScope: {
+      distanceMultiplier: 1.60,
+      maxDistance: 1250
+    },
+    sides: 4,
+    customModel: 't28',
+    radiusMultiplier: 1.72,
+    speedMultiplier: 0.62,
+    turnSpeed: 0.90,
+    damageResistance: 0.50,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 't28',
+      fixedTurretToHull: true,
+      hullTurnSpeed: 0.98,
+      hullTurnAccel: 2.3,
+      hullTurnDecel: 5.2,
+      reverseSpeedMult: 0.52,
+      forwardDrag: 3.6,
+      lateralDrag: 15.0,
+      brakeDrag: 8.4,
+      neutralTurnMult: 0.92,
+      mobileTurnSpeedMult: 1.15,
+      treadGaugeFactor: 0.96
+    },
+    turrets: [
+      // Primary: Extended fixed casemate super-heavy cannon (6.4s base reload; muzzle tip at (24 + 41.0) / 25 = 2.60r)
+      createBarrelTurret(
+        {
+          width: 11.2,
+          length: 41.0,
+          frontWidth: 9.0,
+          angleOffset: 0,
+          xOffset: 24,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 12.0,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 15.2,
+          penetration: 5.0,
+          bulletSpeed: 3.05,
+          bulletSize: 0.94,
+          reload: 0.5,
+          spread: 0.008,
+          recoil: 6.8,
+          knockback: 3.3,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.35,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 6.4,
+          minRefillSec: 2.8,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Hull-front coaxial heavy MG with thermal heat system (right-click / mobile alt-fire)
+      createBarrelTurret(
+        {
+          width: 4.8,
+          length: 11.0,
+          frontWidth: 4.2,
+          angleOffset: 0,
+          xOffset: 17,
+          yOffset: -5.5,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.8,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.56,
+          penetration: 0.74,
+          bulletSpeed: 1.88,
+          bulletSize: 0.64,
+          reload: 0.145,
+          spread: 0.125,
+          recoil: 0.05,
+          knockback: 0.30,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.9,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.1,
+          coolRate: 24,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      // Auto Turret: 360-degree top commander cupola pintle heavy MG (anchored at (-0.17r, +0.28r))
+      createBarrelTurret(
+        {
+          width: 5.5,
+          length: 10.5,
+          frontWidth: 4.6,
+          angleOffset: 0,
+          xOffset: -4.25,
+          yOffset: 7.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.0,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.54,
+          penetration: 0.80,
+          bulletSpeed: 1.76,
+          bulletSize: 0.60,
+          reload: 0.33,
+          spread: 0.13,
+          recoil: 0.03,
+          knockback: 0.36,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.25,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 360,
+          autoRange: 800,
+          autoTurnSpeed: 10.2
+        }
+      )
+    ]
+  },
+
+  is2: {
+    name: 'Kuznets',
+    desc: 'Heavy breakthrough tank evolving from Bronya; pairs sloped cast armor and an elongated rounded turret with a long muzzle-braked single-breech heavy cannon, heat-managed coaxial MG, rear-turret defensive auto MG, 360-degree top cupola pintle auto turret, and Shift/Scope optics.',
+    reqLevel: 75,
+    tier: 5,
+    upgradesFrom: ['kv1'],
+    shopCost: 75000,
+    cameraZoom: 0.58,
+    cameraScope: {
+      distanceMultiplier: 1.50,
+      maxDistance: 1180
+    },
+    sides: 4,
+    customModel: 'is2',
+    radiusMultiplier: 1.62,
+    speedMultiplier: 0.74,
+    turnSpeed: 1.12,
+    damageResistance: 0.44,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'is2',
+      hullTurnSpeed: 1.28,
+      hullTurnAccel: 2.9,
+      hullTurnDecel: 5.9,
+      reverseSpeedMult: 0.62,
+      forwardDrag: 3.4,
+      lateralDrag: 14.0,
+      brakeDrag: 7.7,
+      neutralTurnMult: 0.96,
+      mobileTurnSpeedMult: 1.16,
+      treadGaugeFactor: 0.84
+    },
+    turrets: [
+      // Primary: Long heavy breakthrough cannon (6.2s base reload; muzzle tip at (24 + 36.5) / 25 = 2.42r)
+      createBarrelTurret(
+        {
+          width: 11.0,
+          length: 36.5,
+          frontWidth: 8.8,
+          angleOffset: 0,
+          xOffset: 24,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 11.5,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 13.8,
+          penetration: 4.5,
+          bulletSpeed: 2.78,
+          bulletSize: 0.96,
+          reload: 0.5,
+          spread: 0.015,
+          recoil: 6.6,
+          knockback: 3.1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.15,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 6.2,
+          minRefillSec: 2.7,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire)
+      createBarrelTurret(
+        {
+          width: 4.6,
+          length: 10.5,
+          frontWidth: 4.0,
+          angleOffset: 0,
+          xOffset: 15,
+          yOffset: -5.2,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.6,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.54,
+          penetration: 0.70,
+          bulletSpeed: 1.82,
+          bulletSize: 0.62,
+          reload: 0.148,
+          spread: 0.13,
+          recoil: 0.06,
+          knockback: 0.27,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.85,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.2,
+          coolRate: 24,
+          overheatLockoutTime: 2.0
+        }
+      ),
+      // Auto MG: Rear-turret ball-mount defensive auto MG (angleOffset 180 flips +xOffset to turret rear bustle at (-0.82r, 0))
+      createBarrelTurret(
+        {
+          width: 5.0,
+          length: 7.5,
+          frontWidth: 4.2,
+          angleOffset: 180,
+          xOffset: 20.5,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.6,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.48,
+          penetration: 0.72,
+          bulletSpeed: 1.66,
+          bulletSize: 0.58,
+          reload: 0.36,
+          spread: 0.135,
+          recoil: 0.03,
+          knockback: 0.34,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.15,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 112,
+          autoRange: 720,
+          autoTurnSpeed: 8.8
+        }
+      ),
+      // Auto Turret: 360-degree top commander cupola pintle heavy MG (anchored at (-0.32r, +0.18r))
+      createBarrelTurret(
+        {
+          width: 5.4,
+          length: 10.2,
+          frontWidth: 4.5,
+          angleOffset: 0,
+          xOffset: -8.0,
+          yOffset: 4.5,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.0,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.50,
+          penetration: 0.76,
+          bulletSpeed: 1.72,
+          bulletSize: 0.58,
+          reload: 0.35,
+          spread: 0.13,
+          recoil: 0.03,
+          knockback: 0.34,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 360,
+          autoRange: 760,
+          autoTurnSpeed: 10.0
+        }
+      )
+    ]
   }
 };

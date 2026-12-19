@@ -66,7 +66,7 @@ export class WaveManager {
     this.pendingBossQueue = [];
     this.waveElapsed = 0;
     this.isCurrentWaveBoss = false;
-    this.waveSkipDelaySec = 60;
+    this.waveSkipDelaySec = 30;
     this.autoSkipWave = false;
     this.aresIntroState = null;
     this.aresIntroMaxWaitSec = 34.0;
@@ -78,6 +78,7 @@ export class WaveManager {
     this.spawnTimer = 0;
 
     this.shapes = [];
+    this._shapesInitialized = false;
     this.enemies = [];
     this.allies = [];
     this.particles = [];
@@ -249,6 +250,7 @@ export class WaveManager {
       this.onAresEntranceCancelled?.();
     }
     this.shapes = [];
+    this._shapesInitialized = false;
     this.enemies = [];
     this.allies = [];
     this.particles = [];
@@ -335,6 +337,7 @@ export class WaveManager {
 
   clearShapes() {
     this.shapes = [];
+    this._shapesInitialized = false;
   }
 
   clearEnemies() {
@@ -574,7 +577,7 @@ export class WaveManager {
     if (this.isPreWaveBriefing || this.isBreak || this.aresIntroState) return false;
     if (this.graceTimer > 0) return false;
     if (this.isCurrentWaveBoss || this.hasActiveBoss()) return false;
-    return this.waveElapsed >= (this.waveSkipDelaySec || 60);
+    return this.waveElapsed >= (this.waveSkipDelaySec || 30);
   }
 
   skipWave(player = null) {
@@ -584,20 +587,6 @@ export class WaveManager {
     this.pendingBossQueue = [];
     this.spawnTimer = 0;
     this.waveElapsed = 0;
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (e && !e.dead && !e.destroyed && !e.isBoss) {
-        if (typeof e.despawn === 'function') {
-          e.despawn();
-        } else {
-          e.dead = true;
-          e.destroyed = true;
-        }
-      }
-    }
-    this.enemyBullets.length = 0;
-    this.compactList(this.enemies);
-    this.refreshEnemyGrid();
     this.isBreak = true;
     this.breakTimer = CONFIG.WAVE.breakDuration;
     const notifyTarget = player || this._lastPlayer || null;
@@ -942,6 +931,7 @@ export class WaveManager {
       }
     }
 
+    const isInitialPopulate = !this._shapesInitialized;
     const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
     const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
     const baseMax = CONFIG.SHAPES.maxCount;
@@ -967,6 +957,7 @@ export class WaveManager {
     const targetCount = Math.min(baseMax * 4, Math.round(baseMax * effectiveCoverage * mobileBudgetScale));
 
     if (activeShapesCount >= targetCount || shapes.length >= targetCount + 20) {
+      this._shapesInitialized = true;
       return;
     }
 
@@ -975,6 +966,71 @@ export class WaveManager {
     const minRSq = minR * minR;
     const maxRSq = maxR * maxR;
     const outerFrontierMinRSq = outerFrontierMinR * outerFrontierMinR;
+
+    // Build visible viewport rectangles so newly spawned environment objects never pop in on screen
+    const { halfW: viewHalfW, halfH: viewHalfH, viewport: activeViewport } = this.getViewportBoundsForSpawn(this._lastExtraCtx);
+    const viewerCenters = [];
+    const addViewerCenter = (vx, vy) => {
+      if (!Number.isFinite(vx) || !Number.isFinite(vy)) return;
+      for (let vi = 0; vi < viewerCenters.length; vi++) {
+        const existing = viewerCenters[vi];
+        if (Math.abs(existing.x - vx) < 4 && Math.abs(existing.y - vy) < 4) return;
+      }
+      viewerCenters.push({ x: vx, y: vy });
+    };
+    if (activeViewport && Number.isFinite(activeViewport.cameraX) && Number.isFinite(activeViewport.cameraY)) {
+      addViewerCenter(activeViewport.cameraX, activeViewport.cameraY);
+    }
+    const humanEntries = Array.isArray(this._lastExtraCtx?.humanEntries) ? this._lastExtraCtx.humanEntries : null;
+    if (humanEntries && humanEntries.length > 0) {
+      for (let hi = 0; hi < humanEntries.length; hi++) {
+        const entry = humanEntries[hi];
+        const u = entry?.unit;
+        if (u && !entry.isSpectating && !u.dead && !u.destroyed && !u.isDying) {
+          addViewerCenter(u.x, u.y);
+        }
+      }
+    }
+    if (refsLen === 1) {
+      addViewerCenter(singleRef.x, singleRef.y);
+    } else {
+      for (let rIdx = 0; rIdx < refsLen; rIdx++) {
+        addViewerCenter(refUnits[rIdx].x, refUnits[rIdx].y);
+      }
+    }
+
+    const isInsideAnyPlayerView = (px, py, pad) => {
+      const boundW = viewHalfW + pad;
+      const boundH = viewHalfH + pad;
+      for (let vi = 0; vi < viewerCenters.length; vi++) {
+        const vc = viewerCenters[vi];
+        if (Math.abs(px - vc.x) <= boundW && Math.abs(py - vc.y) <= boundH) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const isObstacleOnRiver = (px, py, clearanceR) => {
+      const centerSample = sampleRiverField(px, py, this.terrainSeed);
+      if (centerSample.water > 0.02 || centerSample.bank > 0.28) return true;
+      if (clearanceR > 0) {
+        const diag = clearanceR * 0.70710678;
+        if (
+          sampleRiverField(px + clearanceR, py, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px - clearanceR, py, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px, py + clearanceR, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px, py - clearanceR, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px + diag, py + diag, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px - diag, py + diag, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px + diag, py - diag, this.terrainSeed).water > 0.04 ||
+          sampleRiverField(px - diag, py - diag, this.terrainSeed).water > 0.04
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     const localCounts = this._localCountsScratch;
     const exhaustedRefs = this._exhaustedRefsScratch;
@@ -1087,18 +1143,39 @@ export class WaveManager {
       const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 155 : 190);
       const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
       const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : 30;
+      const obstacleVisualPad = isSpawningObstacle
+        ? (Math.max(typeCfg.canopyRadius || maxCfgRadius, maxCfgRadius) + 90)
+        : 0;
+      const obstacleRiverClearance = isSpawningTree
+        ? (maxCfgRadius + 26)
+        : (isSpawningStone ? (maxCfgRadius + 20) : (maxCfgRadius + 16));
+      const requireOffscreenObstacle = isSpawningObstacle && !isInitialPopulate;
+      const obstacleMinOffscreenR = requireOffscreenObstacle
+        ? Math.min(despawnR - 260, Math.max(outerFrontierMinR, Math.min(viewHalfW, viewHalfH) + obstacleVisualPad))
+        : minR;
+      const obstacleMaxOffscreenR = requireOffscreenObstacle
+        ? Math.min(despawnR - 140, Math.max(maxR, Math.hypot(viewHalfW + obstacleVisualPad, viewHalfH + obstacleVisualPad) + 220))
+        : maxR;
+      const obstacleMinRSq = obstacleMinOffscreenR * obstacleMinOffscreenR;
+      const obstacleMaxRSq = Math.max(obstacleMinRSq + 10000, obstacleMaxOffscreenR * obstacleMaxOffscreenR);
 
       let x = 0;
       let y = 0;
       let validSpawn = false;
       let attempts = 0;
+      const maxAttempts = isSpawningObstacle ? 18 : 10;
       const forwardHintAngle = despawnedForwardAngles.length > 0 ? despawnedForwardAngles.pop() : null;
 
-      while (!validSpawn && attempts < 10) {
+      while (!validSpawn && attempts < maxAttempts) {
         attempts++;
         let angle;
         let dist;
-        if (forwardHintAngle !== null) {
+        if (requireOffscreenObstacle) {
+          angle = (forwardHintAngle !== null && attempts <= 6)
+            ? (forwardHintAngle + (Math.random() - 0.5) * (Math.PI * 1.15))
+            : (Math.random() * Math.PI * 2);
+          dist = Math.sqrt(obstacleMinRSq + Math.random() * (obstacleMaxRSq - obstacleMinRSq));
+        } else if (forwardHintAngle !== null) {
           angle = forwardHintAngle + (Math.random() - 0.5) * (Math.PI * 1.15);
           dist = Math.sqrt(outerFrontierMinRSq + Math.random() * (maxRSq - outerFrontierMinRSq));
         } else {
@@ -1109,7 +1186,10 @@ export class WaveManager {
         y = spawnRef.y + Math.sin(angle) * dist;
 
         validSpawn = true;
-        if (isSpawningBush && sampleRiverField(x, y, this.terrainSeed).water > 0.12) {
+        if (isSpawningObstacle && isObstacleOnRiver(x, y, obstacleRiverClearance)) {
+          validSpawn = false;
+        }
+        if (validSpawn && requireOffscreenObstacle && isInsideAnyPlayerView(x, y, obstacleVisualPad)) {
           validSpawn = false;
         }
         if (validSpawn && isSpawningObstacle && refsLen > 1) {
@@ -1234,7 +1314,10 @@ export class WaveManager {
               const candY = y + Math.sin(candAngle) * candDist;
 
               let ok = true;
-              if (isSpawningBush && sampleRiverField(candX, candY, this.terrainSeed).water > 0.12) {
+              if (isObstacleOnRiver(candX, candY, obstacleRiverClearance)) {
+                ok = false;
+              }
+              if (ok && requireOffscreenObstacle && isInsideAnyPlayerView(candX, candY, obstacleVisualPad)) {
                 ok = false;
               }
               if (ok) {
@@ -1358,6 +1441,7 @@ export class WaveManager {
         }
       }
     }
+    this._shapesInitialized = true;
   }
 
   spawnEnemySquad(player, archetype = 'operative', forcedSize = null) {

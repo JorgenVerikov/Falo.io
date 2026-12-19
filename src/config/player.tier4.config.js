@@ -110,9 +110,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.32,
-    maxHpMultiplier: 1.45,
-    knockbackResistance: 0.50,
+    damageResistance: 0.22,
+    maxHpMultiplier: 1.30,
+    knockbackResistance: 0.42,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true
@@ -162,9 +162,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.32,
-    maxHpMultiplier: 1.45,
-    knockbackResistance: 0.50,
+    damageResistance: 0.22,
+    maxHpMultiplier: 1.30,
+    knockbackResistance: 0.42,
     alwaysAutoSpin: true,
     autoSpinSpeed: 0.45,
     hasDashAbility: true,
@@ -238,9 +238,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 4.5,
     speedMultiplier: 1.28,
-    damageResistance: 0.30,
-    maxHpMultiplier: 1.50,
-    knockbackResistance: 0.55,
+    damageResistance: 0.20,
+    maxHpMultiplier: 1.34,
+    knockbackResistance: 0.45,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true
@@ -263,7 +263,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   pion: {
     name: 'Pion',
-    desc: 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields that parry incoming projectiles faster toward the nearest enemy, with an upgrade cap of 12.',
+    desc: 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields that have a 1-in-5 chance to parry incoming bullets faster toward the nearest enemy, with an upgrade cap of 12.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['smasher'],
@@ -273,9 +273,9 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.30,
-    maxHpMultiplier: 1.50,
-    knockbackResistance: 0.55,
+    damageResistance: 0.18,
+    maxHpMultiplier: 1.34,
+    knockbackResistance: 0.45,
     statRules: {
       maxStatLevel: 12,
       blockBulletStats: true
@@ -299,7 +299,8 @@ export const TIER4_CHASSIS_CONFIG = {
       nodeStroke: '#343444',
       spinSpeed: 0.65,
       initialAngle: -Math.PI * 0.75,
-      deflectPenetrationDrain: 1.6
+      deflectPenetrationDrain: 1.6,
+      parryChance: 0.2
     },
     turrets: [],
     weapon: {
@@ -27327,6 +27328,326 @@ export const TIER4_CHASSIS_CONFIG = {
           autoFov: 80,
           autoRange: 640,
           autoTurnSpeed: 7.4
+        }
+      )
+    ]
+  },
+
+  sherman: {
+    name: 'Mustang',
+    desc: 'Balanced medium tracked tank evolving from Kestrel; combines a cast rounded turret, reliable sloped armor, quick-cycling main cannon, heat-managed coaxial MG on right-click or alt-fire, front-right bow hull auto MG, and extended Shift/Scope optics.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['m3stuart'],
+    shopCost: 11000,
+    cameraZoom: 0.72,
+    cameraScope: {
+      distanceMultiplier: 1.22,
+      maxDistance: 860
+    },
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 'sherman',
+    radiusMultiplier: 1.38,
+    speedMultiplier: 0.85,
+    turnSpeed: 1.54,
+    damageResistance: 0.25,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'sherman',
+      hullTurnSpeed: 1.76,
+      hullTurnAccel: 3.85,
+      hullTurnDecel: 6.9,
+      reverseSpeedMult: 0.68,
+      forwardDrag: 3.4,
+      lateralDrag: 13.5,
+      brakeDrag: 7.5,
+      neutralTurnMult: 1.0,
+      mobileTurnSpeedMult: 1.20,
+      treadGaugeFactor: 0.82
+    },
+    turrets: [
+      // Primary: Quick-cycling balanced medium cannon (muzzle tip at (19 + 28) / 25 = 1.88r)
+      createBarrelTurret(
+        {
+          width: 7.0,
+          length: 28,
+          frontWidth: 5.6,
+          angleOffset: 0,
+          xOffset: 19,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 8.2,
+          barrelRecoilDecay: 25,
+          layer: 0
+        },
+        {
+          damage: 3.95,
+          penetration: 2.25,
+          bulletSpeed: 2.18,
+          bulletSize: 0.72,
+          reload: 0.46,
+          spread: 0.022,
+          recoil: 3.4,
+          knockback: 1.7,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.6,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 3.65,
+          minRefillSec: 1.75,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG beside the main cannon (right side; muzzle tip at (11 + 10) / 25 = 0.84r)
+      createBarrelTurret(
+        {
+          width: 3.8,
+          length: 10,
+          frontWidth: 3.3,
+          angleOffset: 0,
+          xOffset: 11,
+          yOffset: 3.5,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.2,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.42,
+          penetration: 0.66,
+          bulletSpeed: 1.66,
+          bulletSize: 0.54,
+          reload: 0.155,
+          spread: 0.14,
+          recoil: 0.05,
+          knockback: 0.22,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.66,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.5,
+          coolRate: 23.5,
+          overheatLockoutTime: 2.05
+        }
+      ),
+      // Auto MG: Front-right bow hull ball-mount auto MG (forward glacis at (0.98r, 0.36r))
+      createBarrelTurret(
+        {
+          width: 5.0,
+          length: 6.5,
+          frontWidth: 4.3,
+          angleOffset: 0,
+          xOffset: 24.5,
+          yOffset: 9.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.4,
+          barrelRecoilDecay: 21,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.64,
+          penetration: 0.94,
+          bulletSpeed: 1.65,
+          bulletSize: 0.58,
+          reload: 0.72,
+          spread: 0.11,
+          recoil: 0.07,
+          knockback: 0.40,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.05,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 80,
+          autoRange: 640,
+          autoTurnSpeed: 7.8
+        }
+      )
+    ]
+  },
+
+  t34: {
+    name: 'Volk',
+    desc: 'Fast sloped-armor medium tracked tank evolving from Strela; features an angled hull with side fuel drums, teardrop cast turret, long high-velocity main cannon, heat-managed coaxial MG on right-click or alt-fire, front-right bow hull auto MG, and extended Shift/Scope optics.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['bt7'],
+    shopCost: 11000,
+    cameraZoom: 0.70,
+    cameraScope: {
+      distanceMultiplier: 1.25,
+      maxDistance: 890
+    },
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 't34',
+    radiusMultiplier: 1.40,
+    speedMultiplier: 0.91,
+    turnSpeed: 1.38,
+    damageResistance: 0.28,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 't34',
+      hullTurnSpeed: 1.68,
+      hullTurnAccel: 3.7,
+      hullTurnDecel: 6.7,
+      reverseSpeedMult: 0.70,
+      forwardDrag: 3.35,
+      lateralDrag: 13.2,
+      brakeDrag: 7.4,
+      neutralTurnMult: 1.0,
+      mobileTurnSpeedMult: 1.20,
+      treadGaugeFactor: 0.82
+    },
+    turrets: [
+      // Primary: Long high-velocity medium cannon (muzzle tip at (21 + 33) / 25 = 2.16r)
+      createBarrelTurret(
+        {
+          width: 7.2,
+          length: 33,
+          frontWidth: 5.5,
+          angleOffset: 0,
+          xOffset: 21,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 8.8,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 4.75,
+          penetration: 2.55,
+          bulletSpeed: 2.34,
+          bulletSize: 0.75,
+          reload: 0.52,
+          spread: 0.02,
+          recoil: 4.0,
+          knockback: 1.9,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.75,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 4.35,
+          minRefillSec: 2.1,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial MG beside the main cannon (right side; muzzle tip at (12 + 10.5) / 25 = 0.90r)
+      createBarrelTurret(
+        {
+          width: 3.9,
+          length: 10.5,
+          frontWidth: 3.4,
+          angleOffset: 0,
+          xOffset: 12,
+          yOffset: 3.5,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.3,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.40,
+          penetration: 0.65,
+          bulletSpeed: 1.66,
+          bulletSize: 0.54,
+          reload: 0.16,
+          spread: 0.145,
+          recoil: 0.055,
+          knockback: 0.22,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.66,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.7,
+          coolRate: 22.5,
+          overheatLockoutTime: 2.15
+        }
+      ),
+      // Auto MG: Front-right bow hull ball-mount auto MG (sloped glacis at (0.98r, 0.34r))
+      createBarrelTurret(
+        {
+          width: 5.2,
+          length: 6.75,
+          frontWidth: 4.5,
+          angleOffset: 0,
+          xOffset: 24.5,
+          yOffset: 8.5,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.5,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.66,
+          penetration: 0.96,
+          bulletSpeed: 1.66,
+          bulletSize: 0.59,
+          reload: 0.76,
+          spread: 0.105,
+          recoil: 0.075,
+          knockback: 0.42,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.1,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 80,
+          autoRange: 640,
+          autoTurnSpeed: 7.5
         }
       )
     ]

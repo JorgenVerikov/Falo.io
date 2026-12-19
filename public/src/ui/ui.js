@@ -817,7 +817,7 @@ export class UIManager {
 
     const autoSkipBadge = document.getElementById('current-auto-skip-wave-badge');
     if (autoSkipBadge) {
-      autoSkipBadge.textContent = autoSkipWaveEnabled ? 'ON (After 60s)' : 'OFF (Manual)';
+      autoSkipBadge.textContent = autoSkipWaveEnabled ? 'ON (After 30s)' : 'OFF (Manual)';
     }
 
     document.querySelectorAll('.auto-skip-wave-chip-btn').forEach(chip => {

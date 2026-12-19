@@ -17,9 +17,9 @@ export const TIER3_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.35,
-    maxHpMultiplier: 1.35,
-    knockbackResistance: 0.45,
+    damageResistance: 0.24,
+    maxHpMultiplier: 1.22,
+    knockbackResistance: 0.38,
     statRules: {
       maxStatLevel: 10,
       blockBulletStats: true
@@ -5223,6 +5223,317 @@ export const TIER3_CHASSIS_CONFIG = {
           autoFov: 76,
           autoRange: 560,
           autoTurnSpeed: 6.8
+        }
+      )
+    ]
+  },
+
+  bt7: {
+    name: 'Strela',
+    desc: 'High-speed light tracked glass cannon evolving from Jackal; combines a tapered wedge bow and fast Christie treads with a punchy main cannon, heat-managed coaxial MG on right-click or alt-fire, and a rear turret auto MG for kiting.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['vickers'],
+    shopCost: 4500,
+    cameraZoom: 0.75,
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 'bt7',
+    radiusMultiplier: 1.20,
+    speedMultiplier: 1.04,
+    turnSpeed: 1.65,
+    damageResistance: 0.04,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'bt7',
+      hullTurnSpeed: 2.05,
+      hullTurnAccel: 4.5,
+      hullTurnDecel: 7.4,
+      reverseSpeedMult: 0.74,
+      forwardDrag: 3.35,
+      lateralDrag: 13.0,
+      brakeDrag: 7.4,
+      neutralTurnMult: 1.02,
+      mobileTurnSpeedMult: 1.20,
+      treadGaugeFactor: 0.80
+    },
+    turrets: [
+      // Primary: High-velocity 45mm cannon (muzzle tip at (18 + 28) / 25 = 1.84r)
+      createBarrelTurret(
+        {
+          width: 6.0,
+          length: 28,
+          frontWidth: 5.0,
+          angleOffset: 0,
+          xOffset: 18,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 8.2,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 2.55,
+          penetration: 1.65,
+          bulletSpeed: 2.15,
+          bulletSize: 0.66,
+          reload: 0.45,
+          spread: 0.024,
+          recoil: 2.8,
+          knockback: 1.45,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.5,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 3.1,
+          minRefillSec: 1.55,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial DT MG beside the 45mm gun (right side; muzzle tip at (11 + 10) / 25 = 0.84r)
+      createBarrelTurret(
+        {
+          width: 3.4,
+          length: 10,
+          frontWidth: 3.0,
+          angleOffset: 0,
+          xOffset: 11,
+          yOffset: 3.3,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.2,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.22,
+          penetration: 0.44,
+          bulletSpeed: 1.58,
+          bulletSize: 0.45,
+          reload: 0.16,
+          spread: 0.15,
+          recoil: 0.04,
+          knockback: 0.18,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.55,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.7,
+          coolRate: 24.5,
+          overheatLockoutTime: 1.95
+        }
+      ),
+      // Auto MG: Rear turret ball-mount DT defense MG (angleOffset 180 flips +xOffset to turret rear at (-0.50r, 0))
+      createBarrelTurret(
+        {
+          width: 4.0,
+          length: 6.2,
+          frontWidth: 3.5,
+          angleOffset: 180,
+          xOffset: 12.5,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.0,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.30,
+          penetration: 0.52,
+          bulletSpeed: 1.56,
+          bulletSize: 0.48,
+          reload: 0.58,
+          spread: 0.14,
+          recoil: 0.03,
+          knockback: 0.22,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.85,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 120,
+          autoRange: 540,
+          autoTurnSpeed: 7.5
+        }
+      )
+    ]
+  },
+
+  m3stuart: {
+    name: 'Kestrel',
+    desc: 'Nimble light tracked flanker evolving from Jackal; pairs a compact riveted hull and agile treads with a rapid-firing main cannon, heat-managed coaxial MG on right-click or alt-fire, and a front-right bow hull auto MG.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['vickers'],
+    shopCost: 4500,
+    cameraZoom: 0.77,
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 'm3stuart',
+    radiusMultiplier: 1.18,
+    speedMultiplier: 0.96,
+    turnSpeed: 1.78,
+    damageResistance: 0.11,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'm3stuart',
+      hullTurnSpeed: 2.18,
+      hullTurnAccel: 4.8,
+      hullTurnDecel: 7.8,
+      reverseSpeedMult: 0.72,
+      forwardDrag: 3.5,
+      lateralDrag: 13.8,
+      brakeDrag: 7.8,
+      neutralTurnMult: 1.04,
+      mobileTurnSpeedMult: 1.22,
+      treadGaugeFactor: 0.81
+    },
+    turrets: [
+      // Primary: Rapid-firing 37mm cannon (muzzle tip at (17 + 25) / 25 = 1.68r)
+      createBarrelTurret(
+        {
+          width: 5.4,
+          length: 25,
+          frontWidth: 4.5,
+          angleOffset: 0,
+          xOffset: 17,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 6.8,
+          barrelRecoilDecay: 26,
+          layer: 0
+        },
+        {
+          damage: 1.68,
+          penetration: 1.34,
+          bulletSpeed: 2.08,
+          bulletSize: 0.58,
+          reload: 0.35,
+          spread: 0.030,
+          recoil: 1.85,
+          knockback: 1.12,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.3,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 2.25,
+          minRefillSec: 1.12,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial .30 cal MG beside the 37mm gun (right side; muzzle tip at (10.5 + 9.5) / 25 = 0.80r)
+      createBarrelTurret(
+        {
+          width: 3.3,
+          length: 9.5,
+          frontWidth: 2.9,
+          angleOffset: 0,
+          xOffset: 10.5,
+          yOffset: 3.2,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.1,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.23,
+          penetration: 0.46,
+          bulletSpeed: 1.56,
+          bulletSize: 0.44,
+          reload: 0.145,
+          spread: 0.15,
+          recoil: 0.04,
+          knockback: 0.18,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.55,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 3.5,
+          coolRate: 25.0,
+          overheatLockoutTime: 1.9
+        }
+      ),
+      // Auto MG: Front-right bow hull ball-mount .30 cal MG (anchored to hull glacis at (0.86r, +0.26r))
+      createBarrelTurret(
+        {
+          width: 4.2,
+          length: 6.0,
+          frontWidth: 3.7,
+          angleOffset: 0,
+          xOffset: 21.5,
+          yOffset: 6.5,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.1,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.34,
+          penetration: 0.56,
+          bulletSpeed: 1.55,
+          bulletSize: 0.48,
+          reload: 0.72,
+          spread: 0.12,
+          recoil: 0.045,
+          knockback: 0.26,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.9,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 78,
+          autoRange: 560,
+          autoTurnSpeed: 7.4
         }
       )
     ]

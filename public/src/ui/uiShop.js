@@ -1,7 +1,7 @@
 import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -991,11 +991,83 @@ export class ShopPreviewController {
       return;
     }
 
+    if (customModel === 'sherman') {
+      const sRadius = Math.min(w, h) * 0.212;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawShermanChassis(ctx, 0, 0, sRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, sRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 't34') {
+      const tRadius = Math.min(w, h) * 0.205;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawT34Chassis(ctx, 0, 0, tRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, tRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'kv1') {
+      const kRadius = Math.min(w, h) * 0.208;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawKv1Chassis(ctx, 0, 0, kRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, kRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'pershing') {
+      const pRadius = Math.min(w, h) * 0.198;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawPershingChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, pRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'pz38t') {
       const pRadius = Math.min(w, h) * 0.22;
       const hullPreviewAngle = Math.PI * 0.84;
       drawPz38tChassis(ctx, 0, 0, pRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
         strokeWidth: Math.max(2.2, pRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'bt7') {
+      const bRadius = Math.min(w, h) * 0.215;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawBt7Chassis(ctx, 0, 0, bRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, bRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'm3stuart') {
+      const sRadius = Math.min(w, h) * 0.22;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawM3StuartChassis(ctx, 0, 0, sRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, sRadius * 0.065),
         trackOffsetL: this.spinAngle * 24,
         trackOffsetR: this.spinAngle * 24
       });
@@ -1642,7 +1714,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'landmine', name: 'Landmine', cost: CONFIG.CHASSIS.landmine?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.landmine?.reqLevel ?? 45, desc: CONFIG.CHASSIS.landmine?.desc || 'Stealth rammer with two counter-rotating hexagonal shells that fades to invisibility after standing still without taking damage for 13 seconds.' },
     { key: 'autosmasher', name: 'Auto Smasher', cost: CONFIG.CHASSIS.autosmasher?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.autosmasher?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autosmasher?.desc || 'Smasher mounted with a mouse-steerable top Auto Turret and a 10-point upgrade cap across all 8 stats.' },
     { key: 'spike', name: 'Spike', cost: CONFIG.CHASSIS.spike?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.spike?.reqLevel ?? 45, desc: CONFIG.CHASSIS.spike?.desc || 'Heavy rammer surrounded by 12 fast-spinning spikes dealing amplified body damage to overpower rival rammers.' },
-    { key: 'pion', name: 'Pion', cost: CONFIG.CHASSIS.pion?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.pion?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pion?.desc || 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields that deflect most incoming projectiles, with an upgrade cap of 12.' },
+    { key: 'pion', name: 'Pion', cost: CONFIG.CHASSIS.pion?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.pion?.reqLevel ?? 45, desc: CONFIG.CHASSIS.pion?.desc || 'Smasher evolution encircled by a slow clockwise-spinning ring bearing two hexagonal shields with a 1-in-5 chance to parry incoming bullets, with an upgrade cap of 12.' },
     { key: 'autotank', name: 'Auto Tank', cost: CONFIG.CHASSIS.autotank?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.autotank?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autotank?.desc || 'Basic Tank fitted with an auxiliary uncontrolled Auto Turret mounted on top for secondary defense (requires staying Basic Tank until Level 45).' },
     { key: 'factory', name: 'Factory', cost: CONFIG.CHASSIS.factory?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.factory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.factory?.desc || 'Circular chassis with a grooved front spawner deploying up to 6 armed Minions.' },
     { key: 'autofactory', name: 'Auto Factory', cost: CONFIG.CHASSIS.autofactory?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.autofactory?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autofactory?.desc || 'Factory crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and fends off nearby enemies while keeping full Minion stats and 6-Minion capacity.' },
@@ -1672,7 +1744,11 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'gustav', name: 'Reinhard', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Decimator; fires colossal armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
     { key: 'herrscher', name: 'Herrscher', cost: CONFIG.CHASSIS.herrscher?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.herrscher?.reqLevel ?? 75, desc: CONFIG.CHASSIS.herrscher?.desc || 'Heavy sloped breakthrough tank evolving from Eisenwolf with a long swept turret, extended single-breech heavy cannon, heat-managed coaxial MG, cupola auto turret, bow auto cannon, and Shift/Scope optics.' },
     { key: 'tiger', name: 'Eisenwolf', cost: CONFIG.CHASSIS.tiger?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tiger?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tiger?.desc || 'Heavy tracked breakthrough tank evolving from Stahlfuchs with independent hull steering, rotating turret, single-breech heavy main cannon, heat-managed coaxial MG, cupola auto turret, bow auto cannon, and extended optics.' },
+    { key: 'kv1', name: 'Bronya', cost: CONFIG.CHASSIS.kv1?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.kv1?.reqLevel ?? 60, desc: CONFIG.CHASSIS.kv1?.desc || 'Heavy breakthrough tank evolving from Volk; pairs thick slab-sided armor and an angular welded turret with a sturdy single-breech main cannon, heat-managed coaxial MG, rear-turret ball-mount auto MG, front-left bow hull auto gun, and Shift/Scope optics.' },
+    { key: 'pershing', name: 'Grizzly', cost: CONFIG.CHASSIS.pershing?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pershing?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pershing?.desc || 'Heavy tracked assault tank evolving from Mustang; pairs a sculpted cast turret and long muzzle-braked single-breech main cannon with a heat-managed coaxial MG, 360-degree top roof pintle auto turret, front-right bow hull auto gun, and Shift/Scope optics.' },
     { key: 'panzer3', name: 'Stahlfuchs', cost: CONFIG.CHASSIS.panzer3?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.panzer3?.reqLevel ?? 45, desc: CONFIG.CHASSIS.panzer3?.desc || 'Tracked medium tank evolving from Luchs; chamfered central turret, rear cupola, spaced front mantlet, long centered main cannon, heat-managed coaxial MG, forward bow hull auto cannon, and extended optics.' },
+    { key: 'sherman', name: 'Mustang', cost: CONFIG.CHASSIS.sherman?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.sherman?.reqLevel ?? 45, desc: CONFIG.CHASSIS.sherman?.desc || 'Tracked medium tank evolving from Kestrel; rounded cast turret, fast-cycling single-breech main cannon, heat-managed coaxial MG, forward bow hull auto gun, and extended optics.' },
+    { key: 't34', name: 'Volk', cost: CONFIG.CHASSIS.t34?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.t34?.reqLevel ?? 45, desc: CONFIG.CHASSIS.t34?.desc || 'Sloped-armor tracked medium tank evolving from Strela; elongated cast turret, long high-velocity single-breech main cannon, heat-managed coaxial MG, forward bow hull auto gun, and extended optics.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
     { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
     { key: 'tripleflanktwin', name: 'Triple Flank Twin', cost: CONFIG.CHASSIS.tripleflanktwin?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripleflanktwin?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripleflanktwin?.desc || 'Hexa Tank and Triple Flank Tier 5 evolution adding three single cannons tucked between three twin pairs, cycling alternating three-way volleys with nullified recoil.' },
@@ -1745,7 +1821,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'orbitalstrike', name: 'Orbital Strike', cost: CONFIG.CHASSIS.orbitalstrike?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.orbitalstrike?.reqLevel ?? 60, desc: CONFIG.CHASSIS.orbitalstrike?.desc || 'Destroyer and Hexa Tank Tier 5 evolution mounting six full-size Destroyer cannons spaced 60 degrees apart in a Hexa Tank ring, firing alternating 3-way heavy salvos in every direction with nullified recoil.' },
     { key: 'boomstick', name: 'Boomstick', cost: CONFIG.CHASSIS.boomstick?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.boomstick?.reqLevel ?? 60, desc: CONFIG.CHASSIS.boomstick?.desc || 'Destroyer and Single Tier 5 evolution pairing a reinforced Single trapezoid breech collar with an enlarged Destroyer bore for faster reload, brisker shell velocity, and higher heavy-shell damage and penetration.' },
     { key: 'conjurer', name: 'Conjurer', cost: CONFIG.CHASSIS.conjurer?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.conjurer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.conjurer?.desc || 'Necromancer and Cruiser Tier 5 evolution uniting a hexagonal hull with three Square-converting bays and three interleaved Cruiser chutes that stream rapid Swarm Drones.' },
-    { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that deflect projectiles, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
+    { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that have a 1-in-5 chance to parry incoming bullets, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
     { key: 'twinflank', name: 'Twin Flank', cost: CONFIG.CHASSIS.twinflank?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.twinflank?.desc || 'Dual front and rear cannons providing balanced coverage with nullified recoil.' },
@@ -1774,6 +1850,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'gatlinggun', name: 'Gatling Gun', cost: CONFIG.CHASSIS.gatlinggun?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.gatlinggun?.reqLevel ?? 30, desc: CONFIG.CHASSIS.gatlinggun?.desc || 'Machine Gun evolution with four rotating barrels on a trapezoidal base; hold fire to wind up the barrels before unleashing a rapid stream while turning slower.' },
     { key: 'artillery', name: 'Artillery', cost: CONFIG.CHASSIS.artillery?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.artillery?.reqLevel ?? 30, desc: CONFIG.CHASSIS.artillery?.desc || 'Shorter Pounder main cannon flanked by two angled rapid-fire side cannons that alternate shots at roughly twice the main barrel fire rate.' },
     { key: 'pz38t', name: 'Luchs', cost: CONFIG.CHASSIS.pz38t?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.pz38t?.reqLevel ?? 30, desc: CONFIG.CHASSIS.pz38t?.desc || 'Compact riveted tracked tank evolving from Jackal; rounded-front turret with commander cupola, transverse rear muffler, high-velocity main cannon, heat-managed coaxial MG, and forward bow hull auto cannon.' },
+    { key: 'bt7', name: 'Strela', cost: CONFIG.CHASSIS.bt7?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.bt7?.reqLevel ?? 30, desc: CONFIG.CHASSIS.bt7?.desc || 'High-speed light tracked glass cannon evolving from Jackal; tapered Christie hull, conical turret mounting a punchy main cannon, heat-managed coaxial MG, and an automatic rear-facing turret MG built for kiting.' },
+    { key: 'm3stuart', name: 'Kestrel', cost: CONFIG.CHASSIS.m3stuart?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.m3stuart?.reqLevel ?? 30, desc: CONFIG.CHASSIS.m3stuart?.desc || 'Nimble light tracked flanker evolving from Jackal; riveted boxy hull, quick-turning suspension, rapid-firing main cannon, heat-managed coaxial MG, and an automatic bow hull machine gun.' },
     { key: 'shotgun', name: 'Shotgun', cost: CONFIG.CHASSIS.shotgun?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.shotgun?.desc || 'Overlapping flared barrels firing a 12-pellet spread blast with strong recoil.' },
     { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil; right-click (Alt-Fire) flips the wave.' },
     { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.triangle?.desc || 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },

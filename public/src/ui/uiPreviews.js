@@ -10,6 +10,18 @@ import {
   buildPanzer3Svg,
   drawPz38tChassis,
   buildPz38tSvg,
+  drawBt7Chassis,
+  buildBt7Svg,
+  drawM3StuartChassis,
+  buildM3StuartSvg,
+  drawShermanChassis,
+  buildShermanSvg,
+  drawT34Chassis,
+  buildT34Svg,
+  drawKv1Chassis,
+  buildKv1Svg,
+  drawPershingChassis,
+  buildPershingSvg,
   drawHerrscherChassis,
   buildHerrscherSvg,
   getCustomChassisModel
@@ -364,6 +376,98 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     return;
   }
 
+  if (customModel === 'sherman') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const sRadius = Math.max(8, halfBox / 2.28);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawShermanChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      sRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, sRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 't34') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const tRadius = Math.max(8, halfBox / 2.38);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawT34Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      tRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, tRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'kv1') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const kRadius = Math.max(8, halfBox / 2.34);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawKv1Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      kRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, kRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'pershing') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const pRadius = Math.max(8, halfBox / 2.48);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawPershingChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      pRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, pRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
   if (customModel === 'pz38t') {
     const halfBox = Math.min(width, height) * 0.5 - 3;
     const pRadius = Math.max(8, halfBox / 2.2);
@@ -381,6 +485,52 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       playerStrokeColor,
       {
         strokeWidth: Math.max(1.25, Math.min(2.4, pRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'bt7') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const bRadius = Math.max(8, halfBox / 2.24);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawBt7Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      bRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, bRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'm3stuart') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const sRadius = Math.max(8, halfBox / 2.18);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawM3StuartChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      sRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, sRadius * 0.085))
       }
     );
     ctx.restore();
@@ -700,11 +850,113 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     return dataUrl;
   }
 
+  if (customModel === 'sherman') {
+    const sRadius = center * 0.415;
+    ctx.save();
+    ctx.translate(center, center);
+    drawShermanChassis(ctx, 0, 0, sRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 't34') {
+    const tRadius = center * 0.405;
+    ctx.save();
+    ctx.translate(center, center);
+    drawT34Chassis(ctx, 0, 0, tRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'kv1') {
+    const kRadius = center * 0.408;
+    ctx.save();
+    ctx.translate(center, center);
+    drawKv1Chassis(ctx, 0, 0, kRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'pershing') {
+    const pRadius = center * 0.395;
+    ctx.save();
+    ctx.translate(center, center);
+    drawPershingChassis(ctx, 0, 0, pRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
   if (customModel === 'pz38t') {
     const pRadius = center * 0.43;
     ctx.save();
     ctx.translate(center, center);
     drawPz38tChassis(ctx, 0, 0, pRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'bt7') {
+    const bRadius = center * 0.42;
+    ctx.save();
+    ctx.translate(center, center);
+    drawBt7Chassis(ctx, 0, 0, bRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'm3stuart') {
+    const sRadius = center * 0.43;
+    ctx.save();
+    ctx.translate(center, center);
+    drawM3StuartChassis(ctx, 0, 0, sRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
       strokeWidth: Math.max(1.5, 2.2 * dpr)
     });
     ctx.restore();
@@ -1050,9 +1302,15 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
       tiger: 36,
       vickers: 34,
       panzer3: 34,
-      pz38t: 32
+      pz38t: 32,
+      bt7: 33,
+      m3stuart: 32,
+      sherman: 34,
+      t34: 35,
+      kv1: 35,
+      pershing: 36
     };
-    const roofLighten = (customModel === 'pz38t' || customModel === 'herrscher') ? 0.06 : 0.05;
+    const roofLighten = (customModel === 'pz38t' || customModel === 'herrscher' || customModel === 'bt7' || customModel === 'm3stuart' || customModel === 'sherman' || customModel === 't34' || customModel === 'kv1' || customModel === 'pershing') ? 0.06 : 0.05;
     const extra = buildCustomModelSvgExtra(color, resolvedStroke, spanByModel[customModel] || 36, roofLighten);
     if (customModel === 'gustav') {
       return buildGustavSvg(resolvedFill, resolvedStroke, size, extra);
@@ -1060,8 +1318,26 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     if (customModel === 'panzer3') {
       return buildPanzer3Svg(resolvedFill, resolvedStroke, size, extra);
     }
+    if (customModel === 'sherman') {
+      return buildShermanSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 't34') {
+      return buildT34Svg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'kv1') {
+      return buildKv1Svg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'pershing') {
+      return buildPershingSvg(resolvedFill, resolvedStroke, size, extra);
+    }
     if (customModel === 'pz38t') {
       return buildPz38tSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'bt7') {
+      return buildBt7Svg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'm3stuart') {
+      return buildM3StuartSvg(resolvedFill, resolvedStroke, size, extra);
     }
     if (customModel === 'vickers') {
       return buildVickersSvg(resolvedFill, resolvedStroke, size, extra);

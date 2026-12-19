@@ -117,6 +117,26 @@ function isSmasherDashUnit(chassisKey, chassisCfg) {
   return turrets.length === 0 && (wType === WEAPON_TYPE.COOLDOWN || wType === WEAPON_TYPE.ENERGY);
 }
 
+function isBreakableTree(shape) {
+  return Boolean(
+    shape &&
+    (shape.isTree || shape.config?.isTree) &&
+    !(shape.isIndestructible || shape.config?.isIndestructible)
+  );
+}
+
+function breakTreeOnContact(waveMgr, shape) {
+  shape.takeDamage(Math.max((shape.hp || 0) + 10, 1000));
+  if (shape.dead) {
+    waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+    if (shape.config?.leafParticleColor) {
+      waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+    }
+    return true;
+  }
+  return false;
+}
+
 function fillWorldPolygonVertices(boss, outVerts) {
   const sides = Math.min(outVerts.length, boss.sides || 0);
   const angle = getBossPolygonAngle(boss);
@@ -897,6 +917,21 @@ export class PhysicsSystem {
         });
       }
 
+      // Orbit shields roll once per bullet per unit (default 1/5 chance) so bullets cannot re-roll every frame inside a node.
+      const parryChance = Math.max(0, Math.min(1, unitCfg.orbitShield.parryChance ?? 0.2));
+      if (parryChance < 1) {
+        if (bullet._failedOrbitShields && bullet._failedOrbitShields.has(unit)) {
+          return false;
+        }
+        if (Math.random() >= parryChance) {
+          if (!bullet._failedOrbitShields) {
+            bullet._failedOrbitShields = new WeakSet();
+          }
+          bullet._failedOrbitShields.add(unit);
+          return false;
+        }
+      }
+
       const spawnX = node.x + nx * (minDist + 1.5);
       const spawnY = node.y + ny * (minDist + 1.5);
 
@@ -1037,6 +1072,13 @@ export class PhysicsSystem {
         const { overlap, nx, ny } = _colOut;
 
         if (shape.isSolidWall || shape.config?.isSolidWall) {
+          const hCfg = CONFIG.CHASSIS[hChassisKey] || CONFIG.CHASSIS.basic;
+          if (hCfg?.breaksTreesOnContact && isBreakableTree(shape)) {
+            if (breakTreeOnContact(waveMgr, shape)) {
+              waveMgr.onHumanKilledShape?.(hp.entry, shape, false, true);
+            }
+            continue;
+          }
           hUnit.x -= nx * overlap;
           hUnit.y -= ny * overlap;
           const inwardVel = (hUnit.vx || 0) * nx + (hUnit.vy || 0) * ny;
@@ -1228,17 +1270,10 @@ export class PhysicsSystem {
         if (
           enemy.isBoss &&
           !enemy.isDying &&
-          (shape.isTree || shape.config?.isTree) &&
-          !(shape.isIndestructible || shape.config?.isIndestructible)
+          isBreakableTree(shape)
         ) {
           if (this.testEntityCollision(enemy, shape, _colOut)) {
-            shape.takeDamage(Math.max(shape.hp + 10, 1000));
-            if (shape.dead) {
-              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
-              if (shape.config?.leafParticleColor) {
-                waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
-              }
-            }
+            breakTreeOnContact(waveMgr, shape);
           }
           continue;
         }
@@ -1570,6 +1605,12 @@ export class PhysicsSystem {
           const { overlap, nx, ny } = _colOut;
 
           if (shape.isSolidWall || shape.config?.isSolidWall) {
+            if (allyCfg?.breaksTreesOnContact && isBreakableTree(shape)) {
+              if (breakTreeOnContact(waveMgr, shape)) {
+                waveMgr.onAllyKilledShape?.(ally, shape, false);
+              }
+              continue;
+            }
             ally.x -= nx * overlap;
             ally.y -= ny * overlap;
             const inwardVel = (ally.vx || 0) * nx + (ally.vy || 0) * ny;

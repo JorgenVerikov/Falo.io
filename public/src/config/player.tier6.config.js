@@ -111,6 +111,7 @@ export const TIER6_CHASSIS_CONFIG = {
     damageResistance: 0.5,
     knockbackResistance: 0.88,
     bodyWeight: 18,
+    breaksTreesOnContact: true,
     hullHitbox: {
       offsetX: -0.05,
       offsetY: 0,

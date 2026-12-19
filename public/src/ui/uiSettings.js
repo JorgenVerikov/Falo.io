@@ -1240,10 +1240,10 @@ function buildAutoSkipWavePreviewData(ui, autoSkipVal) {
     key: `auto-skip-wave-${enabled ? 'on' : 'off'}`,
     autoSkipWave: enabled,
     name: `Auto Skip Wave · ${enabled ? 'ON' : 'OFF'}`,
-    metaText: enabled ? 'Wave Control · Auto after 60s' : 'Wave Control · Manual Skip Button',
+    metaText: enabled ? 'Wave Control · Auto after 30s' : 'Wave Control · Manual Skip Button',
     desc: enabled
-      ? 'Automatically ends regular waves after 60 seconds and advances into intermission. Boss waves are excluded and must be defeated.'
-      : 'Shows a Skip Wave button after 60 seconds on regular waves so you can decide when to move on. Boss waves are excluded.',
+      ? 'Automatically ends regular waves after 30 seconds and advances into intermission without despawning remaining enemies. Boss waves are excluded and must be defeated.'
+      : 'Shows a Skip Wave button after 30 seconds on regular waves so you can move on without despawning remaining enemies. Boss waves are excluded.',
     btnClass: isActive ? 'equipped' : 'equip-ready',
     btnHtml: isActive ? (enabled ? 'AUTO SKIP ON' : 'AUTO SKIP OFF') : (enabled ? 'ENABLE AUTO SKIP' : 'DISABLE AUTO SKIP'),
     btnDisabled: isActive,
