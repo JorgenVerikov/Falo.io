@@ -20,7 +20,7 @@ import { WaveManager } from '../src/systems/waveManager.js';
 import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
 import { ARES_ENTRANCE_TOTAL_DURATION_SEC, MIRAGE_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
 import { getRiverSpeedMultiplier } from '../src/core/terrainRenderer.js';
-import { stepRealTankDrive, applyRealTankDrag } from '../src/core/tankPhysics.js';
+import { stepRealTankDrive, applyRealTankDrag, stepLimitedCasemateAim } from '../src/core/tankPhysics.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -130,6 +130,7 @@ export function sanitizeProfile(raw = {}) {
           name: allyName || `Unit ${idx + 1}`,
           buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref.slice(0, 32) : 'auto',
           colorIdx: Math.max(0, Math.min(5, Math.floor(Number(ally?.colorIdx ?? idx) || 0))),
+          enabled: ally?.enabled !== false,
           evolutionOrder: sanitizeOrderKey(ally?.evolutionOrder) ?? squadEvoSlots[idx] ?? null
         };
       })
@@ -572,7 +573,7 @@ export class CoopWorld {
     this._pendingEvents.push({ kind: 'overwatch_intro' });
 
     const hostPlayer = this.playersOrder.find(p => p.isHost) || this.playersOrder[0] || null;
-    if (this.allowAI && hostPlayer && this.hostProfile.hiredAllies.length > 0) {
+    if (this.allowAI && hostPlayer && this.hostProfile.hiredAllies.some(a => a && a.enabled !== false)) {
       this.waveMgr.spawnAlliesForRun(hostPlayer, this.hostProfile, hostPlayer.level, hostPlayer.activeChassis, false);
       this.syncAlliesColorToHost();
     }
@@ -2353,8 +2354,21 @@ export class CoopWorld {
     inp.detonatePressedLatch = false;
     inp.wasRightDown = inp.isRightDown;
 
-    if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+    const limitTraverseDeg = chassisConfig?.realTankPhysics?.gunTraverseLimitDeg || 0;
+    if (chassisConfig?.realTankPhysics?.fixedTurretToHull && !(limitTraverseDeg > 0)) {
       p.angle = Number.isFinite(p.hullAngle) ? p.hullAngle : p.angle;
+    } else if (limitTraverseDeg > 0) {
+      let targetAngle = null;
+      if (isMobileMode) {
+        if (inp.mobileAimHasAimed) targetAngle = inp.mobileAimAngle;
+      } else {
+        const dx = inp.aimWorldX - p.x;
+        const dy = inp.aimWorldY - p.y;
+        if (dx * dx + dy * dy > 0.0001) {
+          targetAngle = Math.atan2(dy, dx);
+        }
+      }
+      p.angle = stepLimitedCasemateAim(p.angle, p.hullAngle, targetAngle, dt, chassisConfig);
     } else if (inp.autoSpin) {
       const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
         ? Math.min(1.35, chassisConfig.turnSpeed)
@@ -2905,8 +2919,8 @@ export class CoopWorld {
           ao: roundNum(mt.angleOffset || 0, 3),
           bx: mt.xOffset || 0,
           by: mt.yOffset || 0,
-          c: mt.fillColor || null,
-          sc: mt.strokeColor || null,
+          c: mt.fillColor || '#999999',
+          sc: mt.strokeColor || '#727272',
           sw: mt.strokeWidth || 3,
           lj: mt.lineJoin || 'round'
         };

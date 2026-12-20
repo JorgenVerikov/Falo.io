@@ -5103,14 +5103,14 @@ export const TIER3_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.82
     },
     turrets: [
-      // Primary: Centered main cannon (muzzle tip at (18 + 26.5) / 25 = 1.78r)
+      // Primary: Centered main cannon (muzzle tip at (14.8 + 21.7) / 25 = 1.46r)
       createBarrelTurret(
         {
           width: 5.8,
-          length: 26.5,
+          length: 21.7,
           frontWidth: 4.8,
           angleOffset: 0,
-          xOffset: 18,
+          xOffset: 14.8,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 7.5,
@@ -5142,15 +5142,15 @@ export const TIER3_CHASSIS_CONFIG = {
           refillSpeed: 1.0
         }
       ),
-      // Secondary: Coaxial MG beside the main cannon (right side; muzzle tip at (11 + 10) / 25 = 0.84r)
+      // Secondary: Coaxial MG beside the main cannon (right side; muzzle tip at (9.0 + 8.2) / 25 = 0.69r)
       createBarrelTurret(
         {
           width: 3.5,
-          length: 10,
+          length: 8.2,
           frontWidth: 3.1,
           angleOffset: 0,
-          xOffset: 11,
-          yOffset: 3.4,
+          xOffset: 9.0,
+          yOffset: 2.8,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.2,
@@ -5182,15 +5182,15 @@ export const TIER3_CHASSIS_CONFIG = {
           overheatLockoutTime: 2.05
         }
       ),
-      // Auto Cannon: Bow hull ball-mount auto cannon (front-left glacis at (0.90r, -0.26r))
+      // Auto Cannon: Bow hull ball-mount auto cannon (front-left glacis at (1.12r, -0.20r))
       createBarrelTurret(
         {
           width: 4.5,
-          length: 6.25,
+          length: 4.7,
           frontWidth: 4.0,
           angleOffset: 0,
-          xOffset: 22.5,
-          yOffset: -6.5,
+          xOffset: 27.9,
+          yOffset: -4.9,
           isAutoTurret: true,
           uncontrolled: true,
           mountOnHull: true,
@@ -5259,14 +5259,14 @@ export const TIER3_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.80
     },
     turrets: [
-      // Primary: High-velocity 45mm cannon (muzzle tip at (18 + 28) / 25 = 1.84r)
+      // Primary: High-velocity 45mm cannon (muzzle tip at (14.8 + 23.0) / 25 = 1.51r)
       createBarrelTurret(
         {
           width: 6.0,
-          length: 28,
+          length: 23.0,
           frontWidth: 5.0,
           angleOffset: 0,
-          xOffset: 18,
+          xOffset: 14.8,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 8.2,
@@ -5298,15 +5298,15 @@ export const TIER3_CHASSIS_CONFIG = {
           refillSpeed: 1.0
         }
       ),
-      // Secondary: Coaxial DT MG beside the 45mm gun (right side; muzzle tip at (11 + 10) / 25 = 0.84r)
+      // Secondary: Coaxial DT MG beside the 45mm gun (right side; muzzle tip at (9.0 + 8.2) / 25 = 0.69r)
       createBarrelTurret(
         {
           width: 3.4,
-          length: 10,
+          length: 8.2,
           frontWidth: 3.0,
           angleOffset: 0,
-          xOffset: 11,
-          yOffset: 3.3,
+          xOffset: 9.0,
+          yOffset: 2.7,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.2,
@@ -5338,14 +5338,14 @@ export const TIER3_CHASSIS_CONFIG = {
           overheatLockoutTime: 1.95
         }
       ),
-      // Auto MG: Rear turret ball-mount DT defense MG (angleOffset 180 flips +xOffset to turret rear at (-0.50r, 0))
+      // Auto MG: Rear turret ball-mount DT defense MG (angleOffset 180 flips +xOffset to turret rear at (-0.41r, 0))
       createBarrelTurret(
         {
           width: 4.0,
-          length: 6.2,
+          length: 5.1,
           frontWidth: 3.5,
           angleOffset: 180,
-          xOffset: 12.5,
+          xOffset: 10.3,
           yOffset: 0,
           isAutoTurret: true,
           uncontrolled: true,
@@ -5414,14 +5414,14 @@ export const TIER3_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.81
     },
     turrets: [
-      // Primary: Rapid-firing 37mm cannon (muzzle tip at (17 + 25) / 25 = 1.68r)
+      // Primary: Rapid-firing 37mm cannon (muzzle tip at (14.1 + 20.8) / 25 = 1.40r)
       createBarrelTurret(
         {
           width: 5.4,
-          length: 25,
+          length: 20.8,
           frontWidth: 4.5,
           angleOffset: 0,
-          xOffset: 17,
+          xOffset: 14.1,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 6.8,
@@ -5453,15 +5453,15 @@ export const TIER3_CHASSIS_CONFIG = {
           refillSpeed: 1.0
         }
       ),
-      // Secondary: Coaxial .30 cal MG beside the 37mm gun (right side; muzzle tip at (10.5 + 9.5) / 25 = 0.80r)
+      // Secondary: Coaxial .30 cal MG beside the 37mm gun (right side; muzzle tip at (8.7 + 7.9) / 25 = 0.66r)
       createBarrelTurret(
         {
           width: 3.3,
-          length: 9.5,
+          length: 7.9,
           frontWidth: 2.9,
           angleOffset: 0,
-          xOffset: 10.5,
-          yOffset: 3.2,
+          xOffset: 8.7,
+          yOffset: 2.7,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.1,
@@ -5493,15 +5493,15 @@ export const TIER3_CHASSIS_CONFIG = {
           overheatLockoutTime: 1.9
         }
       ),
-      // Auto MG: Front-right bow hull ball-mount .30 cal MG (anchored to hull glacis at (0.86r, +0.26r))
+      // Auto MG: Front-right bow hull ball-mount .30 cal MG (anchored to hull glacis at (1.02r, +0.20r))
       createBarrelTurret(
         {
           width: 4.2,
-          length: 6.0,
+          length: 4.7,
           frontWidth: 3.7,
           angleOffset: 0,
-          xOffset: 21.5,
-          yOffset: 6.5,
+          xOffset: 25.6,
+          yOffset: 5.1,
           isAutoTurret: true,
           uncontrolled: true,
           mountOnHull: true,
@@ -5534,6 +5534,164 @@ export const TIER3_CHASSIS_CONFIG = {
           autoFov: 78,
           autoRange: 560,
           autoTurnSpeed: 7.4
+        }
+      )
+    ]
+  },
+
+  hago: {
+    name: 'Itachi',
+    desc: 'Compact light tracked scout evolving from Jackal; combines curved mid-hull turret-ring flares and nimble narrow treads with a quick-cycling 37mm main cannon and dual automatic machine guns mounted in the front-left bow and rear-right turret face.',
+    reqLevel: 30,
+    tier: 2,
+    upgradesFrom: ['vickers'],
+    shopCost: 4500,
+    cameraZoom: 0.77,
+    sides: 4,
+    bodyAngleOffset: 0,
+    customModel: 'hago',
+    radiusMultiplier: 1.14,
+    speedMultiplier: 0.98,
+    turnSpeed: 1.86,
+    damageResistance: 0.08,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'hago',
+      hullTurnSpeed: 2.26,
+      hullTurnAccel: 5.0,
+      hullTurnDecel: 8.0,
+      reverseSpeedMult: 0.74,
+      forwardDrag: 3.45,
+      lateralDrag: 14.2,
+      brakeDrag: 8.0,
+      neutralTurnMult: 1.06,
+      mobileTurnSpeedMult: 1.24,
+      treadGaugeFactor: 0.78
+    },
+    turrets: [
+      // Primary: 37mm Type 94/98 tank gun (muzzle tip at (13.3 + 19.8) / 25 = 1.32r)
+      createBarrelTurret(
+        {
+          width: 5.4,
+          length: 19.8,
+          frontWidth: 4.5,
+          angleOffset: 0,
+          xOffset: 13.3,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 6.8,
+          barrelRecoilDecay: 25,
+          layer: 0
+        },
+        {
+          damage: 1.92,
+          penetration: 1.40,
+          bulletSpeed: 1.98,
+          bulletSize: 0.60,
+          reload: 0.38,
+          spread: 0.028,
+          recoil: 2.0,
+          knockback: 1.20,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.35,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 2.38,
+          minRefillSec: 1.18,
+          refillSpeed: 1.0
+        }
+      ),
+      // Auto MG 1: Port-front bow hull ball-mount Type 97 MG (anchored to hull glacis at (1.02r, -0.19r))
+      createBarrelTurret(
+        {
+          width: 4.0,
+          length: 4.6,
+          frontWidth: 3.5,
+          angleOffset: 0,
+          xOffset: 25.4,
+          yOffset: -4.75,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.0,
+          barrelRecoilDecay: 22,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.34,
+          penetration: 0.56,
+          bulletSpeed: 1.56,
+          bulletSize: 0.47,
+          reload: 0.62,
+          spread: 0.12,
+          recoil: 0.04,
+          knockback: 0.24,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.85,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 80,
+          autoRange: 560,
+          autoTurnSpeed: 7.6
+        }
+      ),
+      // Auto MG 2: Iconic starboard-rear (+135 deg) turret ball-mount Type 97 MG (anchored at (-0.27r, +0.27r))
+      createBarrelTurret(
+        {
+          width: 4.0,
+          length: 5.2,
+          frontWidth: 3.5,
+          angleOffset: 135,
+          xOffset: 9.6,
+          yOffset: 0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.0,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.33,
+          penetration: 0.54,
+          bulletSpeed: 1.56,
+          bulletSize: 0.47,
+          reload: 0.60,
+          spread: 0.13,
+          recoil: 0.035,
+          knockback: 0.24,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.85,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 120,
+          autoRange: 540,
+          autoTurnSpeed: 7.8
         }
       )
     ]

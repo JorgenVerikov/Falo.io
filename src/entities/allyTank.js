@@ -6,7 +6,7 @@ import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
 import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
-import { stepRealTankDrive, applyRealTankDrag, normalizeTankAngle } from '../core/tankPhysics.js';
+import { stepRealTankDrive, applyRealTankDrag, normalizeTankAngle, stepLimitedCasemateAim } from '../core/tankPhysics.js';
 import {
   drawRealTankChassis,
   drawGustavChassis,
@@ -15,6 +15,10 @@ import {
   drawPz38tChassis,
   drawBt7Chassis,
   drawM3StuartChassis,
+  drawHaGoChassis,
+  drawChiHaChassis,
+  drawChiNuChassis,
+  drawChiRiChassis,
   drawShermanChassis,
   drawT34Chassis,
   drawKv1Chassis,
@@ -240,7 +244,7 @@ const SNIPER_CHASSIS_SET = new Set([
 ]);
 const HEAVY_CHASSIS_SET = new Set([
   'pounder', 'artillery', 'autoartillery', 'queller', 'force', 'foctillery', 'discharger', 'blare', 'outrider', 'unity', 'mortar', 'beekeeper', 'destroyer', 'conqueror', 'blower', 'launcher',
-  'fieldgun', 'twister', 'beehive', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
+  'fieldgun', 'twister', 'beehive', 'pitcher', 'projector', 'heaver', 'autolauncher', 'launcherhurler', 'inception', 'annihilator', 'hybrid', 'skimmer', 'rocketeer',
   'glider', 'firework', 'gustav', 'tiger', 'herrscher', 'munition', 'vortex', 'subverter'
 ]);
 const TRAPPER_CHASSIS_SET = new Set([
@@ -250,8 +254,65 @@ const TRAPPER_CHASSIS_SET = new Set([
 ]);
 const SKIRMISHER_CHASSIS_SET = new Set([
   'triangle', 'fighter', 'drifter', 'sidewinder', 'skyfinder', 'interceptor', 'vulture', 'phoenix', 'bomber', 'autotriangle', 'autobooster',
-  'surfer', 'eagle', 'condor', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'avian', 'raven', 'shoebill', 'erne', 'shotgun', 'pelletshot', 'bruiser', 'dualbarrel', 'hewndouble'
+  'surfer', 'eagle', 'condor', 'defect', 'cockatiel', 'integrator', 'quadangle', 'contestant', 'avian', 'raven', 'shoebill', 'erne', 'shotgun', 'pelletshot', 'dualbarrel', 'hewndouble'
 ]);
+const BROADSIDE_CHASSIS_SET = new Set([
+  'fighter', 'drifter', 'sidewinder', 'skyfinder'
+]);
+
+function getBroadsideProfile(chassisKey, turrets) {
+  if (!BROADSIDE_CHASSIS_SET.has(chassisKey) || !Array.isArray(turrets) || turrets.length === 0) {
+    return null;
+  }
+  let hasFrontCannon = false;
+  let hasManualSideCannon = false;
+  let hasAutoSideCannon = false;
+  let frontProjSpeed = 0;
+  let sideProjSpeed = 0;
+
+  for (let i = 0; i < turrets.length; i++) {
+    const t = turrets[i];
+    if (!t || !t.shootsBullet || t.type === WEAPON_TYPE.DRONE_SPAWNER || t.isTrap) continue;
+    const normAng = Math.abs(Math.atan2(Math.sin(t.angleOffset || 0), Math.cos(t.angleOffset || 0)));
+    if (normAng <= 0.42 && !t.isAutoTurret && (t.damage ?? 1) >= 0.25) {
+      hasFrontCannon = true;
+      if (t.shellSpeed && t.shellSpeed > frontProjSpeed) frontProjSpeed = t.shellSpeed;
+    } else if (normAng >= 1.25 && normAng <= 1.90) {
+      if (t.isAutoTurret) {
+        hasAutoSideCannon = true;
+      } else {
+        hasManualSideCannon = true;
+      }
+      if (t.shellSpeed && t.shellSpeed > sideProjSpeed) sideProjSpeed = t.shellSpeed;
+    }
+  }
+
+  if (!hasManualSideCannon && !hasAutoSideCannon) return null;
+
+  let broadsideWeight = 0.56;
+  let orbitRadius = 295;
+  if (!hasFrontCannon) {
+    broadsideWeight = 1.0;
+    orbitRadius = 310;
+  } else if (chassisKey === 'sidewinder') {
+    broadsideWeight = 0.72;
+    orbitRadius = 315;
+  } else if (!hasManualSideCannon && hasAutoSideCannon) {
+    // Auto side turrets (e.g., Skyfinder) track independently while orbiting, so keep front gun active more often
+    broadsideWeight = 0.22;
+    orbitRadius = 295;
+  }
+
+  return {
+    hasFrontCannon,
+    hasManualSideCannon,
+    hasAutoSideCannon,
+    frontProjSpeed,
+    sideProjSpeed,
+    broadsideWeight,
+    orbitRadius
+  };
+}
 
 const _evadeThreatsPool = [];
 const _evadeThreatsActive = [];
@@ -750,6 +811,9 @@ export class AllyTank {
     this.evadeInfluence = 0;
     this.orbitDir = (slotIndex % 2 === 0) ? 1 : -1;
     this.orbitTimer = 2.5 + Math.random() * 2.5;
+    this.broadsideMode = 'broadside';
+    this.broadsideModeTimer = 3.2 + Math.random() * 2.2;
+    this.isBroadsideOrbiting = false;
     this._obstacleDetourSide = (slotIndex % 2 === 0) ? 1 : -1;
     this._obstacleDetourTimer = 0;
     this._stuckTimer = 0;
@@ -1532,7 +1596,8 @@ export class AllyTank {
       const t = turrets[i];
       if (!t.shootsBullet || t.type === WEAPON_TYPE.DRONE_SPAWNER) continue;
       const absAngle = Math.abs(Math.atan2(Math.sin(t.angleOffset || 0), Math.cos(t.angleOffset || 0)));
-      const dirWeight = t.isAutoTurret ? 0.65 : (absAngle <= 0.85 ? 1.0 : (absAngle <= 1.7 ? 0.45 : 0.15));
+      const isBroadsideGun = BROADSIDE_CHASSIS_SET.has(this.activeChassis) && absAngle >= 1.25 && absAngle <= 1.90;
+      const dirWeight = t.isAutoTurret ? 0.65 : (absAngle <= 0.85 ? 1.0 : (isBroadsideGun ? 0.78 : (absAngle <= 1.7 ? 0.45 : 0.15)));
 
       let shotDmg = 0;
       if (Array.isArray(t.pelletGroups) && t.pelletGroups.length > 0) {
@@ -1720,11 +1785,34 @@ export class AllyTank {
       this.hp = Math.min(this.maxHp, this.hp + activeRegen * dt * (this.maxHp / CONFIG.PLAYER.baseMaxHp));
     }
 
+    const broadsideProfile = getBroadsideProfile(this.activeChassis, this.weaponSys?.turrets);
+
     // Organic wandering & strafing cadence
     this.orbitTimer -= dt;
     if (this.orbitTimer <= 0) {
-      this.orbitTimer = 3.0 + Math.random() * 2.8;
-      if (Math.random() < 0.35) this.orbitDir *= -1;
+      if (broadsideProfile) {
+        this.orbitTimer = 5.0 + Math.random() * 3.5;
+        if (Math.random() < 0.25) this.orbitDir *= -1;
+      } else {
+        this.orbitTimer = 3.0 + Math.random() * 2.8;
+        if (Math.random() < 0.35) this.orbitDir *= -1;
+      }
+    }
+    if (broadsideProfile) {
+      if (!broadsideProfile.hasFrontCannon) {
+        this.broadsideMode = 'broadside';
+      } else {
+        this.broadsideModeTimer -= dt;
+        if (this.broadsideModeTimer <= 0) {
+          if (Math.random() < broadsideProfile.broadsideWeight) {
+            this.broadsideMode = 'broadside';
+            this.broadsideModeTimer = 3.8 + Math.random() * 2.2;
+          } else {
+            this.broadsideMode = 'headon';
+            this.broadsideModeTimer = 2.6 + Math.random() * 1.6;
+          }
+        }
+      }
     }
     this.roamTimer -= dt;
     if (this.roamTimer <= 0) {
@@ -2145,6 +2233,7 @@ export class AllyTank {
       }
     } else if (squadStance === 'FOLLOW') {
       this.currentTask = 'FOLLOW';
+      this.isBroadsideOrbiting = false;
       moveGoalX = escortX;
       moveGoalY = escortY;
       const followRange = bestEnemy?.isBoss ? Math.min(enemyEngageLimit, 1120) : (isLongRange ? 980 : 600);
@@ -2167,6 +2256,7 @@ export class AllyTank {
       const farmEnemyLimit = bestEnemy?.isBoss ? Math.min(enemyEngageLimit, 820) : 360;
       if (bestEnemy && bestEnemyDist < farmEnemyLimit && !this.isRetreatingToHeal) {
         this.currentTask = 'COMBAT';
+        this.isBroadsideOrbiting = false;
         combatTarget = bestEnemy;
         const safeRamEnemy = canSafelyRam(bestEnemy);
         if (safeRamEnemy) {
@@ -2180,6 +2270,7 @@ export class AllyTank {
         }
       } else if (!isGraceOrBreak && searchTarget && searchTarget.distToMe < 320 && !this.isRetreatingToHeal) {
         this.currentTask = 'COMBAT';
+        this.isBroadsideOrbiting = false;
         activeSearchTarget = searchTarget;
         if (canSafelyRam(searchTarget.enemy)) {
           moveGoalX = searchTarget.navX;
@@ -2195,8 +2286,37 @@ export class AllyTank {
         combatTarget = bestShape;
         const desiredFarmDist = canSafelyRam(bestShape) ? 0 : ((bestShape.radius || 25) + 185);
         const angleToShape = Math.atan2(this.y - bestShape.y, this.x - bestShape.x);
-        moveGoalX = bestShape.x + Math.cos(angleToShape) * desiredFarmDist;
-        moveGoalY = bestShape.y + Math.sin(angleToShape) * desiredFarmDist;
+        if (broadsideProfile && !canSafelyRam(bestShape)) {
+          if (bestShapeDist <= desiredFarmDist * 1.18) {
+            this.isBroadsideOrbiting = true;
+          } else if (bestShapeDist > desiredFarmDist * 1.42) {
+            this.isBroadsideOrbiting = false;
+          }
+          if (this.isBroadsideOrbiting) {
+            const isBroadsideCircle = !broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside';
+            if (isBroadsideCircle) {
+              const farmLead = this.orbitDir * 0.64;
+              const farmRadial = bestShapeDist < desiredFarmDist * 0.85
+                ? desiredFarmDist * 1.12
+                : desiredFarmDist * 1.04;
+              moveGoalX = bestShape.x + Math.cos(angleToShape + farmLead) * farmRadial;
+              moveGoalY = bestShape.y + Math.sin(angleToShape + farmLead) * farmRadial;
+            } else {
+              const headonAngle = angleToShape + Math.sin(this.strafePhase) * 0.20 + this.orbitDir * 0.12;
+              moveGoalX = bestShape.x + Math.cos(headonAngle) * (desiredFarmDist * 1.06);
+              moveGoalY = bestShape.y + Math.sin(headonAngle) * (desiredFarmDist * 1.06);
+            }
+          } else {
+            const approachDist = Math.max(85, desiredFarmDist * 0.85);
+            const entryLead = bestShapeDist < desiredFarmDist * 1.45 ? (this.orbitDir * 0.16) : 0;
+            moveGoalX = bestShape.x + Math.cos(angleToShape + entryLead) * approachDist;
+            moveGoalY = bestShape.y + Math.sin(angleToShape + entryLead) * approachDist;
+          }
+        } else {
+          this.isBroadsideOrbiting = false;
+          moveGoalX = bestShape.x + Math.cos(angleToShape) * desiredFarmDist;
+          moveGoalY = bestShape.y + Math.sin(angleToShape) * desiredFarmDist;
+        }
         if (this.banterCooldown <= 0) {
           this.banterCooldown = 11 + Math.random() * 9;
           const cat = Math.random() < 0.48 ? 'BANTER_SQUAD' : 'FARMING';
@@ -2204,6 +2324,7 @@ export class AllyTank {
         }
       } else {
         this.currentTask = 'ESCORT';
+        this.isBroadsideOrbiting = false;
         moveGoalX = escortX;
         moveGoalY = escortY;
         if (bestEnemy && bestEnemyDist <= enemyEngageLimit) combatTarget = bestEnemy;
@@ -2227,6 +2348,7 @@ export class AllyTank {
       }
 
       if (this.isRetreatingToHeal) {
+        this.isBroadsideOrbiting = false;
         // Watch health: fall back to safe distance behind the player to regenerate
         const awayFromEnemy = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
         const safeAnchorX = anchorPlayer.isDowned ? this.x : anchorPlayer.x;
@@ -2245,6 +2367,7 @@ export class AllyTank {
           AllyCommunicationSystem.tryBroadcast(this, allies, cat, false, 2.1, false, chatCtx);
         }
       } else if (canSafelyRam(bestEnemy)) {
+        this.isBroadsideOrbiting = false;
         const ramLead = bestEnemy.isBoss ? 0.12 : 0.22;
         moveGoalX = bestEnemy.x + (bestEnemy.vx || 0) * ramLead;
         moveGoalY = bestEnemy.y + (bestEnemy.vy || 0) * ramLead;
@@ -2255,17 +2378,56 @@ export class AllyTank {
         }
 
         const radiusPad = Math.max(0, (bestEnemy.radius || 25) - 25);
-        let idealDist = (isLongRange ? 490 : (isDrone ? 350 : (isRammer ? 310 : (this.currentRole === 'skirmisher' ? 245 : 310)))) + radiusPad;
+        let idealDist = (broadsideProfile
+          ? broadsideProfile.orbitRadius
+          : (isLongRange ? 490 : (isDrone ? 350 : (isRammer ? 310 : (this.currentRole === 'skirmisher' ? 245 : 310))))) + radiusPad;
         if (bestEnemy.isBoss) {
           const bossSafeDist = getBossDangerRadius(this, bestEnemy);
-          const bossExtra = isLongRange ? 185 : (isDrone ? 120 : 85);
+          const bossExtra = isLongRange ? 185 : (isDrone ? 120 : (broadsideProfile ? 105 : 85));
           idealDist = Math.max(idealDist, bossSafeDist + bossExtra);
         }
         const awayAngle = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
-        const weave = Math.sin(this.strafePhase) * 0.35 + this.orbitDir * 0.32;
-        const strafeAngle = awayAngle + weave;
-        moveGoalX = bestEnemy.x + Math.cos(strafeAngle) * idealDist;
-        moveGoalY = bestEnemy.y + Math.sin(strafeAngle) * idealDist;
+        if (broadsideProfile) {
+          if (bestEnemyDist <= idealDist * 1.18) {
+            this.isBroadsideOrbiting = true;
+          } else if (bestEnemyDist > idealDist * 1.42) {
+            this.isBroadsideOrbiting = false;
+          }
+          if (this.isBroadsideOrbiting) {
+            // If a front-cannon variant gets close during a head-on pass, bank into a broadside orbit so recoil doesn't dive in
+            if (this.broadsideMode === 'headon' && broadsideProfile.hasManualSideCannon && bestEnemyDist < idealDist * 0.78) {
+              this.broadsideMode = 'broadside';
+              this.broadsideModeTimer = 3.2 + Math.random() * 1.8;
+            }
+            const isBroadsideCircle = !broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside';
+            if (isBroadsideCircle) {
+              const orbitLead = this.orbitDir * 0.65;
+              const radialDist = bestEnemyDist < idealDist * 0.85
+                ? idealDist * 1.12
+                : idealDist * 1.03;
+              moveGoalX = bestEnemy.x + Math.cos(awayAngle + orbitLead) * radialDist;
+              moveGoalY = bestEnemy.y + Math.sin(awayAngle + orbitLead) * radialDist;
+            } else {
+              // Head-on attack mode for front-cannon variants: hold steady weave facing the target rather than crabbing 90°
+              const headonAngle = awayAngle + Math.sin(this.strafePhase) * 0.22 + this.orbitDir * 0.14;
+              const headonDist = idealDist * 1.08;
+              moveGoalX = bestEnemy.x + Math.cos(headonAngle) * headonDist;
+              moveGoalY = bestEnemy.y + Math.sin(headonAngle) * headonDist;
+            }
+          } else {
+            // Move closer first (nose-first) toward the orbit perimeter before starting to circle
+            const approachDist = Math.max(100, idealDist * 0.85);
+            const entryLead = bestEnemyDist < idealDist * 1.45 ? (this.orbitDir * 0.16) : 0;
+            moveGoalX = bestEnemy.x + Math.cos(awayAngle + entryLead) * approachDist;
+            moveGoalY = bestEnemy.y + Math.sin(awayAngle + entryLead) * approachDist;
+          }
+        } else {
+          this.isBroadsideOrbiting = false;
+          const weave = Math.sin(this.strafePhase) * 0.35 + this.orbitDir * 0.32;
+          const strafeAngle = awayAngle + weave;
+          moveGoalX = bestEnemy.x + Math.cos(strafeAngle) * idealDist;
+          moveGoalY = bestEnemy.y + Math.sin(strafeAngle) * idealDist;
+        }
 
         const maxPlayerLeash = (bestEnemy.isBoss || isLongRange) ? 860 : 580;
         const distFromPlayer = Math.hypot(moveGoalX - anchorPlayer.x, moveGoalY - anchorPlayer.y);
@@ -2280,6 +2442,7 @@ export class AllyTank {
       activeSearchTarget = searchTarget;
 
       if (this.isRetreatingToHeal) {
+        this.isBroadsideOrbiting = false;
         const awayFromLastSeen = Math.atan2(this.y - searchTarget.y, this.x - searchTarget.x);
         const safeAnchorX = anchorPlayer.isDowned ? this.x : anchorPlayer.x;
         const safeAnchorY = anchorPlayer.isDowned ? this.y : anchorPlayer.y;
@@ -2292,18 +2455,50 @@ export class AllyTank {
           moveGoalY = searchTarget.y + Math.sin(awayFromLastSeen) * (minRetreatDist + 20);
         }
       } else if (canSafelyRam(searchTarget.enemy)) {
+        this.isBroadsideOrbiting = false;
         moveGoalX = searchTarget.navX;
         moveGoalY = searchTarget.navY;
       } else {
-        let searchDist = isLongRange ? 430 : (isDrone ? 300 : (this.currentRole === 'skirmisher' ? 225 : 265));
+        let searchDist = broadsideProfile
+          ? (broadsideProfile.orbitRadius - 20)
+          : (isLongRange ? 430 : (isDrone ? 300 : (this.currentRole === 'skirmisher' ? 225 : 265)));
         if (searchTarget.enemy?.isBoss) {
           searchDist = Math.max(searchDist, getBossDangerRadius(this, searchTarget.enemy) + 95);
         }
         const awayAngle = Math.atan2(this.y - searchTarget.y, this.x - searchTarget.x);
-        const weave = Math.sin(this.strafePhase * 1.1) * 0.42 + this.orbitDir * 0.36;
-        const sweepAngle = awayAngle + weave;
-        moveGoalX = searchTarget.x + Math.cos(sweepAngle) * searchDist;
-        moveGoalY = searchTarget.y + Math.sin(sweepAngle) * searchDist;
+        if (broadsideProfile) {
+          if (searchTarget.distToMe <= searchDist * 1.18) {
+            this.isBroadsideOrbiting = true;
+          } else if (searchTarget.distToMe > searchDist * 1.42) {
+            this.isBroadsideOrbiting = false;
+          }
+          if (this.isBroadsideOrbiting) {
+            const isBroadsideCircle = !broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside';
+            if (isBroadsideCircle) {
+              const orbitLead = this.orbitDir * 0.65;
+              const radialDist = searchTarget.distToMe < searchDist * 0.85
+                ? searchDist * 1.12
+                : searchDist * 1.03;
+              moveGoalX = searchTarget.x + Math.cos(awayAngle + orbitLead) * radialDist;
+              moveGoalY = searchTarget.y + Math.sin(awayAngle + orbitLead) * radialDist;
+            } else {
+              const headonAngle = awayAngle + Math.sin(this.strafePhase * 1.1) * 0.22 + this.orbitDir * 0.14;
+              moveGoalX = searchTarget.x + Math.cos(headonAngle) * (searchDist * 1.06);
+              moveGoalY = searchTarget.y + Math.sin(headonAngle) * (searchDist * 1.06);
+            }
+          } else {
+            const approachDist = Math.max(100, searchDist * 0.85);
+            const entryLead = searchTarget.distToMe < searchDist * 1.45 ? (this.orbitDir * 0.16) : 0;
+            moveGoalX = searchTarget.x + Math.cos(awayAngle + entryLead) * approachDist;
+            moveGoalY = searchTarget.y + Math.sin(awayAngle + entryLead) * approachDist;
+          }
+        } else {
+          this.isBroadsideOrbiting = false;
+          const weave = Math.sin(this.strafePhase * 1.1) * 0.42 + this.orbitDir * 0.36;
+          const sweepAngle = awayAngle + weave;
+          moveGoalX = searchTarget.x + Math.cos(sweepAngle) * searchDist;
+          moveGoalY = searchTarget.y + Math.sin(sweepAngle) * searchDist;
+        }
 
         const maxPlayerLeash = (searchTarget.enemy?.isBoss || isLongRange) ? 860 : 580;
         const distFromPlayer = Math.hypot(moveGoalX - anchorPlayer.x, moveGoalY - anchorPlayer.y);
@@ -2318,8 +2513,37 @@ export class AllyTank {
       combatTarget = bestShape;
       const desiredFarmDist = canSafelyRam(bestShape) ? 0 : ((bestShape.radius || 25) + 185);
       const angleToShape = Math.atan2(this.y - bestShape.y, this.x - bestShape.x);
-      moveGoalX = bestShape.x + Math.cos(angleToShape) * desiredFarmDist;
-      moveGoalY = bestShape.y + Math.sin(angleToShape) * desiredFarmDist;
+      if (broadsideProfile && !canSafelyRam(bestShape)) {
+        if (bestShapeDist <= desiredFarmDist * 1.18) {
+          this.isBroadsideOrbiting = true;
+        } else if (bestShapeDist > desiredFarmDist * 1.42) {
+          this.isBroadsideOrbiting = false;
+        }
+        if (this.isBroadsideOrbiting) {
+          const isBroadsideCircle = !broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside';
+          if (isBroadsideCircle) {
+            const farmLead = this.orbitDir * 0.64;
+            const farmRadial = bestShapeDist < desiredFarmDist * 0.85
+              ? desiredFarmDist * 1.12
+              : desiredFarmDist * 1.04;
+            moveGoalX = bestShape.x + Math.cos(angleToShape + farmLead) * farmRadial;
+            moveGoalY = bestShape.y + Math.sin(angleToShape + farmLead) * farmRadial;
+          } else {
+            const headonAngle = angleToShape + Math.sin(this.strafePhase) * 0.20 + this.orbitDir * 0.12;
+            moveGoalX = bestShape.x + Math.cos(headonAngle) * (desiredFarmDist * 1.06);
+            moveGoalY = bestShape.y + Math.sin(headonAngle) * (desiredFarmDist * 1.06);
+          }
+        } else {
+          const approachDist = Math.max(85, desiredFarmDist * 0.85);
+          const entryLead = bestShapeDist < desiredFarmDist * 1.45 ? (this.orbitDir * 0.16) : 0;
+          moveGoalX = bestShape.x + Math.cos(angleToShape + entryLead) * approachDist;
+          moveGoalY = bestShape.y + Math.sin(angleToShape + entryLead) * approachDist;
+        }
+      } else {
+        this.isBroadsideOrbiting = false;
+        moveGoalX = bestShape.x + Math.cos(angleToShape) * desiredFarmDist;
+        moveGoalY = bestShape.y + Math.sin(angleToShape) * desiredFarmDist;
+      }
       if (this.banterCooldown <= 0) {
         this.banterCooldown = 11 + Math.random() * 9;
         const cat = Math.random() < 0.45 ? 'BANTER_SQUAD' : 'FARMING';
@@ -2327,6 +2551,7 @@ export class AllyTank {
       }
     } else {
       this.currentTask = 'ESCORT';
+      this.isBroadsideOrbiting = false;
       moveGoalX = escortX;
       moveGoalY = escortY;
       if (bestEnemy && bestEnemyDist <= enemyEngageLimit) combatTarget = bestEnemy;
@@ -2981,6 +3206,7 @@ export class AllyTank {
     // ====================================================
     const currentTargetIdentity = combatTarget || (activeSearchTarget ? activeSearchTarget.enemy : null);
     if (currentTargetIdentity !== this.lastCombatTarget) {
+      this.isBroadsideOrbiting = false;
       if (combatTarget) {
         this.aimReactionTimer = 0.11 + Math.random() * 0.09; // Human target-acquisition delay
       } else if (this.lastCombatTarget && (this.lastCombatTarget.dead || this.lastCombatTarget.destroyed)) {
@@ -3014,10 +3240,23 @@ export class AllyTank {
         }
         if (!primaryTurret) primaryTurret = wsTurrets[0];
       }
+      const isActivelyCircling = Boolean(
+        broadsideProfile &&
+        this.isBroadsideOrbiting &&
+        !this.isRetreatingToHeal &&
+        (this.currentTask === 'COMBAT' || this.currentTask === 'FARM')
+      );
+      const useBroadsideAim = Boolean(
+        isActivelyCircling &&
+        (!broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside')
+      );
       const fallbackSpd = this.weaponSys.infectSquares
         ? (this.weaponSys.necromancerStats?.speed || 160)
         : 220;
-      const projSpeed = Math.max(120, (primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd);
+      const chosenProjSpeed = useBroadsideAim
+        ? (broadsideProfile.sideProjSpeed || ((primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd))
+        : ((broadsideProfile && broadsideProfile.frontProjSpeed) || ((primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd));
+      const projSpeed = Math.max(120, chosenProjSpeed);
 
       const intercept = solveBallisticIntercept(
         this.x,
@@ -3043,12 +3282,36 @@ export class AllyTank {
       this.aimWorldY += (targetAimY - this.aimWorldY) * cAlpha;
 
       let desiredAngle = Math.atan2(this.aimWorldY - this.y, this.aimWorldX - this.x);
-      if (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25 && !reviveTarget) {
+      if (useBroadsideAim) {
+        // Point the hull tangent to the orbit so the active side cannon (+90° when orbitDir=+1, -90° when -1) aims at the target
+        desiredAngle -= (this.orbitDir || 1) * (Math.PI * 0.5);
+      } else if (broadsideProfile && !broadsideProfile.hasFrontCannon && !reviveTarget) {
+        // Drifter (no front cannon) flies nose-first while closing distance, and angles a broadside if stationary
+        desiredAngle = smoothedMag > 0.22
+          ? Math.atan2(this.inputMoveY, this.inputMoveX)
+          : (desiredAngle - (this.orbitDir || 1) * (Math.PI * 0.5));
+      } else if (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25 && !reviveTarget) {
         desiredAngle = Math.atan2(this.inputMoveY, this.inputMoveX);
       }
 
-      if (realTankCfg?.fixedTurretToHull) {
+      if (realTankCfg?.fixedTurretToHull && !(realTankCfg.gunTraverseLimitDeg > 0)) {
         this.angle = Number.isFinite(this.hullAngle) ? this.hullAngle : this.angle;
+        const absDiff = Math.abs(Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle)));
+        if (this.isFiringLatched) {
+          this.isFiringLatched = absDiff < 0.35;
+        } else {
+          this.isFiringLatched = absDiff < 0.22 && this.aimReactionTimer <= 0.04;
+        }
+        let canFireManualTurret = false;
+        for (let ti = 0; ti < wsTurrets.length; ti++) {
+          if (wsTurrets[ti].shootsBullet && !wsTurrets[ti].isAutoTurret) {
+            canFireManualTurret = true;
+            break;
+          }
+        }
+        shouldFire = canFireManualTurret && this.isFiringLatched;
+      } else if (realTankCfg?.gunTraverseLimitDeg > 0) {
+        this.angle = stepLimitedCasemateAim(this.angle, this.hullAngle, desiredAngle, dt, chassisConfig);
         const absDiff = Math.abs(Math.atan2(Math.sin(desiredAngle - this.angle), Math.cos(desiredAngle - this.angle)));
         if (this.isFiringLatched) {
           this.isFiringLatched = absDiff < 0.35;
@@ -3200,10 +3463,23 @@ export class AllyTank {
         }
         if (!primaryTurret) primaryTurret = wsTurrets[0];
       }
+      const isActivelyCirclingSearch = Boolean(
+        broadsideProfile &&
+        this.isBroadsideOrbiting &&
+        !this.isRetreatingToHeal &&
+        (this.currentTask === 'COMBAT' || this.currentTask === 'FARM')
+      );
+      const useBroadsideSearchAim = Boolean(
+        isActivelyCirclingSearch &&
+        (!broadsideProfile.hasFrontCannon || this.broadsideMode === 'broadside')
+      );
       const fallbackSpd = this.weaponSys.infectSquares
         ? (this.weaponSys.necromancerStats?.speed || 160)
         : 220;
-      const projSpeed = Math.max(120, (primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd);
+      const chosenSearchProjSpeed = useBroadsideSearchAim
+        ? (broadsideProfile.sideProjSpeed || ((primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd))
+        : ((broadsideProfile && broadsideProfile.frontProjSpeed) || ((primaryTurret && primaryTurret.shootsBullet && primaryTurret.shellSpeed) ? primaryTurret.shellSpeed : fallbackSpd));
+      const projSpeed = Math.max(120, chosenSearchProjSpeed);
 
       const intercept = solveBallisticIntercept(
         this.x,
@@ -3228,12 +3504,20 @@ export class AllyTank {
       this.aimWorldY += (targetAimY - this.aimWorldY) * cAlpha;
 
       let desiredAngle = Math.atan2(this.aimWorldY - this.y, this.aimWorldX - this.x);
-      if (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25 && !reviveTarget) {
+      if (useBroadsideSearchAim) {
+        desiredAngle -= (this.orbitDir || 1) * (Math.PI * 0.5);
+      } else if (broadsideProfile && !broadsideProfile.hasFrontCannon && !reviveTarget) {
+        desiredAngle = smoothedMag > 0.22
+          ? Math.atan2(this.inputMoveY, this.inputMoveX)
+          : (desiredAngle - (this.orbitDir || 1) * (Math.PI * 0.5));
+      } else if (isRammer && this.activeChassis === 'booster' && smoothedMag > 0.25 && !reviveTarget) {
         desiredAngle = Math.atan2(this.inputMoveY, this.inputMoveX);
       }
 
-      if (realTankCfg?.fixedTurretToHull) {
+      if (realTankCfg?.fixedTurretToHull && !(realTankCfg.gunTraverseLimitDeg > 0)) {
         this.angle = Number.isFinite(this.hullAngle) ? this.hullAngle : this.angle;
+      } else if (realTankCfg?.gunTraverseLimitDeg > 0) {
+        this.angle = stepLimitedCasemateAim(this.angle, this.hullAngle, desiredAngle, dt, chassisConfig);
       } else if (chassisConfig.alwaysAutoSpin) {
         this.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
       } else {
@@ -3872,6 +4156,126 @@ export class AllyTank {
         return;
       }
 
+      if (customModel === 'hago') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[1] ? tStates[1] : null;
+        const rearState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawHaGoChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          rearTurretAngle: rearState && Number.isFinite(rearState.worldAngle) ? rearState.worldAngle : (angle + Math.PI * 0.75),
+          rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'chiha') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[1] ? tStates[1] : null;
+        const rearState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawChiHaChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          rearTurretAngle: rearState && Number.isFinite(rearState.worldAngle) ? rearState.worldAngle : (angle + Math.PI),
+          rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.072))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'chinu') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[1] ? tStates[1] : null;
+        const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawChiNuChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+          cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+          strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
+      if (customModel === 'chiri') {
+        const tStates = this.weaponSys?.turretStates || null;
+        const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+        const bowState = tStates && tStates[1] ? tStates[1] : null;
+        const cupolaState = tStates && tStates[2] ? tStates[2] : null;
+        const hullAngle = Number.isFinite(this.hullAngle) ? this.hullAngle : angle;
+        drawChiRiChassis(ctx, x, y, radius, hullAngle, angle, this.fillColor, this.strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: this.trackOffsetL || 0,
+          trackOffsetR: this.trackOffsetR || 0,
+          mainRecoil,
+          bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+          bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+          cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : angle,
+          cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
+          strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
+        });
+        if (useOffscreen) {
+          canvasMgr.endOffscreenLayer(unitAlpha);
+        } else {
+          ctx.restore();
+        }
+        this.weaponSys.draw(ctx, null, 'over');
+        if (showOverlays) {
+          this.drawOverlays(canvasMgr);
+        }
+        return;
+      }
+
       if (customModel === 'herrscher') {
         const tStates = this.weaponSys?.turretStates || null;
         const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
@@ -3987,6 +4391,7 @@ export class AllyTank {
           detailFlashTint,
           trackOffsetL: this.trackOffsetL || 0,
           trackOffsetR: this.trackOffsetR || 0,
+          gunAngle: angle,
           mainRecoil,
           secondaryRecoil,
           cupolaAngle: cupolaState && Number.isFinite(cupolaState.worldAngle) ? cupolaState.worldAngle : drawAngle,

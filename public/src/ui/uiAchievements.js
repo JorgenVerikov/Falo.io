@@ -11,6 +11,20 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+function formatTotalPlayTime(totalSeconds) {
+  const clean = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(clean / 3600);
+  const mins = Math.floor((clean % 3600) / 60);
+  const secs = clean % 60;
+  if (hours > 0) {
+    return `${hours.toLocaleString()}h ${String(mins).padStart(2, '0')}m`;
+  }
+  if (mins > 0) {
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+  return `${secs}s`;
+}
+
 export class AchievementsController {
   constructor(ui) {
     this.ui = ui;
@@ -222,6 +236,7 @@ export class AchievementsController {
     const shapesDestroyed = Math.max(0, Math.floor(Number(stats.shapesDestroyed) || 0));
     const bossesKilled = Math.max(0, Math.floor(Number(stats.bossesKilled) || 0));
     const bestScore = Math.max(0, Math.floor(Number(stats.maxPoints) || 0), Math.floor(Number(saveData.highScore) || 0));
+    const totalPlayTimeSec = Math.max(0, Math.floor(Number(stats.totalPlayTimeSec) || 0));
 
     const { unlockedCount, totalCount } = getAchievementCounts(saveData);
     if (this.countAmountEl) {
@@ -246,6 +261,10 @@ export class AchievementsController {
         <div class="ach-summary-stat">
           <span class="ach-summary-label">BEST SCORE</span>
           <strong class="ach-summary-value">${bestScore.toLocaleString()}</strong>
+        </div>
+        <div class="ach-summary-stat ach-summary-stat-wide">
+          <span class="ach-summary-label">TOTAL PLAY TIME</span>
+          <strong class="ach-summary-value">${escapeHtml(formatTotalPlayTime(totalPlayTimeSec))}</strong>
         </div>
       `;
     }

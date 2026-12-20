@@ -191,6 +191,7 @@
       <div class="hud-row"><span class="hud-label">FPS</span><span id="fps-counter" class="hud-val">60</span></div>
       <div id="ping-hud-row" class="hud-row hidden"><span class="hud-label">PING</span><span id="ping-display" class="hud-val">-- ms</span></div>
       <div class="hud-row"><span class="hud-label">SCORE</span><span id="score-display" class="hud-val">0</span></div>
+      <div class="hud-row"><span class="hud-label">TIME</span><span id="playtime-display" class="hud-val">00:00</span></div>
     </div>
 
     <div id="ally-squad-hud" class="hud-panel ally-squad-hud hidden">
@@ -574,7 +575,19 @@
       </button>
     </nav>
 
-    <!-- Bottom-Right Achievements Button -->
+    <!-- Bottom-Right Utility Cluster (Daily Rewards + Achievements) -->
+    <button id="main-menu-daily-btn" class="menu-daily-btn" type="button" aria-label="Daily Rewards">
+      <svg class="menu-daily-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+        <line x1="16" y1="2" x2="16" y2="6" />
+        <line x1="8" y1="2" x2="8" y2="6" />
+        <line x1="3" y1="10" x2="21" y2="10" />
+        <path d="M9 15l2 2 4-4" />
+      </svg>
+      <span class="menu-daily-label">DAILY</span>
+      <span id="main-menu-daily-badge" class="menu-daily-badge">DAY 1</span>
+    </button>
+
     <button id="main-menu-achievements-btn" class="menu-achievements-btn" type="button" aria-label="Achievements">
       <svg class="menu-achievements-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
@@ -1817,6 +1830,42 @@
     </div>
   </div>
 
+  <!-- Daily Rewards Popup Modal -->
+  <div id="daily-rewards-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="daily-rewards-heading">
+    <div class="dr-modal-window">
+      <div class="dr-modal-header">
+        <div class="dr-header-left">
+          <h2 id="daily-rewards-heading" class="dr-modal-title">DAILY REWARDS</h2>
+          <div class="dr-header-meta">
+            <span id="daily-rewards-subtitle" class="dr-subtitle">Day 1 of 7 available</span>
+            <span class="dr-meta-sep" aria-hidden="true">·</span>
+            <span class="dr-reset-label">Resets at 12:00 AM in <strong id="daily-rewards-countdown" class="dr-countdown">00:00:00</strong></span>
+          </div>
+        </div>
+        <div class="dr-header-right">
+          <div class="falo-coins-chip dr-coins-chip">
+            <span class="chip-coin-icon" aria-hidden="true"></span>
+            <span id="daily-rewards-coins-display" class="chip-coins-amount">0</span>
+            <span class="chip-coin-label">COINS</span>
+          </div>
+          <button id="close-daily-rewards-btn" class="falo-shop-close-btn" type="button" title="Close Daily Rewards" aria-label="Close Daily Rewards">✕</button>
+        </div>
+      </div>
+
+      <div class="dr-modal-body">
+        <div id="daily-rewards-grid" class="dr-days-grid"></div>
+        <div id="daily-rewards-reveal" class="dr-reveal-banner hidden" aria-live="polite"></div>
+      </div>
+
+      <div class="dr-modal-footer">
+        <div class="dr-footer-note">Day 4 unlocks a random Tier 2–4 tank · Day 7 unlocks a random Common–Epic skin</div>
+        <div class="dr-footer-actions">
+          <button id="daily-rewards-claim-btn" class="dr-claim-btn" type="button">CLAIM DAY 1 REWARD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Armory & Shop Modal (Falo.io Style) -->
   <div id="armory-modal" class="modal-overlay hidden">
     <div class="falo-shop-window falo-armory-window">
@@ -1877,6 +1926,30 @@
           </div>
         </aside>
       </div>
+    </div>
+  </div>
+
+  <!-- Color Theme Supply Crate Gacha Popup Modal -->
+  <div id="color-gacha-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="color-gacha-heading">
+    <div class="gacha-modal-window">
+      <div class="gacha-modal-header">
+        <div class="gacha-modal-header-left">
+          <div class="gacha-title-row">
+            <h2 id="color-gacha-heading" class="gacha-modal-title">MYTHICAL SUPPLY CRATE</h2>
+          </div>
+          <div class="gacha-modal-subtitle">Mythical skins are unlocked through crate spins. Duplicate tanks or standard skins convert into bonus coins.</div>
+        </div>
+        <div class="gacha-modal-header-right">
+          <div class="falo-coins-chip gacha-coins-chip">
+            <span class="chip-coin-icon" aria-hidden="true"></span>
+            <span id="gacha-modal-coins-display" class="chip-coins-amount">0</span>
+            <span class="chip-coin-label">COINS</span>
+          </div>
+          <button id="close-color-gacha-btn" class="falo-shop-close-btn" type="button" title="Close Supply Crate" aria-label="Close Supply Crate">✕</button>
+        </div>
+      </div>
+
+      <div id="color-gacha-modal-body" class="gacha-modal-body"></div>
     </div>
   </div>
 

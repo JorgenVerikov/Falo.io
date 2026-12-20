@@ -399,25 +399,29 @@ function normalizeDroneTurret(t = {}) {
   };
 }
 
-function normalizeMissileTurret(t = {}) {
+function normalizeMissileTurret(t = {}, missileRadius = 12.5) {
   const b = (t.bullet && typeof t.bullet === 'object') ? t.bullet : null;
   const bOpts = extractBulletOptions(t);
+  const scale = Math.max(0.85, (missileRadius || 12.5) / 12.5);
+  const subBulletScale = Math.max(0.85, 0.55 + 0.45 * scale);
+  const baseWidth = t.width ?? 10;
+  const baseFrontWidth = t.frontWidth ?? baseWidth;
   return {
-    width: t.width ?? 10,
-    frontWidth: t.frontWidth ?? t.width ?? 10,
-    protrudeLength: t.protrudeLength ?? 8,
+    width: baseWidth * scale,
+    frontWidth: baseFrontWidth * scale,
+    protrudeLength: (t.protrudeLength ?? 8) * scale,
     angleOffset: ((t.angleOffset ?? 0) * Math.PI) / 180,
-    xOffset: t.xOffset ?? 0,
-    yOffset: t.yOffset ?? 0,
-    recoilDistance: t.recoilDistance ?? 3,
-    strokeWidth: t.strokeWidth ?? 3,
+    xOffset: (t.xOffset ?? 0) * scale,
+    yOffset: (t.yOffset ?? 0) * scale,
+    recoilDistance: (t.recoilDistance ?? 3) * scale,
+    strokeWidth: Math.min(4.2, (t.strokeWidth ?? 3) * Math.sqrt(scale)),
     lineJoin: t.lineJoin || 'round',
-    fillColor: t.turretFillColor || null,
-    strokeColor: t.turretStrokeColor || null,
+    fillColor: t.turretFillColor || '#999999',
+    strokeColor: t.turretStrokeColor || '#727272',
     damageMult: t.damage ?? b?.damage ?? 0.60,
     penetrationMult: t.penetration ?? b?.penetration ?? 0.40,
     bulletSpeedMult: t.bulletSpeed ?? b?.speed ?? 1.1,
-    bulletRadius: t.bulletRadius ?? b?.radius ?? 5.2,
+    bulletRadius: (t.bulletRadius ?? b?.radius ?? 5.2) * subBulletScale,
     lifetime: t.lifetime ?? t.bulletLifetime ?? b?.lifetime ?? 1.25,
     fireRateTicks: t.fireRateTicks ?? 6,
     initialFireDelay: t.initialFireDelay ?? 0,
@@ -519,7 +523,7 @@ export class Projectile {
     this.isMissile = Boolean(missileCfg);
     this.missileStats = missileCfg?.stats || null;
     this.missileTurrets = (missileCfg && Array.isArray(missileCfg.turrets))
-      ? missileCfg.turrets.map(t => normalizeMissileTurret(t))
+      ? missileCfg.turrets.map(t => normalizeMissileTurret(t, this.baseRadius))
       : [];
     const baseSpin = missileCfg?.spinSpeed ?? options.spinSpeed ?? defaultSpin;
     const spinDir = missileCfg?.spinDirection ?? 1;
@@ -1225,6 +1229,9 @@ export class Projectile {
         const spread = t.spread || 0;
         for (let b = 0; b < shotCount; b++) {
           const shotAngle = barrelAngle + (spread ? (Math.random() - 0.5) * spread : 0);
+          const childAutoOpts = t.bulletOptions
+            ? { ...t.bulletOptions, ...(this.owner ? { owner: this.owner } : {}) }
+            : (this.owner ? { owner: this.owner } : undefined);
           projectilesOut.push(
             new Projectile(
               bx,
@@ -1237,7 +1244,7 @@ export class Projectile {
               tPen,
               this.color,
               this.strokeColor,
-              t.bulletOptions ? { ...t.bulletOptions } : undefined
+              childAutoOpts
             )
           );
         }
@@ -1303,9 +1310,9 @@ export class Projectile {
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.rotate(this.renderAngle + mt.angleOffset);
-        const mtFill = mt.fillColor || this.color;
+        const mtFill = mt.fillColor || '#999999';
         ctx.fillStyle = applyCanvasFill(ctx, mtFill, 0, 0, this.radius);
-        ctx.strokeStyle = applyCanvasStroke(ctx, mtFill, mt.strokeColor || this.strokeColor, 0, 0, this.radius);
+        ctx.strokeStyle = applyCanvasStroke(ctx, mtFill, mt.strokeColor || '#727272', 0, 0, this.radius);
         ctx.lineWidth = mt.strokeWidth;
         ctx.lineJoin = mt.lineJoin;
         ctx.beginPath();
@@ -4301,12 +4308,21 @@ export class WeaponSystem {
         spawnY = my + Math.sin(fireAngle) * tipLen + Math.sin(perpAngle) * barrelYOff;
       } else {
         const perpAngle = fireAngle + Math.PI / 2;
-        const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
         const rawYOff = (this.rotaryCfg && typeof turret.rotaryIndex === 'number')
           ? resolveRotaryBarrelState(this.rotaryCfg, turret.rotaryIndex, this.rotaryPhase).yOffset
           : turret.yOffset;
-        spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
-        spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        const pivotXOff = CONFIG.CHASSIS?.[this.chassisKey]?.realTankPhysics?.gunPivotXOffset || 0;
+        if (pivotXOff !== 0 && Number.isFinite(player.hullAngle)) {
+          const pivotX = player.x + Math.cos(player.hullAngle) * (pivotXOff * sizeScale);
+          const pivotY = player.y + Math.sin(player.hullAngle) * (pivotXOff * sizeScale);
+          const tipFromPivot = (((turret.xOffset || 0) + turret.length) - pivotXOff) * sizeScale;
+          spawnX = pivotX + Math.cos(fireAngle) * tipFromPivot + Math.cos(perpAngle) * (rawYOff * sizeScale);
+          spawnY = pivotY + Math.sin(fireAngle) * tipFromPivot + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        } else {
+          const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
+          spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
+          spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        }
       }
 
       const bulletFill = player.fillColor || '#00b2e1';

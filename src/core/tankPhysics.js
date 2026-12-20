@@ -12,6 +12,32 @@ export function normalizeTankAngle(angle) {
 }
 
 /**
+ * Slews and clamps a casemate gun (main cannon + coaxial mount) toward targetAngle
+ * within ±gunTraverseLimitDeg of hullAngle.
+ */
+export function stepLimitedCasemateAim(currentAngle, hullAngle, targetAngle, dt, chassisConfig) {
+  const realCfg = chassisConfig?.realTankPhysics;
+  const limitDeg = realCfg?.gunTraverseLimitDeg || 0;
+  const baseHull = Number.isFinite(hullAngle) ? hullAngle : (Number.isFinite(currentAngle) ? currentAngle : 0);
+  if (!(limitDeg > 0)) return baseHull;
+  const maxRad = (limitDeg * Math.PI) / 180;
+  let nextAngle = Number.isFinite(currentAngle) ? currentAngle : baseHull;
+  if (targetAngle !== null && targetAngle !== undefined && Number.isFinite(targetAngle)) {
+    const relTarget = normalizeTankAngle(targetAngle - baseHull);
+    const clampedRel = Math.max(-maxRad, Math.min(maxRad, relTarget));
+    const desiredWorld = normalizeTankAngle(baseHull + clampedRel);
+    const slewRate = realCfg?.gunTraverseSpeed ?? 3.0;
+    const diff = normalizeTankAngle(desiredWorld - nextAngle);
+    const maxStep = slewRate * Math.max(0.0005, dt || 0.016);
+    nextAngle = Math.abs(diff) <= maxStep
+      ? desiredWorld
+      : normalizeTankAngle(nextAngle + Math.sign(diff) * maxStep);
+  }
+  const finalRel = Math.max(-maxRad, Math.min(maxRad, normalizeTankAngle(nextAngle - baseHull)));
+  return normalizeTankAngle(baseHull + finalRel);
+}
+
+/**
  * Resolves throttle (-1..1) and steering (-1..1, CCW negative, CW positive)
  * from either desktop keyboard inputs or mobile joystick vectors.
  */
@@ -129,10 +155,15 @@ export function stepRealTankDrive(unit, dt, opts = {}) {
   const avgHullAngVel = (prevHullAngVel + hullAngVel) * 0.5;
   const hullDelta = avgHullAngVel * dt;
   unit.hullAngle = normalizeTankAngle(unit.hullAngle + hullDelta);
-  if (cfg.fixedTurretToHull) {
+  if (cfg.fixedTurretToHull && !(cfg.gunTraverseLimitDeg > 0)) {
     unit.angle = unit.hullAngle;
   } else if (hullDelta !== 0 && Number.isFinite(unit.angle)) {
     unit.angle = normalizeTankAngle(unit.angle + hullDelta);
+  }
+  if (cfg.gunTraverseLimitDeg > 0) {
+    const maxRad = (cfg.gunTraverseLimitDeg * Math.PI) / 180;
+    const rel = normalizeTankAngle((Number.isFinite(unit.angle) ? unit.angle : unit.hullAngle) - unit.hullAngle);
+    unit.angle = normalizeTankAngle(unit.hullAngle + Math.max(-maxRad, Math.min(maxRad, rel)));
   }
 
   const cosH = Math.cos(unit.hullAngle);

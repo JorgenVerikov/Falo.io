@@ -1,6 +1,17 @@
 import { CONFIG, getTotalXPForLevel, BREECH_LOADER_CHASSIS_SET, BREECH_LOADER_TURRET_CHASSIS_SET, resolveCssFill, resolveSolidColor, serializeFillKey } from './config.js';
 import { WEAPON_TYPE } from '../entities/weapons.js';
 
+function formatRunPlayTime(seconds) {
+  const totalSec = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 /**
  * Cached and dirty-checked In-Game HUD Updater.
  * Avoids per-frame document.getElementById lookups and ready-rack DOM recreation at 60fps.
@@ -13,6 +24,7 @@ export class HUDUpdater {
     this.prevPingStr = '';
     this.prevPingTier = '';
     this.prevScore = -1;
+    this.prevPlayTimeStr = '';
     this.prevName = '';
     this.prevLevelStr = '';
     this.prevWaveStatus = '';
@@ -58,6 +70,7 @@ export class HUDUpdater {
       pingRow: document.getElementById('ping-hud-row'),
       pingDisplay: document.getElementById('ping-display'),
       scoreDisplay: document.getElementById('score-display'),
+      playTimeDisplay: document.getElementById('playtime-display'),
       nameDisplay: document.getElementById('player-name-display'),
       scoreText: document.getElementById('score-bar-text'),
       scoreFill: document.getElementById('score-bar-fill'),
@@ -358,6 +371,12 @@ export class HUDUpdater {
           : Math.min(100, Math.max(0, (waveMgr.score / maxScore) * 100));
         els.scoreFill.style.width = `${pct.toFixed(2)}%`;
       }
+    }
+
+    const playTimeStr = formatRunPlayTime(state.playTimeSec);
+    if (els.playTimeDisplay && (playTimeStr !== this.prevPlayTimeStr || els.playTimeDisplay.textContent !== playTimeStr)) {
+      this.prevPlayTimeStr = playTimeStr;
+      els.playTimeDisplay.textContent = playTimeStr;
     }
 
     const playerName = storageMgr.data.playerName || 'Tank';

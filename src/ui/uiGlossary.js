@@ -1,6 +1,7 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyResearchState, getTankRenderParts, getOrbitShieldNodes } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateEnemySvg, drawPreviewPolygon, drawPreviewBodyEmblem } from './uiPreviews.js';
+import { drawInfantryUnit } from '../core/infantryRenderer.js';
 import { enhanceCustomSelect } from './uiShop.js';
 
 export const ENEMY_GLOSSARY_KILL_THRESHOLD = GLOSSARY_MILESTONES.IDENTIFIED;
@@ -909,6 +910,20 @@ export class EnemyGlossaryController {
     const turretStroke = isSilhouette ? '#0e1118' : '#666666';
 
     ctx.translate(cx, cy);
+
+    if (cfg.enemyClass === 'Infantry') {
+      const infantryRadius = Math.min(bodyRadius * 1.18, Math.min(w, h) * 0.125);
+      const infStrokeW = Math.max(2.4, infantryRadius * 0.19);
+      drawInfantryUnit(ctx, 0, 0, infantryRadius, this.enemyAngle, fillColor, strokeColor, {
+        isSilhouette,
+        strokeWidth: infStrokeW,
+        handStrokeWidth: infStrokeW,
+        footStrokeWidth: infStrokeW,
+        walkPhase: this.swayTime * 4.2
+      });
+      ctx.restore();
+      return;
+    }
 
     const armorLayers = Array.isArray(cfg.outerArmor)
       ? cfg.outerArmor

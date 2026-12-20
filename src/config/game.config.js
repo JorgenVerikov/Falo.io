@@ -702,7 +702,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/7/0',
     desc: 'Massive high-damage heavy shells or airburst firework rockets.',
     targetPath: ['pounder', 'destroyer', 'annihilator'],
-    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'rocketeer', 'destroyer'],
+    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'bruiser', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'pitcher', 'projector', 'heaver', 'autolauncher', 'launcherhurler', 'inception', 'rocketeer', 'destroyer'],
     stats: [0, 2, 3, 7, 7, 7, 7, 0],
     statPriority: ['shellPenetration', 'shellDamage', 'shellSpeed', 'reloadSpeed', 'bodyDamage', 'maxHp']
   },
@@ -713,7 +713,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/2/6/6/6/5/6',
     desc: 'Close-to-mid range twin pellet burst skirmisher.',
     targetPath: ['pounder', 'shotgun', 'dualbarrel'],
-    fallbackTargets: ['bruiser', 'pelletshot', 'shotgun'],
+    fallbackTargets: ['pelletshot', 'shotgun'],
     stats: [0, 2, 2, 6, 6, 6, 5, 6],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'bodyDamage']
   },

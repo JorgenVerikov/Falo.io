@@ -1,7 +1,7 @@
 import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
@@ -15,6 +15,7 @@ export class MainMenuController {
     this.fullscreenBtn = document.getElementById('main-menu-fullscreen-btn');
     this.legalLinks = document.getElementById('main-menu-legal-links');
     this.achievementsBtn = document.getElementById('main-menu-achievements-btn');
+    this.dailyBtn = document.getElementById('main-menu-daily-btn');
     this.ctx = this.tankCanvas ? this.tankCanvas.getContext('2d') : null;
 
     this.targetNx = 0;
@@ -326,6 +327,54 @@ export class MainMenuController {
       return;
     }
 
+    if (customModel === 'hago') {
+      const hRadius = Math.min(w, h) * 0.218;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawHaGoChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, hRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiha') {
+      const cRadius = Math.min(w, h) * 0.195;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawChiHaChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, cRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chinu') {
+      const cRadius = Math.min(w, h) * 0.188;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawChiNuChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, cRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiri') {
+      const cRadius = Math.min(w, h) * 0.175;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawChiRiChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, cRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'vickers') {
       const vRadius = Math.min(w, h) * 0.22;
       const hullPreviewAngle = Math.PI * 0.86;
@@ -580,6 +629,13 @@ export class MainMenuController {
         this.achievementsBtn.style.setProperty('--ach-ty', `${(-effNy * 4).toFixed(2)}px`);
         this.achievementsBtn.style.setProperty('--ach-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
         this.achievementsBtn.style.setProperty('--ach-ry', `${(-14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
+      if (this.dailyBtn) {
+        this.dailyBtn.style.setProperty('--daily-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.dailyBtn.style.setProperty('--daily-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.dailyBtn.style.setProperty('--daily-rx', `${(-5 - effNy * 1.5).toFixed(2)}deg`);
+        this.dailyBtn.style.setProperty('--daily-ry', `${(-14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
       if (this.tankWrap) {

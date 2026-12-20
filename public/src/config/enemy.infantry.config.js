@@ -23,11 +23,11 @@ export const INFANTRY_ENEMIES_CONFIG = {
     turrets: [
       {
         width: 15,
-        length: 58,
+        length: 74,
         frontWidth: 15,
         angleOffset: 0,
         xOffset: 0,
-        yOffset: 0,
+        yOffset: 11,
         shootsBullet: true,
         playsRecoil: true,
         fireDelayTicks: 0

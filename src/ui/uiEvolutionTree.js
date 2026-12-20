@@ -1,7 +1,7 @@
 import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 const CARD_WIDTH_STD = 224;
 const CARD_HEIGHT_STD = 48;
@@ -307,6 +307,7 @@ export const TREE_ASSIGNMENTS = [
   ['single', 'sniper', 'assassin'],
   ['duo', 'sniper', 'single'],
   ['sharpshooter', 'sniper', 'single'],
+  ['bruiser', 'sniper', 'single'],
   ['autoassassin', 'sniper', 'assassin'],
   ['stalker', 'sniper', 'assassin'],
   ['sniper3', 'sniper', 'assassin'],
@@ -387,6 +388,12 @@ export const TREE_ASSIGNMENTS = [
   ['glider', 'pounder', 'launcher'],
   ['firework', 'pounder', 'launcher'],
   ['skimmer', 'pounder', 'launcher'],
+  ['pitcher', 'pounder', 'launcher'],
+  ['projector', 'pounder', 'launcher'],
+  ['heaver', 'pounder', 'launcher'],
+  ['autolauncher', 'pounder', 'launcher'],
+  ['launcherhurler', 'pounder', 'launcher'],
+  ['inception', 'pounder', 'launcher'],
   ['destroyer', 'pounder', 'pounder'],
   ['hybrid', 'pounder', 'destroyer'],
   ['conqueror', 'pounder', 'destroyer'],
@@ -402,7 +409,6 @@ export const TREE_ASSIGNMENTS = [
   ['boomstick', 'pounder', 'destroyer'],
   ['shotgun', 'pounder', 'pounder'],
   ['pelletshot', 'pounder', 'shotgun'],
-  ['bruiser', 'pounder', 'shotgun'],
   ['dualbarrel', 'pounder', 'shotgun'],
 
   // Otherworld clade (Right Wing)
@@ -419,6 +425,10 @@ export const TREE_ASSIGNMENTS = [
   ['sherman', 'otherworld', 'm3stuart'],
   ['pershing', 'otherworld', 'sherman'],
   ['t28', 'otherworld', 'pershing'],
+  ['hago', 'otherworld', 'vickers'],
+  ['chiha', 'otherworld', 'hago'],
+  ['chinu', 'otherworld', 'chiha'],
+  ['chiri', 'otherworld', 'chinu'],
 
   // Smasher clade (Right Wing)
   ['smasher', 'smasher', 'basic'],
@@ -2912,6 +2922,54 @@ export class EvolutionTreeController {
       const hullPreviewAngle = Math.PI * 0.84;
       drawM3StuartChassis(ctx, 0, 0, sRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
         strokeWidth: Math.max(2.0, sRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'hago') {
+      const hRadius = Math.min(w, h) * 0.218;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawHaGoChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, hRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiha') {
+      const cRadius = Math.min(w, h) * 0.195;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiHaChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chinu') {
+      const cRadius = Math.min(w, h) * 0.188;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiNuChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiri') {
+      const cRadius = Math.min(w, h) * 0.175;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiRiChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, cRadius * 0.065),
         trackOffsetL: this.spinAngle * 22,
         trackOffsetR: this.spinAngle * 22
       });

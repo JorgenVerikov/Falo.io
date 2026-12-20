@@ -315,16 +315,24 @@ export class WaveManager {
     };
 
     const presetSlots = Array.isArray(storageData?.squadEvoSlots) ? storageData.squadEvoSlots : null;
+    const activeEntries = [];
     for (let i = 0; i < hired.length; i++) {
-      const slotCfg = hired[i];
-      const angle = ((i - (hired.length - 1) / 2) * 0.95) + Math.PI * 0.85;
+      if (hired[i] && hired[i].enabled !== false) {
+        activeEntries.push({ cfg: hired[i], slotIdx: i });
+      }
+    }
+    if (activeEntries.length === 0) return;
+
+    for (let k = 0; k < activeEntries.length; k++) {
+      const { cfg: slotCfg, slotIdx } = activeEntries[k];
+      const angle = ((k - (activeEntries.length - 1) / 2) * 0.95) + Math.PI * 0.85;
       const dist = 120;
       const ax = (player?.x || 0) + Math.cos(angle) * dist;
       const ay = (player?.y || 0) + Math.sin(angle) * dist;
 
-      const ally = new AllyTank(slotCfg, i, ax, ay, unlockedChassis, allyColor, playerChassis);
+      const ally = new AllyTank(slotCfg, slotIdx, ax, ay, unlockedChassis, allyColor, playerChassis);
       ally.godMode = Boolean(allyGodMode);
-      const desiredOrder = slotCfg?.evolutionOrder ?? presetSlots?.[i] ?? null;
+      const desiredOrder = slotCfg?.evolutionOrder ?? presetSlots?.[slotIdx] ?? null;
       if (desiredOrder) {
         ally.setOrderedEvolution(desiredOrder, unlockedChassis, crewLevels, Boolean(allyGodMode), playerChassis, this.allies, this.waveNumber);
       }

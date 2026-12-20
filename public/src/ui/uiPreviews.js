@@ -1,4 +1,5 @@
 import { CONFIG, computeStrokeColor, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getRotaryDrumSeamFractions, getOuterArmorLayers, getOrbitShieldNodes, applyCanvasFill, applyCanvasStroke, serializeFillKey, isReducedMotionActive, getAnimatedSvgGradientStops, getStaticSvgGradientStops } from '../core/config.js';
+import { buildInfantrySvg } from '../core/infantryRenderer.js';
 import {
   drawRealTankChassis,
   buildRealTankSvg,
@@ -14,6 +15,14 @@ import {
   buildBt7Svg,
   drawM3StuartChassis,
   buildM3StuartSvg,
+  drawHaGoChassis,
+  buildHaGoSvg,
+  drawChiHaChassis,
+  buildChiHaSvg,
+  drawChiNuChassis,
+  buildChiNuSvg,
+  drawChiRiChassis,
+  buildChiRiSvg,
   drawShermanChassis,
   buildShermanSvg,
   drawT34Chassis,
@@ -24,6 +33,10 @@ import {
   buildPershingSvg,
   drawHerrscherChassis,
   buildHerrscherSvg,
+  drawT28Chassis,
+  buildT28Svg,
+  drawIs2Chassis,
+  buildIs2Svg,
   getCustomChassisModel
 } from '../core/realTankRenderer.js';
 
@@ -468,6 +481,50 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     return;
   }
 
+  if (customModel === 't28') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const tRadius = Math.max(8, halfBox / 2.68);
+    const hullPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawT28Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      tRadius,
+      hullPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, tRadius * 0.082))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'is2') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const iRadius = Math.max(8, halfBox / 2.60);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawIs2Chassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      iRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, iRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
   if (customModel === 'pz38t') {
     const halfBox = Math.min(width, height) * 0.5 - 3;
     const pRadius = Math.max(8, halfBox / 2.2);
@@ -531,6 +588,98 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       playerStrokeColor,
       {
         strokeWidth: Math.max(1.25, Math.min(2.4, sRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'hago') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const hRadius = Math.max(8, halfBox / 2.12);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawHaGoChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      hRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, hRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'chiha') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const cRadius = Math.max(8, halfBox / 2.48);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawChiHaChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      cRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, cRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'chinu') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const cRadius = Math.max(8, halfBox / 2.58);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawChiNuChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      cRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, cRadius * 0.085))
+      }
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (customModel === 'chiri') {
+    const halfBox = Math.min(width, height) * 0.5 - 3;
+    const cRadius = Math.max(8, halfBox / 2.86);
+    const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
+    const turretPreviewAngle = spinAngle + Math.PI;
+    ctx.save();
+    drawChiRiChassis(
+      ctx,
+      width * 0.5,
+      height * 0.5,
+      cRadius,
+      hullPreviewAngle,
+      turretPreviewAngle,
+      playerFillColor,
+      playerStrokeColor,
+      {
+        strokeWidth: Math.max(1.25, Math.min(2.4, cRadius * 0.085))
       }
     );
     ctx.restore();
@@ -918,6 +1067,40 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     return dataUrl;
   }
 
+  if (customModel === 't28') {
+    const tRadius = center * 0.365;
+    ctx.save();
+    ctx.translate(center, center);
+    drawT28Chassis(ctx, 0, 0, tRadius, -Math.PI * 0.34, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'is2') {
+    const iRadius = center * 0.375;
+    ctx.save();
+    ctx.translate(center, center);
+    drawIs2Chassis(ctx, 0, 0, iRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
   if (customModel === 'pz38t') {
     const pRadius = center * 0.43;
     ctx.save();
@@ -957,6 +1140,74 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     ctx.save();
     ctx.translate(center, center);
     drawM3StuartChassis(ctx, 0, 0, sRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'hago') {
+    const hRadius = center * 0.44;
+    ctx.save();
+    ctx.translate(center, center);
+    drawHaGoChassis(ctx, 0, 0, hRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'chiha') {
+    const cRadius = center * 0.39;
+    ctx.save();
+    ctx.translate(center, center);
+    drawChiHaChassis(ctx, 0, 0, cRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'chinu') {
+    const cRadius = center * 0.375;
+    ctx.save();
+    ctx.translate(center, center);
+    drawChiNuChassis(ctx, 0, 0, cRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
+      strokeWidth: Math.max(1.5, 2.2 * dpr)
+    });
+    ctx.restore();
+    const dataUrl = canvas.toDataURL('image/png');
+    if (tankPreviewUrlCache.size >= MAX_TANK_PREVIEW_CACHE) {
+      const oldestKey = tankPreviewUrlCache.keys().next().value;
+      if (oldestKey !== undefined) tankPreviewUrlCache.delete(oldestKey);
+    }
+    tankPreviewUrlCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  if (customModel === 'chiri') {
+    const cRadius = center * 0.35;
+    ctx.save();
+    ctx.translate(center, center);
+    drawChiRiChassis(ctx, 0, 0, cRadius, Math.PI * 0.38, Math.PI * 0.56, staticBodyFill, strokeColor, {
       strokeWidth: Math.max(1.5, 2.2 * dpr)
     });
     ctx.restore();
@@ -1298,19 +1549,25 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const resolvedStroke = stroke || computeStrokeColor(resolvedFill);
     const spanByModel = {
       gustav: 38,
-      herrscher: 36,
-      tiger: 36,
-      vickers: 34,
-      panzer3: 34,
-      pz38t: 32,
-      bt7: 33,
-      m3stuart: 32,
-      sherman: 34,
-      t34: 35,
-      kv1: 35,
-      pershing: 36
+      herrscher: 40,
+      tiger: 38,
+      vickers: 35,
+      panzer3: 36,
+      pz38t: 35,
+      bt7: 36,
+      m3stuart: 35,
+      hago: 35,
+      chiha: 35,
+      chinu: 37,
+      chiri: 40,
+      sherman: 36,
+      t34: 37,
+      kv1: 37,
+      pershing: 38,
+      t28: 40,
+      is2: 40
     };
-    const roofLighten = (customModel === 'pz38t' || customModel === 'herrscher' || customModel === 'bt7' || customModel === 'm3stuart' || customModel === 'sherman' || customModel === 't34' || customModel === 'kv1' || customModel === 'pershing') ? 0.06 : 0.05;
+    const roofLighten = (customModel === 'pz38t' || customModel === 'herrscher' || customModel === 'bt7' || customModel === 'm3stuart' || customModel === 'hago' || customModel === 'chiha' || customModel === 'chinu' || customModel === 'chiri' || customModel === 'sherman' || customModel === 't34' || customModel === 'kv1' || customModel === 'pershing' || customModel === 't28' || customModel === 'is2') ? 0.06 : 0.05;
     const extra = buildCustomModelSvgExtra(color, resolvedStroke, spanByModel[customModel] || 36, roofLighten);
     if (customModel === 'gustav') {
       return buildGustavSvg(resolvedFill, resolvedStroke, size, extra);
@@ -1330,6 +1587,12 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     if (customModel === 'pershing') {
       return buildPershingSvg(resolvedFill, resolvedStroke, size, extra);
     }
+    if (customModel === 't28') {
+      return buildT28Svg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'is2') {
+      return buildIs2Svg(resolvedFill, resolvedStroke, size, extra);
+    }
     if (customModel === 'pz38t') {
       return buildPz38tSvg(resolvedFill, resolvedStroke, size, extra);
     }
@@ -1338,6 +1601,18 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     }
     if (customModel === 'm3stuart') {
       return buildM3StuartSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'hago') {
+      return buildHaGoSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'chiha') {
+      return buildChiHaSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'chinu') {
+      return buildChiNuSvg(resolvedFill, resolvedStroke, size, extra);
+    }
+    if (customModel === 'chiri') {
+      return buildChiRiSvg(resolvedFill, resolvedStroke, size, extra);
     }
     if (customModel === 'vickers') {
       return buildVickersSvg(resolvedFill, resolvedStroke, size, extra);
@@ -1655,6 +1930,9 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
     color: '#f14e54',
     stroke: '#b82a30'
   };
+  if (cfg.enemyClass === 'Infantry') {
+    return buildInfantrySvg(cfg, size, options);
+  }
   const center = size / 2;
   const sizeScale = cfg.radiusMultiplier || 1.0;
   const baseRadiusWorld = 25 * sizeScale;

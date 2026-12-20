@@ -7,8 +7,16 @@ import {
   getMaxStatCapForChassis
 } from '../config/achievements.config.js';
 import { BOSS_ENEMIES_CONFIG } from '../config/enemy.boss.config.js';
-import { ALLY_CONFIG, normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
+import { ALLY_CONFIG, COLOR_THEMES, normalizeHexColor, normalizeCustomColorConfig } from '../config/game.config.js';
 import { LEGAL_VERSION, writeStoredLegalConsent } from '../config/legal.config.js';
+import {
+  DAILY_REWARDS_SCHEDULE,
+  normalizeDailyRewardsState,
+  getDailyRewardsStatus,
+  pickDailyRewardTank,
+  pickDailyRewardSkin
+} from '../config/dailyRewards.config.js';
+import { GACHA_SPIN_COST, rollColorGachaReward } from '../config/gacha.config.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -91,7 +99,8 @@ const DEFAULT_DATA = {
     maxStatShellSpeed: 0,
     maxStatBodyDamage: 0,
     maxStatMaxHp: 0,
-    maxStatRegenRate: 0
+    maxStatRegenRate: 0,
+    totalPlayTimeSec: 0
   },
   unlockedAchievements: [],
   unlockedChassis: ['basic'],
@@ -131,6 +140,12 @@ const DEFAULT_DATA = {
   squadEvoSlots: [null, null, null],
   squadEvoPresets: [],
   activeSquadEvoPresetId: null,
+  dailyRewards: {
+    claimedDays: 0,
+    lastClaimDate: null,
+    totalClaims: 0,
+    lastReward: null
+  },
   legalConsent: null
 };
 
@@ -237,6 +252,8 @@ export class StorageManager {
     this._realtimeRetryAttempt = 0;
     this._realtimeFallbackPollTimer = null;
     this._realtimeStopRequested = false;
+    this._pendingPlayTimeSec = 0;
+    this._unsavedPlayTimeSec = 0;
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       const handleResumeOrOnline = () => {
@@ -256,6 +273,8 @@ export class StorageManager {
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             handleResumeOrOnline();
+          } else if (document.visibilityState === 'hidden') {
+            this.flushPendingLocalSave();
           }
         });
       }
@@ -360,7 +379,8 @@ export class StorageManager {
       maxStatShellSpeed: Math.max(0, Math.floor(Number(rawAchStats.maxStatShellSpeed) || 0)),
       maxStatBodyDamage: Math.max(0, Math.floor(Number(rawAchStats.maxStatBodyDamage) || 0)),
       maxStatMaxHp: Math.max(0, Math.floor(Number(rawAchStats.maxStatMaxHp) || 0)),
-      maxStatRegenRate: Math.max(0, Math.floor(Number(rawAchStats.maxStatRegenRate) || 0))
+      maxStatRegenRate: Math.max(0, Math.floor(Number(rawAchStats.maxStatRegenRate) || 0)),
+      totalPlayTimeSec: Math.max(0, Math.floor(Number(rawAchStats.totalPlayTimeSec) || 0))
     };
 
     const rawUnlockedAch = Array.isArray(data.unlockedAchievements) ? data.unlockedAchievements : [];
@@ -425,6 +445,7 @@ export class StorageManager {
               name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
               buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
               colorIdx: idx % 3,
+              enabled: ally?.enabled !== false,
               evolutionOrder: squadEvoSlots[idx] || null
             }))
           : [];
@@ -435,6 +456,7 @@ export class StorageManager {
           activeSquadEvoPresetId
         };
       })(),
+      dailyRewards: normalizeDailyRewardsState(data.dailyRewards),
       legalConsent: (
         data.legalConsent &&
         typeof data.legalConsent === 'object' &&
@@ -781,9 +803,17 @@ export class StorageManager {
   }
 
   flushPendingLocalSave() {
-    if (!this.enemyKillsSaveTimer) return false;
-    clearTimeout(this.enemyKillsSaveTimer);
-    this.enemyKillsSaveTimer = null;
+    const hadTimer = Boolean(this.enemyKillsSaveTimer);
+    if (this.enemyKillsSaveTimer) {
+      clearTimeout(this.enemyKillsSaveTimer);
+      this.enemyKillsSaveTimer = null;
+    }
+    const hadUnsavedTime = this._unsavedPlayTimeSec > 0;
+    if (!hadTimer && !hadUnsavedTime) return false;
+    if (hadUnsavedTime) {
+      this._unsavedPlayTimeSec = 0;
+      this.localRevision++;
+    }
     this._writeLocalCache();
     return true;
   }
@@ -865,6 +895,8 @@ export class StorageManager {
     this.pendingCloudSync = false;
     this._hasLoggedCloudSync = false;
     this._lastCloudPayloadJson = null;
+    this._pendingPlayTimeSec = 0;
+    this._unsavedPlayTimeSec = 0;
     this.data = this.loadGuestData();
     console.log('[STORAGE] User signed out. Restored guest profile data.');
 
@@ -884,6 +916,7 @@ export class StorageManager {
       clearTimeout(this.enemyKillsSaveTimer);
       this.enemyKillsSaveTimer = null;
     }
+    this._unsavedPlayTimeSec = 0;
     this.localRevision++;
     this._writeLocalCache();
 
@@ -1054,7 +1087,8 @@ export class StorageManager {
         maxStatShellSpeed: 0,
         maxStatBodyDamage: 0,
         maxStatMaxHp: 0,
-        maxStatRegenRate: 0
+        maxStatRegenRate: 0,
+        totalPlayTimeSec: 0
       };
     } else {
       if (!Number.isFinite(Number(this.data.achievementStats.bossesKilled))) {
@@ -1072,6 +1106,9 @@ export class StorageManager {
       if (!Number.isFinite(Number(this.data.achievementStats.ramThingsDestroyed))) {
         this.data.achievementStats.ramThingsDestroyed = 0;
       }
+      if (!Number.isFinite(Number(this.data.achievementStats.totalPlayTimeSec))) {
+        this.data.achievementStats.totalPlayTimeSec = 0;
+      }
       for (let i = 0; i < ACHIEVEMENT_STAT_UPGRADE_DEFS.length; i++) {
         const achStatKey = ACHIEVEMENT_STAT_UPGRADE_DEFS[i].achStatKey;
         if (!Number.isFinite(Number(this.data.achievementStats[achStatKey]))) {
@@ -1081,6 +1118,31 @@ export class StorageManager {
     }
     if (!Array.isArray(this.data.unlockedAchievements)) {
       this.data.unlockedAchievements = [];
+    }
+  }
+
+  recordPlayTime(deltaSec) {
+    const dt = Number(deltaSec);
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    this._pendingPlayTimeSec += Math.min(dt, 1.0);
+    if (this._pendingPlayTimeSec < 1) return;
+    const wholeSec = Math.floor(this._pendingPlayTimeSec);
+    this._pendingPlayTimeSec -= wholeSec;
+    this._ensureAchievementData();
+    this.data.achievementStats.totalPlayTimeSec = Math.max(
+      0,
+      Math.floor(Number(this.data.achievementStats.totalPlayTimeSec) || 0) + wholeSec
+    );
+    this._unsavedPlayTimeSec += wholeSec;
+    if (this._unsavedPlayTimeSec >= 10) {
+      this._unsavedPlayTimeSec = 0;
+      this._scheduleBackgroundStatSave();
+    }
+  }
+
+  flushPlayTime() {
+    if (this._unsavedPlayTimeSec > 0) {
+      this.save({ background: true });
     }
   }
 
@@ -1228,6 +1290,94 @@ export class StorageManager {
     return newlyUnlocked;
   }
 
+  getDailyRewardsStatus(now = new Date()) {
+    this.data.dailyRewards = normalizeDailyRewardsState(this.data.dailyRewards);
+    return getDailyRewardsStatus(this.data.dailyRewards, now);
+  }
+
+  claimDailyReward(now = new Date(), rng = Math.random) {
+    this.data.dailyRewards = normalizeDailyRewardsState(this.data.dailyRewards);
+    const status = getDailyRewardsStatus(this.data.dailyRewards, now);
+    if (!status.canClaim || !status.nextClaimDay) {
+      return { claimed: false, reason: 'already_claimed', status };
+    }
+
+    const dayNumber = status.nextClaimDay;
+    const rewardDef = DAILY_REWARDS_SCHEDULE.find((item) => item.day === dayNumber);
+    if (!rewardDef) {
+      return { claimed: false, reason: 'invalid_day', status };
+    }
+
+    let granted = {
+      day: dayNumber,
+      date: status.todayKey,
+      type: rewardDef.type,
+      amount: 0,
+      key: null,
+      name: null,
+      tier: null,
+      rarity: null,
+      fallbackCoins: 0
+    };
+
+    if (rewardDef.type === 'coins') {
+      const coinAmount = Math.max(0, Math.floor(Number(rewardDef.amount) || 0));
+      this.data.coins = Math.max(0, Math.floor(Number(this.data.coins) || 0)) + coinAmount;
+      granted.amount = coinAmount;
+    } else if (rewardDef.type === 'tank') {
+      if (!Array.isArray(this.data.unlockedChassis)) {
+        this.data.unlockedChassis = ['basic'];
+      }
+      const picked = pickDailyRewardTank(this.data.unlockedChassis, rng);
+      if (picked && picked.key) {
+        if (!this.data.unlockedChassis.includes(picked.key)) {
+          this.data.unlockedChassis.push(picked.key);
+        }
+        granted.key = picked.key;
+        granted.name = picked.name;
+        granted.tier = picked.tier;
+      } else {
+        const fallback = Math.max(0, Math.floor(Number(rewardDef.fallbackCoins) || 5000));
+        this.data.coins = Math.max(0, Math.floor(Number(this.data.coins) || 0)) + fallback;
+        granted.fallbackCoins = fallback;
+        granted.amount = fallback;
+      }
+    } else if (rewardDef.type === 'skin') {
+      if (!Array.isArray(this.data.unlockedColors)) {
+        this.data.unlockedColors = ['default'];
+      }
+      const picked = pickDailyRewardSkin(this.data.unlockedColors, rng);
+      if (picked && picked.key) {
+        if (!this.data.unlockedColors.includes(picked.key)) {
+          this.data.unlockedColors.push(picked.key);
+        }
+        granted.key = picked.key;
+        granted.name = picked.name;
+        granted.rarity = picked.rarity;
+      } else {
+        const fallback = Math.max(0, Math.floor(Number(rewardDef.fallbackCoins) || 7500));
+        this.data.coins = Math.max(0, Math.floor(Number(this.data.coins) || 0)) + fallback;
+        granted.fallbackCoins = fallback;
+        granted.amount = fallback;
+      }
+    }
+
+    this.data.dailyRewards = {
+      claimedDays: dayNumber,
+      lastClaimDate: status.todayKey,
+      totalClaims: (this.data.dailyRewards.totalClaims || 0) + 1,
+      lastReward: granted
+    };
+
+    this.save();
+
+    return {
+      claimed: true,
+      reward: granted,
+      status: getDailyRewardsStatus(this.data.dailyRewards, now)
+    };
+  }
+
   unlockChassis(chassisKey, cost) {
     if (this.data.coins >= cost && !this.data.unlockedChassis.includes(chassisKey)) {
       this.data.coins -= cost;
@@ -1271,6 +1421,9 @@ export class StorageManager {
   }
 
   unlockColor(colorKey, cost) {
+    if (COLOR_THEMES[colorKey]?.rarity === 'Mythical') {
+      return false;
+    }
     if (this.data.coins >= cost && !this.data.unlockedColors.includes(colorKey)) {
       this.data.coins -= cost;
       this.data.unlockedColors.push(colorKey);
@@ -1279,6 +1432,50 @@ export class StorageManager {
       return true;
     }
     return false;
+  }
+
+  spinColorGacha(rng = Math.random, cost = GACHA_SPIN_COST) {
+    const spinCost = Math.max(0, Math.floor(Number(cost) || GACHA_SPIN_COST));
+    if ((this.data.coins || 0) < spinCost) {
+      return { ok: false, reason: 'insufficient_coins', cost: spinCost };
+    }
+
+    this.data.coins -= spinCost;
+    const coinsAfterSpend = this.data.coins;
+
+    const reward = rollColorGachaReward(
+      this.data.unlockedChassis || ['basic'],
+      this.data.unlockedColors || ['default'],
+      rng
+    );
+
+    if (reward.type === 'coins') {
+      this.data.coins += Math.max(0, Math.floor(Number(reward.amount) || 0));
+    } else if (reward.type === 'tank' && reward.key) {
+      if (!Array.isArray(this.data.unlockedChassis)) {
+        this.data.unlockedChassis = ['basic'];
+      }
+      if (!this.data.unlockedChassis.includes(reward.key)) {
+        this.data.unlockedChassis.push(reward.key);
+      }
+    } else if ((reward.type === 'skin' || reward.type === 'mythical') && reward.key) {
+      if (!Array.isArray(this.data.unlockedColors)) {
+        this.data.unlockedColors = ['default'];
+      }
+      if (!this.data.unlockedColors.includes(reward.key)) {
+        this.data.unlockedColors.push(reward.key);
+      }
+    }
+
+    this.save();
+
+    return {
+      ok: true,
+      cost: spinCost,
+      reward,
+      coinsAfterSpend,
+      coinsAfterReward: this.data.coins
+    };
   }
 
   setActiveColor(colorKey) {
@@ -1387,6 +1584,7 @@ export class StorageManager {
       name: pickedName,
       buildPref: buildPref || 'auto',
       colorIdx: slotIdx % 3,
+      enabled: true,
       evolutionOrder: presetOrder
     });
     this.save();
@@ -1402,10 +1600,27 @@ export class StorageManager {
       ...ally,
       name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
       colorIdx: idx % 3,
+      enabled: ally?.enabled !== false,
       evolutionOrder: slots[idx] || null
     }));
     this.save();
     return true;
+  }
+
+  setAllyEnabled(slotIndex, enabled) {
+    if (!Array.isArray(this.data.hiredAllies)) return null;
+    const ally = this.data.hiredAllies[slotIndex];
+    if (!ally) return null;
+    ally.enabled = Boolean(enabled);
+    this.save();
+    return ally.enabled;
+  }
+
+  toggleAllyEnabled(slotIndex) {
+    if (!Array.isArray(this.data.hiredAllies)) return null;
+    const ally = this.data.hiredAllies[slotIndex];
+    if (!ally) return null;
+    return this.setAllyEnabled(slotIndex, ally.enabled === false);
   }
 
   setAllyBuildPreference(slotIndex, buildPref) {
@@ -1601,6 +1816,7 @@ export class StorageManager {
         name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
         buildPref: typeof ally?.buildPref === 'string' ? ally.buildPref : 'auto',
         colorIdx: idx % 3,
+        enabled: ally?.enabled !== false,
         evolutionOrder: normalizeChassisOrderKey(ally?.evolutionOrder) ?? slots[idx] ?? null
       }));
     }

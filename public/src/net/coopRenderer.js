@@ -11,6 +11,13 @@ import {
   drawTankOverlays,
   drawUnitDownedRing
 } from '../core/worldRenderer.js';
+import {
+  createInfantryFootState,
+  updateInfantryFootIK
+} from '../core/infantryRenderer.js';
+
+const _infantryFootStates = new Map();
+let _infantryPruneTick = 0;
 
 // Reusable Singleplayer-prototype scratch adapters (zero per-entity GC, 100% Singleplayer draw parity)
 const _shapeAdapter = Object.create(ResourceShape.prototype);
@@ -292,6 +299,22 @@ function _hydrateEnemyAdapter(e) {
   _enemyAdapter.isRetreating = Boolean(e.ret);
   _enemyAdapter.isLastStand = Boolean(e.ls);
 
+  if (cfg.enemyClass === 'Infantry') {
+    const key = e.id ?? e.k;
+    let fState = _infantryFootStates.get(key);
+    if (!fState) {
+      fState = createInfantryFootState();
+      _infantryFootStates.set(key, fState);
+    }
+    const nowMs = performance.now();
+    const dt = fState.lastTimeMs > 0 ? Math.min(0.1, Math.max(0.001, (nowMs - fState.lastTimeMs) / 1000)) : 1 / 60;
+    fState.lastTimeMs = nowMs;
+    updateInfantryFootIK(fState, _enemyAdapter.x, _enemyAdapter.y, _enemyAdapter.radius, _enemyAdapter.angle, dt);
+    _enemyAdapter._infantryFootState = fState;
+  } else {
+    _enemyAdapter._infantryFootState = null;
+  }
+
   const rawTs = e.ts;
   if (Array.isArray(rawTs) && rawTs.length > 0) {
     _enemyTurretStatesScratch.length = rawTs.length;
@@ -432,6 +455,12 @@ export function renderCoopEntities(canvasMgr, snap) {
     const pad = (e.r || 30) * 3.0 + 40;
     if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
     _hydrateEnemyAdapter(e).draw(canvasMgr, false);
+  }
+  if (_infantryFootStates.size > 0 && (++_infantryPruneTick % 120) === 0) {
+    const cutoff = performance.now() - 3000;
+    for (const [k, st] of _infantryFootStates) {
+      if (st.lastTimeMs < cutoff) _infantryFootStates.delete(k);
+    }
   }
 
   // 4. Enemy Bullets

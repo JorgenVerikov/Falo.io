@@ -733,7 +733,8 @@ export class AllyEvolutionController {
           isDowned: false,
           respawnAtWave: null,
           isPresetSlot: true,
-          isHired: Boolean(hiredAllies[i])
+          isHired: Boolean(hiredAllies[i]),
+          isEnabled: Boolean(hiredAllies[i] && hiredAllies[i].enabled !== false)
         });
       }
       return {
@@ -767,7 +768,7 @@ export class AllyEvolutionController {
 
   _buildSignature(ctx) {
     const allyPart = ctx.allies.map((a) => (
-      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${serializeFillKey(a.fillColor)}`
+      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${a.isEnabled ? 1 : 0}:${serializeFillKey(a.fillColor)}`
     )).join('|');
     const unlockedPart = Array.from(ctx.unlockedSet).sort().join(',');
     const presetSig = this._getPresetListSig(ctx);
@@ -809,7 +810,7 @@ export class AllyEvolutionController {
     }
 
     const allyListSig = `${this.mode}|${selectedAlly.id}|` + ctx.allies.map((a) => (
-      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${serializeFillKey(a.fillColor)}:${a.strokeColor || ''}`
+      `${a.id}:${a.name}:${a.level}:${a.activeChassis}:${a.orderedEvolution || ''}:${a.isDead ? 1 : 0}:${a.isDowned ? 1 : 0}:${a.respawnAtWave || 0}:${a.isHired ? 1 : 0}:${a.isEnabled ? 1 : 0}:${serializeFillKey(a.fillColor)}:${a.strokeColor || ''}`
     )).join('|');
     if (forceAll || allyListSig !== this._lastAllyListSig) {
       this._lastAllyListSig = allyListSig;
@@ -920,7 +921,7 @@ export class AllyEvolutionController {
         ? a.orderedEvolution
         : (a.activeChassis || 'basic');
       const statusText = a.isPresetSlot
-        ? (a.isHired ? 'Hired' : 'Not Hired')
+        ? (a.isHired ? (a.isEnabled ? 'Hired' : 'Disabled') : 'Not Hired')
         : (a.isDead
             ? (a.respawnAtWave ? `Dead · W${a.respawnAtWave}` : 'Dead')
             : (a.isDowned ? 'Downed' : 'Active'));
@@ -928,7 +929,7 @@ export class AllyEvolutionController {
         ? `Slot ${(a.slotIndex ?? 0) + 1}`
         : `Lv${a.level}`;
       const subText = a.isPresetSlot
-        ? (a.isHired ? 'Active in Squad' : 'Hire in Armory to deploy')
+        ? (a.isHired ? (a.isEnabled ? 'Active in Squad' : 'Disabled in Armory') : 'Hire in Armory to deploy')
         : `${curName} · ${statusText}`;
       const thumbUrl = generateTankPreviewDataUrl(previewChassis, a.fillColor || '#00b2e1', a.strokeColor, 48);
 

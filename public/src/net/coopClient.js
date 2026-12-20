@@ -1,7 +1,7 @@
 import { Particle } from '../entities/shapes.js';
 import { CONFIG, resolveThemeFillAndStroke, computeStrokeColor } from '../core/config.js';
 import { getRiverSpeedMultiplier, getTerrainSeed } from '../core/terrainRenderer.js';
-import { stepRealTankMovement } from '../core/tankPhysics.js';
+import { stepRealTankMovement, stepLimitedCasemateAim } from '../core/tankPhysics.js';
 
 const MIN_INTERP_DELAY_MS = 46;
 const MAX_INTERP_DELAY_MS = 125;
@@ -1245,8 +1245,23 @@ export class CoopClient {
     const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
     const isAimLocked = hasRightClickAimLock && Boolean(aimOpts.isRightDown);
 
-    if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+    const limitTraverseDeg = chassisConfig?.realTankPhysics?.gunTraverseLimitDeg || 0;
+    if (chassisConfig?.realTankPhysics?.fixedTurretToHull && !(limitTraverseDeg > 0)) {
       p.angle = Number.isFinite(p.hullAngle) ? p.hullAngle : p.angle;
+    } else if (limitTraverseDeg > 0) {
+      let targetAngle = null;
+      if (isMobileMode) {
+        if (aimOpts.mobileAimHasAimed) targetAngle = aimOpts.mobileAimAngle;
+      } else {
+        const curX = p.x + p.errX;
+        const curY = p.y + p.errY;
+        const dx = (aimOpts.aimWorldX || 0) - curX;
+        const dy = (aimOpts.aimWorldY || 0) - curY;
+        if (dx * dx + dy * dy > 0.0001) {
+          targetAngle = Math.atan2(dy, dx);
+        }
+      }
+      p.angle = stepLimitedCasemateAim(p.angle, p.hullAngle, targetAngle, safeDt, chassisConfig);
     } else if (aimOpts.autoSpin) {
       const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
         ? Math.min(1.35, chassisConfig.turnSpeed)

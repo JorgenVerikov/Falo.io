@@ -1,7 +1,12 @@
 import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import {
+  createColorGachaTriggerBanner,
+  openColorGachaModal,
+  closeColorGachaModal
+} from './uiGacha.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -735,6 +740,7 @@ export class ShopPreviewController {
       });
       this.startLoop();
     } else {
+      closeColorGachaModal(this.ui);
       if (this.tabSwitchTimer) {
         clearTimeout(this.tabSwitchTimer);
         this.tabSwitchTimer = null;
@@ -1075,6 +1081,54 @@ export class ShopPreviewController {
       return;
     }
 
+    if (customModel === 'hago') {
+      const hRadius = Math.min(w, h) * 0.222;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawHaGoChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, hRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiha') {
+      const cRadius = Math.min(w, h) * 0.198;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiHaChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chinu') {
+      const cRadius = Math.min(w, h) * 0.19;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiNuChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'chiri') {
+      const cRadius = Math.min(w, h) * 0.178;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChiRiChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'vickers') {
       const vRadius = Math.min(w, h) * 0.225;
       const hullPreviewAngle = Math.PI * 0.84;
@@ -1092,6 +1146,29 @@ export class ShopPreviewController {
       const hullPreviewAngle = Math.PI * 0.84;
       drawHerrscherChassis(ctx, 0, 0, hRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
         strokeWidth: Math.max(2.2, hRadius * 0.065),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 't28') {
+      const tRadius = Math.min(w, h) * 0.175;
+      drawT28Chassis(ctx, 0, 0, tRadius, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, tRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'is2') {
+      const iRadius = Math.min(w, h) * 0.188;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawIs2Chassis(ctx, 0, 0, iRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.2, iRadius * 0.065),
         trackOffsetL: this.spinAngle * 24,
         trackOffsetR: this.spinAngle * 24
       });
@@ -1389,6 +1466,7 @@ export function switchShopTab(ui, nextTab) {
   const controller = ensureShopController(ui);
   const currentTab = ui.activeShopTab;
   if (currentTab === nextTab && !controller.tabSwitchTimer) return;
+  closeColorGachaModal(ui);
 
   const oldIdx = SHOP_TAB_ORDER.indexOf(currentTab);
   const newIdx = SHOP_TAB_ORDER.indexOf(nextTab);
@@ -1458,6 +1536,7 @@ export function switchShopTab(ui, nextTab) {
 }
 
 export function renderShopContent(ui, { animatePreview = false } = {}) {
+  closeColorGachaModal(ui);
   const coinsEl = document.getElementById('armory-coins-display');
   if (coinsEl) coinsEl.textContent = (ui.storage.data.coins || 0).toLocaleString();
 
@@ -1743,12 +1822,17 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'blizzard', name: 'Blizzard', cost: CONFIG.CHASSIS.blizzard?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.blizzard?.reqLevel ?? 45, desc: CONFIG.CHASSIS.blizzard?.desc || 'Dual-ring Hurricane Tier 4 evolution uniting 5 clockwise satellites with 5 opposing counter-clockwise satellites beneath dual spinning pentagons.' },
     { key: 'gustav', name: 'Reinhard', cost: CONFIG.CHASSIS.gustav?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.gustav?.reqLevel ?? 75, desc: CONFIG.CHASSIS.gustav?.desc || 'Heavy railway siege artillery evolving from Decimator; fires colossal armor-piercing shells that detonate into HE shrapnel with wide siege vision and right-click/Shift camera scoping.' },
     { key: 'herrscher', name: 'Herrscher', cost: CONFIG.CHASSIS.herrscher?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.herrscher?.reqLevel ?? 75, desc: CONFIG.CHASSIS.herrscher?.desc || 'Heavy sloped breakthrough tank evolving from Eisenwolf with a long swept turret, extended single-breech heavy cannon, heat-managed coaxial MG, cupola auto turret, bow auto cannon, and Shift/Scope optics.' },
+    { key: 't28', name: 'Ironclad', cost: CONFIG.CHASSIS.t28?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.t28?.reqLevel ?? 75, desc: CONFIG.CHASSIS.t28?.desc || 'Turretless quad-track super-heavy casemate evolving from Grizzly; drives its fixed hull cannon directly with W/S throttle and A/D hull steering, pairing thick frontal armor and a long muzzle-braked main cannon with a heat-managed coaxial MG, 360-degree top cupola pintle auto turret, and Shift/Scope optics.' },
+    { key: 'is2', name: 'Kuznets', cost: CONFIG.CHASSIS.is2?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.is2?.reqLevel ?? 75, desc: CONFIG.CHASSIS.is2?.desc || 'Heavy breakthrough tank evolving from Bronya; pairs sloped cast armor and an elongated rounded turret with a long muzzle-braked single-breech heavy cannon, heat-managed coaxial MG, rear-turret defensive auto MG, 360-degree top cupola pintle auto turret, and Shift/Scope optics.' },
+    { key: 'chiri', name: 'Kuro', cost: CONFIG.CHASSIS.chiri?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.chiri?.reqLevel ?? 75, desc: CONFIG.CHASSIS.chiri?.desc || 'Long-chassis medium-heavy tank evolving from Taka; drives on a stretched exposed-side tracked hull carrying an oversized hexagonal turret with a quicker-reloading single-shot 75mm cannon, a front-left 37mm bow hull auto cannon, a 360-degree cupola auto turret, and Shift/Scope optics.' },
     { key: 'tiger', name: 'Eisenwolf', cost: CONFIG.CHASSIS.tiger?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tiger?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tiger?.desc || 'Heavy tracked breakthrough tank evolving from Stahlfuchs with independent hull steering, rotating turret, single-breech heavy main cannon, heat-managed coaxial MG, cupola auto turret, bow auto cannon, and extended optics.' },
     { key: 'kv1', name: 'Bronya', cost: CONFIG.CHASSIS.kv1?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.kv1?.reqLevel ?? 60, desc: CONFIG.CHASSIS.kv1?.desc || 'Heavy breakthrough tank evolving from Volk; pairs thick slab-sided armor and an angular welded turret with a sturdy single-breech main cannon, heat-managed coaxial MG, rear-turret ball-mount auto MG, front-left bow hull auto gun, and Shift/Scope optics.' },
     { key: 'pershing', name: 'Grizzly', cost: CONFIG.CHASSIS.pershing?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pershing?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pershing?.desc || 'Heavy tracked assault tank evolving from Mustang; pairs a sculpted cast turret and long muzzle-braked single-breech main cannon with a heat-managed coaxial MG, 360-degree top roof pintle auto turret, front-right bow hull auto gun, and Shift/Scope optics.' },
+    { key: 'chinu', name: 'Taka', cost: CONFIG.CHASSIS.chinu?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.chinu?.reqLevel ?? 60, desc: CONFIG.CHASSIS.chinu?.desc || 'Sleek long-barreled medium tank evolving from Shishi; pairs an elongated narrow tracked hull and wide flat-sided hexagonal turret with a quick-cycling high-velocity 75mm main cannon, extended Shift/Scope optics, a front-left bow hull auto cannon, and a 360-degree commander cupola auto turret.' },
     { key: 'panzer3', name: 'Stahlfuchs', cost: CONFIG.CHASSIS.panzer3?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.panzer3?.reqLevel ?? 45, desc: CONFIG.CHASSIS.panzer3?.desc || 'Tracked medium tank evolving from Luchs; chamfered central turret, rear cupola, spaced front mantlet, long centered main cannon, heat-managed coaxial MG, forward bow hull auto cannon, and extended optics.' },
     { key: 'sherman', name: 'Mustang', cost: CONFIG.CHASSIS.sherman?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.sherman?.reqLevel ?? 45, desc: CONFIG.CHASSIS.sherman?.desc || 'Tracked medium tank evolving from Kestrel; rounded cast turret, fast-cycling single-breech main cannon, heat-managed coaxial MG, forward bow hull auto gun, and extended optics.' },
     { key: 't34', name: 'Volk', cost: CONFIG.CHASSIS.t34?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.t34?.reqLevel ?? 45, desc: CONFIG.CHASSIS.t34?.desc || 'Sloped-armor tracked medium tank evolving from Strela; elongated cast turret, long high-velocity single-breech main cannon, heat-managed coaxial MG, forward bow hull auto gun, and extended optics.' },
+    { key: 'chiha', name: 'Shishi', cost: CONFIG.CHASSIS.chiha?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.chiha?.reqLevel ?? 45, desc: CONFIG.CHASSIS.chiha?.desc || 'Sleek elongated medium tracked tank evolving from Itachi; long narrow hull, Shinhoto bustle turret, high-velocity quick-cycling 47mm main cannon, Shift/Scope optics, and dual automatic machine guns in the front-left bow and rear turret bustle.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
     { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
     { key: 'tripleflanktwin', name: 'Triple Flank Twin', cost: CONFIG.CHASSIS.tripleflanktwin?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripleflanktwin?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripleflanktwin?.desc || 'Hexa Tank and Triple Flank Tier 5 evolution adding three single cannons tucked between three twin pairs, cycling alternating three-way volleys with nullified recoil.' },
@@ -1852,6 +1936,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'pz38t', name: 'Luchs', cost: CONFIG.CHASSIS.pz38t?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.pz38t?.reqLevel ?? 30, desc: CONFIG.CHASSIS.pz38t?.desc || 'Compact riveted tracked tank evolving from Jackal; rounded-front turret with commander cupola, transverse rear muffler, high-velocity main cannon, heat-managed coaxial MG, and forward bow hull auto cannon.' },
     { key: 'bt7', name: 'Strela', cost: CONFIG.CHASSIS.bt7?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.bt7?.reqLevel ?? 30, desc: CONFIG.CHASSIS.bt7?.desc || 'High-speed light tracked glass cannon evolving from Jackal; tapered Christie hull, conical turret mounting a punchy main cannon, heat-managed coaxial MG, and an automatic rear-facing turret MG built for kiting.' },
     { key: 'm3stuart', name: 'Kestrel', cost: CONFIG.CHASSIS.m3stuart?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.m3stuart?.reqLevel ?? 30, desc: CONFIG.CHASSIS.m3stuart?.desc || 'Nimble light tracked flanker evolving from Jackal; riveted boxy hull, quick-turning suspension, rapid-firing main cannon, heat-managed coaxial MG, and an automatic bow hull machine gun.' },
+    { key: 'hago', name: 'Itachi', cost: CONFIG.CHASSIS.hago?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.hago?.reqLevel ?? 30, desc: CONFIG.CHASSIS.hago?.desc || 'Compact light tracked scout evolving from Jackal; curved mid-hull flares, nimble narrow treads, quick-cycling 37mm main cannon, and dual automatic machine guns in the front-left bow and rear-right turret face.' },
     { key: 'shotgun', name: 'Shotgun', cost: CONFIG.CHASSIS.shotgun?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.shotgun?.desc || 'Overlapping flared barrels firing a 12-pellet spread blast with strong recoil.' },
     { key: 'helix', name: 'Helix', cost: CONFIG.CHASSIS.helix?.shopCost ?? 4500, reqLvl: CONFIG.CHASSIS.helix?.reqLevel ?? 30, desc: CONFIG.CHASSIS.helix?.desc || 'Dual Desmos cannons firing opposing sinusoidal bullet streams that weave together in a double-helix pattern with light recoil; right-click (Alt-Fire) flips the wave.' },
     { key: 'triangle', name: 'Tri-Angle', cost: CONFIG.CHASSIS.triangle?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.triangle?.desc || 'Front main cannon paired with two angled rear propulsion thrusters for forward recoil boost.' },
@@ -2725,11 +2810,15 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
   const activePresetSuffix = activePreset
     ? ` · PRESET: ${escapeHtml(activePreset.name.toUpperCase())}`
     : '';
+  const enabledCount = hiredAllies.filter(a => a && a.enabled !== false).length;
+  const hiredCountTag = enabledCount === hiredAllies.length
+    ? `${enabledCount} / ${maxAllies} ACTIVE${activePresetSuffix}`
+    : `${enabledCount} / ${maxAllies} ACTIVE (${hiredAllies.length} HIRED)${activePresetSuffix}`;
   squadSection.innerHTML = `
     <div class="falo-section-header">
       <div class="falo-section-title-wrap">
         <div class="falo-section-title">ALLIED SQUAD (MAX ${maxAllies})</div>
-        <span class="falo-ends-in-tag">${hiredAllies.length} / ${maxAllies} ACTIVE${activePresetSuffix}</span>
+        <span class="falo-ends-in-tag">${hiredCountTag}</span>
       </div>
       <button type="button" class="falo-squad-presets-open-btn" id="open-squad-evo-presets-btn">EVO PRESETS</button>
     </div>
@@ -2769,13 +2858,22 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
     const displayChassisKey = slotOrderCfg ? slotOrderKey : 'basic';
     const safeTargetName = escapeHtml(slotOrderCfg ? slotOrderCfg.name : 'Random (Auto)');
 
+    const isEnabled = Boolean(hired && hired.enabled !== false);
     const card = document.createElement('div');
     card.className = 'falo-card falo-shop-tilt-card falo-ally-card';
     if (hired) {
       card.classList.add('is-unlocked');
+      if (!isEnabled) card.classList.add('is-ally-disabled');
     }
 
     if (hired) {
+      const stateColor = isEnabled ? '#059669' : '#d97706';
+      const stateText = isEnabled ? 'Active' : 'Disabled';
+      const statusLabelClass = isEnabled ? 'is-unlocked' : 'is-disabled';
+      const statusLabelText = isEnabled ? 'HIRED' : 'STANDBY';
+      const toggleBtnClass = isEnabled ? 'is-active' : 'is-off';
+      const toggleBtnLabel = isEnabled ? 'DISABLE' : 'ENABLE';
+
       card.innerHTML = `
         <div class="falo-card-preview-stage">
           ${generateTankSvg(displayChassisKey, playerPaintColor, playerPaintStroke, 100)}
@@ -2783,42 +2881,34 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         <div class="falo-card-footer">
           <div class="falo-card-details-row">
             <span class="falo-card-title">${safeName}</span>
-            <span class="falo-card-rarity-label" style="color: #059669; font-weight: 900;">Active</span>
+            <span class="falo-card-rarity-label" style="color: ${stateColor}; font-weight: 900;">${stateText}</span>
           </div>
           <div class="falo-card-subdesc">${safeCardDesc}</div>
           <div class="falo-ally-evo-line">Evo Target: <strong>${safeTargetName}</strong></div>
           <div class="falo-card-status-row">
-            <span class="falo-card-status-label is-unlocked">HIRED</span>
+            <span class="falo-card-status-label ${statusLabelClass}">${statusLabelText}</span>
             <div class="falo-ally-card-actions">
-              <button type="button" class="falo-ally-evo-btn">SET EVO</button>
-              <button type="button" class="falo-ally-dismiss-btn">DISMISS</button>
+              <button type="button" class="falo-ally-toggle-btn ${toggleBtnClass}">${toggleBtnLabel}</button>
             </div>
           </div>
         </div>
       `;
 
-      const dismissAction = () => {
-        if (ui.storage.dismissAlly(slotIdx)) {
-          ui.showToast(`DISMISSED ${profile.name.toUpperCase()}`);
+      const toggleAction = () => {
+        const nextEnabled = ui.storage.toggleAllyEnabled?.(slotIdx);
+        if (nextEnabled !== null && nextEnabled !== undefined) {
+          ui.showToast(`${nextEnabled ? 'ENABLED' : 'DISABLED'} ${profile.name.toUpperCase()}`);
           ui.notifySquadPresetChanged?.();
           renderShopContent(ui);
         }
       };
 
-      const setEvoBtn = card.querySelector('.falo-ally-evo-btn');
+      const toggleBtn = card.querySelector('.falo-ally-toggle-btn');
       ['mousedown', 'pointerdown', 'click'].forEach(evt => {
-        setEvoBtn?.addEventListener(evt, (e) => e.stopPropagation());
+        toggleBtn?.addEventListener(evt, (e) => e.stopPropagation());
       });
-      setEvoBtn?.addEventListener('click', () => {
-        ui.openSquadPresetPicker?.(slotIdx);
-      });
-
-      const dismissBtn = card.querySelector('.falo-ally-dismiss-btn');
-      ['mousedown', 'pointerdown', 'click'].forEach(evt => {
-        dismissBtn?.addEventListener(evt, (e) => e.stopPropagation());
-      });
-      dismissBtn?.addEventListener('click', () => {
-        dismissAction();
+      toggleBtn?.addEventListener('click', () => {
+        toggleAction();
       });
 
       const previewData = {
@@ -2826,17 +2916,17 @@ export function renderCrewShop(ui, container, { animatePreview = false } = {}) {
         key: displayChassisKey,
         selectionKey: `ally_slot_${slotIdx}`,
         name: profile.name,
-        metaText: slotOrderCfg
-          ? `EVOLUTION TARGET: ${slotOrderCfg.name.toUpperCase()}`
-          : 'EVOLUTION TARGET: RANDOM (AUTO)',
+        metaText: `${isEnabled ? 'ACTIVE IN SQUAD' : 'STANDBY (DISABLED)'} · ${slotOrderCfg
+          ? `EVO TARGET: ${slotOrderCfg.name.toUpperCase()}`
+          : 'EVO TARGET: RANDOM (AUTO)'}`,
         desc: profile.cardDesc,
         storyParagraphs: profile.storyParagraphs,
         color: playerPaintColor,
         stroke: playerPaintStroke,
-        btnClass: 'unlocked',
-        btnHtml: 'DISMISS SQUADMATE',
+        btnClass: isEnabled ? 'unlocked' : 'equip-ready',
+        btnHtml: isEnabled ? 'DISABLE SQUADMATE' : 'ENABLE SQUADMATE',
         btnDisabled: false,
-        onAction: dismissAction
+        onAction: toggleAction
       };
 
       const selectForPreview = attachCardDynamicInteractions(ui, card, previewData);
@@ -3070,7 +3160,7 @@ function getLocalDayKey(date = new Date()) {
 
 function getDailyFeaturedRotation(themes, now = new Date()) {
   const paidThemes = [...themes]
-    .filter(t => (t.cost || 0) > 0)
+    .filter(t => (t.cost || 0) > 0 && t.rarity !== 'Mythical')
     .sort((a, b) => a.key.localeCompare(b.key));
 
   if (paidThemes.length === 0) {
@@ -3116,12 +3206,8 @@ function getDailyFeaturedRotation(themes, now = new Date()) {
 }
 
 export function renderColorsShop(ui, container, { animatePreview = false } = {}) {
-  const coins = ui.storage.data.coins;
-  const unlockedColors = ui.storage.data.unlockedColors || ['default'];
-  const activeColor = ui.storage.data.activeColor || 'default';
-
-  const themes = Object.keys(CONFIG.COLOR_THEMES)
-    .filter(key => key !== 'cyan' && key !== 'classic')
+  const allCatalogThemes = Object.keys(CONFIG.COLOR_THEMES)
+    .filter(key => key !== 'cyan' && key !== 'classic' && Boolean(CONFIG.COLOR_THEMES[key]))
     .map(key => {
       const t = CONFIG.COLOR_THEMES[key];
       const fill = getThemeFill(t);
@@ -3139,7 +3225,16 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       };
     });
 
-  const { items: featuredEntries, resetLabel, dayKey } = getDailyFeaturedRotation(themes);
+  // Featured deals never include Mythical skins (spin exclusive)
+  const purchasableThemes = allCatalogThemes.filter(t => t.rarity !== 'Mythical');
+  const initialUnlockedColors = ui.storage.data.unlockedColors || ['default'];
+  const initiallyHasMythical = allCatalogThemes.some(t => t.rarity === 'Mythical' && initialUnlockedColors.includes(t.key));
+
+  if (ui.shopFilter === 'Mythical' && !initiallyHasMythical) {
+    ui.shopFilter = 'all';
+  }
+
+  const { items: featuredEntries, resetLabel, dayKey } = getDailyFeaturedRotation(purchasableThemes);
   ui._lastFeaturedDayKey = dayKey;
 
   if (!ui._dailyFeaturedInterval) {
@@ -3183,14 +3278,24 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
   let matchedSelectFn = null;
 
   const featGrid = featuredSection.querySelector('#featured-colors-grid');
-  featuredEntries.forEach(({ theme, deal }) => {
-    const card = createColorCard(ui, theme, coins, unlockedColors, activeColor, deal);
-    featGrid.appendChild(card);
-    if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
-    if (savedKey && theme.key === savedKey && card._selectForPreview) {
-      if (preferFeatured || !matchedSelectFn) matchedSelectFn = card._selectForPreview;
-    }
-  });
+  const renderFeaturedGrid = () => {
+    const liveCoins = ui.storage.data.coins || 0;
+    const liveUnlockedColors = ui.storage.data.unlockedColors || ['default'];
+    const liveActiveColor = ui.storage.data.activeColor || 'default';
+    featGrid.innerHTML = '';
+    featuredEntries.forEach(({ theme, deal }) => {
+      const card = createColorCard(ui, theme, liveCoins, liveUnlockedColors, liveActiveColor, deal);
+      if (ui.selectedShopItemByTab?.colors === theme.key && ui.selectedColorWasFeatured === true) {
+        card.classList.add('is-preview-active');
+      }
+      featGrid.appendChild(card);
+      if (!fallbackSelectFn && card._selectForPreview) fallbackSelectFn = card._selectForPreview;
+      if (savedKey && theme.key === savedKey && card._selectForPreview) {
+        if (preferFeatured || !matchedSelectFn) matchedSelectFn = card._selectForPreview;
+      }
+    });
+  };
+  renderFeaturedGrid();
   container.appendChild(featuredSection);
 
   ui.shopColorSearch = ui.shopColorSearch || '';
@@ -3227,16 +3332,33 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
           <button class="falo-tier-filter-btn tier-2 ${activeRarityFilter === 'Rare' ? 'active' : ''}" data-rarity="Rare">RARE</button>
           <button class="falo-tier-filter-btn tier-3 ${activeRarityFilter === 'Epic' ? 'active' : ''}" data-rarity="Epic">EPIC</button>
           <button class="falo-tier-filter-btn tier-4 ${activeRarityFilter === 'Legendary' ? 'active' : ''}" data-rarity="Legendary">LEGENDARY</button>
-          <button class="falo-tier-filter-btn tier-5 tier-mythical ${activeRarityFilter === 'Mythical' ? 'active' : ''}" data-rarity="Mythical">MYTHICAL</button>
+          <button class="falo-tier-filter-btn tier-mythical ${activeRarityFilter === 'Mythical' ? 'active' : ''} ${initiallyHasMythical ? '' : 'hidden'}" data-rarity="Mythical">MYTHICAL</button>
         </div>
       </div>
     </div>
+    <div id="color-gacha-mount"></div>
     <div class="falo-items-grid" id="all-colors-grid"></div>
   `;
 
   const allGrid = allSection.querySelector('#all-colors-grid');
+  const gachaMount = allSection.querySelector('#color-gacha-mount');
+  const mythicalFilterBtn = allSection.querySelector('.falo-rarity-filter-bar [data-rarity="Mythical"]');
 
   const renderColorResults = ({ updatePreview = false, animate = false } = {}) => {
+    const liveCoins = ui.storage.data.coins || 0;
+    const liveUnlockedColors = ui.storage.data.unlockedColors || ['default'];
+    const liveActiveColor = ui.storage.data.activeColor || 'default';
+    const hasUnlockedMythical = allCatalogThemes.some(t => t.rarity === 'Mythical' && liveUnlockedColors.includes(t.key));
+    if (mythicalFilterBtn) {
+      mythicalFilterBtn.classList.toggle('hidden', !hasUnlockedMythical);
+    }
+    if (!hasUnlockedMythical && ui.shopFilter === 'Mythical') {
+      ui.shopFilter = 'all';
+      allSection.querySelectorAll('.falo-rarity-filter-bar .falo-tier-filter-btn').forEach(b => {
+        b.classList.toggle('active', (b.dataset.rarity || 'all') === 'all');
+      });
+    }
+
     const controller = ensureShopController(ui);
     controller.clearVirtualGrids();
     allGrid.innerHTML = '';
@@ -3249,7 +3371,11 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
     const rawQuery = (ui.shopColorSearch || '').trim();
     const query = rawQuery.toLowerCase();
 
-    let displayThemes = themes.filter(t => {
+    let displayThemes = allCatalogThemes.filter(t => {
+      // Mythical skins enter the Color Themes shop only once obtained from spins
+      if (t.rarity === 'Mythical' && !liveUnlockedColors.includes(t.key)) {
+        return false;
+      }
       if (currentRarityFilter !== 'all' && t.rarity !== currentRarityFilter) {
         return false;
       }
@@ -3277,7 +3403,7 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       allGrid.appendChild(emptyEl);
     } else {
       const buildColorCard = (t) => {
-        const card = createColorCard(ui, t, coins, unlockedColors, activeColor, null);
+        const card = createColorCard(ui, t, liveCoins, liveUnlockedColors, liveActiveColor, null);
         const curSaved = ui.selectedShopItemByTab?.colors;
         if (curSaved && t.key === curSaved && ui.selectedColorWasFeatured === false) {
           card.classList.add('is-preview-active');
@@ -3319,6 +3445,24 @@ export function renderColorsShop(ui, container, { animatePreview = false } = {})
       controller.syncSlantedScrollbar();
     });
   };
+
+  if (gachaMount) {
+    let gachaBanner = null;
+    const handleOpenGachaModal = () => {
+      openColorGachaModal(ui, {
+        onSpinCompleted: () => {
+          gachaBanner?._syncBanner?.();
+          renderFeaturedGrid();
+          renderColorResults({ updatePreview: false });
+        }
+      });
+    };
+
+    gachaBanner = createColorGachaTriggerBanner(ui, {
+      onOpenModal: handleOpenGachaModal
+    });
+    gachaMount.appendChild(gachaBanner);
+  }
 
   const themeSortDropdown = createCustomSelect({
     id: 'falo-theme-sort-select',

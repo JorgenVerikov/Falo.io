@@ -42,6 +42,7 @@ import { AllyEvolutionController } from './uiAllyEvolution.js';
 import { MainMenuController } from './uiMainMenu.js';
 import { EnemyGlossaryController } from './uiGlossary.js';
 import { AchievementsController } from './uiAchievements.js';
+import { DailyRewardsController } from './uiDailyRewards.js';
 import { LegalController } from './uiLegal.js';
 
 export class UIManager {
@@ -147,6 +148,7 @@ export class UIManager {
     this.armoryModal = document.getElementById('armory-modal');
     this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
     this.achievementsModal = document.getElementById('achievements-modal');
+    this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
     this.legalModal = document.getElementById('legal-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
     this.allyEvolutionModal = document.getElementById('ally-evolution-modal');
@@ -170,6 +172,7 @@ export class UIManager {
     this.allyEvolution = new AllyEvolutionController(this);
     this.enemyGlossary = new EnemyGlossaryController(this);
     this.achievements = new AchievementsController(this);
+    this.dailyRewards = new DailyRewardsController(this);
     this.legal = new LegalController(this);
     this.mainMenu = new MainMenuController(this);
     this.updateAchievementsButtonCount();
@@ -235,6 +238,7 @@ export class UIManager {
           }
           this.showToast(`WELCOME, ${email.split('@')[0].toUpperCase()}!`);
           this.hideAuthModal();
+          setTimeout(() => this.checkAndShowDailyRewardsPopup(), 420);
         }
       } catch (err) {
         if (err?.message && !err.message.toLowerCase().includes('cancelled')) {
@@ -273,6 +277,9 @@ export class UIManager {
         await this.storage.loadSaveData();
         if (!this.storage.onDataChanged) {
           this.refreshAllUIFromStorage();
+        }
+        if (event === 'SIGNED_IN') {
+          setTimeout(() => this.checkAndShowDailyRewardsPopup(), 440);
         }
       } else {
         this.updateAuthStatusDisplay(null);
@@ -385,6 +392,9 @@ export class UIManager {
         this.showToast(`WELCOME BACK, ${email.split('@')[0].toUpperCase()}!`);
       }
       this.hideAuthModal();
+      if (!isSignUp) {
+        setTimeout(() => this.checkAndShowDailyRewardsPopup(), 460);
+      }
     } catch (err) {
       this.showAuthError(err.message || 'Authentication failed.');
     }
@@ -424,6 +434,10 @@ export class UIManager {
     this.updateAchievementsButtonCount();
     if (this.achievementsModal && !this.achievementsModal.classList.contains('hidden')) {
       this.achievements?.render();
+    }
+    this.dailyRewards?.updateMenuButtonState();
+    if (this.dailyRewardsModal && !this.dailyRewardsModal.classList.contains('hidden')) {
+      this.dailyRewards?.render();
     }
     if (this.enemyGlossaryModal && !this.enemyGlossaryModal.classList.contains('hidden')) {
       this.enemyGlossary?.render?.({ animatePreview: false });
@@ -1622,6 +1636,19 @@ export class UIManager {
 
   hideAchievements() {
     this.achievements?.close();
+  }
+
+  showDailyRewards() {
+    this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
+    this.dailyRewards?.open();
+  }
+
+  hideDailyRewards() {
+    this.dailyRewards?.close();
+  }
+
+  checkAndShowDailyRewardsPopup(opts = {}) {
+    return Boolean(this.dailyRewards?.maybeAutoOpen?.(opts));
   }
 
   showLegal(docKey = 'tos', opts = {}) {

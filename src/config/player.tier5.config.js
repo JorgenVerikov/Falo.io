@@ -8577,6 +8577,70 @@ export const TIER5_CHASSIS_CONFIG = {
     )
   },
 
+  bruiser: {
+    name: 'Bruiser',
+    desc: 'Single and Pounder Tier 5 evolution pairing a flared Single trapezoid breech collar with a straight Pounder bore for faster reload, brisker shell velocity, and firmer heavy-shell punch.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['single', 'pounder'],
+    shopCost: 28000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 45,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 2.45,
+          penetration: 1.95,
+          bulletSpeed: 0.98,
+          bulletSize: 1.02,
+          reload: 0.95,
+          spread: 0.18,
+          recoil: 2.9,
+          knockback: 1.75,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.6,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.55
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 44,
+          length: 29,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
   boomstick: {
     name: 'Boomstick',
     desc: 'Destroyer and Single Tier 5 evolution pairing a reinforced Single trapezoid breech collar with an enlarged Destroyer bore for faster reload, brisker shell velocity, and higher heavy-shell damage and penetration.',
@@ -8674,14 +8738,14 @@ export const TIER5_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.82
     },
     turrets: [
-      // Primary: Single-breech heavy main cannon (6.0s base reload; muzzle tip at (24 + 27) / 25 = 2.04r)
+      // Primary: Single-breech heavy main cannon (6.0s base reload; muzzle tip at (22 + 34.3) / 25 = 2.25r)
       createBarrelTurret(
         {
           width: 10,
-          length: 27,
+          length: 34.3,
           frontWidth: 8,
           angleOffset: 0,
-          xOffset: 24,
+          xOffset: 22,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 10,
@@ -8713,15 +8777,15 @@ export const TIER5_CHASSIS_CONFIG = {
           refillSpeed: 1.0
         }
       ),
-      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire; muzzle tip at 0.92r, y = 0.22r)
+      // Secondary: Coaxial MG with thermal heat system (right-click / mobile alt-fire; muzzle tip at 0.81r, y = 0.19r)
       createBarrelTurret(
         {
           width: 4.5,
-          length: 10,
+          length: 8.8,
           frontWidth: 4.0,
           angleOffset: 0,
-          xOffset: 13,
-          yOffset: 5.5,
+          xOffset: 11.4,
+          yOffset: 4.8,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.6,
@@ -8753,15 +8817,15 @@ export const TIER5_CHASSIS_CONFIG = {
           overheatLockoutTime: 2.2
         }
       ),
-      // Auto Turret: Commander's cupola pintle turret (360-degree traversal on turret roof at (-0.20r, -0.27r))
+      // Auto Turret: Commander's cupola pintle turret (360-degree traversal on turret roof at (-0.18r, -0.24r))
       createBarrelTurret(
         {
           width: 5.5,
-          length: 7.75,
+          length: 6.8,
           frontWidth: 5.0,
           angleOffset: 0,
-          xOffset: -5.0,
-          yOffset: -6.75,
+          xOffset: -4.4,
+          yOffset: -5.9,
           isAutoTurret: true,
           uncontrolled: true,
           fireTrigger: 'secondary',
@@ -8795,15 +8859,15 @@ export const TIER5_CHASSIS_CONFIG = {
           autoTurnSpeed: 9.5
         }
       ),
-      // Auto Cannon: Bow hull ball-mount auto cannon (anchored to hull glacis at (1.01r, 0.27r), forward firing arc)
+      // Auto Cannon: Bow hull ball-mount auto cannon (anchored to hull glacis at (1.19r, 0.22r), forward firing arc)
       createBarrelTurret(
         {
           width: 6.5,
-          length: 7.75,
+          length: 6.4,
           frontWidth: 5.5,
           angleOffset: 0,
-          xOffset: 25.25,
-          yOffset: 6.75,
+          xOffset: 29.8,
+          yOffset: 5.6,
           isAutoTurret: true,
           uncontrolled: true,
           mountOnHull: true,
@@ -8875,14 +8939,14 @@ export const TIER5_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.82
     },
     turrets: [
-      // Primary: Single-breech heavy brawler cannon (5.5s base reload; muzzle tip at (22 + 24) / 25 = 1.84r)
+      // Primary: Single-breech heavy brawler cannon (5.5s base reload; muzzle tip at (18.9 + 20.6) / 25 = 1.58r)
       createBarrelTurret(
         {
           width: 10,
-          length: 24,
+          length: 20.6,
           frontWidth: 8.4,
           angleOffset: 0,
-          xOffset: 22,
+          xOffset: 18.9,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 9.5,
@@ -8918,11 +8982,11 @@ export const TIER5_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 4.5,
-          length: 10,
+          length: 8.6,
           frontWidth: 4.0,
           angleOffset: 0,
-          xOffset: 13,
-          yOffset: -5.0,
+          xOffset: 11.2,
+          yOffset: -4.3,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.5,
@@ -8954,14 +9018,14 @@ export const TIER5_CHASSIS_CONFIG = {
           overheatLockoutTime: 2.15
         }
       ),
-      // Auto MG: Rear-turret ball-mount defensive auto MG (angleOffset 180 flips +xOffset to turret rear bustle at (-0.78r, 0))
+      // Auto MG: Rear-turret ball-mount defensive auto MG (angleOffset 180 flips +xOffset to turret rear bustle at (-0.67r, 0))
       createBarrelTurret(
         {
           width: 5.0,
-          length: 7.5,
+          length: 6.5,
           frontWidth: 4.2,
           angleOffset: 180,
-          xOffset: 19.5,
+          xOffset: 16.8,
           yOffset: 0,
           isAutoTurret: true,
           uncontrolled: true,
@@ -8996,15 +9060,15 @@ export const TIER5_CHASSIS_CONFIG = {
           autoTurnSpeed: 8.5
         }
       ),
-      // Auto Gun: Front-left bow hull ball-mount auto gun (anchored to hull glacis at (1.04r, -0.32r))
+      // Auto Gun: Front-left bow hull ball-mount auto gun (anchored to hull glacis at (1.24r, -0.26r))
       createBarrelTurret(
         {
           width: 6.0,
-          length: 7.5,
+          length: 6.0,
           frontWidth: 5.2,
           angleOffset: 0,
-          xOffset: 26.0,
-          yOffset: -8.0,
+          xOffset: 30.9,
+          yOffset: -6.4,
           isAutoTurret: true,
           uncontrolled: true,
           mountOnHull: true,
@@ -9076,14 +9140,14 @@ export const TIER5_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.80
     },
     turrets: [
-      // Primary: Long high-velocity single-breech heavy cannon (6.15s base reload; muzzle tip at (24 + 32) / 25 = 2.24r)
+      // Primary: Long high-velocity single-breech heavy cannon (6.15s base reload; muzzle tip at (22 + 37.4) / 25 = 2.38r)
       createBarrelTurret(
         {
           width: 9.8,
-          length: 32,
+          length: 37.4,
           frontWidth: 7.8,
           angleOffset: 0,
-          xOffset: 24,
+          xOffset: 22,
           yOffset: 0,
           playsRecoil: true,
           barrelRecoilAmount: 10.5,
@@ -9119,11 +9183,11 @@ export const TIER5_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 4.5,
-          length: 10,
+          length: 8.8,
           frontWidth: 4.0,
           angleOffset: 0,
-          xOffset: 14,
-          yOffset: 5.0,
+          xOffset: 12.3,
+          yOffset: 4.4,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.5,
@@ -9155,15 +9219,15 @@ export const TIER5_CHASSIS_CONFIG = {
           overheatLockoutTime: 2.1
         }
       ),
-      // Auto Turret: 360-degree top roof pintle heavy machine gun (anchored to turret roof at (-0.44r, -0.06r))
+      // Auto Turret: 360-degree top roof pintle heavy machine gun (anchored to turret roof at (-0.39r, -0.05r))
       createBarrelTurret(
         {
           width: 5.4,
-          length: 10.5,
+          length: 9.2,
           frontWidth: 4.4,
           angleOffset: 0,
-          xOffset: -11.0,
-          yOffset: -1.5,
+          xOffset: -9.7,
+          yOffset: -1.3,
           isAutoTurret: true,
           uncontrolled: true,
           fireTrigger: 'secondary',
@@ -9197,15 +9261,15 @@ export const TIER5_CHASSIS_CONFIG = {
           autoTurnSpeed: 10.5
         }
       ),
-      // Auto Gun: Front-right bow hull ball-mount auto gun (anchored to hull glacis at (1.00r, 0.35r))
+      // Auto Gun: Front-right bow hull ball-mount auto gun (anchored to hull glacis at (1.14r, 0.30r))
       createBarrelTurret(
         {
           width: 6.0,
-          length: 7.5,
+          length: 6.3,
           frontWidth: 5.2,
           angleOffset: 0,
-          xOffset: 25.0,
-          yOffset: 8.8,
+          xOffset: 28.5,
+          yOffset: 7.4,
           isAutoTurret: true,
           uncontrolled: true,
           mountOnHull: true,
@@ -9238,6 +9302,169 @@ export const TIER5_CHASSIS_CONFIG = {
           autoFov: 84,
           autoRange: 750,
           autoTurnSpeed: 7.6
+        }
+      )
+    ]
+  },
+
+  chinu: {
+    name: 'Taka',
+    desc: 'Sleek long-barreled medium tank evolving from Shishi; pairs an elongated narrow tracked hull and wide flat-sided hexagonal turret with a quick-cycling high-velocity 75mm main cannon, extended Shift/Scope optics, a front-left bow hull auto cannon, and a 360-degree commander cupola auto turret.',
+    reqLevel: 60,
+    tier: 4,
+    upgradesFrom: ['chiha'],
+    shopCost: 28000,
+    customModel: 'chinu',
+    cameraZoom: 0.64,
+    cameraScope: {
+      distanceMultiplier: 1.48,
+      maxDistance: 1080
+    },
+    scopeShiftOnly: true,
+    sides: 4,
+    bodyAngleOffset: 0,
+    radiusMultiplier: 1.42,
+    speedMultiplier: 0.85,
+    turnSpeed: 1.48,
+    damageResistance: 0.28,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'chinu',
+      hullTurnSpeed: 1.72,
+      hullTurnAccel: 3.8,
+      hullTurnDecel: 6.8,
+      reverseSpeedMult: 0.68,
+      forwardDrag: 3.3,
+      lateralDrag: 13.6,
+      brakeDrag: 7.5,
+      neutralTurnMult: 1.04,
+      mobileTurnSpeedMult: 1.21,
+      treadGaugeFactor: 0.78
+    },
+    turrets: [
+      // Primary: High-velocity 75mm Type 3 tank cannon (4.85s base reload; muzzle tip at (20 + 39) / 25 = 2.36r)
+      createBarrelTurret(
+        {
+          width: 8.6,
+          length: 39,
+          frontWidth: 6.8,
+          angleOffset: 0,
+          xOffset: 20,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 9.8,
+          barrelRecoilDecay: 25,
+          layer: 0
+        },
+        {
+          damage: 8.6,
+          penetration: 3.7,
+          bulletSpeed: 2.78,
+          bulletSize: 0.76,
+          reload: 0.48,
+          spread: 0.013,
+          recoil: 5.0,
+          knockback: 2.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.05,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 4.85,
+          minRefillSec: 2.15,
+          refillSpeed: 1.0
+        }
+      ),
+      // Auto Cannon: Port-front bow hull ball-mount auto cannon (anchored to hull glacis at (0.84r, -0.22r))
+      createBarrelTurret(
+        {
+          width: 6.0,
+          length: 7.2,
+          frontWidth: 5.0,
+          angleOffset: 0,
+          xOffset: 21.0,
+          yOffset: -5.5,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.0,
+          barrelRecoilDecay: 21,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.96,
+          penetration: 1.16,
+          bulletSpeed: 1.84,
+          bulletSize: 0.70,
+          reload: 0.64,
+          spread: 0.08,
+          recoil: 0.08,
+          knockback: 0.66,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.28,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 84,
+          autoRange: 760,
+          autoTurnSpeed: 7.9
+        }
+      ),
+      // Auto Turret: 360-degree commander's cupola pintle auto turret (anchored to turret roof at (+0.02r, +0.20r))
+      createBarrelTurret(
+        {
+          width: 5.4,
+          length: 9.8,
+          frontWidth: 4.5,
+          angleOffset: 0,
+          xOffset: 0.5,
+          yOffset: 5.0,
+          isAutoTurret: true,
+          uncontrolled: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.9,
+          barrelRecoilDecay: 22,
+          layer: 1,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.56,
+          penetration: 0.80,
+          bulletSpeed: 1.74,
+          bulletSize: 0.60,
+          reload: 0.34,
+          spread: 0.13,
+          recoil: 0.035,
+          knockback: 0.36,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 360,
+          autoRange: 760,
+          autoTurnSpeed: 10.2
         }
       )
     ]

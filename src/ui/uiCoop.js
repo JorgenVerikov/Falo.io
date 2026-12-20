@@ -267,6 +267,7 @@ export class CoopLobbyUI {
       hiredAllies: Array.isArray(data.hiredAllies)
         ? data.hiredAllies.map((a, idx) => ({
             ...a,
+            enabled: a?.enabled !== false,
             evolutionOrder: a?.evolutionOrder ?? data.squadEvoSlots?.[idx] ?? null
           }))
         : []

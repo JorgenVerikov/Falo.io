@@ -4301,12 +4301,21 @@ export class WeaponSystem {
         spawnY = my + Math.sin(fireAngle) * tipLen + Math.sin(perpAngle) * barrelYOff;
       } else {
         const perpAngle = fireAngle + Math.PI / 2;
-        const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
         const rawYOff = (this.rotaryCfg && typeof turret.rotaryIndex === 'number')
           ? resolveRotaryBarrelState(this.rotaryCfg, turret.rotaryIndex, this.rotaryPhase).yOffset
           : turret.yOffset;
-        spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
-        spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        const pivotXOff = CONFIG.CHASSIS?.[this.chassisKey]?.realTankPhysics?.gunPivotXOffset || 0;
+        if (pivotXOff !== 0 && Number.isFinite(player.hullAngle)) {
+          const pivotX = player.x + Math.cos(player.hullAngle) * (pivotXOff * sizeScale);
+          const pivotY = player.y + Math.sin(player.hullAngle) * (pivotXOff * sizeScale);
+          const tipFromPivot = (((turret.xOffset || 0) + turret.length) - pivotXOff) * sizeScale;
+          spawnX = pivotX + Math.cos(fireAngle) * tipFromPivot + Math.cos(perpAngle) * (rawYOff * sizeScale);
+          spawnY = pivotY + Math.sin(fireAngle) * tipFromPivot + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        } else {
+          const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
+          spawnX = player.x + Math.cos(fireAngle) * barrelTipLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
+          spawnY = player.y + Math.sin(fireAngle) * barrelTipLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
+        }
       }
 
       const bulletFill = player.fillColor || '#00b2e1';

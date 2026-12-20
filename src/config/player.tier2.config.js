@@ -717,15 +717,15 @@ export const TIER2_CHASSIS_CONFIG = {
       treadGaugeFactor: 0.82
     },
     turrets: [
-      // Primary: Offset main cannon (right side of turret; muzzle tip at (16 + 26) / 25 = 1.68r)
+      // Primary: Offset main cannon (right side of turret; muzzle tip at (13.4 + 21.8) / 25 = 1.41r)
       createBarrelTurret(
         {
           width: 6.2,
-          length: 26,
+          length: 21.8,
           frontWidth: 5.0,
           angleOffset: 0,
-          xOffset: 16,
-          yOffset: 3.8,
+          xOffset: 13.4,
+          yOffset: 3.2,
           playsRecoil: true,
           barrelRecoilAmount: 7,
           barrelRecoilDecay: 24,
@@ -756,15 +756,15 @@ export const TIER2_CHASSIS_CONFIG = {
           refillSpeed: 1.0
         }
       ),
-      // Secondary: Coaxial Vickers MG (left side of turret; muzzle tip at (14 + 12) / 25 = 1.04r)
+      // Secondary: Coaxial Vickers MG (left side of turret; muzzle tip at (11.8 + 10.1) / 25 = 0.88r)
       createBarrelTurret(
         {
           width: 3.6,
-          length: 12,
+          length: 10.1,
           frontWidth: 3.4,
           angleOffset: 0,
-          xOffset: 14,
-          yOffset: -3.2,
+          xOffset: 11.8,
+          yOffset: -2.7,
           fireTrigger: 'secondary',
           playsRecoil: true,
           barrelRecoilAmount: 2.2,

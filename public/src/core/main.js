@@ -42,7 +42,7 @@ import {
   drawUnitDownedRing,
   drawMobileAimReticle
 } from './worldRenderer.js';
-import { stepRealTankDrive, applyRealTankDrag } from './tankPhysics.js';
+import { stepRealTankDrive, applyRealTankDrag, stepLimitedCasemateAim } from './tankPhysics.js';
 import {
   renderCoopEntities,
   renderCoopParticles,
@@ -83,6 +83,7 @@ const state = {
   inMenu: true,
   isExitingToMenu: false,
   isPlaying: false,
+  playTimeSec: 0,
   debugMode: false,
   godMode: false,
   allyGodMode: false,
@@ -924,6 +925,9 @@ async function initGame() {
             uiMgr.showToast('CLOUD SAVE SYNCED');
           }
         }
+        if (state.inMenu && !state.isPlaying && !state.isExitingToMenu) {
+          setTimeout(() => uiMgr?.checkAndShowDailyRewardsPopup?.(), 260);
+        }
       }
       coopLobbyUI?.refreshPilotHeader();
       if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
@@ -943,6 +947,11 @@ async function initGame() {
       console.warn('[BOOT] Menu music init deferred:', audioErr);
     }
     window.__faloLoadingScreen?.finish();
+    setTimeout(() => {
+      if (state.inMenu && !state.isPlaying && !state.isExitingToMenu) {
+        uiMgr?.checkAndShowDailyRewardsPopup?.();
+      }
+    }, 320);
     const now = performance.now();
     state.lastFrameTime = now;
     state.lastCapTime = now;
@@ -959,7 +968,9 @@ function unloadGame() {
   state.inMenu = true;
   state.isExitingToMenu = false;
   state.isPlaying = false;
+  state.playTimeSec = 0;
   state.isGameOver = false;
+  storageMgr?.flushPlayTime?.();
   state.isCoopMode = false;
   state.coopSelfId = null;
   coopLastUiSyncSig = '';
@@ -1130,6 +1141,7 @@ function loadAndStartGame() {
   state.inMenu = false;
   state.isExitingToMenu = false;
   state.isPlaying = true;
+  state.playTimeSec = 0;
   menuMusicMgr.stopMenuMusic();
   state.isGameOver = false;
   state.autoFire = false;
@@ -1360,6 +1372,7 @@ function enterCoopMatch(msg) {
   state.inMenu = false;
   state.isExitingToMenu = false;
   state.isPlaying = true;
+  state.playTimeSec = 0;
   closeCoopChatBox(true);
   clearCoopChatHistory(false);
   menuMusicMgr.stopMenuMusic();
@@ -2334,6 +2347,7 @@ function hasBlockingGameplayModalOpen() {
     (uiMgr?.allyEvolutionModal && !uiMgr.allyEvolutionModal.classList.contains('hidden')) ||
     (uiMgr?.enemyGlossaryModal && !uiMgr.enemyGlossaryModal.classList.contains('hidden')) ||
     (uiMgr?.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) ||
+    (uiMgr?.dailyRewardsModal && !uiMgr.dailyRewardsModal.classList.contains('hidden')) ||
     (uiMgr?.authModal && !uiMgr.authModal.classList.contains('hidden'))
   );
 }
@@ -2671,6 +2685,10 @@ function setupInputs() {
       }
       if (uiMgr.achievementsModal && !uiMgr.achievementsModal.classList.contains('hidden')) {
         uiMgr.hideAchievements();
+        return;
+      }
+      if (uiMgr.dailyRewardsModal && !uiMgr.dailyRewardsModal.classList.contains('hidden')) {
+        uiMgr.hideDailyRewards();
         return;
       }
       if (uiMgr.authModal && !uiMgr.authModal.classList.contains('hidden')) {
@@ -3237,8 +3255,23 @@ function updatePlayer(dt) {
   input.mouse.worldX = (input.mouse.screenX - canvasMgr.width / 2) / camera.zoom + camera.x;
   input.mouse.worldY = (input.mouse.screenY - canvasMgr.height / 2) / camera.zoom + camera.y;
 
-  if (chassisConfig?.realTankPhysics?.fixedTurretToHull) {
+  const limitTraverseDeg = chassisConfig?.realTankPhysics?.gunTraverseLimitDeg || 0;
+  if (chassisConfig?.realTankPhysics?.fixedTurretToHull && !(limitTraverseDeg > 0)) {
     player.angle = Number.isFinite(player.hullAngle) ? player.hullAngle : player.angle;
+  } else if (limitTraverseDeg > 0) {
+    let targetAngle = null;
+    if (isMobileMode) {
+      if (mobileControls.aimState.hasAimed) {
+        targetAngle = mobileControls.aimState.angle;
+      }
+    } else {
+      const dx = input.mouse.worldX - player.x;
+      const dy = input.mouse.worldY - player.y;
+      if (dx * dx + dy * dy > 0.0001) {
+        targetAngle = Math.atan2(dy, dx);
+      }
+    }
+    player.angle = stepLimitedCasemateAim(player.angle, player.hullAngle, targetAngle, dt, chassisConfig);
   } else if (state.autoSpin) {
     const spinRate = (typeof chassisConfig.turnSpeed === 'number' && chassisConfig.turnSpeed > 0)
       ? Math.min(1.35, chassisConfig.turnSpeed)
@@ -3570,6 +3603,10 @@ function gameLoop(timestamp) {
   updateAdaptiveMobileQuality(rawDt, targetHz);
 
   if (state.isPlaying && !state.isGameOver && !state.inMenu) {
+    if (!state.isExitingToMenu && !waveMgr.isPaused && !player.isDying) {
+      state.playTimeSec = (state.playTimeSec || 0) + dt;
+      storageMgr.recordPlayTime?.(dt);
+    }
     if (state.isCoopMode) {
       updateCoopFrame(dt);
     } else {

@@ -67,6 +67,323 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/**
+ * Historical top-down blueprint proportions for each Otherworld real-tank chassis:
+ *  - hx / hy: hull & track length/width multipliers (keeping strokes uniform and hull circles round)
+ *  - ts: uniform turret scale so turret width matches the blueprint hull width
+ *  - svgShiftX / svgViewBox: optional SVG centering tweak for longer barrels/hulls
+ */
+export const BLUEPRINT_PROPORTIONS = {
+  vickers:   { hx: 1.15, hy: 0.80, ts: 0.84, svgViewBox: 64 },
+  pz38t:     { hx: 1.24, hy: 0.75, ts: 0.82, svgViewBox: 68 },
+  bt7:       { hx: 1.28, hy: 0.74, ts: 0.82, svgViewBox: 68 },
+  m3stuart:  { hx: 1.19, hy: 0.79, ts: 0.83, svgViewBox: 66 },
+  hago:      { hx: 1.24, hy: 0.76, ts: 0.86, svgViewBox: 64 },
+  panzer3:   { hx: 1.14, hy: 0.85, ts: 0.88, svgViewBox: 66 },
+  sherman:   { hx: 1.22, hy: 0.77, ts: 0.84, svgViewBox: 68 },
+  t34:       { hx: 1.18, hy: 0.80, ts: 0.86, svgViewBox: 72 },
+  chiha:     { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 68 },
+  chinu:     { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 72 },
+  chiri:     { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 78 },
+  kv1:       { hx: 1.19, hy: 0.80, ts: 0.86, svgViewBox: 72 },
+  pershing:  { hx: 1.14, hy: 0.84, ts: 0.88, svgViewBox: 74 },
+  tiger:     { hx: 1.18, hy: 0.83, ts: 0.88, svgViewBox: 68 },
+  herrscher: { hx: 1.24, hy: 0.80, ts: 0.88, svgViewBox: 76 },
+  is2:       { hx: 1.25, hy: 0.76, ts: 0.85, svgViewBox: 76, svgShiftX: -7 },
+  t28:       { hx: 1.22, hy: 0.79, ts: 1.00, svgViewBox: 76, svgShiftX: -10 },
+  gustav:    { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 66 }
+};
+
+/**
+ * Lightweight CanvasRenderingContext2D wrapper that rescales hull or turret
+ * coordinates to true blueprint proportions without distorting stroke widths,
+ * ovalizing circular details, or skewing rotating bow/cupola/rear sub-mounts.
+ */
+function createProportionalHullCtx(rawCtx, sx, sy, circleScale = Math.min(sx, sy)) {
+  const activeStack = [];
+  let active = true;
+  const xScale = () => (active ? sx : circleScale);
+  const yScale = () => (active ? sy : circleScale);
+  return {
+    get fillStyle() { return rawCtx.fillStyle; },
+    set fillStyle(v) { rawCtx.fillStyle = v; },
+    get strokeStyle() { return rawCtx.strokeStyle; },
+    set strokeStyle(v) { rawCtx.strokeStyle = v; },
+    get lineWidth() { return rawCtx.lineWidth; },
+    set lineWidth(v) { rawCtx.lineWidth = v; },
+    get lineCap() { return rawCtx.lineCap; },
+    set lineCap(v) { rawCtx.lineCap = v; },
+    get lineJoin() { return rawCtx.lineJoin; },
+    set lineJoin(v) { rawCtx.lineJoin = v; },
+    get globalAlpha() { return rawCtx.globalAlpha; },
+    set globalAlpha(v) { rawCtx.globalAlpha = v; },
+    createLinearGradient(x0, y0, x1, y1) { return rawCtx.createLinearGradient(x0, y0, x1, y1); },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return rawCtx.createRadialGradient(x0, y0, r0, x1, y1, r1); },
+    save() {
+      activeStack.push(active);
+      rawCtx.save();
+    },
+    restore() {
+      rawCtx.restore();
+      if (activeStack.length > 0) active = activeStack.pop();
+    },
+    beginPath() { rawCtx.beginPath(); },
+    closePath() { rawCtx.closePath(); },
+    fill(a) { return a !== undefined ? rawCtx.fill(a) : rawCtx.fill(); },
+    stroke(a) { return a !== undefined ? rawCtx.stroke(a) : rawCtx.stroke(); },
+    clip(a) { return a !== undefined ? rawCtx.clip(a) : rawCtx.clip(); },
+    translate(tx, ty) {
+      rawCtx.translate(tx * xScale(), ty * yScale());
+    },
+    rotate(a) {
+      rawCtx.rotate(a);
+      // Once rotated inside a sub-mount (bow MG, rear MG, cupola/flak turret),
+      // switch to uniform circleScale so barrels and mounts rotate without skew.
+      active = false;
+    },
+    scale(a, b) { rawCtx.scale(a, b); },
+    moveTo(px, py) { rawCtx.moveTo(px * xScale(), py * yScale()); },
+    lineTo(px, py) { rawCtx.lineTo(px * xScale(), py * yScale()); },
+    quadraticCurveTo(cpx, cpy, px, py) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.quadraticCurveTo(cpx * xs, cpy * ys, px * xs, py * ys);
+    },
+    bezierCurveTo(c1x, c1y, c2x, c2y, px, py) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.bezierCurveTo(c1x * xs, c1y * ys, c2x * xs, c2y * ys, px * xs, py * ys);
+    },
+    rect(px, py, w, h) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.rect(px * xs, py * ys, w * xs, h * ys);
+    },
+    fillRect(px, py, w, h) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.fillRect(px * xs, py * ys, w * xs, h * ys);
+    },
+    strokeRect(px, py, w, h) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.strokeRect(px * xs, py * ys, w * xs, h * ys);
+    },
+    arc(px, py, rad, s, e, ccw) {
+      rawCtx.arc(px * xScale(), py * yScale(), rad * circleScale, s, e, ccw);
+    },
+    ellipse(px, py, rx, ry, rot, s, e, ccw) {
+      const xs = xScale();
+      const ys = yScale();
+      rawCtx.ellipse(px * xs, py * ys, rx * xs, ry * ys, rot, s, e, ccw);
+    }
+  };
+}
+
+function fmtSvgNum(n) {
+  const rounded = Math.round(n * 100) / 100;
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+function scaleSvgPathD(d, sx, sy) {
+  const tokens = d.match(/[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return d;
+  const out = [];
+  let i = 0;
+  let cmd = '';
+  const readNum = () => parseFloat(tokens[i++]);
+  while (i < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      out.push(cmd);
+      if (cmd === 'Z' || cmd === 'z') continue;
+    }
+    const upper = cmd.toUpperCase();
+    if (upper === 'M' || upper === 'L' || upper === 'T') {
+      const x = readNum();
+      const y = readNum();
+      out.push(`${fmtSvgNum(x * sx)},${fmtSvgNum(y * sy)}`);
+    } else if (upper === 'H') {
+      out.push(fmtSvgNum(readNum() * sx));
+    } else if (upper === 'V') {
+      out.push(fmtSvgNum(readNum() * sy));
+    } else if (upper === 'Q' || upper === 'S') {
+      const x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum();
+      out.push(`${fmtSvgNum(x1 * sx)},${fmtSvgNum(y1 * sy)} ${fmtSvgNum(x2 * sx)},${fmtSvgNum(y2 * sy)}`);
+    } else if (upper === 'C') {
+      const x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum(), x3 = readNum(), y3 = readNum();
+      out.push(`${fmtSvgNum(x1 * sx)},${fmtSvgNum(y1 * sy)} ${fmtSvgNum(x2 * sx)},${fmtSvgNum(y2 * sy)} ${fmtSvgNum(x3 * sx)},${fmtSvgNum(y3 * sy)}`);
+    } else if (upper === 'A') {
+      const rx = readNum(), ry = readNum(), rot = readNum(), laf = readNum(), sf = readNum(), x = readNum(), y = readNum();
+      out.push(`${fmtSvgNum(rx * sx)},${fmtSvgNum(ry * sy)} ${fmtSvgNum(rot)} ${laf} ${sf} ${fmtSvgNum(x * sx)},${fmtSvgNum(y * sy)}`);
+    } else {
+      i++;
+    }
+  }
+  return out.join(' ');
+}
+
+function scaleSvgElementTag(tag, sx, sy, circleScale) {
+  const scaleAttr = (str, name, factor) =>
+    str.replace(new RegExp(`\\b${name}="([-+]?\\d*\\.?\\d+)"`, 'g'), (_, v) => `${name}="${fmtSvgNum(parseFloat(v) * factor)}"`);
+
+  if (tag.startsWith('<rect')) {
+    let t = scaleAttr(tag, 'x', sx);
+    t = scaleAttr(t, 'width', sx);
+    t = scaleAttr(t, 'y', sy);
+    t = scaleAttr(t, 'height', sy);
+    t = scaleAttr(t, 'rx', circleScale);
+    t = scaleAttr(t, 'ry', circleScale);
+    return t;
+  }
+  if (tag.startsWith('<circle')) {
+    let t = scaleAttr(tag, 'cx', sx);
+    t = scaleAttr(t, 'cy', sy);
+    t = scaleAttr(t, 'r', circleScale);
+    return t;
+  }
+  if (tag.startsWith('<ellipse')) {
+    let t = scaleAttr(tag, 'cx', sx);
+    t = scaleAttr(t, 'cy', sy);
+    t = scaleAttr(t, 'rx', sx);
+    t = scaleAttr(t, 'ry', sy);
+    return t;
+  }
+  if (tag.startsWith('<line')) {
+    let t = scaleAttr(tag, 'x1', sx);
+    t = scaleAttr(t, 'x2', sx);
+    t = scaleAttr(t, 'y1', sy);
+    t = scaleAttr(t, 'y2', sy);
+    return t;
+  }
+  if (tag.startsWith('<polygon')) {
+    return tag.replace(/\bpoints="([^"]+)"/, (_, pts) => {
+      const scaled = pts.trim().split(/\s+/).map((pair) => {
+        const [x, y] = pair.split(',').map(parseFloat);
+        return `${fmtSvgNum(x * sx)},${fmtSvgNum(y * sy)}`;
+      }).join(' ');
+      return `points="${scaled}"`;
+    });
+  }
+  if (tag.startsWith('<path')) {
+    return tag.replace(/\bd="([^"]+)"/, (_, d) => `d="${scaleSvgPathD(d, sx, sy)}"`);
+  }
+  return tag;
+}
+
+function scaleSvgGroupContent(markup, sx, sy, circleScale) {
+  // Handle nested <g transform="translate(tx, ty)..."> sub-mounts first so their
+  // anchor moves by (sx, sy) while their local geometry scales uniformly by circleScale.
+  const subGroupRe = /<g transform="translate\(([-+]?\d*\.?\d+),\s*([-+]?\d*\.?\d+)\)([^"]*)">([\s\S]*?)<\/g>/g;
+  const parts = [];
+  let lastIndex = 0;
+  let m;
+  while ((m = subGroupRe.exec(markup)) !== null) {
+    if (m.index > lastIndex) {
+      parts.push(markup.slice(lastIndex, m.index).replace(/<(?:rect|circle|ellipse|line|polygon|path)\b[^>]*\/?>/g, (tag) =>
+        scaleSvgElementTag(tag, sx, sy, circleScale)
+      ));
+    }
+    const tx = parseFloat(m[1]) * sx;
+    const ty = parseFloat(m[2]) * sy;
+    const restTransform = m[3] || '';
+    const innerScaled = m[4].replace(/<(?:rect|circle|ellipse|line|polygon|path)\b[^>]*\/?>/g, (tag) =>
+      scaleSvgElementTag(tag, circleScale, circleScale, circleScale)
+    );
+    parts.push(`<g transform="translate(${fmtSvgNum(tx)}, ${fmtSvgNum(ty)})${restTransform}">${innerScaled}</g>`);
+    lastIndex = subGroupRe.lastIndex;
+  }
+  if (lastIndex < markup.length) {
+    parts.push(markup.slice(lastIndex).replace(/<(?:rect|circle|ellipse|line|polygon|path)\b[^>]*\/?>/g, (tag) =>
+      scaleSvgElementTag(tag, sx, sy, circleScale)
+    ));
+  }
+  return parts.join('');
+}
+
+function applyBlueprintProportionsToSvg(svgStr, model) {
+  const p = BLUEPRINT_PROPORTIONS[model];
+  if (!p || (p.hx === 1 && p.hy === 1 && p.ts === 1 && !p.svgShiftX)) return svgStr;
+
+  let result = svgStr;
+  if (p.svgViewBox) {
+    const vb = p.svgViewBox;
+    result = result.replace(/viewBox="[^"]+"/, `viewBox="-${vb} -${vb} ${vb * 2} ${vb * 2}"`);
+  }
+
+  const rootMatch = result.match(/<g transform="rotate\(-90\)([^"]*)">/);
+  if (!rootMatch) return result;
+  const rootOpen = rootMatch[0];
+  const rootStart = rootMatch.index;
+  const bodyStart = rootStart + rootOpen.length;
+
+  // Find the matching </g> for the root rotate(-90) group
+  const gTagRe = /<g\b[^>]*>|<\/g>/g;
+  gTagRe.lastIndex = bodyStart;
+  let depth = 1;
+  let bodyEnd = -1;
+  let tm;
+  while ((tm = gTagRe.exec(result)) !== null) {
+    if (tm[0].startsWith('</g')) {
+      depth--;
+      if (depth === 0) {
+        bodyEnd = tm.index;
+        break;
+      }
+    } else {
+      depth++;
+    }
+  }
+  if (bodyEnd < 0) return result;
+
+  const innerBody = result.slice(bodyStart, bodyEnd);
+  const turretMarker = '<g transform="rotate(0)">';
+  const turretIdx = innerBody.indexOf(turretMarker);
+
+  let transformedInner;
+  if (turretIdx >= 0) {
+    const hullPart = innerBody.slice(0, turretIdx);
+    const turretOpenEnd = turretIdx + turretMarker.length;
+    // Find matching </g> for the turret group
+    gTagRe.lastIndex = turretOpenEnd;
+    let tDepth = 1;
+    let turretCloseIdx = -1;
+    let tMatch;
+    while ((tMatch = gTagRe.exec(innerBody)) !== null) {
+      if (tMatch[0].startsWith('</g')) {
+        tDepth--;
+        if (tDepth === 0) {
+          turretCloseIdx = tMatch.index;
+          break;
+        }
+      } else {
+        tDepth++;
+      }
+    }
+    const turretInner = turretCloseIdx >= 0 ? innerBody.slice(turretOpenEnd, turretCloseIdx) : innerBody.slice(turretOpenEnd);
+    const afterTurret = turretCloseIdx >= 0 ? innerBody.slice(turretCloseIdx) : '';
+    const scaledHull = scaleSvgGroupContent(hullPart, p.hx, p.hy, p.hy);
+    const scaledTurret = scaleSvgGroupContent(turretInner, p.ts, p.ts, p.ts);
+    transformedInner = `${scaledHull}${turretMarker}${scaledTurret}${afterTurret}`;
+  } else {
+    transformedInner = scaleSvgGroupContent(innerBody, p.hx, p.hy, p.hy);
+  }
+
+  let updatedRootOpen = rootOpen;
+  if (p.svgShiftX) {
+    const existingTrans = rootMatch[1] || '';
+    const tMatch = existingTrans.match(/translate\(([-+]?\d*\.?\d+),\s*([-+]?\d*\.?\d+)\)/);
+    if (tMatch) {
+      const newTx = fmtSvgNum(parseFloat(tMatch[1]) + p.svgShiftX);
+      updatedRootOpen = rootOpen.replace(tMatch[0], `translate(${newTx}, ${tMatch[2]})`);
+    } else {
+      updatedRootOpen = `<g transform="rotate(-90) translate(${fmtSvgNum(p.svgShiftX)}, 0)${existingTrans}">`;
+    }
+  }
+
+  return result.slice(0, rootStart) + updatedRootOpen + transformedInner + result.slice(bodyEnd);
+}
+
 export function getCustomChassisModel(chassis) {
   if (!chassis) return null;
   if (chassis.customModel) return chassis.customModel;
@@ -76,138 +393,89 @@ export function getCustomChassisModel(chassis) {
 }
 
 export function getRealTankMaxExtent(radius) {
-  return radius * 2.3;
+  return radius * 2.5;
 }
 
 export function getCustomChassisMaxExtent(chassis, radius) {
   const model = getCustomChassisModel(chassis);
-  if (model === 'gustav') return radius * 3.85;
+  if (model === 'gustav') return radius * 3.75;
   if (model === 'vickers') return radius * 2.15;
-  if (model === 'panzer3') return radius * 2.3;
+  if (model === 'panzer3') return radius * 2.35;
   if (model === 'pz38t') return radius * 2.18;
-  if (model === 'bt7') return radius * 2.24;
+  if (model === 'bt7') return radius * 2.26;
   if (model === 'm3stuart') return radius * 2.12;
-  if (model === 'sherman') return radius * 2.30;
-  if (model === 't34') return radius * 2.42;
-  if (model === 'kv1') return radius * 2.36;
-  if (model === 'pershing') return radius * 2.52;
-  if (model === 'herrscher') return radius * 2.55;
+  if (model === 'hago') return radius * 2.10;
+  if (model === 'chiha') return radius * 2.48;
+  if (model === 'chinu') return radius * 2.58;
+  if (model === 'chiri') return radius * 2.90;
+  if (model === 'sherman') return radius * 2.32;
+  if (model === 't34') return radius * 2.52;
+  if (model === 'kv1') return radius * 2.38;
+  if (model === 'pershing') return radius * 2.62;
+  if (model === 'tiger') return radius * 2.52;
+  if (model === 'herrscher') return radius * 2.86;
+  if (model === 'is2') return radius * 2.92;
+  if (model === 't28') return radius * 3.05;
   if (model) return getRealTankMaxExtent(radius);
   return radius * 1.5;
 }
 
+const RAW_TRACK_PROFILES = {
+  gustav:    { useHullAngle: true, halfGaugeScale: 0.74,  trackWidthScale: 0.34, rearOffsetScale: 2.08, frontOffsetScale: 1.98 },
+  panzer3:   { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.28, rearOffsetScale: 1.18, frontOffsetScale: 1.14 },
+  pz38t:     { useHullAngle: true, halfGaugeScale: 0.75,  trackWidthScale: 0.26, rearOffsetScale: 1.13, frontOffsetScale: 1.09 },
+  bt7:       { useHullAngle: true, halfGaugeScale: 0.72,  trackWidthScale: 0.25, rearOffsetScale: 1.20, frontOffsetScale: 1.20 },
+  m3stuart:  { useHullAngle: true, halfGaugeScale: 0.73,  trackWidthScale: 0.26, rearOffsetScale: 1.12, frontOffsetScale: 1.12 },
+  hago:      { useHullAngle: true, halfGaugeScale: 0.71,  trackWidthScale: 0.28, rearOffsetScale: 1.08, frontOffsetScale: 1.06 },
+  chiha:     { useHullAngle: true, halfGaugeScale: 0.58,  trackWidthScale: 0.20, rearOffsetScale: 1.42, frontOffsetScale: 1.42 },
+  chinu:     { useHullAngle: true, halfGaugeScale: 0.555, trackWidthScale: 0.19, rearOffsetScale: 1.50, frontOffsetScale: 1.46 },
+  chiri:     { useHullAngle: true, halfGaugeScale: 0.565, trackWidthScale: 0.19, rearOffsetScale: 1.54, frontOffsetScale: 1.50 },
+  sherman:   { useHullAngle: true, halfGaugeScale: 0.74,  trackWidthScale: 0.28, rearOffsetScale: 1.18, frontOffsetScale: 1.20 },
+  t34:       { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.30, rearOffsetScale: 1.22, frontOffsetScale: 1.22 },
+  vickers:   { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.28, rearOffsetScale: 1.20, frontOffsetScale: 1.16 },
+  tiger:     { useHullAngle: true, halfGaugeScale: 0.805, trackWidthScale: 0.32, rearOffsetScale: 1.15, frontOffsetScale: 1.13 },
+  kv1:       { useHullAngle: true, halfGaugeScale: 0.77,  trackWidthScale: 0.34, rearOffsetScale: 1.24, frontOffsetScale: 1.24 },
+  pershing:  { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.35, rearOffsetScale: 1.22, frontOffsetScale: 1.20 },
+  herrscher: { useHullAngle: true, halfGaugeScale: 0.85,  trackWidthScale: 0.33, rearOffsetScale: 1.28, frontOffsetScale: 1.24 },
+  is2:       { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.35, rearOffsetScale: 1.24, frontOffsetScale: 1.24 },
+  t28:       { useHullAngle: true, halfGaugeScale: 0.92,  trackWidthScale: 0.50, rearOffsetScale: 1.28, frontOffsetScale: 1.28 }
+};
+
 export function getTankTrackProfile(chassis) {
   const model = getCustomChassisModel(chassis);
-  if (model === 'gustav') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.74,
-      trackWidthScale: 0.34,
-      rearOffsetScale: 2.08,
-      frontOffsetScale: 1.98
-    };
-  }
-  if (model === 'panzer3') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.76,
-      trackWidthScale: 0.28,
-      rearOffsetScale: 1.18,
-      frontOffsetScale: 1.14
-    };
-  }
-  if (model === 'pz38t') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.75,
-      trackWidthScale: 0.26,
-      rearOffsetScale: 1.13,
-      frontOffsetScale: 1.09
-    };
-  }
-  if (model === 'bt7') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.72,
-      trackWidthScale: 0.25,
-      rearOffsetScale: 1.20,
-      frontOffsetScale: 1.20
-    };
-  }
-  if (model === 'm3stuart') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.73,
-      trackWidthScale: 0.26,
-      rearOffsetScale: 1.12,
-      frontOffsetScale: 1.12
-    };
-  }
-  if (model === 'sherman') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.74,
-      trackWidthScale: 0.28,
-      rearOffsetScale: 1.18,
-      frontOffsetScale: 1.20
-    };
-  }
-  if (model === 't34') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.76,
-      trackWidthScale: 0.30,
-      rearOffsetScale: 1.22,
-      frontOffsetScale: 1.22
-    };
-  }
-  if (model === 'vickers') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.76,
-      trackWidthScale: 0.28,
-      rearOffsetScale: 1.20,
-      frontOffsetScale: 1.16
-    };
-  }
-  if (model === 'tiger') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.805,
-      trackWidthScale: 0.32,
-      rearOffsetScale: 1.15,
-      frontOffsetScale: 1.13
-    };
-  }
-  if (model === 'kv1') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.77,
-      trackWidthScale: 0.34,
-      rearOffsetScale: 1.24,
-      frontOffsetScale: 1.24
-    };
-  }
-  if (model === 'pershing') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.76,
-      trackWidthScale: 0.35,
-      rearOffsetScale: 1.22,
-      frontOffsetScale: 1.20
-    };
-  }
-  if (model === 'herrscher') {
-    return {
-      useHullAngle: true,
-      halfGaugeScale: 0.85,
-      trackWidthScale: 0.33,
-      rearOffsetScale: 1.28,
-      frontOffsetScale: 1.24
-    };
-  }
-  return null;
+  const raw = RAW_TRACK_PROFILES[model];
+  if (!raw) return null;
+  const prop = BLUEPRINT_PROPORTIONS[model];
+  if (!prop || (prop.hx === 1 && prop.hy === 1)) return { ...raw };
+  return {
+    useHullAngle: raw.useHullAngle,
+    halfGaugeScale: Number((raw.halfGaugeScale * prop.hy).toFixed(4)),
+    trackWidthScale: Number((raw.trackWidthScale * prop.hy).toFixed(4)),
+    rearOffsetScale: Number((raw.rearOffsetScale * prop.hx).toFixed(4)),
+    frontOffsetScale: Number((raw.frontOffsetScale * prop.hx).toFixed(4))
+  };
 }
+
+const RAW_EXHAUST_PROFILES = {
+  vickers:   { pipes: [{ x: -1.36, y: -0.36 }, { x: -1.36, y: 0.36 }], puffScale: 0.90 },
+  panzer3:   { pipes: [{ x: -1.35, y: -0.36 }, { x: -1.35, y: 0.36 }], puffScale: 1.00 },
+  pz38t:     { pipes: [{ x: -1.24, y: 0.42 }],                         puffScale: 0.96 },
+  bt7:       { pipes: [{ x: -1.16, y: -0.25 }, { x: -1.16, y: 0.25 }], puffScale: 0.96 },
+  m3stuart:  { pipes: [{ x: -1.20, y: -0.38 }, { x: -1.20, y: 0.38 }], puffScale: 0.94 },
+  hago:      { pipes: [{ x: -1.14, y: 0.72 }],                         puffScale: 0.90 },
+  chiha:     { pipes: [{ x: -1.42, y: -0.60 }, { x: -1.42, y: 0.60 }], puffScale: 0.96 },
+  chinu:     { pipes: [{ x: -1.52, y: -0.56 }, { x: -1.52, y: 0.56 }], puffScale: 1.04 },
+  chiri:     { pipes: [{ x: -1.67, y: -0.36 }, { x: -1.67, y: 0.36 }], puffScale: 1.30 },
+  sherman:   { pipes: [{ x: -1.26, y: -0.32 }, { x: -1.26, y: 0.32 }], puffScale: 1.02 },
+  t34:       { pipes: [{ x: -1.24, y: -0.26 }, { x: -1.24, y: 0.26 }], puffScale: 1.06 },
+  kv1:       { pipes: [{ x: -0.84, y: -0.54 }, { x: -0.84, y: 0.54 }], puffScale: 1.12 },
+  pershing:  { pipes: [{ x: -1.24, y: -0.18 }, { x: -1.24, y: 0.18 }], puffScale: 1.10 },
+  tiger:     { pipes: [{ x: -1.30, y: -0.34 }, { x: -1.30, y: 0.34 }], puffScale: 1.24 },
+  herrscher: { pipes: [{ x: -1.42, y: -0.26 }, { x: -1.42, y: 0.26 }], puffScale: 1.38 },
+  is2:       { pipes: [{ x: -1.28, y: -0.24 }, { x: -1.28, y: 0.24 }], puffScale: 1.32 },
+  t28:       { pipes: [{ x: -1.30, y: -0.34 }, { x: -1.30, y: 0.34 }], puffScale: 1.48 },
+  gustav:    { pipes: [{ x: -2.20, y: -0.42 }, { x: -2.20, y: 0.42 }], puffScale: 1.55 }
+};
 
 /**
  * Returns local-hull exhaust nozzle positions (relative to tank radius, facing +X)
@@ -215,114 +483,18 @@ export function getTankTrackProfile(chassis) {
  */
 export function getTankExhaustProfile(chassis) {
   const model = getCustomChassisModel(chassis);
-  if (model === 'vickers') {
-    return {
-      pipes: [
-        { x: -1.36, y: -0.36 },
-        { x: -1.36, y: 0.36 }
-      ],
-      puffScale: 0.90
-    };
-  }
-  if (model === 'panzer3') {
-    return {
-      pipes: [
-        { x: -1.35, y: -0.36 },
-        { x: -1.35, y: 0.36 }
-      ],
-      puffScale: 1.0
-    };
-  }
-  if (model === 'pz38t') {
-    return {
-      pipes: [
-        { x: -1.24, y: 0.42 }
-      ],
-      puffScale: 0.96
-    };
-  }
-  if (model === 'bt7') {
-    return {
-      pipes: [
-        { x: -1.16, y: -0.25 },
-        { x: -1.16, y: 0.25 }
-      ],
-      puffScale: 0.96
-    };
-  }
-  if (model === 'm3stuart') {
-    return {
-      pipes: [
-        { x: -1.20, y: -0.38 },
-        { x: -1.20, y: 0.38 }
-      ],
-      puffScale: 0.94
-    };
-  }
-  if (model === 'sherman') {
-    return {
-      pipes: [
-        { x: -1.26, y: -0.32 },
-        { x: -1.26, y: 0.32 }
-      ],
-      puffScale: 1.02
-    };
-  }
-  if (model === 't34') {
-    return {
-      pipes: [
-        { x: -1.24, y: -0.26 },
-        { x: -1.24, y: 0.26 }
-      ],
-      puffScale: 1.06
-    };
-  }
-  if (model === 'kv1') {
-    return {
-      pipes: [
-        { x: -0.84, y: -0.54 },
-        { x: -0.84, y: 0.54 }
-      ],
-      puffScale: 1.12
-    };
-  }
-  if (model === 'pershing') {
-    return {
-      pipes: [
-        { x: -1.24, y: -0.18 },
-        { x: -1.24, y: 0.18 }
-      ],
-      puffScale: 1.10
-    };
-  }
-  if (model === 'tiger') {
-    return {
-      pipes: [
-        { x: -1.30, y: -0.34 },
-        { x: -1.30, y: 0.34 }
-      ],
-      puffScale: 1.24
-    };
-  }
-  if (model === 'herrscher') {
-    return {
-      pipes: [
-        { x: -1.42, y: -0.26 },
-        { x: -1.42, y: 0.26 }
-      ],
-      puffScale: 1.38
-    };
-  }
-  if (model === 'gustav') {
-    return {
-      pipes: [
-        { x: -2.20, y: -0.42 },
-        { x: -2.20, y: 0.42 }
-      ],
-      puffScale: 1.55
-    };
-  }
-  return null;
+  const raw = RAW_EXHAUST_PROFILES[model];
+  if (!raw) return null;
+  const prop = BLUEPRINT_PROPORTIONS[model];
+  const hx = prop ? prop.hx : 1;
+  const hy = prop ? prop.hy : 1;
+  return {
+    pipes: raw.pipes.map((p) => ({
+      x: Number((p.x * hx).toFixed(4)),
+      y: Number((p.y * hy).toFixed(4))
+    })),
+    puffScale: raw.puffScale
+  };
 }
 
 /**
@@ -398,12 +570,16 @@ export function drawRealTankChassis(ctx, x, y, radius, hullAngle, turretAngle, f
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.tiger;
+
   // =========================================================================
   // 1. ARMORED HULL & TRACKS (rotated by hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -599,13 +775,15 @@ export function drawRealTankChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   ctx.stroke();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. INDEPENDENT ROTATING TIGER TURRET & 8.8 CM GUN (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -619,7 +797,7 @@ export function drawRealTankChassis(ctx, x, y, radius, hullAngle, turretAngle, f
 
   // Main barrel tube
   ctx.beginPath();
-  ctx.rect(gunBaseX + 0.36 * r, -0.08 * r, 0.94 * r, 0.16 * r);
+  ctx.rect(gunBaseX + 0.36 * r, -0.08 * r, 1.46 * r, 0.16 * r);
   ctx.fill();
   ctx.stroke();
 
@@ -630,7 +808,7 @@ export function drawRealTankChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   ctx.stroke();
 
   // Iconic blocky Tiger muzzle brake
-  const mbX = gunBaseX + 1.24 * r;
+  const mbX = gunBaseX + 1.76 * r;
   roundRectPath(ctx, mbX, -0.125 * r, 0.30 * r, 0.25 * r, r * 0.045);
   ctx.fill();
   ctx.stroke();
@@ -749,7 +927,7 @@ export function drawRealTankChassis(ctx, x, y, radius, hullAngle, turretAngle, f
 export function buildRealTankSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra ? { ...extra, turretLighten: 0.05 } : { turretLighten: 0.05 });
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-64 -64 128 128" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -782,9 +960,9 @@ export function buildRealTankSvg(fillColor, strokeColor, size = 48, extra = null
         <path d="M 25.5,4.2 A 2.8 2.8 0 0 1 25.5,9.8 Z" fill="#999999" stroke="#555555" stroke-width="1.6"/>
         <circle cx="0" cy="0" r="16.5" fill="#464a50" stroke="#383b40" stroke-width="1.8"/>
         <g transform="rotate(0)">
-          <rect x="22" y="-2.2" width="25" height="4.4" fill="#999999" stroke="#555555" stroke-width="2"/>
+          <rect x="22" y="-2.2" width="38" height="4.4" fill="#999999" stroke="#555555" stroke-width="2"/>
           <rect x="13" y="-3.4" width="12" height="6.8" fill="#999999" stroke="#555555" stroke-width="2"/>
-          <rect x="45" y="-3.5" width="8.5" height="7" rx="1.4" fill="#999999" stroke="#555555" stroke-width="2"/>
+          <rect x="58" y="-3.5" width="8.5" height="7" rx="1.4" fill="#999999" stroke="#555555" stroke-width="2"/>
           <rect x="13" y="4.5" width="11" height="2.4" fill="#999999" stroke="#555555" stroke-width="1.5"/>
           <path d="M -13,-9 L -21,-6.5 L -21,6.5 L -13,9 Z" fill="${hullDark}" stroke="${stroke}" stroke-width="2.2"/>
           <path d="M 13,-10 L 5,-14.5 A 15.5 15.5 0 1 0 5,14.5 L 13,10 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.6"/>
@@ -796,7 +974,7 @@ export function buildRealTankSvg(fillColor, strokeColor, size = 48, extra = null
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'tiger');
 }
 
 /**
@@ -871,8 +1049,8 @@ export function drawGustavChassis(ctx, x, y, radius, angle, fillColor, strokeCol
   ctx.translate(x, y);
   ctx.rotate(angle || 0);
   if (centerVisual) {
-    // Shift visual bounding box (-2.22r..+3.36r) so previews center cleanly in cards
-    ctx.translate(-0.57 * r, 0);
+    // Shift elongated visual bounding box so previews center cleanly in cards
+    ctx.translate(-0.60 * r, 0);
   }
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -1318,9 +1496,13 @@ export function drawVickersChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
   // =========================================================================
   // 1. ELONGATED HULL & NARROW OUTER TRACKS (rotated by hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.vickers;
+
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -1480,13 +1662,15 @@ export function drawVickersChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
   ctx.stroke();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. INDEPENDENT ROTATING VICKERS TURRET, 47MM GUN & COAX MG (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -1595,7 +1779,7 @@ export function drawVickersChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
 export function buildVickersSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra ? { ...extra, turretLighten: 0.05 } : { turretLighten: 0.05 });
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-62 -62 124 124" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -1636,7 +1820,7 @@ export function buildVickersSvg(fillColor, strokeColor, size = 48, extra = null)
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'vickers');
 }
 
 /**
@@ -1713,11 +1897,15 @@ export function drawPanzer3Chassis(ctx, x, y, radius, hullAngle, turretAngle, fi
   };
 
   // =========================================================================
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.panzer3;
+
   // 1. BOXY PANZER III HULL & OUTER TRACKS (rotated by hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -1890,17 +2078,19 @@ export function drawPanzer3Chassis(ctx, x, y, radius, hullAngle, turretAngle, fi
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. INDEPENDENT ROTATING PANZER III TURRET & LONG MAIN GUN (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // --- Long Centered Main Cannon (tip at 2.00r matching config) ---
+  // --- Long Centered Main Cannon (blueprint L/60 overhang) ---
   const recoilShift = Math.min(r * 0.30, Math.max(0, mainRecoilPx));
   const gunBaseX = 0.44 * r - recoilShift;
 
@@ -1910,7 +2100,7 @@ export function drawPanzer3Chassis(ctx, x, y, radius, hullAngle, turretAngle, fi
 
   // Main barrel tube
   ctx.beginPath();
-  ctx.rect(gunBaseX + 0.24 * r, -0.058 * r, 1.32 * r, 0.116 * r);
+  ctx.rect(gunBaseX + 0.24 * r, -0.058 * r, 1.50 * r, 0.116 * r);
   ctx.fill();
   ctx.stroke();
 
@@ -2019,7 +2209,7 @@ export function drawPanzer3Chassis(ctx, x, y, radius, hullAngle, turretAngle, fi
 export function buildPanzer3Svg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra ? { ...extra, turretLighten: 0.05 } : { turretLighten: 0.05 });
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-64 -64 128 128" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -2055,7 +2245,7 @@ export function buildPanzer3Svg(fillColor, strokeColor, size = 48, extra = null)
           <circle cx="0" cy="0" r="3.0" fill="#848484" stroke="#555555" stroke-width="1.4"/>
         </g>
         <g transform="rotate(0)">
-          <rect x="15.0" y="-1.3" width="29.0" height="2.6" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="15.0" y="-1.3" width="33.0" height="2.6" fill="#999999" stroke="#555555" stroke-width="1.8"/>
           <rect x="9.7" y="-2.1" width="6.2" height="4.2" fill="#848484" stroke="#555555" stroke-width="1.8"/>
           <rect x="9.7" y="2.2" width="9.7" height="1.7" fill="#999999" stroke="#555555" stroke-width="1.4"/>
           <path d="M -10.1,-7.0 L -17.6,-5.7 Q -19.4,0 -17.6,5.7 L -10.1,7.0 Z" fill="${hullDark}" stroke="${stroke}" stroke-width="2.0"/>
@@ -2070,7 +2260,7 @@ export function buildPanzer3Svg(fillColor, strokeColor, size = 48, extra = null)
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'panzer3');
 }
 
 /**
@@ -2152,11 +2342,15 @@ export function drawPz38tChassis(ctx, x, y, radius, hullAngle, turretAngle, fill
   };
 
   // =========================================================================
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.pz38t;
+
   // 1. COMPACT LUCHS HULL, TRANSVERSE MUFFLER & BOW AUTO CANNON (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -2339,13 +2533,15 @@ export function drawPz38tChassis(ctx, x, y, radius, hullAngle, turretAngle, fill
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. INDEPENDENT ROTATING LUCHS TURRET & CANNON (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -2442,7 +2638,7 @@ export function drawPz38tChassis(ctx, x, y, radius, hullAngle, turretAngle, fill
 export function buildPz38tSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-68 -68 136 136" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -2483,7 +2679,7 @@ export function buildPz38tSvg(fillColor, strokeColor, size = 48, extra = null) {
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'pz38t');
 }
 
 /**
@@ -2557,12 +2753,16 @@ export function drawHerrscherChassis(ctx, x, y, radius, hullAngle, turretAngle, 
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.herrscher;
+
   // =========================================================================
   // 1. WIDE SLOPED ARMORED HULL & TRACKS (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -2781,17 +2981,19 @@ export function drawHerrscherChassis(ctx, x, y, radius, hullAngle, turretAngle, 
   ctx.stroke();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. SWEPT HENSCHEL TURRET & EXTENDED HEAVY CANNON (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // --- Extended Heavy Main Cannon (tip at 2.38r matching config) ---
+  // --- Extended Heavy Main Cannon (blueprint 88mm L/71 overhang) ---
   const recoilShift = Math.min(r * 0.38, Math.max(0, mainRecoilPx));
   const gunBaseX = 0.56 * r - recoilShift;
 
@@ -2801,7 +3003,7 @@ export function drawHerrscherChassis(ctx, x, y, radius, hullAngle, turretAngle, 
 
   // Forward barrel tube
   ctx.beginPath();
-  ctx.rect(gunBaseX + 0.84 * r, -0.072 * r, 0.72 * r, 0.144 * r);
+  ctx.rect(gunBaseX + 0.84 * r, -0.072 * r, 1.32 * r, 0.144 * r);
   ctx.fill();
   ctx.stroke();
 
@@ -2819,7 +3021,7 @@ export function drawHerrscherChassis(ctx, x, y, radius, hullAngle, turretAngle, 
   ctx.stroke();
 
   // Iconic double-baffle muzzle brake
-  const mbX = gunBaseX + 1.50 * r;
+  const mbX = gunBaseX + 2.10 * r;
   ctx.fillStyle = gunFill;
   roundRectPath(ctx, mbX, -0.125 * r, 0.32 * r, 0.25 * r, r * 0.045);
   ctx.fill();
@@ -2942,7 +3144,7 @@ export function drawHerrscherChassis(ctx, x, y, radius, hullAngle, turretAngle, 
 export function buildHerrscherSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-74 -74 148 148" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -2979,11 +3181,11 @@ export function buildHerrscherSvg(fillColor, strokeColor, size = 48, extra = nul
           <circle cx="0" cy="0" r="2.6" fill="#848484" stroke="#555555" stroke-width="1.4"/>
         </g>
         <g transform="rotate(0)">
-          <rect x="28.5" y="-1.7" width="18.0" height="3.4" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="28.5" y="-1.7" width="31.2" height="3.4" fill="#999999" stroke="#555555" stroke-width="1.8"/>
           <rect x="19.5" y="-2.2" width="10.5" height="4.4" fill="#999999" stroke="#555555" stroke-width="1.8"/>
           <rect x="12.0" y="-3.0" width="9.2" height="6.0" fill="#848484" stroke="#555555" stroke-width="1.8"/>
-          <rect x="44.8" y="-2.9" width="7.4" height="5.8" rx="1.1" fill="#999999" stroke="#555555" stroke-width="1.8"/>
-          <rect x="47.8" y="-2.2" width="1.4" height="4.4" fill="#555555"/>
+          <rect x="58.0" y="-2.9" width="7.4" height="5.8" rx="1.1" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="61.0" y="-2.2" width="1.4" height="4.4" fill="#555555"/>
           <rect x="13.2" y="3.4" width="9.8" height="1.7" fill="#999999" stroke="#555555" stroke-width="1.3"/>
           <polygon points="13.2,-6.8 3.1,-12.8 -4.8,-12.1 -18.0,-6.2 -18.0,6.2 -4.8,12.1 3.1,12.8 13.2,6.8" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.2"/>
           <rect x="-2.2" y="2.8" width="5.5" height="4.6" rx="1.1" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
@@ -2996,7 +3198,7 @@ export function buildHerrscherSvg(fillColor, strokeColor, size = 48, extra = nul
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'herrscher');
 }
 
 /**
@@ -3067,12 +3269,16 @@ export function drawBt7Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.bt7;
+
   // =========================================================================
   // 1. STREAMLINED BT-7 CHRISTIE HULL, TAPERED BOW & REAR DECK (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -3299,13 +3505,15 @@ export function drawBt7Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
   ctx.stroke();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. CONICAL BT-7 TURRET, 45MM GUN, COAXIAL MG & REAR AUTO MG (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -3449,7 +3657,7 @@ export function drawBt7Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
 export function buildBt7Svg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-68 -68 136 136" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -3502,7 +3710,7 @@ export function buildBt7Svg(fillColor, strokeColor, size = 48, extra = null) {
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'bt7');
 }
 
 /**
@@ -3575,12 +3783,16 @@ export function drawM3StuartChassis(ctx, x, y, radius, hullAngle, turretAngle, f
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.m3stuart;
+
   // =========================================================================
   // 1. COMPACT RIVETED M3 STUART HULL, SPROCKETS & BOW AUTO MG (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -3773,13 +3985,15 @@ export function drawM3StuartChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. FACETED OCTAGONAL M3 STUART TURRET, 37MM CANNON & CUPOLA (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -3895,7 +4109,7 @@ export function drawM3StuartChassis(ctx, x, y, radius, hullAngle, turretAngle, f
 export function buildM3StuartSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-66 -66 132 132" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -3933,6 +4147,2236 @@ export function buildM3StuartSvg(fillColor, strokeColor, size = 48, extra = null
           <polygon points="-2.4,-2.5 1.7,-0.1 1.7,4.5 -2.4,6.9 -6.5,4.5 -6.5,-0.1" fill="${hullDark}" stroke="${stroke}" stroke-width="1.4"/>
           <circle cx="-2.4" cy="2.2" r="2.7" fill="${hullMid}" stroke="${stroke}" stroke-width="1.1"/>
           <rect x="-6.4" y="4.8" width="4.4" height="1.4" rx="0.4" fill="#848484" stroke="#555555" stroke-width="0.9"/>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `, 'm3stuart');
+}
+
+/**
+ * Draws the Itachi (Type 95 Ha-Go) Japanese light tank top-down in a clean, bold
+ * Diep.io-meets-Otherworld geometric style: compact riveted hull with signature
+ * curved mid-hull turret-ring flares over narrow outer treads, port-front bow
+ * ball-mount auto MG casemate, starboard driver's visor hood, large starboard-rear
+ * perforated muffler drum, port-rear pioneer tool rack, rear louvered radiator
+ * grille, asymmetric tapered turret with circular split-hatch commander cupola,
+ * armored rectangular 37mm gun mantlet, and rear-right 135-degree turret ball-mount
+ * automatic machine gun.
+ */
+export function drawHaGoChassis(ctx, x, y, radius, hullAngle, turretAngle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = (opts.mainRecoil || 0) * (r / 25);
+  const bowTurretAngle = Number.isFinite(opts.bowTurretAngle) ? opts.bowTurretAngle : (hullAngle || 0);
+  const bowRecoilPx = (opts.bowRecoil || 0) * (r / 25);
+  const rearTurretAngle = Number.isFinite(opts.rearTurretAngle)
+    ? opts.rearTurretAngle
+    : ((turretAngle || 0) + Math.PI * 0.75);
+  const rearRecoilPx = (opts.rearRecoil || 0) * (r / 25);
+  const strokeWidth = opts.strokeWidth ?? Math.max(1.6, Math.min(3.6, r * 0.082));
+  const barrelStrokeW = Math.max(1.3, strokeWidth * 0.88);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = !isGradFill && typeof fillColor === 'string' ? fillColor : '#00b2e1';
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill ? fillColor : applyTint(baseFillHex, bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.10), bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.22), bodyFlash);
+  const hullLightFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.08), bodyFlash);
+  const turretRoofFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.2);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.2);
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillLightPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullLightFill;
+      ctx.fill();
+    }
+  };
+
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.hago;
+
+  // =========================================================================
+  // 1. HULL & TRACKS (Oriented by hullAngle, facing +X, -Y port, +Y starboard)
+  // =========================================================================
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const trackFront = 1.08 * r;
+  const trackRear = -1.10 * r;
+  const trackLen = trackFront - trackRear;
+  const trackOuterY = 0.86 * r;
+  const trackWidth = 0.30 * r;
+  const trackInnerY = trackOuterY - trackWidth;
+  const cleatSpacing = Math.max(3.0, r * 0.165);
+
+  const drawSingleTrack = (yTop, trackScroll) => {
+    ctx.save();
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.055);
+    ctx.fillStyle = trackFill;
+    ctx.fill();
+    ctx.clip();
+
+    const rawOff = Number.isFinite(trackScroll) ? trackScroll : 0;
+    const modOff = ((rawOff % cleatSpacing) + cleatSpacing) % cleatSpacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.2, r * 0.058);
+    ctx.beginPath();
+    for (let cx = trackRear - cleatSpacing + modOff; cx <= trackFront + cleatSpacing; cx += cleatSpacing) {
+      ctx.moveTo(cx, yTop + trackWidth * 0.10);
+      ctx.lineTo(cx, yTop + trackWidth * 0.90);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.055);
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = Math.max(1.25, strokeWidth * 0.86);
+    ctx.stroke();
+  };
+
+  drawSingleTrack(-trackOuterY, trackOffsetL);
+  drawSingleTrack(trackInnerY, trackOffsetR);
+
+  // Rear transom crank/vent boss and rear tow shackles
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  ctx.beginPath();
+  ctx.arc(-1.07 * r, 0, 0.095 * r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Contoured Type 95 Ha-Go side armor profile:
+  // Full front mudguard -> front V-notch -> curved mid-hull dome -> open mid-rear track window -> angled rear fender/muffler flare
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = Math.max(1.25, strokeWidth * 0.80);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(1.06 * r, side * 0.54 * r);
+    ctx.lineTo(1.06 * r, side * 0.86 * r);
+    ctx.lineTo(0.76 * r, side * 0.86 * r);
+    ctx.lineTo(0.58 * r, side * 0.66 * r);
+    ctx.bezierCurveTo(
+      0.42 * r, side * 0.84 * r,
+      0.12 * r, side * 0.84 * r,
+      -0.14 * r, side * 0.58 * r
+    );
+    ctx.lineTo(-0.56 * r, side * 0.58 * r);
+    ctx.lineTo(-0.76 * r, side * 0.86 * r);
+    ctx.lineTo(-1.06 * r, side * 0.86 * r);
+    ctx.lineTo(-1.06 * r, side * 0.54 * r);
+    ctx.closePath();
+    fillMidPlate();
+    ctx.stroke();
+
+    // Subtle inner rivet seam line along the curved turret-ring dome
+    ctx.beginPath();
+    ctx.moveTo(0.50 * r, side * 0.56 * r);
+    ctx.bezierCurveTo(
+      0.34 * r, side * 0.72 * r,
+      0.08 * r, side * 0.72 * r,
+      -0.12 * r, side * 0.56 * r
+    );
+    ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+    ctx.lineWidth = Math.max(0.95, strokeWidth * 0.52);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.25, strokeWidth * 0.80);
+  }
+
+  // Main compact riveted Ha-Go armored hull body
+  ctx.beginPath();
+  ctx.moveTo(-1.04 * r, -0.55 * r);
+  ctx.lineTo(0.84 * r, -0.55 * r);
+  ctx.lineTo(1.02 * r, -0.34 * r);
+  ctx.lineTo(1.02 * r, 0.34 * r);
+  ctx.lineTo(0.84 * r, 0.55 * r);
+  ctx.lineTo(-1.04 * r, 0.55 * r);
+  ctx.closePath();
+  ctx.fillStyle = resolveFill(hullDeckFill);
+  ctx.fill();
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+
+  // Sloped front transmission glacis plate
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.78;
+  ctx.beginPath();
+  ctx.moveTo(0.64 * r, -0.52 * r);
+  ctx.lineTo(0.84 * r, -0.52 * r);
+  ctx.lineTo(0.99 * r, -0.32 * r);
+  ctx.lineTo(0.99 * r, 0.32 * r);
+  ctx.lineTo(0.84 * r, 0.52 * r);
+  ctx.lineTo(0.64 * r, 0.52 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  // Starboard-front (+Y) driver's armored visor hood & vision slit
+  roundRectPath(ctx, 0.54 * r, 0.08 * r, 0.30 * r, 0.34 * r, r * 0.045);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0.76 * r, 0.14 * r);
+  ctx.lineTo(0.76 * r, 0.36 * r);
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.055);
+  ctx.stroke();
+
+  // Port-front (-Y) raised bow MG casemate glacis brow
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, 0.58 * r, -0.44 * r, 0.28 * r, 0.36 * r, r * 0.045);
+  fillLightPlate();
+  ctx.stroke();
+
+  // Rear engine compartment deck panels
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, -0.98 * r, -0.48 * r, 0.70 * r, 0.96 * r, r * 0.045);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Iconic square louvered radiator cooling grille on rear engine deck
+  const grX = -0.80 * r;
+  const grY = -0.22 * r;
+  const grW = 0.34 * r;
+  const grH = 0.44 * r;
+  roundRectPath(ctx, grX, grY, grW, grH, r * 0.035);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.74;
+  ctx.stroke();
+
+  ctx.strokeStyle = trackCleat;
+  ctx.lineWidth = Math.max(1.0, r * 0.042);
+  ctx.beginPath();
+  for (let i = 1; i <= 4; i++) {
+    const ly = grY + (grH * i) / 5;
+    ctx.moveTo(grX + 0.04 * r, ly);
+    ctx.lineTo(grX + grW - 0.04 * r, ly);
+  }
+  ctx.stroke();
+
+  // Rear deck inspection hatch aft of grille
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.68;
+  roundRectPath(ctx, -0.94 * r, -0.15 * r, 0.10 * r, 0.30 * r, r * 0.025);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Signature Starboard-Rear (+Y) exhaust collector box, curved manifold pipe, and cylindrical muffler drum
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  roundRectPath(ctx, -0.52 * r, 0.53 * r, 0.22 * r, 0.10 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+
+  // Curved exhaust manifold pipe feeding from collector box into muffler
+  ctx.beginPath();
+  ctx.moveTo(-0.50 * r, 0.58 * r);
+  ctx.quadraticCurveTo(-0.56 * r, 0.73 * r, -0.68 * r, 0.73 * r);
+  ctx.lineWidth = Math.max(1.8, r * 0.085);
+  ctx.strokeStyle = gunStroke;
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1.1, r * 0.048);
+  ctx.strokeStyle = gunFill;
+  ctx.stroke();
+
+  // Exhaust tailpipe tip jutting aft
+  ctx.lineWidth = Math.max(1.8, r * 0.085);
+  ctx.strokeStyle = gunStroke;
+  ctx.beginPath();
+  ctx.moveTo(-1.04 * r, 0.73 * r);
+  ctx.lineTo(-1.14 * r, 0.75 * r);
+  ctx.stroke();
+
+  // Large cylindrical muffler drum mounted on the angled starboard-rear flare
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.78;
+  roundRectPath(ctx, -1.06 * r, 0.61 * r, 0.44 * r, 0.24 * r, r * 0.09);
+  ctx.fill();
+  ctx.stroke();
+  // Muffler heat-shield band lines
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(0.95, r * 0.036);
+  ctx.beginPath();
+  ctx.moveTo(-0.94 * r, 0.63 * r);
+  ctx.lineTo(-0.94 * r, 0.83 * r);
+  ctx.moveTo(-0.74 * r, 0.63 * r);
+  ctx.lineTo(-0.74 * r, 0.83 * r);
+  ctx.stroke();
+
+  // Port-Rear (-Y) pioneer stowage box & jack mounted on the angled port-rear flare
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  roundRectPath(ctx, -1.02 * r, -0.81 * r, 0.36 * r, 0.17 * r, r * 0.03);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = Math.max(0.95, r * 0.036);
+  ctx.beginPath();
+  ctx.moveTo(-0.84 * r, -0.80 * r);
+  ctx.lineTo(-0.84 * r, -0.65 * r);
+  ctx.stroke();
+
+  // Dark turret ring seat
+  ctx.beginPath();
+  ctx.arc(0.05 * r, 0, 0.44 * r, 0, Math.PI * 2);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.stroke();
+
+  // --- Port-Front (-Y) Bow Hull Ball-Mount Type 97 Auto MG (x = 0.82r, y = -0.25r) ---
+  const bowRelAngle = Math.atan2(
+    Math.sin(bowTurretAngle - (hullAngle || 0)),
+    Math.cos(bowTurretAngle - (hullAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(0.82 * r, -0.25 * r);
+  ctx.rotate(bowRelAngle);
+  const bowRecoil = Math.min(r * 0.13, Math.max(0, bowRecoilPx));
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.04 * r - bowRecoil, -0.042 * r, 0.28 * r, 0.084 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.11 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+  ctx = rawCtx;
+
+  // =========================================================================
+  // 2. ROTATING ASYMMETRIC HA-GO TURRET, 37MM MANTLET & REAR-RIGHT 135 DEG MG
+  // =========================================================================
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const mainKick = Math.min(r * 0.28, Math.max(0, mainRecoilPx));
+
+  // Main 37mm Type 94/98 cannon barrel (muzzle tip at (15.5 + 23) / 25 = 1.54r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  ctx.beginPath();
+  ctx.rect(0.58 * r - mainKick, -0.056 * r, 0.96 * r, 0.112 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Armored external rectangular gun mantlet & recoil cylinder housing
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.92;
+  roundRectPath(ctx, 0.36 * r - mainKick * 0.45, -0.125 * r, 0.30 * r, 0.25 * r, r * 0.032);
+  ctx.fill();
+  ctx.stroke();
+
+  // Iconic Rear-Right (+135 deg starboard-rear) Turret Ball-Mount Type 97 Auto MG
+  // Anchored at (-0.317r, +0.317r) matching angleOffset: 135, xOffset: 11.2
+  const rearRelAngle = Math.atan2(
+    Math.sin(rearTurretAngle - (turretAngle || 0)),
+    Math.cos(rearTurretAngle - (turretAngle || 0))
+  );
+  const rearKick = Math.min(r * 0.13, Math.max(0, rearRecoilPx));
+  ctx.save();
+  ctx.translate(-0.317 * r, 0.317 * r);
+  ctx.rotate(rearRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.04 * r - rearKick, -0.042 * r, 0.28 * r, 0.084 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.11 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Asymmetric tapered conical Type 95 Ha-Go turret body
+  ctx.fillStyle = resolveFill(turretRoofFill);
+  ctx.strokeStyle = resolveStroke(turretRoofFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(0.42 * r, -0.19 * r);
+  ctx.lineTo(0.14 * r, -0.39 * r);
+  ctx.quadraticCurveTo(-0.34 * r, -0.44 * r, -0.44 * r, -0.14 * r);
+  ctx.lineTo(-0.44 * r, 0.16 * r);
+  ctx.lineTo(-0.18 * r, 0.42 * r);
+  ctx.lineTo(0.14 * r, 0.39 * r);
+  ctx.lineTo(0.42 * r, 0.19 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isGradFill) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+  }
+
+  // Front turret mantlet collar plate
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  roundRectPath(ctx, 0.32 * r, -0.21 * r, 0.12 * r, 0.42 * r, r * 0.04);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Prominent circular raised commander's cupola with split hatch
+  const cupX = -0.06 * r;
+  const cupY = 0;
+  const cupR = 0.24 * r;
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, cupR, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Inner cupola hatch lid
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, 0.165 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Split cupola hatch seam & small latch handle
+  ctx.beginPath();
+  ctx.moveTo(cupX, cupY - 0.16 * r);
+  ctx.lineTo(cupX, cupY + 0.16 * r);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cupX - 0.07 * r, cupY, 0.032 * r, 0, Math.PI * 2);
+  fillLightPlate();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Type 95 Ha-Go (Itachi)
+ * for Shop/UI cards, aligned straight up (-90 deg) with spinning & gradient support.
+ */
+export function buildHaGoSvg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra);
+  return applyBlueprintProportionsToSvg(`
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-64 -64 128 128" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90)">
+        <rect x="-24.2" y="-18.9" width="48.0" height="6.6" rx="1.2" fill="#585c63" stroke="#383b40" stroke-width="2.0"/>
+        <rect x="-24.2" y="12.3" width="48.0" height="6.6" rx="1.2" fill="#585c63" stroke="#383b40" stroke-width="2.0"/>
+        <circle cx="-23.5" cy="0" r="2.1" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+        <path d="M 23.3,-11.9 L 23.3,-18.9 L 16.7,-18.9 L 12.8,-14.5 C 9.2,-18.5 2.6,-18.5 -3.1,-12.8 L -12.3,-12.8 L -16.7,-18.9 L -23.3,-18.9 L -23.3,-11.9 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.4"/>
+        <path d="M 23.3,11.9 L 23.3,18.9 L 16.7,18.9 L 12.8,14.5 C 9.2,18.5 2.6,18.5 -3.1,12.8 L -12.3,12.8 L -16.7,18.9 L -23.3,18.9 L -23.3,11.9 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.4"/>
+        <polygon points="-22.9,-12.1 18.5,-12.1 22.4,-7.5 22.4,7.5 18.5,12.1 -22.9,12.1" fill="${fill}" stroke="${stroke}" stroke-width="2.3"/>
+        <polygon points="14.1,-11.4 18.5,-11.4 21.8,-7.0 21.8,7.0 18.5,11.4 14.1,11.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.4"/>
+        <rect x="11.9" y="1.8" width="6.6" height="7.5" rx="1.0" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="12.8" y="-9.7" width="6.2" height="7.9" rx="1.0" fill="${hullLight}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-21.6" y="-10.6" width="15.4" height="21.2" rx="1.0" fill="${hullMid}" stroke="${stroke}" stroke-width="1.4"/>
+        <rect x="-17.6" y="-4.8" width="7.5" height="9.6" rx="0.8" fill="#464a50" stroke="#383b40" stroke-width="1.3"/>
+        <rect x="-23.3" y="13.4" width="9.7" height="5.3" rx="2.0" fill="#999999" stroke="#555555" stroke-width="1.3"/>
+        <rect x="-22.4" y="-17.8" width="7.9" height="3.7" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        <circle cx="1.1" cy="0" r="9.7" fill="#464a50" stroke="#383b40" stroke-width="1.4"/>
+        <g transform="translate(18.0, -5.5)">
+          <rect x="0.9" y="-0.9" width="6.2" height="1.8" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+          <circle cx="0" cy="0" r="2.4" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+        </g>
+        <g transform="rotate(0)">
+          <rect x="12.8" y="-1.2" width="21.1" height="2.4" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="7.9" y="-2.7" width="6.6" height="5.4" rx="0.8" fill="#848484" stroke="#555555" stroke-width="1.7"/>
+          <g transform="translate(-7.0, 7.0) rotate(135)">
+            <rect x="0.9" y="-0.9" width="6.2" height="1.8" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+            <circle cx="0" cy="0" r="2.4" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+          </g>
+          <path d="M 9.2,-4.2 L 3.1,-8.6 Q -7.5,-9.7 -9.7,-3.1 L -9.7,3.5 L -4.0,9.2 L 3.1,8.6 L 9.2,4.2 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.2"/>
+          <rect x="7.0" y="-4.6" width="2.7" height="9.2" rx="0.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.5"/>
+          <circle cx="-1.3" cy="0" r="5.3" fill="${hullDark}" stroke="${stroke}" stroke-width="1.4"/>
+          <circle cx="-1.3" cy="0" r="3.6" fill="${hullMid}" stroke="${stroke}" stroke-width="1.1"/>
+          <line x1="-1.3" y1="-3.5" x2="-1.3" y2="3.5" stroke="${stroke}" stroke-width="1.0"/>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `, 'hago');
+}
+
+/**
+ * Draws the Shishi (Type 97 Chi-Ha Kai / Shinhoto Chi-Ha) Japanese medium tank
+ * top-down with authentic elongated sleek hull proportions (~2.12:1 length-to-width):
+ * exposed front sprocket and rear idler track ends, narrowed mid-hull sponsons revealing
+ * outer moving treads, twin symmetrical perforated rear fender mufflers, port-front bow
+ * ball-mount auto MG beside starboard driver's visor hood, central rear slatted radiator
+ * grille, transverse rear pioneer shovel, elongated Shinhoto bustle turret with horseshoe
+ * antenna rail, starboard circular commander cupola, twin port loader hatches, protruding
+ * rectangular armored mantlet, long high-velocity 47mm Type 1 anti-tank cannon, and
+ * straight-rear port-bustle ball-mount automatic machine gun.
+ */
+export function drawChiHaChassis(ctx, x, y, radius, hullAngle, turretAngle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = (opts.mainRecoil || 0) * (r / 25);
+  const bowTurretAngle = Number.isFinite(opts.bowTurretAngle) ? opts.bowTurretAngle : (hullAngle || 0);
+  const bowRecoilPx = (opts.bowRecoil || 0) * (r / 25);
+  const rearTurretAngle = Number.isFinite(opts.rearTurretAngle)
+    ? opts.rearTurretAngle
+    : ((turretAngle || 0) + Math.PI);
+  const rearRecoilPx = (opts.rearRecoil || 0) * (r / 25);
+  const strokeWidth = opts.strokeWidth ?? Math.max(1.6, Math.min(3.6, r * 0.080));
+  const barrelStrokeW = Math.max(1.3, strokeWidth * 0.88);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = !isGradFill && typeof fillColor === 'string' ? fillColor : '#00b2e1';
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill ? fillColor : applyTint(baseFillHex, bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.10), bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.21), bodyFlash);
+  const hullLightFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.09), bodyFlash);
+  const turretRoofFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.35);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.35);
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.12)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.24)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillLightPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullLightFill;
+      ctx.fill();
+    }
+  };
+
+  // =========================================================================
+  // 1. ELONGATED TYPE 97 CHI-HA HULL & TRACKS (~2.12:1 length-to-width ratio)
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(hullAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const trackFront = 1.44 * r;
+  const trackRear = -1.44 * r;
+  const trackLen = trackFront - trackRear;
+  const trackOuterY = 0.68 * r;
+  const trackWidth = 0.20 * r;
+  const trackInnerY = trackOuterY - trackWidth;
+  const cleatSpacing = Math.max(3.0, r * 0.16);
+
+  const drawSingleTrack = (yTop, trackScroll) => {
+    ctx.save();
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.045);
+    ctx.fillStyle = trackFill;
+    ctx.fill();
+    ctx.clip();
+
+    const rawOff = Number.isFinite(trackScroll) ? trackScroll : 0;
+    const modOff = ((rawOff % cleatSpacing) + cleatSpacing) % cleatSpacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.15, r * 0.050);
+    ctx.beginPath();
+    for (let cx = trackRear - cleatSpacing + modOff; cx <= trackFront + cleatSpacing; cx += cleatSpacing) {
+      ctx.moveTo(cx, yTop + trackWidth * 0.10);
+      ctx.lineTo(cx, yTop + trackWidth * 0.90);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.045);
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = Math.max(1.2, strokeWidth * 0.84);
+    ctx.stroke();
+  };
+
+  drawSingleTrack(-trackOuterY, trackOffsetL);
+  drawSingleTrack(trackInnerY, trackOffsetR);
+
+  // Contoured Chi-Ha side fenders:
+  // Exposed front sprocket tips -> angled front mudguards -> narrowed mid-hull sponsons (showing outer track teeth) -> angled rear muffler fenders
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = Math.max(1.2, strokeWidth * 0.78);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(1.24 * r, side * 0.48 * r);
+    ctx.lineTo(1.24 * r, side * 0.68 * r);
+    ctx.lineTo(0.64 * r, side * 0.68 * r);
+    ctx.lineTo(0.46 * r, side * 0.56 * r);
+    ctx.lineTo(-0.46 * r, side * 0.56 * r);
+    ctx.lineTo(-0.70 * r, side * 0.68 * r);
+    ctx.lineTo(-1.38 * r, side * 0.68 * r);
+    ctx.lineTo(-1.38 * r, side * 0.48 * r);
+    ctx.closePath();
+    fillMidPlate();
+    ctx.stroke();
+  }
+
+  // Main elongated Type 97 Chi-Ha armored hull body
+  ctx.beginPath();
+  ctx.moveTo(-1.36 * r, -0.49 * r);
+  ctx.lineTo(1.28 * r, -0.49 * r);
+  ctx.lineTo(1.38 * r, -0.36 * r);
+  ctx.lineTo(1.38 * r, 0.36 * r);
+  ctx.lineTo(1.28 * r, 0.49 * r);
+  ctx.lineTo(-1.36 * r, 0.49 * r);
+  ctx.closePath();
+  ctx.fillStyle = resolveFill(hullDeckFill);
+  ctx.fill();
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+
+  // Sloped front transmission glacis & twin bolted inspection hatches
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.beginPath();
+  ctx.moveTo(0.98 * r, -0.47 * r);
+  ctx.lineTo(1.26 * r, -0.47 * r);
+  ctx.lineTo(1.35 * r, -0.34 * r);
+  ctx.lineTo(1.35 * r, 0.34 * r);
+  ctx.lineTo(1.26 * r, 0.47 * r);
+  ctx.lineTo(0.98 * r, 0.47 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, 1.04 * r, side < 0 ? -0.37 * r : 0.09 * r, 0.22 * r, 0.28 * r, r * 0.032);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Front bow tow clevis knob
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  roundRectPath(ctx, 1.33 * r, -0.075 * r, 0.09 * r, 0.15 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+
+  // Asymmetric upper fighting compartment front deck (starboard driver hood + port bow MG casemate)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, 0.62 * r, 0.08 * r, 0.32 * r, 0.34 * r, r * 0.04);
+  fillDarkPlate();
+  ctx.stroke();
+  // Starboard driver's forward armored vision slit
+  ctx.beginPath();
+  ctx.moveTo(0.86 * r, 0.14 * r);
+  ctx.lineTo(0.86 * r, 0.36 * r);
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.050);
+  ctx.stroke();
+
+  // Port-front (-Y) raised bow MG casemate armor brow
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, 0.66 * r, -0.42 * r, 0.30 * r, 0.34 * r, r * 0.04);
+  fillLightPlate();
+  ctx.stroke();
+
+  // Rear engine compartment deck plate
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, -1.30 * r, -0.44 * r, 0.86 * r, 0.88 * r, r * 0.04);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Iconic central rectangular slatted radiator cooling grille behind the turret bustle
+  const grX = -0.98 * r;
+  const grY = -0.21 * r;
+  const grW = 0.46 * r;
+  const grH = 0.42 * r;
+  roundRectPath(ctx, grX, grY, grW, grH, r * 0.032);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.74;
+  ctx.stroke();
+
+  ctx.strokeStyle = trackCleat;
+  ctx.lineWidth = Math.max(0.95, r * 0.038);
+  ctx.beginPath();
+  for (let i = 1; i <= 5; i++) {
+    const lx = grX + (grW * i) / 6;
+    ctx.moveTo(lx, grY + 0.035 * r);
+    ctx.lineTo(lx, grY + grH - 0.035 * r);
+  }
+  ctx.stroke();
+
+  // Transverse rear-deck pioneer shovel strapped across the stern
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.4, r * 0.062);
+  ctx.beginPath();
+  ctx.moveTo(-1.24 * r, -0.32 * r);
+  ctx.lineTo(-1.24 * r, 0.24 * r);
+  ctx.stroke();
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.68;
+  roundRectPath(ctx, -1.30 * r, 0.22 * r, 0.12 * r, 0.15 * r, r * 0.03);
+  ctx.fill();
+  ctx.stroke();
+
+  // Twin symmetrical perforated cylindrical mufflers & curved exhaust pipes on both rear fenders
+  for (const side of [-1, 1]) {
+    // Curved exhaust feed pipe from engine deck out to muffler
+    ctx.beginPath();
+    ctx.moveTo(-0.72 * r, side * 0.44 * r);
+    ctx.quadraticCurveTo(-0.74 * r, side * 0.60 * r, -0.84 * r, side * 0.60 * r);
+    ctx.lineWidth = Math.max(1.7, r * 0.075);
+    ctx.strokeStyle = gunStroke;
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.0, r * 0.042);
+    ctx.strokeStyle = gunFill;
+    ctx.stroke();
+
+    // Exhaust tailpipe tip jutting slightly aft
+    ctx.beginPath();
+    ctx.moveTo(-1.34 * r, side * 0.60 * r);
+    ctx.lineTo(-1.43 * r, side * 0.60 * r);
+    ctx.lineWidth = Math.max(1.7, r * 0.075);
+    ctx.strokeStyle = gunStroke;
+    ctx.stroke();
+
+    // Perforated cylindrical muffler drum
+    const mufY = side < 0 ? -0.68 * r : 0.51 * r;
+    ctx.fillStyle = gunFill;
+    ctx.strokeStyle = gunStroke;
+    ctx.lineWidth = barrelStrokeW * 0.74;
+    roundRectPath(ctx, -1.36 * r, mufY, 0.52 * r, 0.17 * r, r * 0.065);
+    ctx.fill();
+    ctx.stroke();
+
+    // Perforated muffler shroud band lines
+    ctx.strokeStyle = gunStroke;
+    ctx.lineWidth = Math.max(0.9, r * 0.032);
+    ctx.beginPath();
+    ctx.moveTo(-1.22 * r, mufY + 0.02 * r);
+    ctx.lineTo(-1.22 * r, mufY + 0.15 * r);
+    ctx.moveTo(-1.08 * r, mufY + 0.02 * r);
+    ctx.lineTo(-1.08 * r, mufY + 0.15 * r);
+    ctx.moveTo(-0.94 * r, mufY + 0.02 * r);
+    ctx.lineTo(-0.94 * r, mufY + 0.15 * r);
+    ctx.stroke();
+  }
+
+  // Dark turret ring seat
+  ctx.beginPath();
+  ctx.arc(0.05 * r, 0, 0.44 * r, 0, Math.PI * 2);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.stroke();
+
+  // --- Port-Front (-Y) Bow Hull Ball-Mount Type 97 Auto MG (x = 0.96r, y = -0.24r) ---
+  const bowRelAngle = Math.atan2(
+    Math.sin(bowTurretAngle - (hullAngle || 0)),
+    Math.cos(bowTurretAngle - (hullAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(0.96 * r, -0.24 * r);
+  ctx.rotate(bowRelAngle);
+  const bowRecoil = Math.min(r * 0.13, Math.max(0, bowRecoilPx));
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, 0.04 * r - bowRecoil, -0.040 * r, 0.28 * r, 0.080 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.105 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+
+  // =========================================================================
+  // 2. ELONGATED SHINHOTO CHI-HA TURRET, 47MM TYPE 1 GUN & REAR BUSTLE MG
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turretAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const mainKick = Math.min(r * 0.34, Math.max(0, mainRecoilPx));
+
+  // Long high-velocity 47mm Type 1 anti-tank cannon barrel (muzzle tip at (17 + 39) / 25 = 2.24r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  ctx.beginPath();
+  ctx.rect(0.72 * r - mainKick, -0.052 * r, 1.52 * r, 0.104 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sleek muzzle step collar near tip
+  ctx.fillStyle = gunDarkFill;
+  ctx.beginPath();
+  ctx.rect(2.12 * r - mainKick, -0.064 * r, 0.12 * r, 0.128 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Protruding rectangular armored external 47mm gun mantlet housing
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.90;
+  roundRectPath(ctx, 0.42 * r - mainKick * 0.40, -0.128 * r, 0.36 * r, 0.256 * r, r * 0.032);
+  ctx.fill();
+  ctx.stroke();
+
+  // Straight-rear port-bustle ball-mount Type 97 Auto MG (anchored at (-0.58r, -0.12r), angleOffset: 180)
+  const rearRelAngle = Math.atan2(
+    Math.sin(rearTurretAngle - (turretAngle || 0)),
+    Math.cos(rearTurretAngle - (turretAngle || 0))
+  );
+  const rearKick = Math.min(r * 0.13, Math.max(0, rearRecoilPx));
+  ctx.save();
+  ctx.translate(-0.58 * r, -0.12 * r);
+  ctx.rotate(rearRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, 0.04 * r - rearKick, -0.040 * r, 0.28 * r, 0.080 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.105 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Elongated Shinhoto Chi-Ha ("New Turret") body: rounded front sweeping back into deep flat bustle
+  ctx.fillStyle = resolveFill(turretRoofFill);
+  ctx.strokeStyle = resolveStroke(turretRoofFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(-0.58 * r, -0.31 * r);
+  ctx.lineTo(0.06 * r, -0.42 * r);
+  ctx.arc(0.06 * r, 0, 0.42 * r, -Math.PI * 0.5, Math.PI * 0.5, false);
+  ctx.lineTo(-0.58 * r, 0.31 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isGradFill) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+  }
+
+  // Front turret bolted mantlet collar plate
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.38 * r, -0.20 * r, 0.12 * r, 0.40 * r, r * 0.038);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Iconic horseshoe tubular rail hugging the front-and-side Shinhoto turret edge
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.048);
+  ctx.beginPath();
+  ctx.moveTo(-0.46 * r, -0.34 * r);
+  ctx.lineTo(0.06 * r, -0.45 * r);
+  ctx.arc(0.06 * r, 0, 0.45 * r, -Math.PI * 0.5, Math.PI * 0.5, false);
+  ctx.lineTo(-0.46 * r, 0.34 * r);
+  ctx.stroke();
+
+  // Starboard-offset (+Y) raised circular split-hatch commander's cupola
+  const cupX = 0.02 * r;
+  const cupY = 0.14 * r;
+  const cupR = 0.195 * r;
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, cupR, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, 0.135 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cupX, cupY - 0.13 * r);
+  ctx.lineTo(cupX, cupY + 0.13 * r);
+  ctx.stroke();
+
+  // Port-side (-Y) twin rectangular loader's roof hatches
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.74;
+  roundRectPath(ctx, -0.20 * r, -0.31 * r, 0.34 * r, 0.21 * r, r * 0.03);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-0.03 * r, -0.30 * r);
+  ctx.lineTo(-0.03 * r, -0.11 * r);
+  ctx.stroke();
+
+  // Rear bustle ammunition/escape roof seam line
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.68;
+  ctx.beginPath();
+  ctx.moveTo(-0.26 * r, -0.35 * r);
+  ctx.lineTo(-0.26 * r, 0.35 * r);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Shishi (Type 97 Chi-Ha Kai)
+ * for Shop/UI cards, aligned straight up (-90 deg) with spinning & gradient support.
+ */
+export function buildChiHaSvg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra);
+  return `
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-68 -68 136 136" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90)">
+        <rect x="-28.8" y="-13.6" width="57.6" height="4.0" rx="1.0" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-28.8" y="9.6" width="57.6" height="4.0" rx="1.0" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <path d="M 24.8,-9.6 L 24.8,-13.6 L 12.8,-13.6 L 9.2,-11.2 L -9.2,-11.2 L -14.0,-13.6 L -27.6,-13.6 L -27.6,-9.6 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <path d="M 24.8,9.6 L 24.8,13.6 L 12.8,13.6 L 9.2,11.2 L -9.2,11.2 L -14.0,13.6 L -27.6,13.6 L -27.6,9.6 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <polygon points="-27.2,-9.8 25.6,-9.8 27.6,-7.2 27.6,7.2 25.6,9.8 -27.2,9.8" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+        <polygon points="19.6,-9.4 25.2,-9.4 27.0,-6.8 27.0,6.8 25.2,9.4 19.6,9.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="12.4" y="1.6" width="6.4" height="6.8" rx="0.9" fill="${hullDark}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="13.2" y="-8.4" width="6.0" height="6.8" rx="0.9" fill="${hullLight}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="-26.0" y="-8.8" width="17.2" height="17.6" rx="0.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-19.6" y="-4.2" width="9.2" height="8.4" rx="0.7" fill="#464a50" stroke="#383b40" stroke-width="1.2"/>
+        <rect x="-27.2" y="-13.6" width="10.4" height="3.4" rx="1.3" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+        <rect x="-27.2" y="10.2" width="10.4" height="3.4" rx="1.3" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+        <circle cx="1.0" cy="0" r="8.8" fill="#464a50" stroke="#383b40" stroke-width="1.3"/>
+        <g transform="translate(19.2, -4.8)">
+          <rect x="0.8" y="-0.8" width="5.6" height="1.6" fill="#999999" stroke="#555555" stroke-width="1.1"/>
+          <circle cx="0" cy="0" r="2.1" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        </g>
+        <g transform="rotate(0)">
+          <rect x="14.4" y="-1.1" width="30.4" height="2.2" fill="#999999" stroke="#555555" stroke-width="1.7"/>
+          <rect x="8.4" y="-2.5" width="7.2" height="5.0" rx="0.8" fill="#848484" stroke="#555555" stroke-width="1.6"/>
+          <g transform="translate(-11.6, -2.4) rotate(180)">
+            <rect x="0.8" y="-0.8" width="5.6" height="1.6" fill="#999999" stroke="#555555" stroke-width="1.1"/>
+            <circle cx="0" cy="0" r="2.1" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+          </g>
+          <path d="M -11.6,-6.2 L 1.2,-8.4 A 8.4,8.4 0 0 1 1.2,8.4 L -11.6,6.2 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.1"/>
+          <rect x="7.6" y="-4.0" width="2.4" height="8.0" rx="0.8" fill="${hullMid}" stroke="${stroke}" stroke-width="1.4"/>
+          <circle cx="0.4" cy="2.8" r="3.9" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+          <circle cx="0.4" cy="2.8" r="2.6" fill="${hullMid}" stroke="${stroke}" stroke-width="1.0"/>
+          <rect x="-4.0" y="-6.2" width="6.8" height="4.2" rx="0.7" fill="${hullDark}" stroke="${stroke}" stroke-width="1.2"/>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `;
+}
+
+/**
+ * Draws the Taka (Type 3 Chi-Nu) medium tank top-down to exact blueprint
+ * proportions (~2.28:1 hull length-to-width): narrow exposed mid-hull steel
+ * treads, wide front mudguards with headlamps and starboard bedroll, angled
+ * superstructure shoulders, twin front transmission hatches, port-front bow
+ * hull ball-mount auto cannon, slatted rear radiator deck with twin louvered
+ * fender mufflers, wide flat-sided hexagonal welded turret, long 75mm Type 3
+ * cannon with recuperator sleeve and flanged muzzle collar, and a 360-degree
+ * autonomous pintle auto turret atop the starboard commander's cupola.
+ */
+export function drawChiNuChassis(ctx, x, y, radius, hullAngle, turretAngle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = (opts.mainRecoil || 0) * (r / 25);
+  const bowTurretAngle = Number.isFinite(opts.bowTurretAngle) ? opts.bowTurretAngle : (hullAngle || 0);
+  const bowRecoilPx = (opts.bowRecoil || 0) * (r / 25);
+  const cupolaAngle = Number.isFinite(opts.cupolaAngle) ? opts.cupolaAngle : (turretAngle || 0);
+  const cupolaRecoilPx = (opts.cupolaRecoil || 0) * (r / 25);
+  const strokeWidth = opts.strokeWidth ?? Math.max(1.6, Math.min(3.6, r * 0.078));
+  const barrelStrokeW = Math.max(1.3, strokeWidth * 0.88);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = !isGradFill && typeof fillColor === 'string' ? fillColor : '#00b2e1';
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill ? fillColor : applyTint(baseFillHex, bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.10), bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.21), bodyFlash);
+  const hullLightFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.09), bodyFlash);
+  const turretRoofFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.42);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.42);
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.12)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.24)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillLightPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullLightFill;
+      ctx.fill();
+    }
+  };
+
+  // =========================================================================
+  // 1. TYPE 3 CHI-NU ELONGATED HULL & EXPOSED-SIDE TRACKS (~2.28:1 L/W)
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(hullAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const trackFront = 1.46 * r;
+  const trackRear = -1.50 * r;
+  const trackLen = trackFront - trackRear;
+  const trackOuterY = 0.65 * r;
+  const trackWidth = 0.19 * r;
+  const trackInnerY = trackOuterY - trackWidth;
+  const cleatSpacing = Math.max(3.0, r * 0.155);
+
+  const drawSingleTrack = (yTop, trackScroll) => {
+    ctx.save();
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.042);
+    ctx.fillStyle = trackFill;
+    ctx.fill();
+    ctx.clip();
+
+    const rawOff = Number.isFinite(trackScroll) ? trackScroll : 0;
+    const modOff = ((rawOff % cleatSpacing) + cleatSpacing) % cleatSpacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.15, r * 0.048);
+    ctx.beginPath();
+    for (let cx = trackRear - cleatSpacing + modOff; cx <= trackFront + cleatSpacing; cx += cleatSpacing) {
+      ctx.moveTo(cx, yTop + trackWidth * 0.08);
+      ctx.lineTo(cx, yTop + trackWidth * 0.92);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    roundRectPath(ctx, trackRear, yTop, trackLen, trackWidth, r * 0.042);
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = Math.max(1.2, strokeWidth * 0.84);
+    ctx.stroke();
+  };
+
+  drawSingleTrack(-trackOuterY, trackOffsetL);
+  drawSingleTrack(trackInnerY, trackOffsetR);
+
+  // Contoured Chi-Nu side fenders:
+  // Rectangular front mudguards -> diagonal inward cut -> narrowed mid-hull sponsons (showing track teeth) -> rear muffler fenders
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = Math.max(1.2, strokeWidth * 0.78);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(1.42 * r, side * 0.45 * r);
+    ctx.lineTo(1.42 * r, side * 0.65 * r);
+    ctx.lineTo(0.88 * r, side * 0.65 * r);
+    ctx.lineTo(0.68 * r, side * 0.56 * r);
+    ctx.lineTo(-0.74 * r, side * 0.56 * r);
+    ctx.lineTo(-0.88 * r, side * 0.65 * r);
+    ctx.lineTo(-1.48 * r, side * 0.65 * r);
+    ctx.lineTo(-1.48 * r, side * 0.45 * r);
+    ctx.closePath();
+    fillMidPlate();
+    ctx.stroke();
+  }
+
+  // Twin front fender headlamps (+1.28r, ±0.55r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(1.27 * r, side * 0.55 * r, 0.055 * r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Starboard (+Y) front fender stowed canvas bedroll pack
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  roundRectPath(ctx, 0.94 * r, 0.49 * r, 0.25 * r, 0.13 * r, r * 0.05);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Main straight-sided Chi-Nu armored hull body with angled superstructure shoulders
+  ctx.beginPath();
+  ctx.moveTo(-1.46 * r, -0.47 * r);
+  ctx.lineTo(0.66 * r, -0.47 * r);
+  ctx.lineTo(0.86 * r, -0.46 * r);
+  ctx.lineTo(1.38 * r, -0.46 * r);
+  ctx.lineTo(1.38 * r, 0.46 * r);
+  ctx.lineTo(0.86 * r, 0.46 * r);
+  ctx.lineTo(0.66 * r, 0.47 * r);
+  ctx.lineTo(-1.46 * r, 0.47 * r);
+  ctx.closePath();
+  ctx.fillStyle = resolveFill(hullDeckFill);
+  ctx.fill();
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+
+  // Sloped front transmission glacis deck & twin bolted rectangular inspection hatches
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, 0.86 * r, -0.44 * r, 0.48 * r, 0.88 * r, r * 0.032);
+  fillMidPlate();
+  ctx.stroke();
+
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, 0.96 * r, side < 0 ? -0.37 * r : 0.06 * r, 0.30 * r, 0.31 * r, r * 0.03);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Front bow tow clevis
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  roundRectPath(ctx, 1.34 * r, -0.07 * r, 0.09 * r, 0.14 * r, r * 0.024);
+  ctx.fill();
+  ctx.stroke();
+
+  // Angled upper fighting compartment front casemate (driver's visor starboard + bow auto-cannon brow port)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.beginPath();
+  ctx.moveTo(0.54 * r, -0.54 * r);
+  ctx.lineTo(0.84 * r, -0.42 * r);
+  ctx.lineTo(0.84 * r, 0.42 * r);
+  ctx.lineTo(0.54 * r, 0.54 * r);
+  ctx.lineTo(0.42 * r, 0.54 * r);
+  ctx.lineTo(0.42 * r, -0.54 * r);
+  ctx.closePath();
+  fillLightPlate();
+  ctx.stroke();
+
+  // Starboard (+Y) driver's armored vision slot
+  ctx.beginPath();
+  ctx.moveTo(0.76 * r, 0.14 * r);
+  ctx.lineTo(0.76 * r, 0.34 * r);
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.048);
+  ctx.stroke();
+
+  // Rear engine compartment deck plate (-1.42r .. -0.56r)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, -1.42 * r, -0.44 * r, 0.86 * r, 0.88 * r, r * 0.036);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Central slatted rectangular radiator grille flanked by twin side engine hatches
+  const grX = -0.96 * r;
+  const grY = -0.15 * r;
+  const grW = 0.34 * r;
+  const grH = 0.30 * r;
+  roundRectPath(ctx, grX, grY, grW, grH, r * 0.028);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  ctx.stroke();
+
+  ctx.strokeStyle = trackCleat;
+  ctx.lineWidth = Math.max(0.95, r * 0.036);
+  ctx.beginPath();
+  for (let i = 1; i <= 4; i++) {
+    const lx = grX + (grW * i) / 5;
+    ctx.moveTo(lx, grY + 0.03 * r);
+    ctx.lineTo(lx, grY + grH - 0.03 * r);
+  }
+  ctx.stroke();
+
+  // Twin side inspection hatches beside radiator grille
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, -0.94 * r, side < 0 ? -0.39 * r : 0.20 * r, 0.28 * r, 0.19 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Twin rear stern access hatches
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, -1.39 * r, side < 0 ? -0.40 * r : 0.11 * r, 0.27 * r, 0.29 * r, r * 0.028);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+  // Small center stern service plate
+  roundRectPath(ctx, -1.36 * r, -0.075 * r, 0.18 * r, 0.15 * r, r * 0.022);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Pioneer shovel strapped along port (-Y) rear flank fender
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.3, r * 0.056);
+  ctx.beginPath();
+  ctx.moveTo(-0.46 * r, -0.53 * r);
+  ctx.lineTo(-0.92 * r, -0.53 * r);
+  ctx.stroke();
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.66;
+  roundRectPath(ctx, -1.00 * r, -0.57 * r, 0.12 * r, 0.08 * r, r * 0.022);
+  ctx.fill();
+  ctx.stroke();
+
+  // Twin rear fender louvered muffler cages & exhaust tips
+  for (const side of [-1, 1]) {
+    const mufY = side < 0 ? -0.64 * r : 0.49 * r;
+    // Exhaust tailpipe tip
+    ctx.beginPath();
+    ctx.moveTo(-1.44 * r, side * 0.565 * r);
+    ctx.lineTo(-1.52 * r, side * 0.565 * r);
+    ctx.lineWidth = Math.max(1.6, r * 0.070);
+    ctx.strokeStyle = gunStroke;
+    ctx.stroke();
+
+    // Rectangular perforated muffler shroud
+    ctx.fillStyle = gunFill;
+    ctx.strokeStyle = gunStroke;
+    ctx.lineWidth = barrelStrokeW * 0.72;
+    roundRectPath(ctx, -1.46 * r, mufY, 0.44 * r, 0.15 * r, r * 0.036);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shroud grid ribs
+    ctx.strokeStyle = gunStroke;
+    ctx.lineWidth = Math.max(0.85, r * 0.030);
+    ctx.beginPath();
+    for (let i = 1; i <= 3; i++) {
+      const rx = -1.46 * r + (0.44 * r * i) / 4;
+      ctx.moveTo(rx, mufY + 0.02 * r);
+      ctx.lineTo(rx, mufY + 0.13 * r);
+    }
+    ctx.stroke();
+  }
+
+  // Dark turret ring seat
+  ctx.beginPath();
+  ctx.arc(0.02 * r, 0, 0.46 * r, 0, Math.PI * 2);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.stroke();
+
+  // --- Port-Front (-Y) Bow Hull Ball-Mount Auto Cannon (x = 0.84r, y = -0.22r) ---
+  const bowRelAngle = Math.atan2(
+    Math.sin(bowTurretAngle - (hullAngle || 0)),
+    Math.cos(bowTurretAngle - (hullAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(0.84 * r, -0.22 * r);
+  ctx.rotate(bowRelAngle);
+  const bowKick = Math.min(r * 0.14, Math.max(0, bowRecoilPx));
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.04 * r - bowKick, -0.046 * r, 0.30 * r, 0.092 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  // Compact auto-cannon muzzle sleeve
+  ctx.fillStyle = gunDarkFill;
+  ctx.fillRect(0.27 * r - bowKick, -0.056 * r, 0.07 * r, 0.112 * r);
+  ctx.strokeRect(0.27 * r - bowKick, -0.056 * r, 0.07 * r, 0.112 * r);
+  // Armored ball socket
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.112 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+
+  // =========================================================================
+  // 2. LARGE HEXAGONAL CHI-NU TURRET, 75MM TYPE 3 CANNON & 360° AUTO TURRET
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turretAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const mainKick = Math.min(r * 0.36, Math.max(0, mainRecoilPx));
+
+  // Long tapered 75mm Type 3 tank cannon (muzzle tip at (20 + 39) / 25 = 2.36r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  ctx.beginPath();
+  ctx.moveTo(0.76 * r - mainKick, -0.072 * r);
+  ctx.lineTo(2.26 * r - mainKick, -0.055 * r);
+  ctx.lineTo(2.26 * r - mainKick, 0.055 * r);
+  ctx.lineTo(0.76 * r - mainKick, 0.072 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Characteristic Type 3 75mm flanged cylindrical muzzle ring collar (2.24r .. 2.36r)
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, 2.24 * r - mainKick, -0.076 * r, 0.12 * r, 0.152 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+
+  // Heavy cylindrical recoil recuperator jacket forward of mantlet (0.68r .. 1.16r)
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.88;
+  roundRectPath(ctx, 0.68 * r - mainKick * 0.45, -0.095 * r, 0.48 * r, 0.190 * r, r * 0.028);
+  ctx.fill();
+  ctx.stroke();
+
+  // Protruding bolted rectangular gun mantlet housing (0.48r .. 0.72r)
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.90;
+  roundRectPath(ctx, 0.48 * r - mainKick * 0.25, -0.165 * r, 0.24 * r, 0.330 * r, r * 0.032);
+  ctx.fill();
+  ctx.stroke();
+
+  // Large flat-sided hexagonal welded Type 3 Chi-Nu turret outer shell
+  ctx.fillStyle = resolveFill(turretRoofFill);
+  ctx.strokeStyle = resolveStroke(turretRoofFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(0.58 * r, -0.24 * r);
+  ctx.lineTo(0.16 * r, -0.49 * r);
+  ctx.lineTo(-0.76 * r, -0.33 * r);
+  ctx.lineTo(-0.76 * r, 0.33 * r);
+  ctx.lineTo(0.16 * r, 0.49 * r);
+  ctx.lineTo(0.58 * r, 0.24 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isGradFill) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fill();
+  }
+
+  // Sloped turret roof deck bevel (inner hexagonal roof plate)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.beginPath();
+  ctx.moveTo(0.48 * r, -0.18 * r);
+  ctx.lineTo(0.14 * r, -0.39 * r);
+  ctx.lineTo(-0.66 * r, -0.25 * r);
+  ctx.lineTo(-0.66 * r, 0.25 * r);
+  ctx.lineTo(0.14 * r, 0.39 * r);
+  ctx.lineTo(0.48 * r, 0.18 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  // Front turret roof ventilator dome
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  ctx.beginPath();
+  ctx.arc(0.32 * r, 0, 0.072 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Port-side (-Y) rectangular loader's roof hatch
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, -0.14 * r, -0.34 * r, 0.32 * r, 0.22 * r, r * 0.03);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0.02 * r, -0.33 * r);
+  ctx.lineTo(0.02 * r, -0.13 * r);
+  ctx.stroke();
+
+  // Rear turret bustle seam line
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.68;
+  ctx.beginPath();
+  ctx.moveTo(-0.34 * r, -0.31 * r);
+  ctx.lineTo(-0.34 * r, 0.31 * r);
+  ctx.stroke();
+
+  // Starboard (+Y) raised circular commander's cupola (0.02r, 0.20r)
+  const cupX = 0.02 * r;
+  const cupY = 0.20 * r;
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, 0.19 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cupX, cupY, 0.135 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  // --- 360-Degree Autonomous Commander's Cupola Auto Turret (0.02r, 0.20r) ---
+  const cupRelAngle = Math.atan2(
+    Math.sin(cupolaAngle - (turretAngle || 0)),
+    Math.cos(cupolaAngle - (turretAngle || 0))
+  );
+  const cupKick = Math.min(r * 0.14, Math.max(0, cupolaRecoilPx));
+  ctx.save();
+  ctx.translate(cupX, cupY);
+  ctx.rotate(cupRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, 0.03 * r - cupKick, -0.044 * r, 0.36 * r, 0.088 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.102 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Taka (Type 3 Chi-Nu)
+ * for Shop/UI cards, aligned straight up (-90 deg) with spinning & gradient support.
+ */
+export function buildChiNuSvg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra);
+  return `
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-72 -72 144 144" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90) translate(-4, 0)">
+        <rect x="-30.0" y="-13.0" width="59.2" height="3.8" rx="0.9" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-30.0" y="9.2" width="59.2" height="3.8" rx="0.9" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <path d="M 28.4,-9.0 L 28.4,-13.0 L 17.6,-13.0 L 13.6,-11.2 L -14.8,-11.2 L -17.6,-13.0 L -29.6,-13.0 L -29.6,-9.0 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <path d="M 28.4,9.0 L 28.4,13.0 L 17.6,13.0 L 13.6,11.2 L -14.8,11.2 L -17.6,13.0 L -29.6,13.0 L -29.6,9.0 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <circle cx="25.4" cy="-11.0" r="1.1" fill="#999999" stroke="#555555" stroke-width="0.9"/>
+        <circle cx="25.4" cy="11.0" r="1.1" fill="#999999" stroke="#555555" stroke-width="0.9"/>
+        <rect x="18.8" y="9.8" width="5.0" height="2.6" rx="1.0" fill="${hullDark}" stroke="${stroke}" stroke-width="1.0"/>
+        <polygon points="-29.2,-9.4 13.2,-9.4 17.2,-9.2 27.6,-9.2 27.6,9.2 17.2,9.2 13.2,9.4 -29.2,9.4" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+        <rect x="17.2" y="-8.8" width="9.6" height="17.6" rx="0.8" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="19.2" y="-7.4" width="6.0" height="6.2" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="19.2" y="1.2" width="6.0" height="6.2" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <polygon points="10.8,-10.8 16.8,-8.4 16.8,8.4 10.8,10.8 8.4,10.8 8.4,-10.8" fill="${hullLight}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="-28.4" y="-8.8" width="17.2" height="17.6" rx="0.8" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-19.2" y="-3.0" width="6.8" height="6.0" rx="0.6" fill="#464a50" stroke="#383b40" stroke-width="1.1"/>
+        <rect x="-27.8" y="-8.0" width="5.4" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-27.8" y="2.2" width="5.4" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-29.2" y="-12.8" width="8.8" height="3.0" rx="0.8" fill="#999999" stroke="#555555" stroke-width="1.1"/>
+        <rect x="-29.2" y="9.8" width="8.8" height="3.0" rx="0.8" fill="#999999" stroke="#555555" stroke-width="1.1"/>
+        <circle cx="0.4" cy="0" r="9.2" fill="#464a50" stroke="#383b40" stroke-width="1.3"/>
+        <g transform="translate(16.8, -4.4)">
+          <rect x="0.8" y="-0.9" width="6.0" height="1.8" fill="#999999" stroke="#555555" stroke-width="1.1"/>
+          <circle cx="0" cy="0" r="2.2" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        </g>
+        <g transform="rotate(0)">
+          <polygon points="15.2,-1.44 45.2,-1.1 45.2,1.1 15.2,1.44" fill="#999999" stroke="#555555" stroke-width="1.7"/>
+          <rect x="44.8" y="-1.52" width="2.4" height="3.04" rx="0.5" fill="#848484" stroke="#555555" stroke-width="1.4"/>
+          <rect x="13.6" y="-1.9" width="9.6" height="3.8" rx="0.6" fill="#848484" stroke="#555555" stroke-width="1.5"/>
+          <rect x="9.6" y="-3.3" width="4.8" height="6.6" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.6"/>
+          <polygon points="11.6,-4.8 3.2,-9.8 -15.2,-6.6 -15.2,6.6 3.2,9.8 11.6,4.8" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.1"/>
+          <polygon points="9.6,-3.6 2.8,-7.8 -13.2,-5.0 -13.2,5.0 2.8,7.8 9.6,3.6" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+          <circle cx="6.4" cy="0" r="1.4" fill="${hullDark}" stroke="${stroke}" stroke-width="1.0"/>
+          <rect x="-2.8" y="-6.8" width="6.4" height="4.4" rx="0.7" fill="${hullDark}" stroke="${stroke}" stroke-width="1.2"/>
+          <circle cx="0.4" cy="4.0" r="3.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+          <g transform="translate(0.4, 4.0)">
+            <rect x="0.6" y="-0.9" width="7.2" height="1.8" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+            <circle cx="0" cy="0" r="2.0" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+          </g>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `;
+}
+
+/**
+ * Draws the Kuro (Type 5 Chi-Ri) Tier 6 medium-heavy tank top-down in a clean,
+ * bold Diep.io-meets-Otherworld style at true blueprint proportions (~2.3:1):
+ * long narrow hull with exposed outer side track treads, rectangular front
+ * mudguards with starboard pioneer shovel and headlamp, port-front 37mm bow
+ * hull auto cannon, split slatted rear engine grilles with starboard coiled
+ * tow cables, wide transverse rear cylindrical muffler with twin curved pipes,
+ * massive flat-sided hexagonal autoloader turret, port turret wall MG detail,
+ * port octagonal commander's cupola with 360-degree auto turret, and a long
+ * high-velocity 75mm Type 5 cannon with heavy recoil jacket and muzzle collar.
+ */
+export function drawChiRiChassis(ctx, x, y, radius, hullAngle, turretAngle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = (opts.mainRecoil || 0) * (r / 25);
+  const bowTurretAngle = Number.isFinite(opts.bowTurretAngle) ? opts.bowTurretAngle : (hullAngle || 0);
+  const bowRecoilPx = (opts.bowRecoil || 0) * (r / 25);
+  const cupolaAngle = Number.isFinite(opts.cupolaAngle) ? opts.cupolaAngle : (turretAngle || 0);
+  const cupolaRecoilPx = (opts.cupolaRecoil || 0) * (r / 25);
+  const strokeWidth = opts.strokeWidth ?? Math.max(1.6, Math.min(3.6, r * 0.082));
+  const barrelStrokeW = Math.max(1.3, strokeWidth * 0.88);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = !isGradFill && typeof fillColor === 'string' ? fillColor : '#00b2e1';
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill
+    ? fillColor
+    : applyTint(baseFillHex, bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.16), bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.09), bodyFlash);
+  const hullLightFill = isGradFill
+    ? fillColor
+    : applyTint(lightenHex(baseFillHex, 0.14), bodyFlash);
+  const turretRoofFill = isGradFill
+    ? fillColor
+    : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.4);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.4);
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.2)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.11)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const fillLightPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullLightFill;
+      ctx.fill();
+    }
+  };
+
+  // =========================================================================
+  // 1. TYPE 5 CHI-RI HULL, EXPOSED SIDE TRACKS, TRANSVERSE MUFFLER & 37MM BOW
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(hullAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const trackRearX = -1.54 * r;
+  const trackFrontX = 1.50 * r;
+  const trackLen = trackFrontX - trackRearX;
+  const trackOuterY = 0.66 * r;
+  const trackInnerY = 0.47 * r;
+  const trackW = trackOuterY - trackInnerY;
+
+  const drawTrackStrip = (sideSign, phasePx) => {
+    const yTop = sideSign < 0 ? -trackOuterY : trackInnerY;
+    ctx.fillStyle = trackFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW;
+    roundRectPath(ctx, trackRearX, yTop, trackLen, trackW, r * 0.045);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    roundRectPath(ctx, trackRearX + r * 0.025, yTop + r * 0.02, trackLen - r * 0.05, trackW - r * 0.04, r * 0.025);
+    ctx.clip();
+
+    const spacing = Math.max(4.5, r * 0.165);
+    const mod = ((phasePx % spacing) + spacing) % spacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.1, r * 0.044);
+    ctx.beginPath();
+    for (let tx = trackRearX - spacing + mod; tx <= trackFrontX + spacing; tx += spacing) {
+      ctx.moveTo(tx, yTop + r * 0.02);
+      ctx.lineTo(tx, yTop + trackW - r * 0.02);
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawTrackStrip(-1, trackOffsetL);
+  drawTrackStrip(1, trackOffsetR);
+
+  // Twin curved rear exhaust pipes feeding the iconic transverse Chi-Ri muffler
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(2.0, r * 0.088);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-1.46 * r, side * 0.24 * r);
+    ctx.quadraticCurveTo(-1.58 * r, side * 0.30 * r, -1.59 * r, side * 0.41 * r);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = gunFill;
+  ctx.lineWidth = Math.max(1.1, r * 0.044);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-1.46 * r, side * 0.24 * r);
+    ctx.quadraticCurveTo(-1.58 * r, side * 0.30 * r, -1.59 * r, side * 0.41 * r);
+    ctx.stroke();
+  }
+
+  // Wide perforated transverse cylindrical muffler spanning the rear bulkhead (-1.66r .. -1.53r)
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  roundRectPath(ctx, -1.66 * r, -0.44 * r, 0.13 * r, 0.88 * r, r * 0.055);
+  ctx.fill();
+  ctx.stroke();
+  // Muffler center mesh shield & end band rings
+  ctx.fillStyle = ventFill;
+  ctx.fillRect(-1.64 * r, -0.30 * r, 0.09 * r, 0.60 * r);
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(0.85, r * 0.028);
+  ctx.beginPath();
+  for (let i = -2; i <= 2; i++) {
+    const sy = i * 0.11 * r;
+    ctx.moveTo(-1.65 * r, sy);
+    ctx.lineTo(-1.54 * r, sy);
+  }
+  ctx.stroke();
+
+  // Contoured side fenders: wide rectangular front mudguards + narrowed mid-hull sponsons
+  // exposing the outer serrated track treads along both flanks, plus short rear track caps
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(1.46 * r, side * 0.47 * r);
+    ctx.lineTo(1.46 * r, side * 0.66 * r);
+    ctx.lineTo(0.96 * r, side * 0.66 * r);
+    ctx.lineTo(0.74 * r, side * 0.56 * r);
+    ctx.lineTo(-1.40 * r, side * 0.56 * r);
+    ctx.lineTo(-1.44 * r, side * 0.66 * r);
+    ctx.lineTo(-1.52 * r, side * 0.66 * r);
+    ctx.lineTo(-1.52 * r, side * 0.47 * r);
+    ctx.closePath();
+    fillMidPlate();
+    ctx.stroke();
+  }
+
+  // Starboard (+Y) front fender pioneer shovel & diagonal front headlamp bracket
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.0, barrelStrokeW * 0.68);
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, 1.00 * r, 0.545 * r, 0.24 * r, 0.045 * r, r * 0.015);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(1.23 * r, 0.525 * r);
+  ctx.lineTo(1.37 * r, 0.568 * r);
+  ctx.lineTo(1.23 * r, 0.610 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Diagonal headlamp / fender tool mount near starboard front shoulder (+Y)
+  ctx.save();
+  ctx.translate(0.92 * r, 0.54 * r);
+  ctx.rotate(-0.68);
+  ctx.fillStyle = gunFill;
+  roundRectPath(ctx, -0.07 * r, -0.048 * r, 0.14 * r, 0.096 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Main long rectangular Type 5 Chi-Ri armored hull
+  ctx.fillStyle = resolveFill(hullDeckFill);
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(-1.50 * r, -0.52 * r);
+  ctx.lineTo(0.74 * r, -0.52 * r);
+  ctx.lineTo(0.96 * r, -0.47 * r);
+  ctx.lineTo(1.44 * r, -0.47 * r);
+  ctx.lineTo(1.44 * r, 0.47 * r);
+  ctx.lineTo(0.96 * r, 0.47 * r);
+  ctx.lineTo(0.74 * r, 0.52 * r);
+  ctx.lineTo(-1.50 * r, 0.52 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Twin front bow tow hooks on nose plate
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.68;
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, 1.40 * r, side * 0.26 * r - 0.036 * r, 0.08 * r, 0.072 * r, r * 0.02);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Sloped front transmission deck with twin bolted inspection hatches (+0.92r .. +1.40r)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, 0.92 * r, -0.44 * r, 0.48 * r, 0.88 * r, r * 0.035);
+  fillMidPlate();
+  ctx.stroke();
+
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  for (const hy of [-0.36 * r, 0.08 * r]) {
+    roundRectPath(ctx, 1.05 * r, hy, 0.28 * r, 0.28 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Stepped upper front glacis breastplate (+0.62r .. +0.94r)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  ctx.beginPath();
+  ctx.moveTo(0.62 * r, -0.50 * r);
+  ctx.lineTo(0.74 * r, -0.50 * r);
+  ctx.lineTo(0.92 * r, -0.43 * r);
+  ctx.lineTo(0.92 * r, 0.43 * r);
+  ctx.lineTo(0.74 * r, 0.50 * r);
+  ctx.lineTo(0.62 * r, 0.50 * r);
+  ctx.closePath();
+  fillLightPlate();
+  ctx.stroke();
+
+  // Starboard (+Y) driver's armored visor housing & forward hatch
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  roundRectPath(ctx, 0.66 * r, 0.11 * r, 0.24 * r, 0.29 * r, r * 0.03);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.fillStyle = ventFill;
+  ctx.fillRect(0.84 * r, 0.16 * r, 0.045 * r, 0.19 * r);
+
+  // Rear engine deck plate (-1.46r .. -0.68r)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, -1.46 * r, -0.49 * r, 0.78 * r, 0.98 * r, r * 0.035);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Split central slatted radiator cooling grilles (larger front grille + rear secondary grille)
+  const drawSlattedGrille = (gx, gy, gw, gh, slats) => {
+    ctx.fillStyle = ventFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW * 0.74;
+    roundRectPath(ctx, gx, gy, gw, gh, r * 0.025);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let s = 1; s <= slats; s++) {
+      const sx = gx + (gw * s) / (slats + 1);
+      ctx.moveTo(sx, gy + r * 0.02);
+      ctx.lineTo(sx, gy + gh - r * 0.02);
+    }
+    ctx.lineWidth = Math.max(0.75, r * 0.022);
+    ctx.stroke();
+  };
+  drawSlattedGrille(-1.10 * r, -0.22 * r, 0.34 * r, 0.44 * r, 4);
+  drawSlattedGrille(-1.41 * r, -0.22 * r, 0.24 * r, 0.38 * r, 3);
+
+  // Port (-Y) rear deck round filler caps & access hatch
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  roundRectPath(ctx, -1.16 * r, -0.45 * r, 0.34 * r, 0.18 * r, r * 0.025);
+  fillDarkPlate();
+  ctx.stroke();
+  for (const cxCap of [-1.27 * r, -1.39 * r]) {
+    ctx.beginPath();
+    ctx.arc(cxCap, -0.36 * r, 0.048 * r, 0, Math.PI * 2);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Starboard (+Y) rear deck coiled steel tow cable loops & shackles (signature Chi-Ri detail)
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.2, r * 0.038);
+  ctx.beginPath();
+  ctx.moveTo(-0.80 * r, 0.34 * r);
+  ctx.quadraticCurveTo(-0.98 * r, 0.48 * r, -1.18 * r, 0.38 * r);
+  ctx.quadraticCurveTo(-1.34 * r, 0.28 * r, -1.36 * r, 0.42 * r);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-0.82 * r, 0.42 * r);
+  ctx.quadraticCurveTo(-1.08 * r, 0.28 * r, -1.32 * r, 0.44 * r);
+  ctx.stroke();
+  ctx.fillStyle = gunDarkFill;
+  for (const sx of [-0.82 * r, -1.35 * r]) {
+    ctx.beginPath();
+    ctx.arc(sx, 0.38 * r, 0.042 * r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Turret ring seat
+  ctx.beginPath();
+  ctx.arc(0.02 * r, 0, 0.48 * r, 0, Math.PI * 2);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.78;
+  ctx.stroke();
+
+  // --- Front-Left (-Y) 37mm Type 1 Secondary Hull Auto Cannon (anchored at (0.90r, -0.22r)) ---
+  const bowRelAngle = Math.atan2(
+    Math.sin(bowTurretAngle - (hullAngle || 0)),
+    Math.cos(bowTurretAngle - (hullAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(0.90 * r, -0.22 * r);
+  ctx.rotate(bowRelAngle);
+  const bowKick = Math.min(r * 0.16, Math.max(0, bowRecoilPx));
+  // Long 37mm hull gun barrel extending cleanly past front glacis (0.04r .. 0.64r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  ctx.beginPath();
+  ctx.moveTo(0.04 * r - bowKick, -0.044 * r);
+  ctx.lineTo(0.64 * r - bowKick, -0.032 * r);
+  ctx.lineTo(0.64 * r - bowKick, 0.032 * r);
+  ctx.lineTo(0.04 * r - bowKick, 0.044 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Stepped 37mm recoil sleeve & muzzle ring
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, 0.04 * r - bowKick * 0.55, -0.062 * r, 0.21 * r, 0.124 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillRect(0.57 * r - bowKick, -0.042 * r, 0.07 * r, 0.084 * r);
+  ctx.strokeRect(0.57 * r - bowKick, -0.042 * r, 0.07 * r, 0.084 * r);
+  // Armored ball-mount base socket
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.115 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+
+  // =========================================================================
+  // 2. MASSIVE HEXAGONAL CHI-RI AUTOLOADER TURRET, 75MM CANNON & CUPOLA AUTO
+  // =========================================================================
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turretAngle || 0);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const mainKick = Math.min(r * 0.38, Math.max(0, mainRecoilPx));
+
+  // Long high-velocity 75mm Type 5 L/56.4 cannon barrel (muzzle tip at (24 + 43) / 25 = 2.68r)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  ctx.beginPath();
+  ctx.moveTo(0.80 * r - mainKick, -0.076 * r);
+  ctx.lineTo(2.58 * r - mainKick, -0.054 * r);
+  ctx.lineTo(2.58 * r - mainKick, 0.054 * r);
+  ctx.lineTo(0.80 * r - mainKick, 0.076 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Compact flanged cylindrical muzzle collar (2.56r .. 2.68r)
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, 2.56 * r - mainKick, -0.076 * r, 0.12 * r, 0.152 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+
+  // Prominent stepped cylindrical recoil recuperator jacket forward of mantlet (0.72r .. 1.34r)
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.88;
+  roundRectPath(ctx, 0.72 * r - mainKick * 0.45, -0.104 * r, 0.62 * r, 0.208 * r, r * 0.03);
+  ctx.fill();
+  ctx.stroke();
+  // Upper recoil cylinder ridge line
+  ctx.beginPath();
+  ctx.moveTo(0.76 * r - mainKick * 0.45, 0);
+  ctx.lineTo(1.30 * r - mainKick * 0.45, 0);
+  ctx.lineWidth = Math.max(0.85, r * 0.026);
+  ctx.stroke();
+
+  // Heavy protruding bolted rectangular gun mantlet housing (0.50r .. 0.78r)
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.90;
+  roundRectPath(ctx, 0.50 * r - mainKick * 0.22, -0.180 * r, 0.28 * r, 0.360 * r, r * 0.035);
+  ctx.fill();
+  ctx.stroke();
+
+  // Port (-Y) turret cheek defensive ball-mount MG detail (distinctive Chi-Ri blueprint feature)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.74;
+  ctx.save();
+  ctx.translate(0.11 * r, -0.49 * r);
+  ctx.rotate(-1.38);
+  roundRectPath(ctx, 0, -0.032 * r, 0.21 * r, 0.064 * r, r * 0.015);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.065 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Massive angular flat-sided hexagonal Type 5 Chi-Ri turret with elongated autoloader bustle
+  ctx.fillStyle = resolveFill(turretRoofFill);
+  ctx.strokeStyle = resolveStroke(turretRoofFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(0.62 * r, -0.25 * r);
+  ctx.lineTo(0.18 * r, -0.52 * r);
+  ctx.lineTo(-0.84 * r, -0.34 * r);
+  ctx.lineTo(-0.84 * r, 0.34 * r);
+  ctx.lineTo(0.18 * r, 0.52 * r);
+  ctx.lineTo(0.62 * r, 0.25 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isGradFill) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fill();
+  }
+
+  // Inner beveled hexagonal roof deck
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  ctx.beginPath();
+  ctx.moveTo(0.52 * r, -0.19 * r);
+  ctx.lineTo(0.15 * r, -0.41 * r);
+  ctx.lineTo(-0.74 * r, -0.26 * r);
+  ctx.lineTo(-0.74 * r, 0.26 * r);
+  ctx.lineTo(0.15 * r, 0.41 * r);
+  ctx.lineTo(0.52 * r, 0.19 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  // Rear autoloader bustle seam & recessed service panel
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.70;
+  ctx.beginPath();
+  ctx.moveTo(-0.36 * r, -0.32 * r);
+  ctx.lineTo(-0.36 * r, 0.32 * r);
+  ctx.stroke();
+
+  // Forward-right (+Y) turret ventilator / periscope dome
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  ctx.beginPath();
+  ctx.arc(0.26 * r, 0.16 * r, 0.076 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Forward-left (-Y) twin rectangular roof access ports ahead of cupola
+  ctx.lineWidth = barrelStrokeW * 0.72;
+  roundRectPath(ctx, 0.25 * r, -0.19 * r, 0.21 * r, 0.17 * r, r * 0.025);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0.355 * r, -0.18 * r);
+  ctx.lineTo(0.355 * r, -0.03 * r);
+  ctx.stroke();
+
+  // Port (-Y) raised octagonal commander's cupola (-0.06r, -0.22r)
+  const cupX = -0.06 * r;
+  const cupY = -0.22 * r;
+  const drawOctagon = (cx, cy, rad) => {
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      const px = cx + Math.cos(a) * rad;
+      const py = cy + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  };
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  drawOctagon(cupX, cupY, 0.21 * r);
+  fillDarkPlate();
+  ctx.stroke();
+
+  drawOctagon(cupX, cupY, 0.145 * r);
+  fillMidPlate();
+  ctx.stroke();
+
+  // --- 360-Degree Autonomous Commander's Cupola Pintle Auto Turret (-0.06r, -0.22r) ---
+  const cupRelAngle = Math.atan2(
+    Math.sin(cupolaAngle - (turretAngle || 0)),
+    Math.cos(cupolaAngle - (turretAngle || 0))
+  );
+  const cupKick = Math.min(r * 0.14, Math.max(0, cupolaRecoilPx));
+  ctx.save();
+  ctx.translate(cupX, cupY);
+  ctx.rotate(cupRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.80;
+  roundRectPath(ctx, 0.04 * r - cupKick, -0.044 * r, 0.42 * r, 0.088 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, -0.12 * r - cupKick * 0.5, -0.068 * r, 0.25 * r, 0.136 * r, r * 0.024);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.105 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Kuro (Type 5 Chi-Ri)
+ * for Shop/UI cards, aligned straight up (-90 deg) with spinning & gradient support.
+ */
+export function buildChiRiSvg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, hullLight, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra);
+  return `
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-78 -78 156 156" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90) translate(-10, 0)">
+        <rect x="-30.8" y="-13.2" width="60.8" height="3.8" rx="0.9" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-30.8" y="9.4" width="60.8" height="3.8" rx="0.9" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <path d="M -29.2,-4.8 Q -31.6,-6.0 -31.8,-8.2" fill="none" stroke="#555555" stroke-width="2.0" stroke-linecap="round"/>
+        <path d="M -29.2,4.8 Q -31.6,6.0 -31.8,8.2" fill="none" stroke="#555555" stroke-width="2.0" stroke-linecap="round"/>
+        <rect x="-33.2" y="-8.8" width="2.6" height="17.6" rx="1.1" fill="#848484" stroke="#555555" stroke-width="1.4"/>
+        <rect x="-32.8" y="-6.0" width="1.8" height="12.0" fill="#464a50"/>
+        <path d="M 29.2,-9.4 L 29.2,-13.2 L 19.2,-13.2 L 14.8,-11.2 L -28.0,-11.2 L -28.8,-13.2 L -30.4,-13.2 L -30.4,-9.4 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <path d="M 29.2,9.4 L 29.2,13.2 L 19.2,13.2 L 14.8,11.2 L -28.0,11.2 L -28.8,13.2 L -30.4,13.2 L -30.4,9.4 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="20.0" y="10.9" width="4.8" height="0.9" rx="0.3" fill="#848484" stroke="#555555" stroke-width="0.9"/>
+        <polygon points="24.6,10.5 27.4,11.35 24.6,12.2" fill="#848484" stroke="#555555" stroke-width="0.9"/>
+        <polygon points="-30.0,-10.4 14.8,-10.4 19.2,-9.4 28.8,-9.4 28.8,9.4 19.2,9.4 14.8,10.4 -30.0,10.4" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+        <rect x="18.4" y="-8.8" width="9.6" height="17.6" rx="0.7" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="21.0" y="-7.2" width="5.6" height="5.6" rx="0.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="21.0" y="1.6" width="5.6" height="5.6" rx="0.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <polygon points="12.4,-10.0 14.8,-10.0 18.4,-8.6 18.4,8.6 14.8,10.0 12.4,10.0" fill="${hullLight}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="13.2" y="2.2" width="4.8" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="16.8" y="3.2" width="0.9" height="3.8" fill="#464a50"/>
+        <rect x="-29.2" y="-9.8" width="15.6" height="19.6" rx="0.7" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-22.0" y="-4.4" width="6.8" height="8.8" rx="0.5" fill="#464a50" stroke="#383b40" stroke-width="1.1"/>
+        <rect x="-28.2" y="-4.4" width="4.8" height="7.6" rx="0.5" fill="#464a50" stroke="#383b40" stroke-width="1.1"/>
+        <rect x="-23.2" y="-9.0" width="6.8" height="3.6" rx="0.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.0"/>
+        <path d="M -16.0,6.8 Q -19.6,9.6 -23.6,7.6 Q -26.8,5.6 -27.2,8.4" fill="none" stroke="#555555" stroke-width="1.2"/>
+        <circle cx="0.4" cy="0" r="9.6" fill="#464a50" stroke="#383b40" stroke-width="1.3"/>
+        <g transform="translate(18.0, -4.4)">
+          <polygon points="0.8,-0.88 12.8,-0.64 12.8,0.64 0.8,0.88" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+          <rect x="0.8" y="-1.24" width="4.2" height="2.48" rx="0.4" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+          <circle cx="0" cy="0" r="2.3" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        </g>
+        <g transform="rotate(0)">
+          <polygon points="16.0,-1.52 51.6,-1.08 51.6,1.08 16.0,1.52" fill="#999999" stroke="#555555" stroke-width="1.7"/>
+          <rect x="51.2" y="-1.52" width="2.4" height="3.04" rx="0.5" fill="#848484" stroke="#555555" stroke-width="1.4"/>
+          <rect x="14.4" y="-2.08" width="12.4" height="4.16" rx="0.6" fill="#848484" stroke="#555555" stroke-width="1.5"/>
+          <rect x="10.0" y="-3.6" width="5.6" height="7.2" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.6"/>
+          <g transform="translate(2.2, -9.8) rotate(-79)">
+            <rect x="0" y="-0.64" width="4.2" height="1.28" rx="0.3" fill="#999999" stroke="#555555" stroke-width="1.0"/>
+            <circle cx="0" cy="0" r="1.3" fill="#848484" stroke="#555555" stroke-width="1.0"/>
+          </g>
+          <polygon points="12.4,-5.0 3.6,-10.4 -16.8,-6.8 -16.8,6.8 3.6,10.4 12.4,5.0" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.1"/>
+          <polygon points="10.4,-3.8 3.0,-8.2 -14.8,-5.2 -14.8,5.2 3.0,8.2 10.4,3.8" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+          <line x1="-7.2" y1="-6.4" x2="-7.2" y2="6.4" stroke="${stroke}" stroke-width="1.2"/>
+          <circle cx="5.2" cy="3.2" r="1.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.0"/>
+          <rect x="5.0" y="-3.8" width="4.2" height="3.4" rx="0.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+          <polygon points="2.7,-2.8 0.4,-0.5 -2.8,-0.5 -5.1,-2.8 -5.1,-6.0 -2.8,-8.3 0.4,-8.3 2.7,-6.0" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+          <g transform="translate(-1.2, -4.4)">
+            <rect x="0.8" y="-0.88" width="8.4" height="1.76" rx="0.4" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+            <rect x="-2.4" y="-1.36" width="5.0" height="2.72" rx="0.5" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+            <circle cx="0" cy="0" r="2.1" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+          </g>
         </g>
       </g>
       ${spinClose}
@@ -4010,12 +6454,16 @@ export function drawShermanChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.sherman;
+
   // =========================================================================
   // 1. FULL-WIDTH M4 SHERMAN HULL, SPONSON COVERS & BOW AUTO MG (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -4201,13 +6649,15 @@ export function drawShermanChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. CAST ROUNDED SHERMAN TURRET, MAIN CANNON & COAXIAL MG (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -4319,7 +6769,7 @@ export function drawShermanChassis(ctx, x, y, radius, hullAngle, turretAngle, fi
 export function buildShermanSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-68 -68 136 136" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -4361,7 +6811,7 @@ export function buildShermanSvg(fillColor, strokeColor, size = 48, extra = null)
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'sherman');
 }
 
 /**
@@ -4435,12 +6885,16 @@ export function drawT34Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.t34;
+
   // =========================================================================
   // 1. SLOPED T-34 HULL, MUDGUARDS, FUEL DRUMS & REAR ENGINE DECK (hullAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -4677,17 +7131,19 @@ export function drawT34Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. TEARDROP CAST T-34 TURRET, LONG CANNON & COAXIAL MG (turretAngle)
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // --- Long High-Velocity Main Cannon (tip at 2.16r matching config) ---
+  // --- Long High-Velocity Main Cannon (blueprint 85mm overhang) ---
   const recoilShift = Math.min(r * 0.34, Math.max(0, mainRecoilPx));
   const gunBaseX = 0.60 * r - recoilShift;
 
@@ -4695,7 +7151,7 @@ export function drawT34Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
   ctx.strokeStyle = gunStroke;
   ctx.lineWidth = barrelStrokeW;
   ctx.beginPath();
-  ctx.rect(gunBaseX + 0.18 * r, -0.068 * r, 1.38 * r, 0.136 * r);
+  ctx.rect(gunBaseX + 0.18 * r, -0.068 * r, 1.82 * r, 0.136 * r);
   ctx.fill();
   ctx.stroke();
 
@@ -4706,7 +7162,7 @@ export function drawT34Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
-  ctx.rect(gunBaseX + 1.44 * r, -0.082 * r, 0.11 * r, 0.164 * r);
+  ctx.rect(gunBaseX + 1.88 * r, -0.082 * r, 0.11 * r, 0.164 * r);
   ctx.fill();
   ctx.stroke();
 
@@ -4815,7 +7271,7 @@ export function drawT34Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
 export function buildT34Svg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-72 -72 144 144" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -4848,9 +7304,9 @@ export function buildT34Svg(fillColor, strokeColor, size = 48, extra = null) {
           <circle cx="0" cy="0" r="2.5" fill="#848484" stroke="#555555" stroke-width="1.3"/>
         </g>
         <g transform="rotate(0)">
-          <rect x="17.2" y="-1.5" width="30.4" height="3.0" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="17.2" y="-1.5" width="40.1" height="3.0" fill="#999999" stroke="#555555" stroke-width="1.8"/>
           <rect x="13.2" y="-2.4" width="5.3" height="4.8" fill="#848484" stroke="#555555" stroke-width="1.8"/>
-          <rect x="44.9" y="-1.8" width="2.4" height="3.6" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+          <rect x="54.6" y="-1.8" width="2.4" height="3.6" fill="#848484" stroke="#555555" stroke-width="1.3"/>
           <rect x="10.6" y="2.3" width="9.2" height="1.6" fill="#999999" stroke="#555555" stroke-width="1.3"/>
           <path d="M -14.5,-4.8 Q -16.3,0 -14.5,4.8 Q -7.5,11.0 1.3,10.8 Q 10.1,9.9 11.9,4.8 Q 13.0,0 11.9,-4.8 Q 10.1,-9.9 1.3,-10.8 Q -7.5,-11.0 -14.5,-4.8 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.2"/>
           <rect x="9.2" y="-4.8" width="5.3" height="9.6" rx="1.7" fill="${hullMid}" stroke="${stroke}" stroke-width="1.7"/>
@@ -4863,7 +7319,7 @@ export function buildT34Svg(fillColor, strokeColor, size = 48, extra = null) {
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 't34');
 }
 
 /**
@@ -4943,12 +7399,16 @@ export function drawKv1Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
     }
   };
 
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.kv1;
+
   // =========================================================================
   // 1. SLAB-SIDED KV-1 HULL, COVERED TREADS, STOWAGE LOCKERS & ENGINE DECK
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -5148,13 +7608,15 @@ export function drawKv1Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. ROTATING KV-1 ANGULAR WELDED TURRET, ROUNDED MANTLET & REAR AUTO MG
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -5309,7 +7771,7 @@ export function drawKv1Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillCo
 export function buildKv1Svg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-72 -72 144 144" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -5357,7 +7819,7 @@ export function buildKv1Svg(fillColor, strokeColor, size = 48, extra = null) {
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'kv1');
 }
 
 /**
@@ -5440,9 +7902,13 @@ export function drawPershingChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   // =========================================================================
   // 1. PERSHING HULL, SIDE STOWAGE FENDERS, DUAL REAR GRILLES & BOW AUTO GUN
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(hullAngle || 0);
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.pershing;
+
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -5625,27 +8091,29 @@ export function drawPershingChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   ctx.restore();
 
   ctx.restore();
+  ctx = rawCtx;
 
   // =========================================================================
   // 2. ROTATING SCULPTED CAST PERSHING TURRET, MUZZLE BRAKE & TOP AUTO TURRET
   // =========================================================================
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(turretAngle || 0);
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   const mainKick = Math.min(r * 0.34, Math.max(0, mainRecoilPx));
   const coaxKick = Math.min(r * 0.14, Math.max(0, secondaryRecoilPx));
 
-  // Long tapered high-velocity Pershing cannon barrel (tip at 2.24r)
+  // Long tapered high-velocity Pershing 90mm cannon barrel (blueprint overhang)
   ctx.fillStyle = gunFill;
   ctx.strokeStyle = gunStroke;
   ctx.lineWidth = barrelStrokeW;
   ctx.beginPath();
   ctx.moveTo(0.76 * r - mainKick, -0.082 * r);
-  ctx.lineTo(2.08 * r - mainKick, -0.058 * r);
-  ctx.lineTo(2.08 * r - mainKick, 0.058 * r);
+  ctx.lineTo(2.52 * r - mainKick, -0.058 * r);
+  ctx.lineTo(2.52 * r - mainKick, 0.058 * r);
   ctx.lineTo(0.76 * r - mainKick, 0.082 * r);
   ctx.closePath();
   ctx.fill();
@@ -5658,19 +8126,19 @@ export function drawPershingChassis(ctx, x, y, radius, hullAngle, turretAngle, f
   ctx.fill();
   ctx.stroke();
 
-  // Signature Pershing twin-baffle T-shaped muzzle brake (2.06r .. 2.26r)
+  // Signature Pershing twin-baffle T-shaped muzzle brake (2.48r .. 2.70r)
   ctx.fillStyle = gunFill;
   ctx.strokeStyle = gunStroke;
   ctx.lineWidth = barrelStrokeW * 0.92;
-  roundRectPath(ctx, 2.04 * r - mainKick, -0.088 * r, 0.22 * r, 0.176 * r, r * 0.03);
+  roundRectPath(ctx, 2.48 * r - mainKick, -0.088 * r, 0.22 * r, 0.176 * r, r * 0.03);
   ctx.fill();
   ctx.stroke();
   // Twin transverse baffle ears
   ctx.fillStyle = gunDarkFill;
-  roundRectPath(ctx, 2.09 * r - mainKick, -0.145 * r, 0.055 * r, 0.29 * r, r * 0.02);
+  roundRectPath(ctx, 2.53 * r - mainKick, -0.145 * r, 0.055 * r, 0.29 * r, r * 0.02);
   ctx.fill();
   ctx.stroke();
-  roundRectPath(ctx, 2.19 * r - mainKick, -0.145 * r, 0.055 * r, 0.29 * r, r * 0.02);
+  roundRectPath(ctx, 2.63 * r - mainKick, -0.145 * r, 0.055 * r, 0.29 * r, r * 0.02);
   ctx.fill();
   ctx.stroke();
 
@@ -5799,7 +8267,7 @@ export function drawPershingChassis(ctx, x, y, radius, hullAngle, turretAngle, f
 export function buildPershingSvg(fillColor, strokeColor, size = 48, extra = null) {
   const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
     resolveCustomSvgPaint(fillColor, strokeColor, extra);
-  return `
+  return applyBlueprintProportionsToSvg(`
     <svg${svgClass} width="${size}" height="${size}" viewBox="-74 -74 148 148" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
       ${gradDef}
       ${spinOpen}
@@ -5830,11 +8298,11 @@ export function buildPershingSvg(fillColor, strokeColor, size = 48, extra = null
           <circle cx="0" cy="0" r="2.5" fill="#848484" stroke="#555555" stroke-width="1.3"/>
         </g>
         <g transform="rotate(0)">
-          <polygon points="16.7,-1.8 45.8,-1.3 45.8,1.3 16.7,1.8" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <polygon points="16.7,-1.8 55.5,-1.3 55.5,1.3 16.7,1.8" fill="#999999" stroke="#555555" stroke-width="1.8"/>
           <rect x="15.0" y="-2.4" width="5.7" height="4.8" fill="#848484" stroke="#555555" stroke-width="1.8"/>
-          <rect x="44.9" y="-1.9" width="4.8" height="3.8" rx="0.7" fill="#999999" stroke="#555555" stroke-width="1.6"/>
-          <rect x="46.0" y="-3.2" width="1.2" height="6.4" rx="0.4" fill="#848484" stroke="#555555" stroke-width="1.2"/>
-          <rect x="48.2" y="-3.2" width="1.2" height="6.4" rx="0.4" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+          <rect x="54.6" y="-1.9" width="4.8" height="3.8" rx="0.7" fill="#999999" stroke="#555555" stroke-width="1.6"/>
+          <rect x="55.7" y="-3.2" width="1.2" height="6.4" rx="0.4" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+          <rect x="57.9" y="-3.2" width="1.2" height="6.4" rx="0.4" fill="#848484" stroke="#555555" stroke-width="1.2"/>
           <rect x="11.0" y="3.6" width="9.2" height="1.5" fill="#999999" stroke="#555555" stroke-width="1.3"/>
           <path d="M 12.3,-7.9 Q 7.0,-12.8 -0.9,-11.9 Q -10.6,-10.8 -16.7,-6.6 Q -18.7,0 -16.7,6.6 Q -10.6,10.8 -0.9,11.9 Q 7.0,12.8 12.3,7.9 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.2"/>
           <rect x="11.0" y="-7.7" width="5.5" height="15.4" rx="1.3" fill="${hullMid}" stroke="${stroke}" stroke-width="1.7"/>
@@ -5851,7 +8319,971 @@ export function buildPershingSvg(fillColor, strokeColor, size = 48, extra = null
       </g>
       ${spinClose}
     </svg>
-  `;
+  `, 'pershing');
+}
+
+/**
+ * Draws the Ironclad (T28 Super Heavy) turretless quad-track casemate tank top-down:
+ * dual tracks per side (four tracks total), wide bolted armored side fenders with
+ * folding rear lifting davits, low sloped casemate hull tapering to a recessed central
+ * rounded gun mantlet, long fixed main cannon with broad double-baffle muzzle brake,
+ * hull-front coaxial MG with thermal glow, twin driver periscope sights, forward-left
+ * loader cupola, twin slatted rear engine deck grilles, and rear-right commander cupola
+ * crowned by a 360-degree pintle-mounted heavy MG auto turret.
+ */
+export function drawT28Chassis(ctx, x, y, radius, angle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = Math.min(r * 0.36, Math.max(0, opts.mainRecoil || 0));
+  const secondaryRecoilPx = Math.min(r * 0.14, Math.max(0, opts.secondaryRecoil || 0));
+  const cupolaWorldAngle = Number.isFinite(opts.cupolaAngle) ? opts.cupolaAngle : (angle || 0);
+  const cupolaRecoilPx = Math.min(r * 0.14, Math.max(0, opts.cupolaRecoil || 0));
+  const coaxHeat = Math.max(0, Math.min(100, opts.coaxHeat || 0));
+  const coaxOverheated = Boolean(opts.coaxOverheated);
+  const gunRelAngle = Number.isFinite(opts.gunAngle)
+    ? Math.atan2(Math.sin(opts.gunAngle - (angle || 0)), Math.cos(opts.gunAngle - (angle || 0)))
+    : 0;
+  const strokeWidth = opts.strokeWidth || Math.max(2.0, Math.min(3.8, r * 0.068));
+  const barrelStrokeW = Math.max(1.4, strokeWidth * 0.86);
+  const centerVisual = Boolean(opts.centerVisual);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = isGradFill
+    ? (Array.isArray(fillColor.colors) && fillColor.colors[0] ? fillColor.colors[0] : '#00b2e1')
+    : (typeof fillColor === 'string' ? fillColor : '#00b2e1');
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill ? fillColor : applyTint(baseFillHex, bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.16), bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.09), bodyFlash);
+  const roofFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.48);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.48);
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.2)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.11)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy } = BLUEPRINT_PROPORTIONS.t28;
+
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(angle || 0);
+  if (centerVisual) {
+    rawCtx.translate(-0.72 * r, 0);
+  }
+  const hullCtx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
+  ctx = hullCtx;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // --- 1. Quad Steel Tracks (two side-by-side pairs: outer + inner on each side) ---
+  const trackRearX = -1.28 * r;
+  const trackFrontX = 1.28 * r;
+  const trackLen = trackFrontX - trackRearX;
+  const drawTrackBand = (yTop, width, phasePx) => {
+    ctx.fillStyle = trackFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW * 0.92;
+    roundRectPath(ctx, trackRearX, yTop, trackLen, width, r * 0.045);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    roundRectPath(ctx, trackRearX + r * 0.025, yTop + r * 0.025, trackLen - r * 0.05, width - r * 0.05, r * 0.025);
+    ctx.clip();
+    const spacing = Math.max(4.5, r * 0.19);
+    const mod = ((phasePx % spacing) + spacing) % spacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.1, r * 0.046);
+    ctx.beginPath();
+    for (let tx = trackRearX - spacing + mod; tx <= trackFrontX + spacing; tx += spacing) {
+      ctx.moveTo(tx, yTop + r * 0.02);
+      ctx.lineTo(tx, yTop + width - r * 0.02);
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Left pair
+  drawTrackBand(-1.16 * r, 0.21 * r, trackOffsetL);
+  drawTrackBand(-0.91 * r, 0.21 * r, trackOffsetL);
+  // Right pair
+  drawTrackBand(0.70 * r, 0.21 * r, trackOffsetR);
+  drawTrackBand(0.95 * r, 0.21 * r, trackOffsetR);
+
+  // Twin rear exhaust stubs protruding below rear armor beam
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, -1.32 * r, side * 0.34 * r - 0.055 * r, 0.16 * r, 0.11 * r, r * 0.03);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // --- 2 & 3. Main Long Casemate Cannon (pivoted at elongated mantlet 0.76*bpHx) & Coax Heavy MG ---
+  // Keep main gun at full unscaled crispness anchored on the elongated casemate mantlet.
+  rawCtx.save();
+  rawCtx.translate(0.76 * r * bpHx, 0);
+  rawCtx.rotate(gunRelAngle);
+  rawCtx.translate(-0.76 * r, 0);
+  ctx = rawCtx;
+
+  const gunBaseX = 0.84 * r - mainRecoilPx;
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  // Tapered main barrel tube
+  ctx.beginPath();
+  ctx.moveTo(gunBaseX, -0.095 * r);
+  ctx.lineTo(gunBaseX + 1.54 * r, -0.068 * r);
+  ctx.lineTo(gunBaseX + 1.54 * r, 0.068 * r);
+  ctx.lineTo(gunBaseX, 0.095 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Heavy recoil collar sleeve at mantlet exit
+  ctx.fillStyle = gunDarkFill;
+  ctx.beginPath();
+  ctx.rect(gunBaseX - 0.06 * r + mainRecoilPx * 0.45, -0.125 * r, 0.30 * r, 0.25 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Broad T28 double-baffle muzzle brake (2.36r .. 2.60r)
+  const mbX = gunBaseX + 1.52 * r;
+  ctx.fillStyle = gunFill;
+  roundRectPath(ctx, mbX, -0.125 * r, 0.24 * r, 0.25 * r, r * 0.035);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = gunStroke;
+  ctx.fillRect(mbX + 0.06 * r, -0.095 * r, 0.042 * r, 0.19 * r);
+  ctx.fillRect(mbX + 0.14 * r, -0.095 * r, 0.042 * r, 0.19 * r);
+
+  // Hull-front coaxial heavy MG (y = -0.22r, tip at 1.12r) with thermal heat glow
+  const heatRatio = coaxOverheated ? 1.0 : Math.max(0, (coaxHeat - 25) / 75);
+  let coaxBarrelFill = gunFill;
+  if (heatRatio > 0.02) {
+    const rCh = Math.round(153 + (242 - 153) * heatRatio);
+    const gCh = Math.round(153 + (92 - 153) * heatRatio);
+    const bCh = Math.round(153 + (42 - 153) * heatRatio);
+    coaxBarrelFill = `rgb(${rCh}, ${gCh}, ${bCh})`;
+  }
+  ctx.fillStyle = coaxBarrelFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  ctx.beginPath();
+  ctx.rect(0.62 * r - secondaryRecoilPx, -0.26 * r, 0.50 * r, 0.08 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  rawCtx.restore();
+  ctx = hullCtx;
+
+  // --- 4. Wide Armored Outer Track Fenders / Skirts covering the Dual Track Pairs ---
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.86;
+  for (const side of [-1, 1]) {
+    const fy = side < 0 ? -1.14 * r : 0.62 * r;
+    const fw = 0.52 * r;
+    // Broad flat fender deck spanning both track strips
+    roundRectPath(ctx, -1.24 * r, fy, 2.46 * r, fw, r * 0.06);
+    fillMidPlate();
+    ctx.stroke();
+
+    // Angled front glacis track guard overhang
+    roundRectPath(ctx, 0.88 * r, fy, 0.36 * r, fw, r * 0.07);
+    fillDarkPlate();
+    ctx.stroke();
+
+    // Bolted side-skirt cross lines
+    ctx.lineWidth = Math.max(0.85, barrelStrokeW * 0.58);
+    ctx.beginPath();
+    for (const sx of [-0.72, -0.22, 0.30]) {
+      ctx.moveTo(sx * r, fy + r * 0.02);
+      ctx.lineTo(sx * r, fy + fw - r * 0.02);
+    }
+    ctx.stroke();
+
+    // Stowed maintenance boxes along the middle fenders
+    ctx.lineWidth = barrelStrokeW * 0.72;
+    const boxY = side < 0 ? -1.07 * r : 0.79 * r;
+    roundRectPath(ctx, -0.58 * r, boxY, 0.36 * r, 0.24 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+    roundRectPath(ctx, -0.10 * r, boxY, 0.30 * r, 0.24 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+
+    ctx.lineWidth = barrelStrokeW * 0.86;
+  }
+
+  // --- 5. Iconic Full-Width Low-Profile Sloped T28 Casemate Superstructure ---
+  // Solid monolithic casemate armor extending all the way out over the dual tracks (-1.14r..+1.14r)
+  ctx.fillStyle = resolveFill(hullMidFill);
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  roundRectPath(ctx, -1.20 * r, -1.14 * r, 1.96 * r, 2.28 * r, r * 0.055);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sloped outer side armor wings connecting the flat roof edge (±0.58r) seamlessly down to the outer walls (±1.14r)
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-1.14 * r, side * 0.58 * r);
+    ctx.lineTo(0.28 * r, side * 0.58 * r);
+    ctx.lineTo(0.74 * r, side * 0.34 * r);
+    ctx.lineTo(0.76 * r, side * 1.12 * r);
+    ctx.lineTo(-1.18 * r, side * 1.12 * r);
+    ctx.closePath();
+    fillMidPlate();
+    ctx.stroke();
+
+    // Diagonal front-glacis slope crease sweeping from roof corner out to outer front fender lip (matches front blueprint)
+    ctx.beginPath();
+    ctx.moveTo(0.28 * r, side * 0.58 * r);
+    ctx.lineTo(0.74 * r, side * 1.11 * r);
+    ctx.stroke();
+
+    // Re-draw stowed tool boxes seated cleanly on the wide sloped outer decks
+    ctx.lineWidth = barrelStrokeW * 0.7;
+    const boxY = side < 0 ? -1.07 * r : 0.83 * r;
+    roundRectPath(ctx, -0.58 * r, boxY, 0.36 * r, 0.24 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+    roundRectPath(ctx, -0.10 * r, boxY, 0.30 * r, 0.24 * r, r * 0.025);
+    fillDarkPlate();
+    ctx.stroke();
+
+    ctx.lineWidth = barrelStrokeW * 0.8;
+  }
+
+  // Flat central upper casemate roof deck plate (slopes straight out along the side wings)
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  ctx.beginPath();
+  ctx.moveTo(-1.14 * r, -0.58 * r);
+  ctx.lineTo(0.28 * r, -0.58 * r);
+  ctx.lineTo(0.70 * r, -0.34 * r);
+  ctx.lineTo(0.70 * r, 0.34 * r);
+  ctx.lineTo(0.28 * r, 0.58 * r);
+  ctx.lineTo(-1.14 * r, 0.58 * r);
+  ctx.closePath();
+  ctx.fillStyle = resolveFill(roofFill);
+  ctx.fill();
+  ctx.stroke();
+
+  // Heavy recessed cast rounded central T28 gun mantlet shield
+  ctx.lineWidth = strokeWidth * 0.94;
+  ctx.beginPath();
+  ctx.moveTo(0.60 * r, -0.27 * r);
+  ctx.lineTo(0.84 * r, -0.27 * r);
+  ctx.quadraticCurveTo(1.04 * r, -0.23 * r, 1.04 * r, 0);
+  ctx.quadraticCurveTo(1.04 * r, 0.23 * r, 0.84 * r, 0.27 * r);
+  ctx.lineTo(0.60 * r, 0.27 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  // Inner mantlet gun collar ring (pivots slightly with the barrel)
+  rawCtx.save();
+  rawCtx.translate(0.76 * r * bpHx, 0);
+  rawCtx.rotate(gunRelAngle);
+  rawCtx.translate(-0.76 * r, 0);
+  ctx = rawCtx;
+  ctx.beginPath();
+  ctx.ellipse(0.86 * r, 0, 0.10 * r, 0.145 * r, 0, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+  rawCtx.restore();
+  ctx = hullCtx;
+
+  // Twin armored oval driver/periscope sights on front-left glacis slope
+  ctx.lineWidth = barrelStrokeW * 0.76;
+  for (const py of [-0.46 * r, -0.30 * r]) {
+    ctx.beginPath();
+    ctx.ellipse(0.38 * r, py, 0.08 * r, 0.062 * r, 0, 0, Math.PI * 2);
+    fillDarkPlate();
+    ctx.stroke();
+  }
+
+  // Forward-left loader's circular hatch cupola (x = +0.16r, y = -0.34r)
+  ctx.beginPath();
+  ctx.arc(0.16 * r, -0.34 * r, 0.16 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0.16 * r, -0.34 * r, 0.105 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  // Twin iconic rectangular slatted rear engine deck cooling grilles separated by center divider
+  ctx.lineWidth = barrelStrokeW * 0.78;
+  roundRectPath(ctx, -1.16 * r, -0.58 * r, 0.68 * r, 1.16 * r, r * 0.04);
+  fillMidPlate();
+  ctx.stroke();
+  for (const gyTop of [-0.53 * r, 0.05 * r]) {
+    const gx = -1.10 * r;
+    const gw = 0.56 * r;
+    const gh = 0.48 * r;
+    ctx.fillStyle = ventFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW * 0.76;
+    roundRectPath(ctx, gx, gyTop, gw, gh, r * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let s = 1; s <= 4; s++) {
+      const sx = gx + (gw * s) / 5;
+      ctx.moveTo(sx, gyTop + r * 0.025);
+      ctx.lineTo(sx, gyTop + gh - r * 0.025);
+    }
+    ctx.lineWidth = Math.max(0.85, r * 0.028);
+    ctx.stroke();
+  }
+
+  // Heavy rear transverse crane/engine bar and twin angled lifting davit arms
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  roundRectPath(ctx, -1.24 * r, -0.62 * r, 0.10 * r, 1.24 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-1.12 * r, side * 0.62 * r);
+    ctx.lineTo(-0.98 * r, side * 0.84 * r);
+    ctx.lineTo(-0.88 * r, side * 0.82 * r);
+    ctx.lineTo(-1.02 * r, side * 0.58 * r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // --- 6. Rear-Right Commander Cupola & 360-Degree Pintle Heavy MG Auto Turret (-0.17r, +0.28r) ---
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  ctx.beginPath();
+  ctx.arc(-0.17 * r, 0.28 * r, 0.21 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-0.17 * r, 0.28 * r, 0.145 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  const topRelAngle = Math.atan2(
+    Math.sin(cupolaWorldAngle - (angle || 0)),
+    Math.cos(cupolaWorldAngle - (angle || 0))
+  );
+  ctx.save();
+  ctx.translate(-0.17 * r, 0.28 * r);
+  ctx.rotate(topRelAngle);
+  // Heavy MG barrel
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.04 * r - cupolaRecoilPx, -0.044 * r, 0.44 * r, 0.088 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  // Receiver body
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, -0.14 * r - cupolaRecoilPx * 0.5, -0.072 * r, 0.28 * r, 0.144 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+  // Side ammo box
+  roundRectPath(ctx, -0.06 * r - cupolaRecoilPx * 0.5, -0.185 * r, 0.15 * r, 0.105 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  // Pintle collar cap
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.112 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Ironclad (T28 Super Heavy)
+ * for Shop/UI cards, aligned straight upward.
+ */
+export function buildT28Svg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra ? { ...extra, turretLighten: 0.06 } : { turretLighten: 0.06 });
+  return applyBlueprintProportionsToSvg(`
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-74 -74 148 148" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90)">
+        <rect x="-30.7" y="-27.8" width="61.4" height="5.0" rx="1.1" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-30.7" y="-21.8" width="61.4" height="5.0" rx="1.1" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-30.7" y="16.8" width="61.4" height="5.0" rx="1.1" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-30.7" y="22.8" width="61.4" height="5.0" rx="1.1" fill="#585c63" stroke="#383b40" stroke-width="1.8"/>
+        <rect x="-31.7" y="-9.5" width="3.8" height="2.6" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+        <rect x="-31.7" y="6.9" width="3.8" height="2.6" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+        <polygon points="20.2,-2.3 57.1,-1.6 57.1,1.6 20.2,2.3" fill="#999999" stroke="#555555" stroke-width="1.9"/>
+        <rect x="18.7" y="-3.0" width="7.2" height="6.0" fill="#848484" stroke="#555555" stroke-width="1.8"/>
+        <rect x="56.6" y="-3.0" width="5.8" height="6.0" rx="0.9" fill="#999999" stroke="#555555" stroke-width="1.6"/>
+        <rect x="58.1" y="-2.3" width="1.0" height="4.6" fill="#555555"/>
+        <rect x="60.0" y="-2.3" width="1.0" height="4.6" fill="#555555"/>
+        <rect x="13.4" y="-6.2" width="11.5" height="1.9" fill="#999999" stroke="#555555" stroke-width="1.3"/>
+        <rect x="-29.8" y="-27.4" width="59.0" height="12.5" rx="1.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.5"/>
+        <rect x="21.1" y="-27.4" width="8.6" height="12.5" rx="1.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-13.9" y="-25.7" width="8.6" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-2.4" y="-25.7" width="7.2" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-29.8" y="14.9" width="59.0" height="12.5" rx="1.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.5"/>
+        <rect x="21.1" y="14.9" width="8.6" height="12.5" rx="1.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-13.9" y="19.9" width="8.6" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-2.4" y="19.9" width="7.2" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-28.8" y="-27.4" width="47.0" height="54.8" rx="1.4" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+        <polygon points="-27.4,-13.9 6.7,-13.9 17.8,-8.2 18.2,-26.9 -28.3,-26.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <polygon points="-27.4,13.9 6.7,13.9 17.8,8.2 18.2,26.9 -28.3,26.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <line x1="6.7" y1="-13.9" x2="17.8" y2="-26.6" stroke="${stroke}" stroke-width="1.3"/>
+        <line x1="6.7" y1="13.9" x2="17.8" y2="26.6" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-13.9" y="-25.7" width="8.6" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-2.4" y="-25.7" width="7.2" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-13.9" y="19.9" width="8.6" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-2.4" y="19.9" width="7.2" height="5.8" rx="0.6" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <polygon points="-27.4,-13.9 6.7,-13.9 16.8,-8.2 16.8,8.2 6.7,13.9 -27.4,13.9" fill="${turretRoof}" stroke="${stroke}" stroke-width="1.5"/>
+        <path d="M 14.4,-6.5 L 20.2,-6.5 Q 25.0,-5.5 25.0,0 Q 25.0,5.5 20.2,6.5 L 14.4,6.5 Z" fill="${hullMid}" stroke="${stroke}" stroke-width="1.9"/>
+        <ellipse cx="20.6" cy="0" rx="2.4" ry="3.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+        <ellipse cx="9.1" cy="-11.0" rx="1.9" ry="1.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <ellipse cx="9.1" cy="-7.2" rx="1.9" ry="1.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <circle cx="3.8" cy="-8.2" r="3.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+        <circle cx="3.8" cy="-8.2" r="2.5" fill="${hullMid}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-27.8" y="-13.9" width="16.3" height="27.8" rx="0.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="-26.4" y="-12.7" width="13.4" height="11.5" rx="0.7" fill="#464a50" stroke="#383b40" stroke-width="1.2"/>
+        <rect x="-26.4" y="1.2" width="13.4" height="11.5" rx="0.7" fill="#464a50" stroke="#383b40" stroke-width="1.2"/>
+        <rect x="-29.8" y="-14.9" width="2.4" height="29.8" rx="0.6" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+        <polygon points="-26.9,-14.9 -23.5,-20.2 -21.1,-19.7 -24.5,-13.9" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        <polygon points="-26.9,14.9 -23.5,20.2 -21.1,19.7 -24.5,13.9" fill="#848484" stroke="#555555" stroke-width="1.2"/>
+        <circle cx="-4.1" cy="6.7" r="5.0" fill="${hullDark}" stroke="${stroke}" stroke-width="1.4"/>
+        <circle cx="-4.1" cy="6.7" r="3.5" fill="${hullMid}" stroke="${stroke}" stroke-width="1.1"/>
+        <g transform="translate(-4.1, 6.7)">
+          <rect x="1.0" y="-1.1" width="10.6" height="2.2" rx="0.4" fill="#999999" stroke="#555555" stroke-width="1.3"/>
+          <rect x="-3.4" y="-1.7" width="6.7" height="3.4" rx="0.6" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+          <rect x="-1.4" y="-4.4" width="3.6" height="2.5" rx="0.5" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+          <circle cx="0" cy="0" r="2.7" fill="#848484" stroke="#555555" stroke-width="1.4"/>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `, 't28');
+}
+
+/**
+ * Draws the Kuznets (IS-2) heavy breakthrough tank top-down in a Diep.io aesthetic:
+ * sloped front glacis with centered driver visor slit, wide covered treads with side
+ * stowage boxes and rear cylindrical external drums, draped rear tow cables across twin
+ * louvered engine deck grilles, elongated cast teardrop turret with heavy rounded mantlet,
+ * long heavy cannon with signature slotted double-baffle muzzle brake, coaxial MG with
+ * thermal glow, rear-turret ball-mount defensive auto MG, and commander cupola with
+ * a 360-degree pintle-mounted heavy MG auto turret.
+ */
+export function drawIs2Chassis(ctx, x, y, radius, hullAngle, turretAngle, fillColor, strokeColor, opts = {}) {
+  const r = Math.max(8, radius || 25);
+  const bodyFlash = opts.bodyFlashTint || 0;
+  const detailFlash = opts.detailFlashTint || 0;
+  const trackOffsetL = opts.trackOffsetL || 0;
+  const trackOffsetR = opts.trackOffsetR || 0;
+  const mainRecoilPx = Math.min(r * 0.35, Math.max(0, opts.mainRecoil || 0));
+  const secondaryRecoilPx = Math.min(r * 0.14, Math.max(0, opts.secondaryRecoil || 0));
+  const rearTurretAngle = Number.isFinite(opts.rearTurretAngle)
+    ? opts.rearTurretAngle
+    : ((turretAngle || 0) + Math.PI);
+  const rearRecoilPx = Math.min(r * 0.14, Math.max(0, opts.rearRecoil || 0));
+  const cupolaAngle = Number.isFinite(opts.cupolaAngle) ? opts.cupolaAngle : (turretAngle || 0);
+  const cupolaRecoilPx = Math.min(r * 0.14, Math.max(0, opts.cupolaRecoil || 0));
+  const coaxHeat = Math.max(0, Math.min(100, opts.coaxHeat || 0));
+  const coaxOverheated = Boolean(opts.coaxOverheated);
+  const strokeWidth = opts.strokeWidth || Math.max(2.0, Math.min(3.6, r * 0.072));
+  const barrelStrokeW = Math.max(1.5, strokeWidth * 0.85);
+
+  const isGradFill = Boolean(fillColor && typeof fillColor === 'object' && fillColor.isGradient);
+  const baseFillHex = isGradFill
+    ? (Array.isArray(fillColor.colors) && fillColor.colors[0] ? fillColor.colors[0] : '#00b2e1')
+    : (typeof fillColor === 'string' ? fillColor : '#00b2e1');
+  const baseStrokeHex = typeof strokeColor === 'string' ? strokeColor : '#0083a8';
+
+  const applyTint = (hex, amt) => (amt > 0.005 ? tintHexColor(hex, amt) : hex);
+
+  const gunFill = applyTint('#999999', detailFlash);
+  const gunDarkFill = applyTint('#848484', detailFlash);
+  const gunStroke = applyTint('#555555', detailFlash);
+  const trackFill = applyTint('#585c63', detailFlash);
+  const trackCleat = applyTint('#767b84', detailFlash);
+  const trackStroke = applyTint('#383b40', detailFlash);
+  const ventFill = applyTint('#464a50', detailFlash);
+
+  const hullDeckFill = isGradFill ? fillColor : applyTint(baseFillHex, bodyFlash);
+  const hullDarkFill = applyTint(darkenHex(baseFillHex, 0.16), bodyFlash);
+  const hullMidFill = applyTint(darkenHex(baseFillHex, 0.09), bodyFlash);
+  const turretRoofFill = isGradFill ? fillColor : applyTint(lightenHex(baseFillHex, 0.06), bodyFlash);
+  const outlineStroke = applyTint(baseStrokeHex, bodyFlash * 0.85);
+
+  const resolveFill = (fillSpec) => applyCanvasFill(ctx, fillSpec, 0, 0, r * 1.38);
+  const resolveStroke = (fillSpec, fallbackStroke) => applyCanvasStroke(ctx, fillSpec, fallbackStroke, 0, 0, r * 1.38);
+
+  const fillDarkPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.2)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullDarkFill;
+      ctx.fill();
+    }
+  };
+
+  const fillMidPlate = () => {
+    if (isGradFill) {
+      ctx.fillStyle = resolveFill(hullDeckFill);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18, 22, 26, 0.11)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = hullMidFill;
+      ctx.fill();
+    }
+  };
+
+  const rawCtx = ctx;
+  const { hx: bpHx, hy: bpHy, ts: bpTs } = BLUEPRINT_PROPORTIONS.is2;
+
+  // =========================================================================
+  // 1. IS-2 SLOPED HULL, COVERED TREADS, REAR FUEL DRUMS & TOW CABLES
+  // =========================================================================
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(hullAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpHx, bpHy, bpHy);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const trackRearX = -1.26 * r;
+  const trackFrontX = 1.24 * r;
+  const trackLen = trackFrontX - trackRearX;
+  const trackOuterY = 0.94 * r;
+  const trackInnerY = 0.56 * r;
+  const trackW = trackOuterY - trackInnerY;
+
+  const drawTrackStrip = (sideSign, phasePx) => {
+    const yTop = sideSign < 0 ? -trackOuterY : trackInnerY;
+    ctx.fillStyle = trackFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW;
+    roundRectPath(ctx, trackRearX, yTop, trackLen, trackW, r * 0.055);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    roundRectPath(ctx, trackRearX + r * 0.03, yTop + r * 0.03, trackLen - r * 0.06, trackW - r * 0.06, r * 0.03);
+    ctx.clip();
+
+    const spacing = Math.max(5, r * 0.20);
+    const mod = ((phasePx % spacing) + spacing) % spacing;
+    ctx.strokeStyle = trackCleat;
+    ctx.lineWidth = Math.max(1.2, r * 0.05);
+    ctx.beginPath();
+    for (let tx = trackRearX - spacing + mod; tx <= trackFrontX + spacing; tx += spacing) {
+      ctx.moveTo(tx, yTop + r * 0.03);
+      ctx.lineTo(tx, yTop + trackW - r * 0.03);
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawTrackStrip(-1, trackOffsetL);
+  drawTrackStrip(1, trackOffsetR);
+
+  // Full-length side track covers with curved front fenders, stowage boxes & rear cylindrical fuel drums
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  for (const side of [-1, 1]) {
+    const fy = side < 0 ? -0.92 * r : 0.60 * r;
+    const fw = 0.32 * r;
+    roundRectPath(ctx, -1.24 * r, fy, 2.46 * r, fw, r * 0.06);
+    fillMidPlate();
+    ctx.stroke();
+
+    // Rounded front mudguard flap
+    roundRectPath(ctx, 0.92 * r, fy, 0.32 * r, fw, r * 0.08);
+    fillDarkPlate();
+    ctx.stroke();
+
+    // Side cylindrical external fuel drums along rear fenders (signature IS-2 silhouette)
+    ctx.lineWidth = barrelStrokeW * 0.72;
+    const drumY = side < 0 ? -0.90 * r : 0.64 * r;
+    for (const [dx, dw] of [[-0.50, 0.36], [-0.94, 0.38]]) {
+      roundRectPath(ctx, dx * r, drumY, dw * r, 0.26 * r, r * 0.08);
+      fillDarkPlate();
+      ctx.stroke();
+    }
+    ctx.lineWidth = barrelStrokeW * 0.84;
+  }
+
+  // Twin rear transom exhaust stubs
+  ctx.fillStyle = gunDarkFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.74;
+  for (const side of [-1, 1]) {
+    roundRectPath(ctx, -1.28 * r, side * 0.24 * r - 0.048 * r, 0.14 * r, 0.096 * r, r * 0.03);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Broad sloped IS-2 armored hull body
+  // Solid full-width lower hull plate connecting flush to both front fenders (no side V-notch gap)
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.9;
+  roundRectPath(ctx, -1.18 * r, -0.64 * r, 2.38 * r, 1.28 * r, r * 0.045);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Tapered upper hull & sloped glacis shoulders
+  ctx.fillStyle = resolveFill(hullDeckFill);
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(-1.18 * r, -0.64 * r);
+  ctx.lineTo(0.84 * r, -0.64 * r);
+  ctx.lineTo(1.18 * r, -0.44 * r);
+  ctx.lineTo(1.18 * r, 0.44 * r);
+  ctx.lineTo(0.84 * r, 0.64 * r);
+  ctx.lineTo(-1.18 * r, 0.64 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Stepped sloped front glacis plate & centered driver visor slit (no bow MG on IS-2)
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  ctx.beginPath();
+  ctx.moveTo(0.64 * r, -0.59 * r);
+  ctx.lineTo(0.83 * r, -0.59 * r);
+  ctx.lineTo(1.13 * r, -0.40 * r);
+  ctx.lineTo(1.13 * r, 0.40 * r);
+  ctx.lineTo(0.83 * r, 0.59 * r);
+  ctx.lineTo(0.64 * r, 0.59 * r);
+  ctx.closePath();
+  fillMidPlate();
+  ctx.stroke();
+
+  roundRectPath(ctx, 0.72 * r, -0.15 * r, 0.22 * r, 0.30 * r, r * 0.045);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.fillStyle = ventFill;
+  ctx.fillRect(0.88 * r, -0.095 * r, 0.045 * r, 0.19 * r);
+
+  // Rear engine deck plate with central fan hatch & twin louvered radiator grilles
+  ctx.strokeStyle = resolveStroke(hullDeckFill, outlineStroke);
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  roundRectPath(ctx, -1.14 * r, -0.57 * r, 0.72 * r, 1.14 * r, r * 0.04);
+  fillMidPlate();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(-0.56 * r, 0, 0.16 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  for (const gyTop of [-0.50 * r, 0.06 * r]) {
+    const gx = -1.08 * r;
+    const gw = 0.30 * r;
+    const gh = 0.44 * r;
+    ctx.fillStyle = ventFill;
+    ctx.strokeStyle = trackStroke;
+    ctx.lineWidth = barrelStrokeW * 0.76;
+    roundRectPath(ctx, gx, gyTop, gw, gh, r * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let s = 1; s <= 3; s++) {
+      const sx = gx + (gw * s) / 4;
+      ctx.moveTo(sx, gyTop + r * 0.025);
+      ctx.lineTo(sx, gyTop + gh - r * 0.025);
+    }
+    ctx.lineWidth = Math.max(0.75, r * 0.024);
+    ctx.stroke();
+  }
+
+  // Draped rear tow cable arc across the stern deck (matches IS-2 blueprint)
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = Math.max(1.4, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-0.88 * r, -0.60 * r);
+  ctx.quadraticCurveTo(-1.26 * r, 0, -0.88 * r, 0.60 * r);
+  ctx.stroke();
+
+  // Turret ring collar
+  ctx.beginPath();
+  ctx.arc(0.08 * r, 0, 0.56 * r, 0, Math.PI * 2);
+  ctx.fillStyle = ventFill;
+  ctx.fill();
+  ctx.strokeStyle = trackStroke;
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  ctx.stroke();
+
+  ctx.restore();
+  ctx = rawCtx;
+
+  // =========================================================================
+  // 2. ELONGATED CAST IS-2 TURRET, DOUBLE-BAFFLE BRAKE, REAR MG & CUPOLA AUTO MG
+  // =========================================================================
+  rawCtx.save();
+  rawCtx.translate(x, y);
+  rawCtx.rotate(turretAngle || 0);
+  ctx = createProportionalHullCtx(rawCtx, bpTs, bpTs, bpTs);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Long heavy IS-2 122mm cannon barrel (blueprint overhang)
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW;
+  ctx.beginPath();
+  ctx.moveTo(0.76 * r - mainRecoilPx, -0.092 * r);
+  ctx.lineTo(2.86 * r - mainRecoilPx, -0.068 * r);
+  ctx.lineTo(2.86 * r - mainRecoilPx, 0.068 * r);
+  ctx.lineTo(0.76 * r - mainRecoilPx, 0.092 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Thick recoil collar sleeve
+  ctx.fillStyle = gunDarkFill;
+  ctx.beginPath();
+  ctx.rect(0.68 * r - mainRecoilPx * 0.55, -0.125 * r, 0.30 * r, 0.25 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Signature large slotted double-baffle IS-2 muzzle brake (2.84r .. 3.14r)
+  const mbX = 2.84 * r - mainRecoilPx;
+  ctx.fillStyle = gunFill;
+  roundRectPath(ctx, mbX, -0.13 * r, 0.30 * r, 0.26 * r, r * 0.04);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = gunStroke;
+  ctx.fillRect(mbX + 0.075 * r, -0.098 * r, 0.052 * r, 0.196 * r);
+  ctx.fillRect(mbX + 0.175 * r, -0.098 * r, 0.052 * r, 0.196 * r);
+
+  // Coaxial MG barrel (y = -0.21r) with thermal heat glow
+  const heatRatio = coaxOverheated ? 1.0 : Math.max(0, (coaxHeat - 25) / 75);
+  let coaxBarrelFill = gunFill;
+  if (heatRatio > 0.02) {
+    const rCh = Math.round(153 + (242 - 153) * heatRatio);
+    const gCh = Math.round(153 + (92 - 153) * heatRatio);
+    const bCh = Math.round(153 + (42 - 153) * heatRatio);
+    coaxBarrelFill = `rgb(${rCh}, ${gCh}, ${bCh})`;
+  }
+  ctx.fillStyle = coaxBarrelFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.8;
+  ctx.beginPath();
+  ctx.rect(0.50 * r - secondaryRecoilPx, -0.245 * r, 0.44 * r, 0.072 * r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rear-turret ball-mount defensive auto MG (anchored at turret rear bustle (-0.82r, 0))
+  const rearRelAngle = Math.atan2(
+    Math.sin(rearTurretAngle - (turretAngle || 0)),
+    Math.cos(rearTurretAngle - (turretAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(-0.82 * r, 0);
+  ctx.rotate(rearRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.84;
+  roundRectPath(ctx, 0.04 * r - rearRecoilPx, -0.045 * r, 0.30 * r, 0.09 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.115 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Sculpted elongated rounded cast IS-2 teardrop turret
+  ctx.fillStyle = resolveFill(turretRoofFill);
+  ctx.strokeStyle = resolveStroke(turretRoofFill, outlineStroke);
+  ctx.lineWidth = strokeWidth;
+  ctx.beginPath();
+  ctx.moveTo(0.62 * r, -0.34 * r);
+  ctx.quadraticCurveTo(0.38 * r, -0.57 * r, -0.06 * r, -0.53 * r);
+  ctx.quadraticCurveTo(-0.56 * r, -0.46 * r, -0.80 * r, -0.26 * r);
+  ctx.quadraticCurveTo(-0.88 * r, 0, -0.80 * r, 0.26 * r);
+  ctx.quadraticCurveTo(-0.56 * r, 0.46 * r, -0.06 * r, 0.53 * r);
+  ctx.quadraticCurveTo(0.38 * r, 0.57 * r, 0.62 * r, 0.34 * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Thick rounded cast IS-2 front gun mantlet shield
+  ctx.lineWidth = barrelStrokeW * 0.94;
+  roundRectPath(ctx, 0.56 * r, -0.33 * r, 0.24 * r, 0.66 * r, r * 0.09);
+  fillMidPlate();
+  ctx.stroke();
+  roundRectPath(ctx, 0.66 * r, -0.15 * r, 0.15 * r, 0.30 * r, r * 0.045);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Forward-left loader's round hatch ring & ventilator dome
+  ctx.lineWidth = barrelStrokeW * 0.78;
+  ctx.beginPath();
+  ctx.arc(0.08 * r, -0.24 * r, 0.145 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-0.18 * r, -0.28 * r, 0.072 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+
+  // Commander's circular cupola on rear-right roof (-0.32r, +0.18r)
+  ctx.beginPath();
+  ctx.arc(-0.32 * r, 0.18 * r, 0.19 * r, 0, Math.PI * 2);
+  fillDarkPlate();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-0.32 * r, 0.18 * r, 0.13 * r, 0, Math.PI * 2);
+  fillMidPlate();
+  ctx.stroke();
+
+  // --- 360-Degree Top Commander Cupola Pintle Heavy MG Auto Turret (-0.32r, +0.18r) ---
+  const topRelAngle = Math.atan2(
+    Math.sin(cupolaAngle - (turretAngle || 0)),
+    Math.cos(cupolaAngle - (turretAngle || 0))
+  );
+  ctx.save();
+  ctx.translate(-0.32 * r, 0.18 * r);
+  ctx.rotate(topRelAngle);
+  ctx.fillStyle = gunFill;
+  ctx.strokeStyle = gunStroke;
+  ctx.lineWidth = barrelStrokeW * 0.82;
+  roundRectPath(ctx, 0.04 * r - cupolaRecoilPx, -0.042 * r, 0.42 * r, 0.084 * r, r * 0.018);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = gunDarkFill;
+  roundRectPath(ctx, -0.14 * r - cupolaRecoilPx * 0.5, -0.07 * r, 0.27 * r, 0.14 * r, r * 0.025);
+  ctx.fill();
+  ctx.stroke();
+  roundRectPath(ctx, -0.055 * r - cupolaRecoilPx * 0.5, -0.18 * r, 0.145 * r, 0.10 * r, r * 0.02);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.11 * r, 0, Math.PI * 2);
+  ctx.fillStyle = gunDarkFill;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Generates a clean Diep.io-style inline SVG preview of the Kuznets (IS-2)
+ * for Shop/UI cards, aligned straight upward.
+ */
+export function buildIs2Svg(fillColor, strokeColor, size = 48, extra = null) {
+  const { fill, stroke, hullDark, hullMid, turretRoof, gradDef, svgClass, svgStyle, spinOpen, spinClose } =
+    resolveCustomSvgPaint(fillColor, strokeColor, extra ? { ...extra, turretLighten: 0.06 } : { turretLighten: 0.06 });
+  return applyBlueprintProportionsToSvg(`
+    <svg${svgClass} width="${size}" height="${size}" viewBox="-72 -72 144 144" xmlns="http://www.w3.org/2000/svg" style="${svgStyle}">
+      ${gradDef}
+      ${spinOpen}
+      <g transform="rotate(-90) translate(-12, 0)">
+        <rect x="-30.2" y="-22.6" width="60.0" height="9.1" rx="1.3" fill="#585c63" stroke="#383b40" stroke-width="2.0"/>
+        <rect x="-30.2" y="13.5" width="60.0" height="9.1" rx="1.3" fill="#585c63" stroke="#383b40" stroke-width="2.0"/>
+        <rect x="-29.8" y="-22.1" width="59.0" height="7.7" rx="1.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="22.1" y="-22.1" width="7.7" height="7.7" rx="1.9" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-12.0" y="-21.6" width="8.6" height="6.2" rx="1.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-22.6" y="-21.6" width="9.1" height="6.2" rx="1.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-29.8" y="14.4" width="59.0" height="7.7" rx="1.4" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="22.1" y="14.4" width="7.7" height="7.7" rx="1.9" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-12.0" y="15.4" width="8.6" height="6.2" rx="1.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-22.6" y="15.4" width="9.1" height="6.2" rx="1.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+        <rect x="-30.7" y="-6.9" width="3.4" height="2.3" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+        <rect x="-30.7" y="4.6" width="3.4" height="2.3" rx="0.7" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+        <rect x="-28.3" y="-15.4" width="57.1" height="30.8" rx="1.1" fill="${hullDark}" stroke="${stroke}" stroke-width="1.8"/>
+        <polygon points="-28.3,-15.4 20.2,-15.4 28.3,-10.6 28.3,10.6 20.2,15.4 -28.3,15.4" fill="${fill}" stroke="${stroke}" stroke-width="2.4"/>
+        <polygon points="15.4,-14.2 19.9,-14.2 27.1,-9.6 27.1,9.6 19.9,14.2 15.4,14.2" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <rect x="17.3" y="-3.6" width="5.3" height="7.2" rx="1.0" fill="${hullDark}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="21.1" y="-2.3" width="1.1" height="4.6" fill="#464a50"/>
+        <rect x="-27.4" y="-13.7" width="17.3" height="27.4" rx="0.9" fill="${hullMid}" stroke="${stroke}" stroke-width="1.3"/>
+        <circle cx="-13.4" cy="0" r="3.8" fill="${hullDark}" stroke="${stroke}" stroke-width="1.2"/>
+        <rect x="-25.9" y="-12.0" width="7.2" height="10.6" rx="0.7" fill="#464a50" stroke="#383b40" stroke-width="1.2"/>
+        <rect x="-25.9" y="1.4" width="7.2" height="10.6" rx="0.7" fill="#464a50" stroke="#383b40" stroke-width="1.2"/>
+        <path d="M -21.1,-14.4 Q -30.2,0 -21.1,14.4" fill="none" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="1.9" cy="0" r="13.4" fill="#464a50" stroke="#383b40" stroke-width="1.5"/>
+        <g transform="rotate(0)">
+          <polygon points="18.2,-2.2 68.7,-1.6 68.7,1.6 18.2,2.2" fill="#999999" stroke="#555555" stroke-width="1.8"/>
+          <rect x="16.3" y="-3.0" width="7.2" height="6.0" fill="#848484" stroke="#555555" stroke-width="1.8"/>
+          <rect x="68.2" y="-3.1" width="7.2" height="6.2" rx="0.9" fill="#999999" stroke="#555555" stroke-width="1.7"/>
+          <rect x="70.0" y="-2.4" width="1.3" height="4.8" fill="#555555"/>
+          <rect x="72.4" y="-2.4" width="1.3" height="4.8" fill="#555555"/>
+          <rect x="12.0" y="-5.9" width="10.6" height="1.7" fill="#999999" stroke="#555555" stroke-width="1.3"/>
+          <g transform="translate(-19.7, 0) rotate(180)">
+            <rect x="1.0" y="-1.1" width="7.2" height="2.2" rx="0.5" fill="#999999" stroke="#555555" stroke-width="1.2"/>
+            <circle cx="0" cy="0" r="2.7" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+          </g>
+          <path d="M 14.9,-8.2 Q 9.1,-13.7 -1.4,-12.7 Q -13.4,-11.0 -19.2,-6.2 Q -21.1,0 -19.2,6.2 Q -13.4,11.0 -1.4,12.7 Q 9.1,13.7 14.9,8.2 Z" fill="${turretRoof}" stroke="${stroke}" stroke-width="2.2"/>
+          <rect x="13.4" y="-7.9" width="5.8" height="15.8" rx="2.0" fill="${hullMid}" stroke="${stroke}" stroke-width="1.7"/>
+          <circle cx="1.9" cy="-5.8" r="3.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.3"/>
+          <circle cx="-4.3" cy="-6.7" r="1.7" fill="${hullDark}" stroke="${stroke}" stroke-width="1.1"/>
+          <circle cx="-7.7" cy="4.3" r="4.5" fill="${hullDark}" stroke="${stroke}" stroke-width="1.4"/>
+          <circle cx="-7.7" cy="4.3" r="3.1" fill="${hullMid}" stroke="${stroke}" stroke-width="1.1"/>
+          <g transform="translate(-7.7, 4.3)">
+            <rect x="1.0" y="-1.0" width="10.1" height="2.0" rx="0.4" fill="#999999" stroke="#555555" stroke-width="1.3"/>
+            <rect x="-3.4" y="-1.7" width="6.5" height="3.4" rx="0.6" fill="#848484" stroke="#555555" stroke-width="1.3"/>
+            <rect x="-1.3" y="-4.3" width="3.5" height="2.4" rx="0.5" fill="#848484" stroke="#555555" stroke-width="1.1"/>
+            <circle cx="0" cy="0" r="2.6" fill="#848484" stroke="#555555" stroke-width="1.4"/>
+          </g>
+        </g>
+      </g>
+      ${spinClose}
+    </svg>
+  `, 'is2');
 }
 
 

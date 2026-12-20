@@ -10,6 +10,7 @@ import { updateInfantryEnemyBehavior } from './enemyInfantryAI.js';
 import { updateBossBehavior, updateBossSpawner, updateBossWeapons, selectBossAdaptiveTarget, isSmasherClassUnit, BOSS_SMASHER_IGNORE_PENALTY } from './enemyBoss.js';
 import { getRetreatChanceMultiplier } from './enemyRetreat.js';
 import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
+import { drawInfantryUnit, createInfantryFootState, updateInfantryFootIK } from '../core/infantryRenderer.js';
 
 export { Particle, ResourceShape, ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem };
 
@@ -297,6 +298,7 @@ export class EnemyUnit {
     if (this.config.weapon && this.config.weapon.asyncJitter) {
       this.fireTimer = -Math.random() * 0.45;
     }
+    this._infantryFootState = this.config.enemyClass === 'Infantry' ? createInfantryFootState() : null;
   }
 
   isMeleeChaserArchetype() {
@@ -1339,6 +1341,10 @@ export class EnemyUnit {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
+    if (this._infantryFootState) {
+      updateInfantryFootIK(this._infantryFootState, this.x, this.y, this.radius, this.angle, dt, this.vx, this.vy);
+    }
+
     if (this.isBoss || this.hasSpawner) {
       if (this.hasSpawner) {
         updateBossSpawner(this, dt, allEnemies);
@@ -1727,6 +1733,23 @@ export class EnemyUnit {
 
     const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(this.color, bodyFlashTint) : this.color;
     const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(this.stroke, bodyFlashTint * 0.85) : this.stroke;
+
+    if (this.config.enemyClass === 'Infantry') {
+      const recoilPx = (this.barrelRecoilOffsets[0] || 0) * sizeScale;
+      const gunFill = detailFlashTint > 0.005 ? tintHexColor('#1f232a', detailFlashTint) : '#1f232a';
+      const gunStroke = detailFlashTint > 0.005 ? tintHexColor('#0f1116', detailFlashTint * 0.85) : '#0f1116';
+      const handStroke = bodyFlashTint > 0.005 ? tintHexColor('#2a090e', bodyFlashTint * 0.85) : '#2a090e';
+      drawInfantryUnit(canvasMgr.ctx, this.x, this.y, this.radius, this.angle, bodyFill, bodyStroke, {
+        recoilPx,
+        isReloading: this.isReloadingMag,
+        gunFill,
+        gunStroke,
+        handStroke,
+        footFill: bodyFill,
+        footStroke: bodyStroke,
+        footState: this._infantryFootState || null
+      });
+    } else {
     const renderParts = getTankRenderParts(this.config, this.config.turrets);
 
     for (let pIdx = 0; pIdx < renderParts.length; pIdx++) {
@@ -1835,6 +1858,7 @@ export class EnemyUnit {
           3.5
         );
       }
+    }
     }
 
     if (this.config.orbitShield) {
