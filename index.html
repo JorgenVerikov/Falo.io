@@ -11,9 +11,40 @@
       var s = window.location.search || '';
       var combined = h + '&' + s;
       var hasOAuth = /access_token=|refresh_token=|error_description=|[?&](code|error)=/.test(combined);
-      if (window.opener && hasOAuth && (window.name === 'supabase_google_oauth' || /access_token=|code=|error=/.test(combined))) {
-        window.opener.postMessage({ type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s, ts: Date.now() }, window.location.origin);
-        window.close();
+      if (!hasOAuth) return;
+
+      var sp = new URLSearchParams(s.replace(/^\?/, ''));
+      var relayId = (sp.get('relay') || '').trim();
+      var validRelay = /^[A-Za-z0-9_-]{32,64}$/.test(relayId) ? relayId : '';
+      var isPopup = Boolean(validRelay || window.opener || window.name === 'supabase_google_oauth');
+      if (!isPopup) return;
+
+      var payload = { type: 'SUPABASE_OAUTH_CALLBACK', hash: h, search: s, relayId: validRelay || undefined, ts: Date.now() };
+      try { localStorage.setItem('falo_oauth_callback_payload', JSON.stringify(payload)); } catch (_) {}
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          var bc = new BroadcastChannel('falo_oauth_callback');
+          bc.postMessage(payload);
+          bc.close();
+        }
+      } catch (_) {}
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(payload, window.location.origin);
+        }
+      } catch (_) {}
+      if (validRelay && typeof fetch === 'function') {
+        fetch('/api/oauth/relay/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          keepalive: true,
+          body: JSON.stringify({ relayId: validRelay, hash: h, search: s })
+        }).finally(function() {
+          try { window.close(); } catch (_) {}
+        });
+      } else {
+        setTimeout(function() { try { window.close(); } catch (_) {} }, 250);
       }
     } catch (e) {}
   })();
@@ -402,6 +433,7 @@
 
   <!-- Main Menu Overlay -->
   <div id="main-menu-overlay" class="modal-overlay">
+    <canvas id="menu-hangar-bg-canvas" class="menu-hangar-bg-canvas" aria-hidden="true"></canvas>
     <div id="main-menu-scene" class="main-menu-scene">
       <!-- Left Cursor-Tracking Tank Hero -->
       <div id="main-menu-hero-tank-wrap" class="main-menu-hero-tank-wrap" aria-hidden="true">
@@ -418,7 +450,7 @@
         </div>
 
         <div class="player-name-wrapper">
-          <input type="text" id="player-name-input" class="player-name-main-input" placeholder="(This is the last stand of...)" value="Tank" maxlength="20" autocomplete="off" spellcheck="false" />
+          <input type="text" id="player-name-input" class="player-name-main-input" placeholder="In-game nickname..." aria-label="In-game nickname (change anytime)" title="In-game nickname (can be changed anytime)" value="Tank" maxlength="20" autocomplete="off" spellcheck="false" />
         </div>
 
         <div id="main-menu-actions" class="main-menu-actions">
@@ -548,17 +580,36 @@
       <span class="menu-fullscreen-label">FULLSCREEN</span>
     </button>
 
-    <!-- Account / Authentication Status Bar (Bottom Left) -->
+    <!-- Friends Button (Above Bottom-Left Profile) -->
+    <button id="main-menu-friends-btn" class="menu-friends-btn" type="button" aria-label="Open Friends">
+      <span class="menu-friends-btn-inner">
+        <svg class="menu-friends-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span class="menu-friends-label">FRIENDS</span>
+      </span>
+      <span id="main-menu-friends-badge" class="menu-friends-badge hidden" aria-hidden="true">0</span>
+    </button>
+
+    <!-- Player Profile Area (Bottom Left) -->
     <div id="auth-status-container" class="auth-status-container">
-      <span id="auth-status-label" class="auth-status-label">PROFILE: GUEST</span>
+      <button id="main-menu-profile-btn" class="menu-profile-trigger" type="button" aria-label="Open Player Profile">
+        <span id="menu-profile-tank-icon" class="menu-profile-tank-icon" aria-hidden="true"></span>
+        <span class="menu-profile-text">
+          <span id="auth-profile-name" class="menu-profile-name">Player</span>
+          <span id="auth-status-label" class="auth-status-label">Guest · View Profile</span>
+        </span>
+      </button>
       <button id="auth-modal-open-btn" class="auth-action-link" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff" stroke="#222" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff" stroke="#222" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
           <circle cx="12" cy="7" r="4"></circle>
         </svg>
         LOG IN / SYNC
       </button>
-      <button id="auth-logout-btn" class="auth-action-link hidden" type="button">LOG OUT</button>
     </div>
 
     <!-- Bottom-Center Legal Links -->
@@ -704,14 +755,13 @@
             <button id="tab-settings-controls-btn" class="falo-shop-tab" data-tab="controls">
               Controls
             </button>
+            <button id="tab-settings-account-btn" class="falo-shop-tab" data-tab="account">
+              Account
+            </button>
           </div>
         </div>
 
         <div class="falo-shop-header-right">
-          <div class="falo-coins-chip falo-settings-status-chip">
-            <span class="settings-chip-dot"></span>
-            <span id="settings-header-summary" class="chip-coins-amount">LIGHT · 100% · 240Hz · SHADOWS ON</span>
-          </div>
           <button id="close-settings-btn" class="falo-shop-close-btn" title="Close Settings">✕</button>
         </div>
       </div>
@@ -1163,6 +1213,57 @@
                   spellcheck="false"
                   title="Console Access"
                 />
+              </div>
+            </div>
+
+            <!-- Tab 3: Account -->
+            <div id="settings-tab-account" class="settings-tab-pane hidden">
+              <div class="falo-shop-section" style="--section-idx: 0;">
+                <div class="falo-section-header">
+                  <div class="falo-section-title-wrap">
+                    <div class="falo-section-title">
+                      ACCOUNT &amp; CLOUD SYNC
+                    </div>
+                  </div>
+                </div>
+
+                <div id="settings-account-card" class="settings-scale-bar-container falo-card falo-shop-tilt-card rarity-common settings-account-card" tabindex="0">
+                  <div class="scale-bar-header">
+                    <div>
+                      <div class="falo-card-title" style="margin: 0;">CONNECTED ACCOUNT</div>
+                      <div id="settings-account-desc" class="falo-card-subdesc" style="margin: 2px 0 0 0;">Sign in to sync your profile, coins, unlocked tanks, and sequential User ID across devices.</div>
+                    </div>
+                    <div id="settings-account-status-badge" class="settings-scale-chip">GUEST MODE</div>
+                  </div>
+
+                  <div class="settings-account-details">
+                    <div class="settings-account-row">
+                      <span class="settings-account-key">Logged-in Email</span>
+                      <span id="settings-account-email" class="settings-account-val">Not signed in</span>
+                    </div>
+                    <div class="settings-account-row">
+                      <span class="settings-account-key">User ID</span>
+                      <span class="settings-account-val-group">
+                        <span id="settings-account-id" class="settings-account-val is-mono">Guest</span>
+                        <button id="settings-copy-id-btn" class="settings-inline-copy-btn hidden" type="button">Copy ID</button>
+                      </span>
+                    </div>
+                    <div class="settings-account-row">
+                      <span class="settings-account-key">Username</span>
+                      <span id="settings-account-username" class="settings-account-val">Player</span>
+                    </div>
+                    <div class="settings-account-row">
+                      <span class="settings-account-key">In-Game Nickname</span>
+                      <span id="settings-account-nickname" class="settings-account-val">Player</span>
+                    </div>
+                  </div>
+
+                  <div class="scale-chips-row settings-account-actions">
+                    <button id="settings-open-profile-btn" class="scale-chip-btn" type="button">Open Player Profile</button>
+                    <button id="settings-login-btn" class="scale-chip-btn active" type="button">Log In / Sync</button>
+                    <button id="settings-logout-btn" class="scale-chip-btn is-danger hidden" type="button">Log Out</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1652,6 +1753,19 @@
                   <input id="adm-shape-count" type="number" min="1" max="50" value="1" class="setting-input" style="width: 76px; text-align: center; font-weight: 900;" title="Spawn Count">
                   <button id="adm-spawn-shape" class="admin-btn" style="min-width: 130px;">SPAWN SHAPES</button>
                 </div>
+                <div style="display: flex; gap: 10px; align-items: center; width: 100%; flex-wrap: wrap;">
+                  <select id="adm-shape-mutation" class="setting-input" style="flex: 1; min-width: 165px; font-weight: 800; font-size: 12px;" title="Shape Mutation Modifier">
+                    <option value="">MUTATION: NORMAL</option>
+                    <option value="shiny">MUTATION: SHINY (2x HP / 100x XP)</option>
+                    <option value="legendary">MUTATION: LEGENDARY (4x HP / 400x XP)</option>
+                    <option value="rainbow">MUTATION: RAINBOW (8x HP / 2000x XP)</option>
+                    <option value="random">MUTATION: RANDOM ROLL</option>
+                  </select>
+                  <label class="setting-input" style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-weight: 800; font-size: 12px; user-select: none;" title="Toggle aggressive Crasher modifier (stacks with mutations)">
+                    <input id="adm-shape-crasher" type="checkbox" style="width: 15px; height: 15px; accent-color: #f177dd; cursor: pointer; margin: 0;">
+                    <span>CRASHER</span>
+                  </label>
+                </div>
                 <button id="adm-clear-shapes" class="admin-btn btn-grey" style="width: 100%;">CLEAR SHAPES ONLY</button>
               </div>
             </div>
@@ -1959,7 +2073,7 @@
       <div class="falo-shop-header">
         <div class="falo-shop-header-left">
           <div class="falo-shop-logo">EVOLUTION TREE</div>
-          <div class="evo-header-hint">Drag to pan · Scroll to zoom · Click or use arrow keys to trace lineages</div>
+          <div id="evo-header-hint" class="evo-header-hint">Choose one of the 14 evolutions to view its connected tech tree · Or switch to Full Map</div>
         </div>
 
         <div class="falo-shop-header-right">
@@ -1968,27 +2082,67 @@
             <div id="evo-search-results" class="evo-search-results hidden" role="listbox"></div>
           </div>
           <button id="evo-hybrid-toggle-btn" class="evo-hybrid-toggle-btn" type="button" aria-pressed="false" title="Show or hide cross-branch hybrid lines at rest">HYBRIDS: OFF</button>
-          <div class="evo-zoom-controls" role="group" aria-label="Zoom Controls">
+          <div id="evo-zoom-controls" class="evo-zoom-controls" role="group" aria-label="Zoom Controls">
             <button id="evo-zoom-out-btn" class="evo-zoom-btn" type="button" title="Zoom Out">-</button>
             <span id="evo-zoom-label" class="evo-zoom-label">100%</span>
             <button id="evo-zoom-in-btn" class="evo-zoom-btn" type="button" title="Zoom In">+</button>
-            <button id="evo-reset-view-btn" class="evo-zoom-btn evo-reset-btn" type="button" title="Fit Tree to Screen">FIT VIEW</button>
+            <button id="evo-readable-view-btn" class="evo-zoom-btn" type="button" title="Zoom to Readable Scale">READABLE</button>
+            <button id="evo-reset-view-btn" class="evo-zoom-btn evo-reset-btn" type="button" title="Fit Entire View to Screen">FIT ALL</button>
           </div>
           <button id="close-evolution-tree-btn" class="falo-shop-close-btn" title="Close Evolution Tree">✕</button>
         </div>
       </div>
 
-      <div id="evo-body" class="evo-body">
-        <div class="evo-filter-dock">
-          <div id="evo-clade-bar" class="evo-clade-bar" role="tablist" aria-label="Tank Lineages"></div>
-          <div id="evo-tier-bar" class="evo-tier-bar" role="tablist" aria-label="Tank Tiers"></div>
-        </div>
-        <div id="evo-tree-viewport" class="evo-tree-viewport">
-          <canvas id="evo-tree-canvas" class="evo-tree-canvas" aria-hidden="true"></canvas>
-          <div id="evo-tree-stage" class="evo-tree-stage">
+      <div id="evo-body" class="evo-body is-explorer-overlay">
+        <div class="evo-workspace">
+          <div id="evo-workspace-bar" class="evo-workspace-bar">
+            <div class="evo-workspace-bar-left">
+              <button id="evo-back-hub-btn" class="evo-bar-action-btn evo-back-hub-btn hidden" type="button" title="Return to all 14 evolutions">← All Evolutions</button>
+              <div class="evo-mode-switch" role="tablist" aria-label="Tree View Mode">
+                <button id="evo-mode-explorer-btn" class="evo-mode-btn is-active" type="button" role="tab" aria-selected="true" title="Pick from the 14 evolutions">Explorer</button>
+                <button id="evo-mode-map-btn" class="evo-mode-btn" type="button" role="tab" aria-selected="false" title="View all 386 tanks on the full chart">Full Map</button>
+              </div>
+              <div id="evo-tier-bar" class="evo-tier-bar" role="tablist" aria-label="Tank Tiers"></div>
+              <button id="evo-collapse-all-btn" class="evo-bar-action-btn evo-map-only" type="button" title="Collapse or expand sub-branches">Collapse</button>
+            </div>
+            <div id="evo-breadcrumb" class="evo-breadcrumb" aria-label="Selected lineage path"></div>
+          </div>
 
+          <div id="evo-explorer-view" class="evo-explorer-view" aria-label="Base Evolutions Showcase"></div>
 
-            <div id="evo-tree-nodes" class="evo-tree-nodes"></div>
+          <div id="evo-tree-viewport" class="evo-tree-viewport">
+            <canvas id="evo-tree-canvas" class="evo-tree-canvas" aria-hidden="true"></canvas>
+            <div id="evo-tree-stage" class="evo-tree-stage">
+              <div id="evo-tree-nodes" class="evo-tree-nodes"></div>
+            </div>
+
+            <div id="evo-bottom-dock" class="evo-bottom-dock">
+              <div id="evo-minimap-wrap" class="evo-minimap-wrap" aria-label="Tree overview minimap">
+                <div class="evo-minimap-head">
+                  <span class="evo-minimap-title">Map</span>
+                  <button id="evo-minimap-toggle-btn" class="evo-minimap-toggle-btn" type="button" aria-expanded="true" title="Hide or show minimap">Hide</button>
+                </div>
+                <canvas id="evo-minimap-canvas" class="evo-minimap-canvas" width="184" height="140"></canvas>
+              </div>
+
+              <div id="evo-legend-panel" class="evo-legend-panel" aria-label="Evolution tree legend">
+                <div class="evo-legend-head">
+                  <span class="evo-legend-title">Key</span>
+                </div>
+                <div class="evo-legend-body">
+                  <div class="evo-legend-row">
+                    <span class="evo-key-line solid" aria-hidden="true"></span>
+                    <span>Primary Upgrade Path</span>
+                  </div>
+                  <div class="evo-legend-row">
+                    <span class="evo-key-line dashed" aria-hidden="true"></span>
+                    <span>Hybrid Cross-Upgrade</span>
+                  </div>
+                  <div class="evo-legend-hint">Hover/select a tank or toggle Hybrids to show cross-links.</div>
+                  <div class="evo-legend-hint">Drag to pan · Scroll to zoom · Click −/+ on hubs to collapse</div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2109,10 +2263,10 @@
           </div>
         </div>
         <div class="falo-shop-header-right">
-          <div class="falo-coins-chip coop-pilot-badge">
+          <button id="coop-pilot-badge-btn" class="falo-coins-chip coop-pilot-badge" type="button" title="Open Your Player Profile">
             <span id="coop-pilot-swatch" class="coop-pilot-swatch"></span>
             <span id="coop-pilot-name" class="coop-pilot-name">Pilot</span>
-          </div>
+          </button>
           <button id="close-coop-lobby-btn" class="falo-shop-close-btn" type="button" title="Close Co-op Lobby">✕</button>
         </div>
       </div>
@@ -2160,7 +2314,7 @@
                 </div>
 
                 <div class="coop-roster-count-bar">
-                  <span>SQUAD ROSTER</span>
+                  <span>SQUAD ROSTER · CLICK A PILOT TO VIEW PROFILE</span>
                   <span id="coop-staging-count">1 / 4 PLAYERS</span>
                 </div>
 
@@ -2263,6 +2417,233 @@
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Player Profile & Inspect Modal -->
+  <div id="player-profile-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="falo-shop-window falo-profile-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div id="profile-modal-title" class="falo-shop-logo">PLAYER PROFILE</div>
+          <div class="profile-header-id-wrap">
+            <span id="profile-header-id" class="profile-header-id">Guest Profile</span>
+            <button id="profile-copy-id-btn" class="profile-copy-id-btn hidden" type="button">Copy ID</button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <button id="close-profile-modal-btn" class="falo-shop-close-btn profile-close-btn" type="button" title="Close Profile" aria-label="Close Profile">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="profile-modal-body">
+        <!-- Left Showcase Pane: Circular Google PFP + Tank & Skin Showcase -->
+        <section class="profile-showcase-pane" aria-label="Avatar, Tank and Skin Showcase">
+          <div class="profile-avatar-section">
+            <div id="profile-avatar-circle" class="profile-avatar-circle">
+              <img id="profile-avatar-img" class="profile-avatar-img hidden" alt="Profile picture" referrerpolicy="no-referrer" decoding="async" />
+              <span id="profile-avatar-fallback" class="profile-avatar-fallback" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <div class="profile-canvas-stage">
+            <canvas id="profile-tank-canvas" class="profile-tank-canvas" width="160" height="160"></canvas>
+          </div>
+
+          <div class="profile-skin-summary">
+            <span id="profile-skin-swatch" class="profile-skin-swatch" aria-hidden="true"></span>
+            <div class="profile-skin-summary-text">
+              <div id="profile-skin-name" class="profile-skin-name">Classic Blue</div>
+              <div id="profile-skin-meta" class="profile-skin-meta">Standard Skin · Basic Tank</div>
+            </div>
+          </div>
+
+          <div id="profile-self-showcase-tools" class="profile-self-showcase-tools">
+            <div class="profile-field-group">
+              <label class="profile-field-label" for="profile-showcase-chassis-select">Showcase Tank</label>
+              <select id="profile-showcase-chassis-select" class="profile-select"></select>
+            </div>
+            <div class="profile-showcase-actions">
+              <button id="profile-open-armory-skins-btn" class="profile-btn secondary" type="button">Change Skin</button>
+              <button id="profile-open-account-settings-btn" class="profile-btn secondary" type="button">Account Settings</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Details Pane: Username, Bio & Career Stats -->
+        <section class="profile-details-pane">
+          <!-- Own Profile Editor -->
+          <div id="profile-edit-section" class="profile-identity-section">
+            <div class="profile-section-heading">Identity &amp; Bio</div>
+            <div class="profile-field-group">
+              <div class="profile-label-row">
+                <label class="profile-field-label" for="profile-username-input">Username</label>
+                <span id="profile-username-cooldown" class="profile-field-hint">Once every 7 days</span>
+              </div>
+              <input id="profile-username-input" class="profile-input" type="text" maxlength="20" placeholder="Set your username" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="profile-field-group">
+              <div class="profile-label-row">
+                <label class="profile-field-label" for="profile-bio-input">Bio</label>
+                <span id="profile-bio-counter" class="profile-bio-counter">0 / 160</span>
+              </div>
+              <textarea id="profile-bio-input" class="profile-textarea" rows="3" maxlength="160" placeholder="Write a short bio about your playstyle or favorite tank..."></textarea>
+            </div>
+            <div class="profile-save-row">
+              <button id="profile-save-btn" class="profile-btn primary" type="button">Save Profile</button>
+              <span id="profile-save-status" class="profile-save-status" role="status"></span>
+            </div>
+          </div>
+
+          <!-- Inspect Mode Read-Only Identity -->
+          <div id="profile-inspect-section" class="profile-identity-section hidden">
+            <div class="profile-inspect-header">
+              <div>
+                <div id="profile-inspect-name" class="profile-inspect-name">Pilot</div>
+                <div id="profile-inspect-meta" class="profile-inspect-meta">Squad Member · Guest</div>
+              </div>
+              <div class="profile-inspect-actions">
+                <div id="profile-inspect-friend-actions" class="profile-inspect-friend-actions hidden"></div>
+                <button id="profile-inspect-edit-self-btn" class="profile-btn secondary hidden" type="button">Edit Profile</button>
+              </div>
+            </div>
+            <div id="profile-inspect-bio" class="profile-inspect-bio is-empty">No bio set yet.</div>
+          </div>
+
+          <div class="profile-divider" aria-hidden="true"></div>
+
+          <!-- Career Stats -->
+          <div class="profile-stats-section">
+            <div class="profile-section-heading">Career Stats</div>
+            <div class="profile-stats-grid">
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Best Score</span>
+                <span id="profile-stat-highscore" class="profile-stat-value">0</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Highest Wave</span>
+                <span id="profile-stat-maxwave" class="profile-stat-value">Wave 1</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Enemies Destroyed</span>
+                <span id="profile-stat-enemies" class="profile-stat-value">0</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Bosses Defeated</span>
+                <span id="profile-stat-bosses" class="profile-stat-value">0</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Shapes Destroyed</span>
+                <span id="profile-stat-shapes" class="profile-stat-value">0</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Time Played</span>
+                <span id="profile-stat-playtime" class="profile-stat-value">0m</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Achievements</span>
+                <span id="profile-stat-achievements" class="profile-stat-value">0 / 0</span>
+              </div>
+              <div class="profile-stat-cell">
+                <span class="profile-stat-label">Collection</span>
+                <span id="profile-stat-collection" class="profile-stat-value">1 Tanks · 1 Skins</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Friends Modal -->
+  <div id="friends-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="friends-modal-title">
+    <div class="falo-shop-window falo-friends-window">
+      <div class="falo-shop-header">
+        <div class="falo-shop-header-left">
+          <div id="friends-modal-title" class="falo-shop-logo">FRIENDS</div>
+          <div id="friends-header-tabs" class="falo-shop-tabs friends-tabs" role="tablist" aria-label="Friends sections">
+            <button id="friends-tab-list-btn" class="falo-shop-tab active" type="button" role="tab" aria-selected="true" data-friends-tab="friends">
+              FRIENDS <span id="friends-tab-list-count" class="friends-tab-count">0</span>
+            </button>
+            <button id="friends-tab-requests-btn" class="falo-shop-tab" type="button" role="tab" aria-selected="false" data-friends-tab="requests">
+              REQUESTS <span id="friends-tab-requests-count" class="friends-tab-count">0</span>
+            </button>
+            <button id="friends-tab-search-btn" class="falo-shop-tab" type="button" role="tab" aria-selected="false" data-friends-tab="search">
+              SEARCH
+            </button>
+          </div>
+        </div>
+        <div class="falo-shop-header-right">
+          <button id="friends-refresh-btn" class="profile-btn secondary friends-refresh-btn" type="button" title="Refresh Friends">REFRESH</button>
+          <button id="close-friends-modal-btn" class="falo-shop-close-btn profile-close-btn" type="button" title="Close Friends" aria-label="Close Friends">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="friends-modal-body">
+        <!-- Guest Sign-In Gate -->
+        <div id="friends-guest-gate" class="friends-empty-state hidden">
+          <div class="friends-empty-title">Sign In Required</div>
+          <div class="friends-empty-desc">Log in with an account to add friends, manage requests, and search players by Username or User ID.</div>
+          <button id="friends-login-btn" class="profile-btn primary" type="button">LOG IN / SYNC</button>
+        </div>
+
+        <!-- Status / Error Banner -->
+        <div id="friends-status-banner" class="friends-status-banner hidden" role="status"></div>
+
+        <!-- Tab: Friends List -->
+        <section id="friends-panel-friends" class="friends-panel" aria-label="Friends List">
+          <div id="friends-list-container" class="friends-card-list"></div>
+          <div id="friends-list-empty" class="friends-empty-state hidden">
+            <div class="friends-empty-title">No Friends Yet</div>
+            <div class="friends-empty-desc">Use the Search tab to find players by Username or 8-digit User ID and send a friend request.</div>
+            <button id="friends-empty-go-search-btn" class="profile-btn primary" type="button">FIND PLAYERS</button>
+          </div>
+        </section>
+
+        <!-- Tab: Requests (Incoming + Outgoing) -->
+        <section id="friends-panel-requests" class="friends-panel hidden" aria-label="Friend Requests">
+          <div class="friends-subsection">
+            <div class="profile-section-heading">Incoming Requests (<span id="friends-incoming-count">0</span>)</div>
+            <div id="friends-incoming-container" class="friends-card-list"></div>
+            <div id="friends-incoming-empty" class="friends-inline-empty">No incoming friend requests.</div>
+          </div>
+          <div class="profile-divider" aria-hidden="true"></div>
+          <div class="friends-subsection">
+            <div class="profile-section-heading">Sent Requests (<span id="friends-outgoing-count">0</span>)</div>
+            <div id="friends-outgoing-container" class="friends-card-list"></div>
+            <div id="friends-outgoing-empty" class="friends-inline-empty">No pending sent requests.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Search Players -->
+        <section id="friends-panel-search" class="friends-panel hidden" aria-label="Search Players">
+          <form id="friends-search-form" class="friends-search-bar" autocomplete="off">
+            <input
+              id="friends-search-input"
+              class="profile-input friends-search-input"
+              type="text"
+              maxlength="40"
+              placeholder="Search by Username or User ID (e.g. 00000001)..."
+              spellcheck="false"
+            />
+            <button id="friends-search-submit-btn" class="profile-btn primary" type="submit">SEARCH</button>
+          </form>
+          <div id="friends-search-hint" class="friends-search-hint">Enter a player's Username or 8-digit User ID to view their profile or send a friend request.</div>
+          <div id="friends-search-results" class="friends-card-list"></div>
+          <div id="friends-search-empty" class="friends-empty-state hidden">
+            <div class="friends-empty-title">No Players Found</div>
+            <div class="friends-empty-desc">Double-check the Username or User ID and try again.</div>
+          </div>
+        </section>
       </div>
     </div>
   </div>

@@ -12,9 +12,15 @@ const _interceptScratch = { x: 0, y: 0 };
 
 const SMASHER_CLASS_KEYS = new Set([
   'smasher',
+  'megasmasher',
   'landmine',
   'autosmasher',
   'spike',
+  'bonker',
+  'banger',
+  'smasherdrifter',
+  'accelerator',
+  'oversmasher',
   'pion',
   'revolutioner'
 ]);
@@ -1423,7 +1429,9 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       : ((wCfg.bulletRadius ?? 0.9) * (baseWidth / 20));
     const bRad = tBaseRad * turretSizeMult * globalSizeMult * sizeScale;
 
-    const tipLen = ((t.barrelXOffset || 0) + (t.length || 16)) * sizeScale + 2;
+    const tipLen = t.isAutoTurret
+      ? Math.max((t.barrelXOffset || 0) * sizeScale, ((t.barrelXOffset || 0) + (t.length || 0)) * sizeScale - bRad)
+      : Math.max(-xOff, (t.length || 0) * sizeScale - bRad);
     const bulletOpts = extractBulletOptions(wCfg, t);
 
     for (let b = 0; b < tShots; b++) {
@@ -1492,7 +1500,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       ? shieldTurret.bulletRadius
       : (0.9 * (sWidth / 20));
     const sRad = sBaseRad * (shieldTurret.bulletSize ?? 1.0) * globalSizeMult * sizeScale;
-    const sTipLen = ((shieldTurret.length || 12.5) * sizeScale) + 2;
+    const sTipLen = Math.max(0, (shieldTurret.length || 12.5) * sizeScale - sRad);
     const sOpts = { ...(extractBulletOptions(wCfg, shieldTurret) || {}), owner: unit };
 
     for (let i = 0; i < shieldNodes.length; i++) {

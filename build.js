@@ -8,21 +8,20 @@ const __dirname = path.dirname(__filename);
 const BUNDLE_OUT_FILE = path.join(__dirname, 'assets', 'app.bundle.js');
 const SRC_DIR = path.join(__dirname, 'src');
 
-function getNewestJsMtimeMs(dirPath) {
-  let newest = 0;
-  if (!fs.existsSync(dirPath)) return newest;
-  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      const subNewest = getNewestJsMtimeMs(fullPath);
-      if (subNewest > newest) newest = subNewest;
-    } else if (entry.isFile() && /\.(js|mjs)$/i.test(entry.name)) {
-      const stat = fs.statSync(fullPath);
-      if (stat.mtimeMs > newest) newest = stat.mtimeMs;
+function syncPublicCoreFiles() {
+  const publicDir = path.resolve(__dirname, 'public');
+  const publicAssetsDir = path.join(publicDir, 'assets');
+  fs.mkdirSync(publicAssetsDir, { recursive: true });
+  const pairs = [
+    [path.join(__dirname, 'index.html'), path.join(publicDir, 'index.html')],
+    [path.join(__dirname, 'assets', 'style.css'), path.join(publicAssetsDir, 'style.css')],
+    [BUNDLE_OUT_FILE, path.join(publicAssetsDir, 'app.bundle.js')]
+  ];
+  for (const [src, dest] of pairs) {
+    if (fs.existsSync(src)) {
+      fs.cpSync(src, dest);
     }
   }
-  return newest;
 }
 
 export async function buildClientBundle() {
@@ -42,18 +41,13 @@ export async function buildClientBundle() {
 }
 
 export async function ensureClientBundle() {
+  const out = await buildClientBundle();
   try {
-    if (fs.existsSync(BUNDLE_OUT_FILE)) {
-      const bundleMtime = fs.statSync(BUNDLE_OUT_FILE).mtimeMs;
-      const srcNewest = getNewestJsMtimeMs(SRC_DIR);
-      if (bundleMtime >= srcNewest) {
-        return BUNDLE_OUT_FILE;
-      }
-    }
-  } catch {
-    // Rebuild if stat fails
+    syncPublicCoreFiles();
+  } catch (err) {
+    console.warn('[BUILD] Could not sync core files to public/:', err?.message || err);
   }
-  return buildClientBundle();
+  return out;
 }
 
 function copyStatic(targetDirName) {

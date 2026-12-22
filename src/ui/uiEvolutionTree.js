@@ -1,25 +1,25 @@
 import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
-const CARD_WIDTH_STD = 224;
-const CARD_HEIGHT_STD = 48;
-const CARD_WIDTH_PROM = 232;
-const CARD_HEIGHT_PROM = 54;
+const CARD_WIDTH_STD = 204;
+const CARD_HEIGHT_STD = 44;
+const CARD_WIDTH_PROM = 214;
+const CARD_HEIGHT_PROM = 50;
 
-const ROW_PITCH = 58;
-const COL_STEP = 296;
-const WING_LEFT_GUTTER = 76;
-const WING_RIGHT_PAD = 30;
-const CENTER_GUTTER = 160;
-const OUTER_MARGIN_X = 64;
-const TOP_ORIGIN_Y = 114;
-const WING_TOP_Y = 236;
-const SWIMLANE_HEADER_H = 40;
-const SWIMLANE_TOP_PAD = 18;
-const SWIMLANE_BOTTOM_PAD = 16;
-const SWIMLANE_GAP = 24;
+const ROW_PITCH = 50;
+const COL_STEP = 256;
+const WING_LEFT_GUTTER = 66;
+const WING_RIGHT_PAD = 26;
+const COLUMN_GUTTER = 68;
+const OUTER_MARGIN_X = 48;
+const TOP_ORIGIN_Y = 76;
+const WING_TOP_Y = 198;
+const SWIMLANE_HEADER_H = 38;
+const SWIMLANE_TOP_PAD = 14;
+const SWIMLANE_BOTTOM_PAD = 14;
+const SWIMLANE_GAP = 20;
 
 const TIER_META = [
   { tier: 2, label: 'TIER 2 · LVL 15' },
@@ -37,11 +37,44 @@ export const CLADES = {
   trapper: { key: 'trapper', label: 'Trapper', short: 'Trapper', color: '#fb923c', bright: '#fdba74' },
   desmos: { key: 'desmos', label: 'Desmos', short: 'Desmos', color: '#f472b6', bright: '#f9a8d4' },
   sniper: { key: 'sniper', label: 'Sniper', short: 'Sniper', color: '#3b82f6', bright: '#60a5fa' },
+  single: { key: 'single', label: 'Single', short: 'Single', color: '#14b8a6', bright: '#2dd4bf' },
   machinegun: { key: 'machinegun', label: 'Machine Gun & Gunner', short: 'Gunner', color: '#84cc16', bright: '#a3e635' },
   pounder: { key: 'pounder', label: 'Pounder', short: 'Pounder', color: '#ef4444', bright: '#f87171' },
   smasher: { key: 'smasher', label: 'Smasher', short: 'Smasher', color: '#94a3b8', bright: '#cbd5e1' },
   whirlwind: { key: 'whirlwind', label: 'Whirlwind', short: 'Whirlwind', color: '#06b6d4', bright: '#22d3ee' },
   otherworld: { key: 'otherworld', label: 'Otherworld', short: 'Otherworld', color: '#7d9468', bright: '#a3ba8c' }
+};
+
+const BASE_EVOLUTION_ORDER = [
+  'twin',
+  'flank',
+  'director',
+  'trapper',
+  'desmos',
+  'sniper',
+  'single',
+  'machinegun',
+  'pounder',
+  'smasher',
+  'whirlwind',
+  'otherworld',
+  'origin'
+];
+
+const BASE_EVOLUTION_SUMMARIES = {
+  twin: 'Dual barrels, spreads & multi-flank fire',
+  flank: 'Rear cannons, high speed & 360° coverage',
+  director: 'Guided drones, swarms & minion spawners',
+  trapper: 'Defensive traps, mines & area control',
+  desmos: 'Curved wave bullets that bend around cover',
+  sniper: 'Long-range precision, stealth & railguns',
+  single: 'Heavy focused single-barrel frames',
+  machinegun: 'Rapid suppression, sprayers & gunners',
+  pounder: 'Heavy shells, destroyers & artillery',
+  smasher: 'Armored ramming hulls for direct impact',
+  whirlwind: 'Orbiting satellites & melee rings',
+  otherworld: 'Historic armored tanks across five lines',
+  origin: 'Medic support, auto-turrets & specials'
 };
 
 const TIER_FILTER_META = [
@@ -54,8 +87,12 @@ const TIER_FILTER_META = [
   { tier: 6, label: 'Tier 6', accent: '#fb7185' }
 ];
 
-const LEFT_WING_CLADES = ['twin', 'flank', 'director', 'trapper', 'desmos'];
-const RIGHT_WING_CLADES = ['sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'otherworld', 'origin'];
+const ALL_BRANCH_COLUMNS = [
+  ['twin', 'flank', 'desmos', 'single'],
+  ['director', 'whirlwind', 'otherworld', 'smasher'],
+  ['sniper', 'trapper'],
+  ['machinegun', 'pounder', 'origin']
+];
 
 // Curated [key, clade, primaryParent] assignments in display order for balanced left-to-right subtrees
 export const TREE_ASSIGNMENTS = [
@@ -85,7 +122,6 @@ export const TREE_ASSIGNMENTS = [
   ['doubledual', 'twin', 'twinflank'],
   ['doublemusket', 'twin', 'twinflank'],
   ['overdoubletwin', 'twin', 'twinflank'],
-  ['duo', 'twin', 'twin'],
 
   // Flank Guard clade (Left Wing)
   ['flank', 'flank', 'basic'],
@@ -115,7 +151,6 @@ export const TREE_ASSIGNMENTS = [
   ['integrator', 'flank', 'triangle'],
   ['quadangle', 'flank', 'triangle'],
   ['contestant', 'flank', 'triangle'],
-  ['avian', 'flank', 'triangle'],
   ['raven', 'flank', 'triangle'],
   ['shoebill', 'flank', 'triangle'],
   ['trapguard', 'flank', 'flank'],
@@ -131,7 +166,6 @@ export const TREE_ASSIGNMENTS = [
   ['tritrapguard', 'flank', 'trapguard'],
   ['garrison', 'flank', 'trapguard'],
   ['overtrapguard', 'flank', 'trapguard'],
-  ['custodian', 'flank', 'trapguard'],
   ['hexatank', 'flank', 'flank'],
   ['octotank', 'flank', 'hexatank'],
   ['auto5', 'flank', 'hexatank'],
@@ -228,7 +262,16 @@ export const TREE_ASSIGNMENTS = [
   ['twintrapper', 'trapper', 'trapper'],
   ['twintrapperflank', 'trapper', 'twintrapper'],
   ['waarrk', 'trapper', 'twintrapper'],
-  ['hutch', 'trapper', 'twintrapper'],
+  ['pen', 'trapper', 'trapper'],
+  ['hutch', 'trapper', 'pen'],
+  ['operator', 'trapper', 'pen'],
+  ['interner', 'trapper', 'pen'],
+  ['autopen', 'trapper', 'pen'],
+  ['sty', 'trapper', 'pen'],
+  ['mech', 'trapper', 'trapper'],
+  ['cobbler', 'trapper', 'mech'],
+  ['automech', 'trapper', 'mech'],
+  ['technician', 'trapper', 'mech'],
   ['cog', 'trapper', 'twintrapper'],
   ['expeller', 'trapper', 'twintrapper'],
   ['coalesce', 'trapper', 'twintrapper'],
@@ -246,6 +289,8 @@ export const TREE_ASSIGNMENTS = [
   ['stall', 'trapper', 'builder'],
   ['fashioner', 'trapper', 'builder'],
   ['charger', 'trapper', 'builder'],
+  ['blockade', 'trapper', 'builder'],
+  ['chipmunk', 'trapper', 'builder'],
   ['machinetrapper', 'trapper', 'trapper'],
   ['automachinetrapper', 'trapper', 'machinetrapper'],
   ['scout', 'trapper', 'machinetrapper'],
@@ -304,10 +349,6 @@ export const TREE_ASSIGNMENTS = [
   ['falcon', 'sniper', 'assassin'],
   ['ranger', 'sniper', 'assassin'],
   ['hitman', 'sniper', 'assassin'],
-  ['single', 'sniper', 'assassin'],
-  ['duo', 'sniper', 'single'],
-  ['sharpshooter', 'sniper', 'single'],
-  ['bruiser', 'sniper', 'single'],
   ['autoassassin', 'sniper', 'assassin'],
   ['stalker', 'sniper', 'assassin'],
   ['sniper3', 'sniper', 'assassin'],
@@ -327,6 +368,18 @@ export const TREE_ASSIGNMENTS = [
   ['fork', 'sniper', 'marksman'],
   ['deadeye', 'sniper', 'marksman'],
   ['revolver', 'sniper', 'marksman'],
+
+  // Single clade (Right Wing · Level 45 Basic evolution)
+  ['single', 'single', 'basic'],
+  ['tricker', 'single', 'single'],
+  ['mono', 'single', 'single'],
+  ['avian', 'single', 'single'],
+  ['custodian', 'single', 'single'],
+  ['assistant', 'single', 'single'],
+  ['autosingle', 'single', 'single'],
+  ['duo', 'single', 'single'],
+  ['sharpshooter', 'single', 'single'],
+  ['bruiser', 'single', 'single'],
 
   // Machine Gun & Gunner clade (Right Wing)
   ['machinegun', 'machinegun', 'basic'],
@@ -394,6 +447,9 @@ export const TREE_ASSIGNMENTS = [
   ['autolauncher', 'pounder', 'launcher'],
   ['launcherhurler', 'pounder', 'launcher'],
   ['inception', 'pounder', 'launcher'],
+  ['seriemas', 'pounder', 'launcher'],
+  ['supplant', 'pounder', 'launcher'],
+  ['ruination', 'pounder', 'launcher'],
   ['destroyer', 'pounder', 'pounder'],
   ['hybrid', 'pounder', 'destroyer'],
   ['conqueror', 'pounder', 'destroyer'],
@@ -405,11 +461,14 @@ export const TREE_ASSIGNMENTS = [
   ['slinker', 'pounder', 'destroyer'],
   ['harrier', 'pounder', 'destroyer'],
   ['toppler', 'pounder', 'destroyer'],
-  ['orbitalstrike', 'pounder', 'destroyer'],
+  ['deathstar', 'pounder', 'pounder'],
+  ['orbitalstrike', 'pounder', 'deathstar'],
   ['boomstick', 'pounder', 'destroyer'],
   ['shotgun', 'pounder', 'pounder'],
   ['pelletshot', 'pounder', 'shotgun'],
   ['dualbarrel', 'pounder', 'shotgun'],
+  ['sawedoff', 'pounder', 'shotgun'],
+  ['pumper', 'pounder', 'shotgun'],
 
   // Otherworld clade (Right Wing)
   ['vickers', 'otherworld', 'basic'],
@@ -429,12 +488,22 @@ export const TREE_ASSIGNMENTS = [
   ['chiha', 'otherworld', 'hago'],
   ['chinu', 'otherworld', 'chiha'],
   ['chiri', 'otherworld', 'chinu'],
+  ['crusader', 'otherworld', 'vickers'],
+  ['cromwell', 'otherworld', 'crusader'],
+  ['churchill', 'otherworld', 'cromwell'],
+  ['blackprince', 'otherworld', 'churchill'],
 
   // Smasher clade (Right Wing)
   ['smasher', 'smasher', 'basic'],
+  ['megasmasher', 'smasher', 'smasher'],
   ['landmine', 'smasher', 'smasher'],
   ['autosmasher', 'smasher', 'smasher'],
   ['spike', 'smasher', 'smasher'],
+  ['bonker', 'smasher', 'smasher'],
+  ['banger', 'smasher', 'smasher'],
+  ['smasherdrifter', 'smasher', 'smasher'],
+  ['accelerator', 'smasher', 'smasher'],
+  ['oversmasher', 'smasher', 'smasher'],
   ['pion', 'smasher', 'smasher'],
   ['revolutioner', 'smasher', 'pion'],
 
@@ -473,36 +542,39 @@ function createOrthogonalBusPath(fromPos, toPos, wingGeom) {
   const y2 = toPos.y;
   const pad = 18;
 
-  // Root (Basic Tank) branching out to Left/Right wing vertical spines in All-Branches overview
+  // Root (Basic Tank) branching out via clean overhead horizontal bus to all 4 column spines
   if (fromPos.tier === 1 && wingGeom && !wingGeom.isolated) {
+    const startX = fromPos.x;
+    const startY = fromPos.y + fromPos.cardH / 2;
     const spineX = wingGeom.spineX;
-    if (toPos.wing === 'left') {
-      const startX = fromPos.x - fromPos.cardW / 2;
-      const dy1 = y2 - y1;
-      const r1 = Math.min(14, Math.abs(startX - spineX) * 0.45, Math.abs(dy1) * 0.45);
-      const r2 = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
-      const sy = dy1 >= 0 ? 1 : -1;
+    const busY = startY + 24;
+    const dx = spineX - startX;
+    const sx = dx >= 0 ? 1 : -1;
+    const dy1 = busY - startY;
+    const dy2 = y2 - busY;
+    const sy2 = dy2 >= 0 ? 1 : -1;
+
+    if (Math.abs(dx) < 2) {
+      const rSpine = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(y2 - startY) * 0.45);
       return {
-        d: `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(spineX + r1).toFixed(1)} ${y1.toFixed(1)} Q ${spineX.toFixed(1)} ${y1.toFixed(1)} ${spineX.toFixed(1)} ${(y1 + sy * r1).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy * r2).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + r2).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        d: `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * rSpine).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + rSpine).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
         minX: Math.min(startX, spineX, x2) - pad,
         maxX: Math.max(startX, spineX, x2) + pad,
-        minY: Math.min(y1, y2) - pad,
-        maxY: Math.max(y1, y2) + pad
+        minY: Math.min(startY, y2) - pad,
+        maxY: Math.max(startY, y2) + pad
       };
     }
-    const startX = fromPos.x + fromPos.cardW / 2;
-    const dropY = y1 + 48;
-    const midX = startX + 34;
-    const dy1 = y2 - dropY;
-    const sy2 = dy1 >= 0 ? 1 : -1;
-    const rTurn = 10;
-    const rSpine = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy1) * 0.45);
+
+    const r1 = Math.min(12, Math.abs(dx) * 0.4, Math.abs(dy1) * 0.48);
+    const r2 = Math.min(12, Math.abs(dx) * 0.4, Math.abs(dy2) * 0.45);
+    const r3 = Math.min(12, Math.abs(x2 - spineX) * 0.45, Math.abs(dy2) * 0.45);
+
     return {
-      d: `M ${startX.toFixed(1)} ${y1.toFixed(1)} L ${(midX - rTurn).toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${y1.toFixed(1)} ${midX.toFixed(1)} ${(y1 + rTurn).toFixed(1)} L ${midX.toFixed(1)} ${(dropY - rTurn).toFixed(1)} Q ${midX.toFixed(1)} ${dropY.toFixed(1)} ${(midX + rTurn).toFixed(1)} ${dropY.toFixed(1)} L ${(spineX - rTurn).toFixed(1)} ${dropY.toFixed(1)} Q ${spineX.toFixed(1)} ${dropY.toFixed(1)} ${spineX.toFixed(1)} ${(dropY + sy2 * rTurn).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * rSpine).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + rSpine).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-      minX: Math.min(startX, midX, spineX, x2) - pad,
-      maxX: Math.max(startX, midX, spineX, x2) + pad,
-      minY: Math.min(y1, dropY, y2) - pad,
-      maxY: Math.max(y1, dropY, y2) + pad
+      d: `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${startX.toFixed(1)} ${(busY - r1).toFixed(1)} Q ${startX.toFixed(1)} ${busY.toFixed(1)} ${(startX + sx * r1).toFixed(1)} ${busY.toFixed(1)} L ${(spineX - sx * r2).toFixed(1)} ${busY.toFixed(1)} Q ${spineX.toFixed(1)} ${busY.toFixed(1)} ${spineX.toFixed(1)} ${(busY + sy2 * r2).toFixed(1)} L ${spineX.toFixed(1)} ${(y2 - sy2 * r3).toFixed(1)} Q ${spineX.toFixed(1)} ${y2.toFixed(1)} ${(spineX + r3).toFixed(1)} ${y2.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      minX: Math.min(startX, spineX, x2) - pad,
+      maxX: Math.max(startX, spineX, x2) + pad,
+      minY: Math.min(startY, busY, y2) - pad,
+      maxY: Math.max(startY, busY, y2) + pad
     };
   }
 
@@ -551,12 +623,13 @@ function createHybridArcPath(fromPos, toPos) {
   const dy = y2 - y1;
 
   if (!sameWing) {
-    // Graceful S-curve across center divider
-    const exitX = fromPos.wing === 'left' ? (fromPos.x + fromPos.cardW / 2) : (fromPos.x - fromPos.cardW / 2);
-    const enterX = toPos.wing === 'left' ? (toPos.x + toPos.cardW / 2) : (toPos.x - toPos.cardW / 2);
-    const dir1 = fromPos.wing === 'left' ? 1 : -1;
-    const dir2 = toPos.wing === 'left' ? 1 : -1;
-    const span = Math.max(110, Math.hypot(enterX - exitX, dy) * 0.36);
+    // Graceful S-curve across column dividers
+    const goingRight = toPos.x >= fromPos.x;
+    const exitX = goingRight ? (fromPos.x + fromPos.cardW / 2) : (fromPos.x - fromPos.cardW / 2);
+    const enterX = goingRight ? (toPos.x - toPos.cardW / 2) : (toPos.x + toPos.cardW / 2);
+    const dir1 = goingRight ? 1 : -1;
+    const dir2 = goingRight ? -1 : 1;
+    const span = Math.max(110, Math.min(340, Math.hypot(enterX - exitX, dy) * 0.3));
     const c1x = exitX + dir1 * span;
     const c1y = y1;
     const c2x = enterX + dir2 * span;
@@ -566,7 +639,7 @@ function createHybridArcPath(fromPos, toPos) {
       d: `M ${exitX.toFixed(1)} ${y1.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${enterX.toFixed(1)} ${y2.toFixed(1)}`,
       endX: enterX,
       endY: y2,
-      endAngle: Number.isFinite(angle) ? angle : (toPos.wing === 'right' ? 0 : Math.PI),
+      endAngle: Number.isFinite(angle) ? angle : (goingRight ? 0 : Math.PI),
       minX: Math.min(exitX, c1x, c2x, enterX) - pad,
       maxX: Math.max(exitX, c1x, c2x, enterX) + pad,
       minY: Math.min(y1, c1y, c2y, y2) - pad,
@@ -592,16 +665,18 @@ function createHybridArcPath(fromPos, toPos) {
   };
 }
 
-function buildTreeLayout(activeClade = 'all') {
+function buildTreeLayout(activeClade = 'all', collapsedNodes = null) {
   const assignMap = new Map();
   const orderIndex = new Map();
   const allNodeClades = Object.create(null);
+  const primaryParentMap = Object.create(null);
 
   TREE_ASSIGNMENTS.forEach(([key, clade, primaryParent], idx) => {
     if (!CONFIG.CHASSIS[key]) return;
     assignMap.set(key, { key, clade, primaryParent });
     orderIndex.set(key, idx);
     allNodeClades[key] = clade;
+    primaryParentMap[key] = primaryParent || null;
   });
 
   // Automatic fallback for any future chassis added to CONFIG.CHASSIS
@@ -613,16 +688,18 @@ function buildTreeLayout(activeClade = 'all') {
     const inferredClade = firstParent && firstParent !== 'basic'
       ? assignMap.get(firstParent).clade
       : 'origin';
+    const primaryParent = firstParent || (key === 'basic' ? null : 'basic');
     assignMap.set(key, {
       key,
       clade: inferredClade,
-      primaryParent: firstParent || (key === 'basic' ? null : 'basic')
+      primaryParent
     });
     orderIndex.set(key, fallbackIdx++);
     allNodeClades[key] = inferredClade;
+    primaryParentMap[key] = primaryParent;
   });
 
-  // Global parent/child maps across all 164 tanks (so preview drawer & search stay complete even when isolated)
+  // Global parent/child maps across all tanks (so preview drawer, breadcrumbs & search stay complete even when isolated/collapsed)
   const allParentsMap = Object.create(null);
   const allChildrenMap = Object.create(null);
   Object.keys(CONFIG.CHASSIS).forEach(childKey => {
@@ -634,24 +711,69 @@ function buildTreeLayout(activeClade = 'all') {
     });
   });
 
-  // Group nodes into clades
+  // Group nodes into clades and compute clade counts + sub-branch jump directory
   const cladeNodes = Object.create(null);
-  Object.keys(CLADES).forEach(c => { cladeNodes[c] = []; });
+  const cladeCounts = Object.create(null);
+  const cladeSubBranches = Object.create(null);
+  Object.keys(CLADES).forEach(c => {
+    cladeNodes[c] = [];
+    cladeCounts[c] = 0;
+    cladeSubBranches[c] = [];
+  });
   assignMap.forEach((entry) => {
     if (entry.key === 'basic') return;
     (cladeNodes[entry.clade] ||= []).push(entry);
   });
 
+  Object.keys(cladeNodes).forEach(cladeKey => {
+    const sorted = cladeNodes[cladeKey]
+      .slice()
+      .sort((a, b) => (orderIndex.get(a.key) ?? 0) - (orderIndex.get(b.key) ?? 0));
+    cladeNodes[cladeKey] = sorted;
+    cladeCounts[cladeKey] = sorted.length;
+
+    const entrySet = new Set(sorted.map(e => e.key));
+    const intraKids = Object.create(null);
+    sorted.forEach(e => { intraKids[e.key] = []; });
+    const roots = [];
+    sorted.forEach(e => {
+      if (e.primaryParent && entrySet.has(e.primaryParent)) {
+        intraKids[e.primaryParent].push(e.key);
+      } else {
+        roots.push(e.key);
+      }
+    });
+
+    const countSubtree = (k) => {
+      const kids = intraKids[k] || [];
+      let total = 1;
+      for (let i = 0; i < kids.length; i++) total += countSubtree(kids[i]);
+      return total;
+    };
+
+    const subCandidates = roots.length === 1 && (intraKids[roots[0]]?.length || 0) >= 2
+      ? intraKids[roots[0]]
+      : (roots.length >= 2 ? roots : []);
+
+    cladeSubBranches[cladeKey] = subCandidates
+      .map(k => ({
+        key: k,
+        name: CONFIG.CHASSIS[k]?.name || k,
+        count: countSubtree(k)
+      }))
+      .filter(item => item.count >= 2);
+  });
+
   const positions = Object.create(null);
   const swimlanes = [];
   const topColHeaders = [];
+  const collapsibleKeys = [];
   const isIsolated = activeClade !== 'all' && Boolean(CLADES[activeClade]);
 
   let wings;
   let rootX;
   let leftBottomY = 0;
   let rightBottomY = 0;
-  let legendPos;
   let worldWidth;
   let worldHeight;
 
@@ -669,6 +791,18 @@ function buildTreeLayout(activeClade = 'all') {
       }
     });
 
+    const descCountMap = Object.create(null);
+    const computeDesc = (key) => {
+      const kids = intraChildren[key] || [];
+      let total = 0;
+      for (let i = 0; i < kids.length; i++) {
+        total += 1 + computeDesc(kids[i]);
+      }
+      descCountMap[key] = total;
+      return total;
+    };
+    roots.forEach(r => computeDesc(r));
+
     let leafCursorY = laneStartY + SWIMLANE_HEADER_H + SWIMLANE_TOP_PAD + ROW_PITCH / 2;
     let totalLeaves = 0;
 
@@ -678,9 +812,17 @@ function buildTreeLayout(activeClade = 'all') {
       const tier = getDisplayTier(cfg);
       const m = getCardMetrics(tier);
       const kids = intraChildren[key] || [];
+      const totalDescendants = descCountMap[key] || 0;
+      const isSoleIsolatedRoot = isIsolated && roots.length === 1 && roots[0] === key;
+      const collapsible = totalDescendants >= 2 && !isSoleIsolatedRoot;
+      const isCollapsed = Boolean(collapsible && collapsedNodes && collapsedNodes.has(key));
+
+      if (collapsible) {
+        collapsibleKeys.push(key);
+      }
 
       let y;
-      if (kids.length === 0) {
+      if (kids.length === 0 || isCollapsed) {
         y = leafCursorY;
         leafCursorY += ROW_PITCH;
         totalLeaves++;
@@ -699,7 +841,11 @@ function buildTreeLayout(activeClade = 'all') {
         cardH: m.h,
         clade: cladeKey,
         wing: wingTag,
-        primaryParent: entry?.primaryParent || null
+        primaryParent: entry?.primaryParent || null,
+        collapsible,
+        isCollapsed,
+        totalDescendants,
+        hiddenDescendants: isCollapsed ? totalDescendants : 0
       };
       return y;
     };
@@ -728,31 +874,38 @@ function buildTreeLayout(activeClade = 'all') {
   };
 
   if (isIsolated) {
-    // War Thunder-style focused tree: Basic Tank on left + isolated category columns left-to-right
-    const entries = (cladeNodes[activeClade] || [])
-      .slice()
-      .sort((a, b) => (orderIndex.get(a.key) ?? 0) - (orderIndex.get(b.key) ?? 0));
-
-    const presentTiers = [2, 3, 4, 5, 6];
+    // Focused branch view: Basic Tank on left + ONLY the tiers actually present in this branch
+    const entries = cladeNodes[activeClade] || [];
+    const tierSet = new Set();
+    entries.forEach(e => {
+      const cfg = CONFIG.CHASSIS[e.key];
+      if (cfg) {
+        const t = getDisplayTier(cfg);
+        if (t >= 2 && t <= 6) tierSet.add(t);
+      }
+    });
+    const presentTiers = tierSet.size > 0
+      ? Array.from(tierSet).sort((a, b) => a - b)
+      : [2, 3, 4, 5, 6];
 
     const basicMetrics = getCardMetrics(1);
     const basicX = OUTER_MARGIN_X + basicMetrics.w / 2;
-    const laneX = basicX + basicMetrics.w / 2 + 78;
-    const laneTopY = 128;
+    const laneX = basicX + basicMetrics.w / 2 + 64;
+    const laneTopY = 76;
 
     const colCenters = { 1: basicX };
     const colLefts = { 1: basicX - basicMetrics.w / 2 };
 
     presentTiers.forEach((tier, idx) => {
       const m = getCardMetrics(tier);
-      const cx = laneX + 34 + m.w / 2 + idx * COL_STEP;
+      const cx = laneX + 30 + m.w / 2 + idx * COL_STEP;
       colCenters[tier] = cx;
       colLefts[tier] = cx - m.w / 2;
     });
 
     const lastTier = presentTiers[presentTiers.length - 1];
     const maxColRight = colCenters[lastTier] + getCardMetrics(lastTier).w / 2;
-    const laneWidth = Math.max(420, (maxColRight - laneX) + 34);
+    const laneWidth = Math.max(360, (maxColRight - laneX) + 34);
 
     const isolatedWingGeom = {
       wing: 'isolated',
@@ -783,14 +936,18 @@ function buildTreeLayout(activeClade = 'all') {
         cardH: basicMetrics.h,
         clade: 'origin',
         wing: 'isolated',
-        primaryParent: null
+        primaryParent: null,
+        collapsible: false,
+        isCollapsed: false,
+        totalDescendants: 0,
+        hiddenDescendants: 0
       };
     }
 
-    // Column headers above Tier 1 & Tier columns
+    // Column headers above Tier 1 & present Tier columns
     topColHeaders.push({
       x: basicX,
-      y: laneTopY - 40,
+      y: laneTopY - 34,
       tier: 1,
       label: 'TIER 1 · LVL 1',
       isOrigin: true
@@ -800,7 +957,7 @@ function buildTreeLayout(activeClade = 'all') {
       if (meta) {
         topColHeaders.push({
           x: colCenters[tier],
-          y: laneTopY - 40,
+          y: laneTopY - 34,
           tier,
           label: meta.label,
           isOrigin: false
@@ -810,20 +967,15 @@ function buildTreeLayout(activeClade = 'all') {
 
     wings = {
       isolated: isolatedWingGeom,
-      guideTopY: laneTopY - 22,
+      guideTopY: laneTopY - 16,
       guideBottomY: laneObj.y + laneObj.h + 8
     };
     rootX = basicX;
-    worldWidth = Math.max(laneX + laneWidth + OUTER_MARGIN_X, 940);
-    legendPos = {
-      x: OUTER_MARGIN_X,
-      y: Math.max(laneObj.y + laneObj.h, basicY + basicMetrics.h / 2) + 22,
-      w: worldWidth - OUTER_MARGIN_X * 2
-    };
-    worldHeight = legendPos.y + 104;
+    worldWidth = Math.max(laneX + laneWidth + OUTER_MARGIN_X, 760);
+    worldHeight = Math.max(laneObj.y + laneObj.h, basicY + basicMetrics.h / 2) + 48;
   } else {
-    // Full 2-Column Swimlane Overview
-    const makeWingGeom = (wingName, startX) => {
+    // Full 4-Column Balanced Swimlane Overview
+    const makeWingGeom = (wingName, startX, colIndex) => {
       const colCenters = {};
       const colLefts = {};
       for (let t = 2; t <= 6; t++) {
@@ -836,21 +988,34 @@ function buildTreeLayout(activeClade = 'all') {
       const width = (maxColRight - startX) + WING_RIGHT_PAD;
       return {
         wing: wingName,
+        colIndex,
         isolated: false,
         x: startX,
         width,
         right: startX + width,
-        spineX: startX + 26,
+        spineX: startX + 24,
         colCenters,
         colLefts,
-        tiers: [2, 3, 4, 5, 6]
+        tiers: [2, 3, 4, 5, 6],
+        bottomY: WING_TOP_Y
       };
     };
 
-    const leftWing = makeWingGeom('left', OUTER_MARGIN_X);
-    const rightWing = makeWingGeom('right', leftWing.right + CENTER_GUTTER);
-    worldWidth = rightWing.right + OUTER_MARGIN_X;
-    rootX = (leftWing.right + rightWing.x) / 2;
+    const columnWings = [];
+    const wingsByName = Object.create(null);
+    let cursorX = OUTER_MARGIN_X;
+
+    ALL_BRANCH_COLUMNS.forEach((_, idx) => {
+      const wingName = `col-${idx}`;
+      const geom = makeWingGeom(wingName, cursorX, idx);
+      columnWings.push(geom);
+      wingsByName[wingName] = geom;
+      cursorX = geom.right + COLUMN_GUTTER;
+    });
+
+    const lastWing = columnWings[columnWings.length - 1];
+    worldWidth = lastWing.right + OUTER_MARGIN_X;
+    rootX = (columnWings[0].x + lastWing.right) / 2;
 
     if (CONFIG.CHASSIS.basic) {
       const m = getCardMetrics(1);
@@ -863,29 +1028,44 @@ function buildTreeLayout(activeClade = 'all') {
         cardH: m.h,
         clade: 'origin',
         wing: 'center',
-        primaryParent: null
+        primaryParent: null,
+        collapsible: false,
+        isCollapsed: false,
+        totalDescendants: 0,
+        hiddenDescendants: 0
       };
     }
 
     const layoutWingClades = (wingGeom, cladeOrder) => {
       let curY = WING_TOP_Y;
       cladeOrder.forEach(cladeKey => {
-        const entries = (cladeNodes[cladeKey] || []).slice().sort((a, b) => (orderIndex.get(a.key) ?? 0) - (orderIndex.get(b.key) ?? 0));
+        const entries = cladeNodes[cladeKey] || [];
         if (entries.length === 0) return;
         const { laneObj } = layoutSingleCladeEntries(entries, cladeKey, wingGeom, curY, wingGeom.wing);
         curY = laneObj.y + laneObj.h + SWIMLANE_GAP;
       });
+      wingGeom.bottomY = curY;
       return curY;
     };
 
-    leftBottomY = layoutWingClades(leftWing, LEFT_WING_CLADES);
-    rightBottomY = layoutWingClades(rightWing, RIGHT_WING_CLADES);
+    let shortestWing = columnWings[0];
+    let tallestBottomY = WING_TOP_Y;
 
-    [leftWing, rightWing].forEach(wingGeom => {
+    ALL_BRANCH_COLUMNS.forEach((cladeOrder, idx) => {
+      const wg = columnWings[idx];
+      const botY = layoutWingClades(wg, cladeOrder);
+      if (botY > tallestBottomY) tallestBottomY = botY;
+      if (botY < shortestWing.bottomY) shortestWing = wg;
+    });
+
+    leftBottomY = columnWings[0]?.bottomY || tallestBottomY;
+    rightBottomY = columnWings[columnWings.length - 1]?.bottomY || tallestBottomY;
+
+    columnWings.forEach(wingGeom => {
       TIER_META.forEach(({ tier, label }) => {
         topColHeaders.push({
           x: wingGeom.colCenters[tier],
-          y: WING_TOP_Y - 46,
+          y: WING_TOP_Y - 36,
           tier,
           label,
           isOrigin: false
@@ -895,25 +1075,17 @@ function buildTreeLayout(activeClade = 'all') {
 
     topColHeaders.push({
       x: rootX,
-      y: TOP_ORIGIN_Y - 56,
+      y: TOP_ORIGIN_Y - 46,
       tier: 1,
       label: 'TIER 1 · STARTER CHASSIS',
       isOrigin: true
     });
 
-    const legendOnRight = rightBottomY <= leftBottomY;
-    legendPos = {
-      x: legendOnRight ? rightWing.x : leftWing.x,
-      y: (legendOnRight ? rightBottomY : leftBottomY) + 4,
-      w: legendOnRight ? rightWing.width : leftWing.width
-    };
-
-    worldHeight = Math.max(leftBottomY, rightBottomY, legendPos.y + 130) + 56;
+    worldHeight = tallestBottomY + 64;
     wings = {
-      left: leftWing,
-      right: rightWing,
-      leftBottomY,
-      rightBottomY
+      columns: columnWings,
+      byName: wingsByName,
+      colWidth: columnWings[0]?.width || 1330
     };
   }
 
@@ -948,13 +1120,13 @@ function buildTreeLayout(activeClade = 'all') {
     });
   });
 
-  // Build ordered node reading lists per tier/wing for keyboard navigation
+  // Build ordered node reading lists per tier/column for keyboard navigation
+  const wingRank = { center: 0, isolated: 0, 'col-0': 1, 'col-1': 2, 'col-2': 3, 'col-3': 4 };
   const orderedKeys = Object.keys(positions).sort((a, b) => {
     const pa = positions[a];
     const pb = positions[b];
     if (pa.wing !== pb.wing) {
-      const rank = { center: 0, isolated: 0, left: 1, right: 2 };
-      return (rank[pa.wing] ?? 3) - (rank[pb.wing] ?? 3);
+      return (wingRank[pa.wing] ?? 9) - (wingRank[pb.wing] ?? 9);
     }
     if (pa.y !== pb.y) return pa.y - pb.y;
     return pa.x - pb.x;
@@ -968,13 +1140,16 @@ function buildTreeLayout(activeClade = 'all') {
     allParentsMap,
     allChildrenMap,
     allNodeClades,
+    primaryParentMap,
+    cladeCounts,
+    cladeSubBranches,
+    collapsibleKeys,
     swimlanes,
     wings,
     rootX,
     topColHeaders,
     leftBottomY,
     rightBottomY,
-    legendPos,
     orderedKeys,
     isIsolated,
     worldWidth,
@@ -987,8 +1162,24 @@ export class EvolutionTreeController {
     this.ui = uiMgr;
     this.modal = document.getElementById('evolution-tree-modal');
     this.body = document.getElementById('evo-body');
+    this.headerHint = document.getElementById('evo-header-hint');
     this.headerLeft = this.modal?.querySelector('.falo-shop-header-left') || null;
     this.headerRight = this.modal?.querySelector('.falo-shop-header-right') || null;
+    this.workspaceBar = document.getElementById('evo-workspace-bar');
+    this.sidebar = document.getElementById('evo-sidebar');
+    this.sidebarToggleBtn = document.getElementById('evo-sidebar-toggle-btn');
+    this.backHubBtn = document.getElementById('evo-back-hub-btn');
+    this.modeExplorerBtn = document.getElementById('evo-mode-explorer-btn');
+    this.modeMapBtn = document.getElementById('evo-mode-map-btn');
+    this.explorerView = document.getElementById('evo-explorer-view');
+    this.zoomControls = document.getElementById('evo-zoom-controls');
+    this.jumpHomeBtn = document.getElementById('evo-jump-home-btn');
+    this.collapseAllBtn = document.getElementById('evo-collapse-all-btn');
+    this.breadcrumbEl = document.getElementById('evo-breadcrumb');
+    this.minimapWrap = document.getElementById('evo-minimap-wrap');
+    this.minimapCanvas = document.getElementById('evo-minimap-canvas');
+    this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
+    this.minimapToggleBtn = document.getElementById('evo-minimap-toggle-btn');
     this.viewport = document.getElementById('evo-tree-viewport');
     this.treeCanvas = document.getElementById('evo-tree-canvas');
     this.treeCtx = this.treeCanvas ? this.treeCanvas.getContext('2d') : null;
@@ -1027,9 +1218,21 @@ export class EvolutionTreeController {
     this.hoveredKey = null;
     this.hoverEnterTimer = null;
     this.hoverLeaveTimer = null;
+    this.viewMode = 'explorer';
     this.activeClade = 'all';
     this.activeTier = 'all';
     this.showAllHybrids = false;
+    this.collapsedNodes = new Set();
+    this.minimapHidden = false;
+    this.minimapDragging = false;
+    this.minimapTransform = null;
+    this.currentTankKey = null;
+    this.showcasePreviewCache = new Map();
+    this._panelTransitionTimer = null;
+    this._panelTransitionToken = 0;
+    this._explorerScrollRafId = null;
+    this._animatedShowcaseCanvases = [];
+    this._animatedShowcaseGrid = null;
 
     this.positions = Object.create(null);
     this.edges = [];
@@ -1038,13 +1241,18 @@ export class EvolutionTreeController {
     this.allParentsMap = Object.create(null);
     this.allChildrenMap = Object.create(null);
     this.allNodeClades = Object.create(null);
+    this.primaryParentMap = Object.create(null);
+    this.cladeCounts = Object.create(null);
+    this.cladeSubBranches = Object.create(null);
+    this.collapsibleKeys = [];
     this.swimlanes = [];
     this.wings = null;
+    this.rootX = 0;
     this.isIsolated = false;
     this.orderedKeys = [];
 
-    this.worldWidth = 3280;
-    this.worldHeight = 3800;
+    this.worldWidth = 3000;
+    this.worldHeight = 3600;
 
     this.activePointers = new Map();
     this.isDragging = false;
@@ -1074,7 +1282,6 @@ export class EvolutionTreeController {
     this.tierHeaderElements = [];
     this.tierHeaderMeta = [];
     this.swimlaneHeaderMeta = [];
-    this.diagramKeyMeta = null;
     this.activeFillColor = '#00b2e1';
     this.activeStrokeColor = '#0083a8';
     this.renderedTreeSignature = null;
@@ -1125,6 +1332,15 @@ export class EvolutionTreeController {
       this.zoomAtViewportCenter(1 / 1.22);
     });
 
+    document.getElementById('evo-readable-view-btn')?.addEventListener('click', () => {
+      this.cameraAnim = null;
+      if (this.selectedKey && this.positions[this.selectedKey]) {
+        this.centerOnNode(this.selectedKey, true);
+      } else {
+        this.fitReadableView(true);
+      }
+    });
+
     document.getElementById('evo-reset-view-btn')?.addEventListener('click', () => {
       this.cameraAnim = null;
       this.selectTank(null);
@@ -1132,6 +1348,34 @@ export class EvolutionTreeController {
         this.fitToTier(this.activeTier, true);
       } else {
         this.fitToViewport(true);
+      }
+    });
+
+    this.backHubBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openBaseEvolutionsHub();
+    });
+
+    this.modeExplorerBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setViewMode('explorer');
+    });
+
+    this.modeMapBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setViewMode('map');
+    });
+
+    this.collapseAllBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleCollapseAll();
+    });
+
+    this.breadcrumbEl?.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('.evo-crumb-btn');
+      const key = btn?.dataset?.chassis;
+      if (key && CONFIG.CHASSIS[key]) {
+        this.jumpToChassisKeepingContext(key);
       }
     });
 
@@ -1171,6 +1415,7 @@ export class EvolutionTreeController {
 
     this.bindSearchControls();
     this.bindKeyboardNavigation();
+    this.bindMinimapControls();
 
     if (this.modal) {
       this.modal.addEventListener('pointermove', (e) => {
@@ -1194,8 +1439,10 @@ export class EvolutionTreeController {
     window.addEventListener('resize', () => {
       if (this.modalOpen) {
         this.syncSlantGeometry();
+        this.clampCamera();
         this.updateVisibleDom();
         this.drawTreeCanvas();
+        this.drawMinimap();
         if (this.selectedKey) {
           this.resizeCanvas();
           this.drawPreviewTank();
@@ -1206,8 +1453,10 @@ export class EvolutionTreeController {
     if (!this.viewport) return;
 
     this.viewport.addEventListener('wheel', (e) => {
+      if (e.target.closest?.('.evo-bottom-dock, .evo-minimap-wrap')) return;
       e.preventDefault();
       this.cameraAnim = null;
+
       const rect = this.viewport.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
@@ -1215,7 +1464,20 @@ export class EvolutionTreeController {
       this.zoomAtPoint(factor, cx, cy);
     }, { passive: false });
 
+    this.viewport.addEventListener('dblclick', (e) => {
+      if (e.target.closest?.('.evo-bottom-dock, .evo-minimap-wrap, .evo-node-collapse-btn, .evo-swimlane-header, .evo-tier-col-header, .evo-origin-header')) return;
+      const nodeEl = e.target.closest?.('.evo-tree-node');
+      if (nodeEl?.dataset?.chassis) {
+        this.selectTank(nodeEl.dataset.chassis, { forceSelect: true, centerNode: true, zoomToReadable: true });
+        return;
+      }
+      const rect = this.viewport.getBoundingClientRect();
+      const targetFactor = this.zoom < 0.72 ? (0.9 / Math.max(0.14, this.zoom)) : 1.28;
+      this.zoomAtPoint(targetFactor, e.clientX - rect.left, e.clientY - rect.top);
+    });
+
     this.viewport.addEventListener('pointerdown', (e) => {
+      if (e.target.closest?.('.evo-bottom-dock, .evo-minimap-wrap, .evo-node-collapse-btn')) return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       this.cameraAnim = null;
       this.closeSearchResults();
@@ -1257,6 +1519,7 @@ export class EvolutionTreeController {
         this.dragMovedDist += Math.hypot(dx, dy);
         this.panX += dx;
         this.panY += dy;
+        this.clampCamera();
         this.lastPanPointer = { x: e.clientX, y: e.clientY };
         if (this.dragMovedDist > 6) {
           this.cancelHoverTimers();
@@ -1279,6 +1542,7 @@ export class EvolutionTreeController {
           const factor = dist / this.lastPinchDist;
           this.zoomAtPoint(factor, mid.x - rect.left, mid.y - rect.top, true);
         }
+        this.clampCamera();
         this.dragMovedDist = 999;
         this.lastPinchDist = dist;
         this.lastPinchMid = mid;
@@ -1477,6 +1741,118 @@ export class EvolutionTreeController {
     }
   }
 
+  expandAncestorsFor(key) {
+    let changed = false;
+    let cur = key;
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const p = this.primaryParentMap?.[cur] || this.allParentsMap?.[cur]?.[0] || null;
+      if (p && this.collapsedNodes.has(p)) {
+        this.collapsedNodes.delete(p);
+        changed = true;
+      }
+      cur = p;
+    }
+    return changed;
+  }
+
+  isShowingExplorerOverlay() {
+    return this.viewMode === 'explorer' && this.activeClade === 'all';
+  }
+
+  revealBranchTreeCanvas({ focusKey = null, animate = false, selectFocus = false } = {}) {
+    const applyCamera = () => {
+      if (this.viewport) {
+        this.viewportRect = this.viewport.getBoundingClientRect();
+      }
+      this.syncSlantGeometry();
+      if (selectFocus && focusKey && CONFIG.CHASSIS[focusKey]) {
+        this.selectTank(focusKey, { forceSelect: true, centerNode: true, zoomToReadable: true });
+        this.ensureNodeMounted(focusKey)?.focus({ preventScroll: true });
+        return;
+      }
+      if (focusKey && this.positions[focusKey]) {
+        this.centerOnNode(focusKey, true);
+      } else if (this.activeTier !== 'all') {
+        this.fitToTier(this.activeTier, animate);
+      } else {
+        this.fitReadableView(animate);
+      }
+      this.updateVisibleDom();
+      this.drawTreeCanvas();
+      this.drawMinimap();
+    };
+    requestAnimationFrame(applyCamera);
+  }
+
+  clearPanelTransitionClasses() {
+    [this.explorerView, this.viewport].forEach(el => {
+      el?.classList.remove('is-panel-leaving', 'is-panel-entering');
+    });
+  }
+
+  transitionPanel(outEl, applySwitch, getInEl) {
+    const token = ++this._panelTransitionToken;
+    clearTimeout(this._panelTransitionTimer);
+    this._panelTransitionTimer = null;
+
+    const prefersReduced = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || !outEl) {
+      this.clearPanelTransitionClasses();
+      applySwitch();
+      return;
+    }
+
+    this.clearPanelTransitionClasses();
+    outEl.classList.add('is-panel-leaving');
+
+    this._panelTransitionTimer = setTimeout(() => {
+      if (token !== this._panelTransitionToken) return;
+      this._panelTransitionTimer = null;
+      outEl.classList.remove('is-panel-leaving');
+
+      applySwitch();
+
+      const inEl = typeof getInEl === 'function' ? getInEl() : getInEl;
+      if (!inEl) return;
+
+      inEl.classList.add('is-panel-entering');
+      void inEl.offsetWidth;
+      requestAnimationFrame(() => {
+        if (token !== this._panelTransitionToken) return;
+        inEl.classList.remove('is-panel-entering');
+      });
+    }, 170);
+  }
+
+  openBaseEvolutionsHub() {
+    const wasOverlay = this.isShowingExplorerOverlay();
+    const outEl = wasOverlay ? this.explorerView : this.viewport;
+    if (wasOverlay && this.activeTier === 'all' && this.activeClade === 'all') {
+      this.selectedKey = null;
+      this.hoveredKey = null;
+      this.updatePreviewWindow(false);
+      this.syncExplorerSelection();
+      return;
+    }
+
+    this.transitionPanel(outEl, () => {
+      this.viewMode = 'explorer';
+      this.activeClade = 'all';
+      this.activeTier = 'all';
+      this.selectedKey = null;
+      this.hoveredKey = null;
+      this.syncCladeButtons();
+      this.syncTierButtons();
+      this.syncViewModeUI();
+      this.renderTree({ deferVisibleUpdate: true });
+      this.updatePreviewWindow(false);
+      this.renderExplorer();
+    }, () => this.explorerView);
+  }
+
   jumpToChassisKeepingContext(key) {
     if (!CONFIG.CHASSIS[key]) return;
     const targetTier = getDisplayTier(CONFIG.CHASSIS[key]);
@@ -1484,12 +1860,46 @@ export class EvolutionTreeController {
       this.activeTier = 'all';
       this.syncTierButtons();
     }
-    if (this.activeClade !== 'all' && !this.positions[key]) {
-      const targetClade = this.allNodeClades[key] || 'all';
-      this.setCladeFilter(targetClade, false);
-      this.fitToViewport(false);
+
+    if (key === 'basic' && this.isShowingExplorerOverlay()) {
+      this.selectTank('basic', { forceSelect: true, fromExplorer: true });
+      this.syncExplorerSelection();
+      return;
     }
-    this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: this.activeClade === 'all' });
+
+    const wasOverlay = this.isShowingExplorerOverlay();
+    const targetClade = key === 'basic'
+      ? (this.activeClade !== 'all' ? this.activeClade : 'all')
+      : (this.allNodeClades[key] || 'origin');
+
+    if (wasOverlay && key !== 'basic') {
+      this.transitionPanel(this.explorerView, () => {
+        this.activeClade = targetClade;
+        this.syncCladeButtons();
+        this.expandAncestorsFor(key);
+        this.syncViewModeUI();
+        this.renderTree({ deferVisibleUpdate: true });
+        this.revealBranchTreeCanvas({ focusKey: key, animate: false, selectFocus: true });
+      }, () => this.viewport);
+      return;
+    }
+
+    const expanded = this.expandAncestorsFor(key);
+    if (this.activeClade !== 'all' && !this.positions[key] && this.allNodeClades[key] !== this.activeClade) {
+      this.transitionPanel(this.viewport, () => {
+        this.activeClade = targetClade;
+        this.syncCladeButtons();
+        this.syncViewModeUI();
+        this.renderTree({ deferVisibleUpdate: true });
+        this.revealBranchTreeCanvas({ focusKey: key, animate: false, selectFocus: true });
+      }, () => this.viewport);
+      return;
+    }
+
+    if (expanded || !this.positions[key]) {
+      this.renderTree();
+    }
+    this.selectTank(key, { forceSelect: true, centerNode: true, zoomToReadable: true });
     this.ensureNodeMounted(key)?.focus({ preventScroll: true });
   }
 
@@ -1497,9 +1907,664 @@ export class EvolutionTreeController {
     if (!CONFIG.CHASSIS[key]) return;
     this.closeSearchResults();
     if (this.searchInput) {
-      this.searchInput.value = CONFIG.CHASSIS[key].name || key;
+      this.searchInput.value = key === 'basic' ? '' : (CONFIG.CHASSIS[key].name || key);
     }
     this.jumpToChassisKeepingContext(key);
+  }
+
+  setViewMode(mode) {
+    const nextMode = mode === 'map' ? 'map' : 'explorer';
+    if (nextMode === 'explorer') {
+      this.openBaseEvolutionsHub();
+      return;
+    }
+
+    if (this.viewMode === 'map' && this.activeClade === 'all') return;
+    const outEl = this.isShowingExplorerOverlay() ? this.explorerView : this.viewport;
+
+    this.transitionPanel(outEl, () => {
+      this.viewMode = 'map';
+      if (this.activeClade !== 'all') {
+        this.activeClade = 'all';
+        this.syncCladeButtons();
+      }
+      this.syncViewModeUI();
+      this.renderTree({ deferVisibleUpdate: true });
+      this.revealBranchTreeCanvas({ focusKey: this.selectedKey, animate: false });
+    }, () => this.viewport);
+  }
+
+  syncViewModeUI() {
+    const showingOverlay = this.isShowingExplorerOverlay();
+    const isExplorerMode = this.viewMode === 'explorer';
+    this.body?.classList.toggle('is-explorer-overlay', showingOverlay);
+    this.body?.classList.toggle('is-tree-canvas', !showingOverlay);
+    this.modal?.classList.toggle('is-explorer-overlay', showingOverlay);
+
+    if (this.backHubBtn) {
+      this.backHubBtn.classList.toggle('hidden', this.activeClade === 'all');
+    }
+    if (this.modeExplorerBtn) {
+      this.modeExplorerBtn.classList.toggle('is-active', isExplorerMode);
+      this.modeExplorerBtn.setAttribute('aria-selected', isExplorerMode ? 'true' : 'false');
+    }
+    if (this.modeMapBtn) {
+      this.modeMapBtn.classList.toggle('is-active', !isExplorerMode);
+      this.modeMapBtn.setAttribute('aria-selected', !isExplorerMode ? 'true' : 'false');
+    }
+    if (this.headerHint) {
+      if (showingOverlay) {
+        this.headerHint.textContent = 'Choose one of the 14 evolutions to view its connected tech tree · Or switch to Full Map';
+      } else if (this.activeClade !== 'all') {
+        const cladeLabel = CLADES[this.activeClade]?.label || this.activeClade;
+        this.headerHint.textContent = `${cladeLabel} tech tree · Click any tank to highlight its lineage · Click All Evolutions to switch branch`;
+      } else {
+        this.headerHint.textContent = 'Drag to pan · Scroll to zoom · Click −/+ on hubs to collapse sub-branches';
+      }
+    }
+  }
+
+  getCladeRootKeys(cladeKey) {
+    const roots = [];
+    TREE_ASSIGNMENTS.forEach(([key, cl, primaryParent]) => {
+      if (cl !== cladeKey || key === 'basic' || !CONFIG.CHASSIS[key]) return;
+      if (!primaryParent || primaryParent === 'basic' || this.allNodeClades[primaryParent] !== cladeKey) {
+        roots.push(key);
+      }
+    });
+    return roots;
+  }
+
+  createExplorerTankCard(key, {
+    isSelected = false,
+    showParentTag = false,
+    showTraceBtn = false,
+    onClick = null,
+    onTrace = null
+  } = {}) {
+    const cfg = CONFIG.CHASSIS[key];
+    if (!cfg) return null;
+    const tier = getDisplayTier(cfg);
+    const cladeKey = this.allNodeClades[key] || 'origin';
+    const cladeInfo = CLADES[cladeKey] || CLADES.origin;
+    const allParents = this.allParentsMap?.[key] || [];
+    const isHybrid = allParents.length > 1;
+    const isCurrent = Boolean(this.currentTankKey && key === this.currentTankKey);
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `evo-exp-card tier-${tier}${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current-tank' : ''}`;
+    card.dataset.chassis = key;
+    card.style.setProperty('--evo-clade-color', cladeInfo.color);
+    card.style.setProperty('--evo-clade-bright', cladeInfo.bright);
+
+    const iconSrc = generateTankPreviewDataUrl(key, this.activeFillColor, this.activeStrokeColor, 64);
+    const metaParts = [`Lvl ${cfg.reqLevel || 1}`];
+    if (showParentTag && allParents.length > 0) {
+      const pName = CONFIG.CHASSIS[allParents[0]]?.name || allParents[0];
+      metaParts.push(`From ${pName}`);
+    }
+    if (isCurrent) metaParts.push('Active');
+    else if (isHybrid) metaParts.push('Hybrid');
+
+    const rightHtml = showTraceBtn
+      ? `<span class="evo-exp-trace-tag" data-trace-key="${key}" title="Open this tank in its branch tech tree">In Tree ›</span>`
+      : '';
+
+    card.innerHTML = `
+      <span class="evo-exp-medallion">
+        <img class="evo-exp-tank-img" src="${iconSrc}" alt="" width="54" height="54" decoding="async" draggable="false" />
+      </span>
+      <span class="evo-exp-info">
+        <span class="evo-exp-name">${cfg.name || key}</span>
+        <span class="evo-exp-meta">${metaParts.join(' · ')}</span>
+      </span>
+      ${rightHtml}
+    `;
+
+    card.addEventListener('click', (e) => {
+      const traceHit = e.target.closest?.('.evo-exp-trace-tag');
+      if (traceHit && onTrace) {
+        e.stopPropagation();
+        onTrace(key);
+        return;
+      }
+      if (onClick) onClick(key);
+    });
+
+    return card;
+  }
+
+  syncExplorerSelection() {
+    if (!this.explorerView) return;
+    this.explorerView.querySelectorAll('.evo-exp-card').forEach(card => {
+      const key = card.dataset.chassis;
+      card.classList.toggle('is-selected', Boolean(this.selectedKey && key === this.selectedKey));
+    });
+  }
+
+  stopExplorerScrollAnim() {
+    if (this._explorerScrollRafId) {
+      cancelAnimationFrame(this._explorerScrollRafId);
+      this._explorerScrollRafId = null;
+    }
+  }
+
+  bindSmoothWheelScroll(eventTarget, scrollEl, axis = 'x') {
+    const isX = axis === 'x';
+    const prop = isX ? 'scrollLeft' : 'scrollTop';
+    const getMax = () => isX
+      ? Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth)
+      : Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    const reduced = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    let current = scrollEl[prop];
+    let target = current;
+    let lastApplied = current;
+    let lastTime = 0;
+    let selfRaf = null;
+
+    const stop = () => {
+      if (selfRaf) {
+        cancelAnimationFrame(selfRaf);
+        if (this._explorerScrollRafId === selfRaf) this._explorerScrollRafId = null;
+        selfRaf = null;
+      }
+    };
+
+    const tick = (now) => {
+      if (!scrollEl.isConnected) {
+        stop();
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const maxScroll = getMax();
+      if (target > maxScroll) target = maxScroll;
+      if (target < 0) target = 0;
+
+      // Exponential damping curve matching Armory smooth interpolation
+      const lerp = 1 - Math.exp(-11 * dt);
+      current += (target - current) * lerp;
+
+      if (Math.abs(target - current) <= 0.4) {
+        current = target;
+        lastApplied = current;
+        scrollEl[prop] = current;
+        stop();
+        return;
+      }
+
+      lastApplied = current;
+      scrollEl[prop] = current;
+      selfRaf = requestAnimationFrame(tick);
+      this._explorerScrollRafId = selfRaf;
+    };
+
+    const start = () => {
+      if (selfRaf) return;
+      lastTime = performance.now();
+      selfRaf = requestAnimationFrame(tick);
+      this._explorerScrollRafId = selfRaf;
+    };
+
+    scrollEl.addEventListener('scroll', () => {
+      if (Math.abs(scrollEl[prop] - lastApplied) > 2) {
+        stop();
+        current = scrollEl[prop];
+        target = current;
+        lastApplied = current;
+      }
+    }, { passive: true });
+
+    eventTarget.addEventListener('wheel', (e) => {
+      const maxScroll = getMax();
+      if (maxScroll <= 0) return;
+
+      const absY = Math.abs(e.deltaY);
+      const absX = Math.abs(e.deltaX);
+      if (absY === 0 && absX === 0) return;
+
+      let rawDelta = 0;
+      if (isX) {
+        if (absY >= absX) {
+          rawDelta = e.deltaY;
+        } else {
+          rawDelta = e.deltaX;
+        }
+      } else {
+        if (absY < absX) return;
+        rawDelta = e.deltaY;
+      }
+
+      if (rawDelta === 0) return;
+      e.preventDefault();
+
+      const unitScale = e.deltaMode === 1
+        ? 40
+        : (e.deltaMode === 2 ? Math.max(320, (isX ? scrollEl.clientWidth : scrollEl.clientHeight) * 0.72) : 1.15);
+      const delta = rawDelta * unitScale;
+
+      if (reduced) {
+        stop();
+        const next = Math.max(0, Math.min(maxScroll, scrollEl[prop] + delta));
+        current = target = lastApplied = next;
+        scrollEl[prop] = next;
+        return;
+      }
+
+      if (!selfRaf) {
+        current = scrollEl[prop];
+        target = current;
+        lastApplied = current;
+      }
+      target = Math.max(0, Math.min(maxScroll, target + delta));
+      start();
+    }, { passive: false });
+  }
+
+  renderExplorer() {
+    if (!this.explorerView || !this.isShowingExplorerOverlay()) return;
+
+    this.stopExplorerScrollAnim();
+    this._animatedShowcaseCanvases = [];
+    this._animatedShowcaseGrid = null;
+    this.explorerView.innerHTML = '';
+
+    // Case 1: Active Tier Filter while on Explorer hub -> Clean Tier Gallery with direct jump to each branch's tech tree
+    if (this.activeTier !== 'all') {
+      const tierNum = Number(this.activeTier);
+      const tierMeta = TIER_FILTER_META.find(t => t.tier === tierNum);
+      const cladeOrder = ['origin', ...BASE_EVOLUTION_ORDER.filter(k => k !== 'origin')];
+
+      const groups = [];
+      let totalMatches = 0;
+      cladeOrder.forEach(cladeKey => {
+        const keys = [];
+        TREE_ASSIGNMENTS.forEach(([k, cl]) => {
+          if (cl !== cladeKey || !CONFIG.CHASSIS[k]) return;
+          if (getDisplayTier(CONFIG.CHASSIS[k]) === tierNum) {
+            keys.push(k);
+          }
+        });
+        if (keys.length > 0) {
+          groups.push({ cladeKey, keys });
+          totalMatches += keys.length;
+        }
+      });
+
+      const wrap = document.createElement('div');
+      wrap.className = 'evo-exp-scroll';
+
+      const header = document.createElement('div');
+      header.className = 'evo-exp-section-bar';
+      header.innerHTML = `
+        <div class="evo-exp-section-title-group">
+          <span class="evo-exp-dot" style="background:${tierMeta?.accent || '#00b2e1'}"></span>
+          <span class="evo-exp-section-title">Tier ${tierNum} Tanks</span>
+          <span class="evo-exp-section-sub">${totalMatches} tanks · Click In Tree to inspect full lineage</span>
+        </div>
+        <button type="button" class="evo-exp-chip-btn" data-action="clear-tier">← All 14 Evolutions</button>
+      `;
+      header.querySelector('[data-action="clear-tier"]')?.addEventListener('click', () => {
+        this.setTierFilter('all', false);
+      });
+      wrap.appendChild(header);
+
+      groups.forEach(({ cladeKey, keys }) => {
+        const info = CLADES[cladeKey] || CLADES.origin;
+        const sec = document.createElement('section');
+        sec.className = 'evo-exp-group';
+        sec.style.setProperty('--evo-clade-color', info.color);
+
+        const secHead = document.createElement('div');
+        secHead.className = 'evo-exp-group-head';
+        secHead.innerHTML = `
+          <span class="evo-exp-dot" style="background:${info.color}"></span>
+          <span class="evo-exp-group-title">${info.label}</span>
+          <span class="evo-exp-group-count">${keys.length}</span>
+          <button type="button" class="evo-exp-group-link" data-open-branch="${cladeKey}">Open ${info.short} Tree ›</button>
+        `;
+        secHead.querySelector('[data-open-branch]')?.addEventListener('click', () => {
+          this.activeTier = 'all';
+          this.syncTierButtons();
+          this.setCladeFilter(cladeKey, false);
+        });
+        sec.appendChild(secHead);
+
+        const grid = document.createElement('div');
+        grid.className = 'evo-exp-grid';
+        keys.forEach(k => {
+          const card = this.createExplorerTankCard(k, {
+            isSelected: k === this.selectedKey,
+            showParentTag: true,
+            showTraceBtn: true,
+            onClick: (clickedKey) => {
+              this.selectTank(clickedKey, { forceSelect: true, fromExplorer: true });
+              this.syncExplorerSelection();
+            },
+            onTrace: (traceKey) => {
+              this.activeTier = 'all';
+              this.syncTierButtons();
+              this.jumpToChassisKeepingContext(traceKey);
+            }
+          });
+          if (card) grid.appendChild(card);
+        });
+        sec.appendChild(grid);
+        wrap.appendChild(sec);
+      });
+
+      this.explorerView.appendChild(wrap);
+      this.bindSmoothWheelScroll(wrap, wrap, 'y');
+      return;
+    }
+
+    // Case 2: Base Evolutions Showcase -> 14 Main-Menu-Styled Slanted Cards (Basic Tank + 13 Branches)
+    const wrap = document.createElement('div');
+    wrap.className = 'evo-exp-scroll evo-base-scroll';
+
+    const baseGrid = document.createElement('div');
+    baseGrid.className = 'evo-base-grid';
+    baseGrid.setAttribute('aria-label', '14 evolutions carousel');
+
+    // Forward vertical or horizontal wheel input smoothly into the horizontal carousel
+    this.bindSmoothWheelScroll(wrap, baseGrid, 'x');
+
+    const { fillColor: activeFill, strokeColor: activeStroke } = this.getActiveColors();
+    const isAnimatedGradient = Boolean(
+      activeFill
+      && typeof activeFill === 'object'
+      && activeFill.isGradient
+      && Array.isArray(activeFill.colors)
+      && activeFill.colors.length > 1
+      && activeFill.animated !== false
+      && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    );
+    if (isAnimatedGradient) {
+      this._animatedShowcaseGrid = baseGrid;
+    }
+
+    const createShowcaseCard = ({
+      dataKey,
+      label,
+      unlockLvl,
+      metaLabel,
+      summary,
+      leadKey,
+      color,
+      bright,
+      ariaLabel,
+      onClick
+    }) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'evo-base-card';
+      card.dataset.clade = dataKey;
+      card.style.setProperty('--evo-clade-color', color);
+      card.style.setProperty('--evo-clade-bright', bright);
+      card.setAttribute('aria-label', ariaLabel);
+
+      const mediaHtml = isAnimatedGradient
+        ? '<canvas class="evo-base-card-tank-img" width="460" height="460" aria-hidden="true"></canvas>'
+        : `<img class="evo-base-card-tank-img" src="${this.renderShowcaseTankDataUrl(leadKey)}" alt="" width="460" height="460" decoding="async" draggable="false" />`;
+
+      card.innerHTML = `
+        <span class="evo-base-card-frame" aria-hidden="true"></span>
+        <span class="evo-base-card-tank-clip" aria-hidden="true">
+          <span class="evo-base-card-tank-stage">
+            ${mediaHtml}
+          </span>
+        </span>
+        <span class="evo-base-card-fg-cut">
+          <svg class="evo-base-card-diag-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <polygon class="evo-base-card-tri" points="0,0 100,100 0,100" />
+            <line class="evo-base-card-split-line" x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
+          </svg>
+          <span class="evo-base-card-info">
+            <span class="evo-base-card-kicker">${unlockLvl} · ${metaLabel}</span>
+            <span class="evo-base-card-title">${label}</span>
+            <span class="evo-base-card-desc">${summary}</span>
+          </span>
+        </span>
+      `;
+
+      if (isAnimatedGradient) {
+        const canvas = card.querySelector('canvas.evo-base-card-tank-img');
+        const ctx = canvas ? canvas.getContext('2d') : null;
+        if (canvas && ctx) {
+          this.drawShowcaseTankToCtx(ctx, 460, 1, leadKey, activeFill, activeStroke);
+          this._animatedShowcaseCanvases.push({ card, canvas, ctx, chassisKey: leadKey });
+        }
+      }
+
+      card.addEventListener('click', onClick);
+      return card;
+    };
+
+    if (CONFIG.CHASSIS.basic) {
+      baseGrid.appendChild(createShowcaseCard({
+        dataKey: 'basic',
+        label: 'Basic Tank',
+        unlockLvl: 'Lvl 1',
+        metaLabel: 'Starter',
+        summary: 'Standard single-cannon chassis that evolves into all main branches.',
+        leadKey: 'basic',
+        color: '#00b2e1',
+        bright: '#38bdf8',
+        ariaLabel: 'Basic Tank starter chassis, Level 1',
+        onClick: () => {
+          this.selectTank('basic', { forceSelect: true, fromExplorer: true });
+        }
+      }));
+    }
+
+    BASE_EVOLUTION_ORDER.forEach(cladeKey => {
+      const info = CLADES[cladeKey];
+      if (!info) return;
+      const roots = this.getCladeRootKeys(cladeKey);
+      const leadKey = roots[0] || 'basic';
+      const leadCfg = CONFIG.CHASSIS[leadKey] || CONFIG.CHASSIS.basic;
+      const count = this.cladeCounts?.[cladeKey] ?? 0;
+      const unlockLvl = cladeKey === 'origin'
+        ? 'Lvl 30–75'
+        : (leadCfg?.reqLevel > 1 ? `Lvl ${leadCfg.reqLevel}` : 'Special');
+      const summary = BASE_EVOLUTION_SUMMARIES[cladeKey] || '';
+
+      baseGrid.appendChild(createShowcaseCard({
+        dataKey: cladeKey,
+        label: info.label,
+        unlockLvl,
+        metaLabel: `${count} tanks`,
+        summary,
+        leadKey,
+        color: info.color,
+        bright: info.bright,
+        ariaLabel: `${info.label} evolution tree, ${unlockLvl}, ${count} tanks`,
+        onClick: () => {
+          this.setCladeFilter(cladeKey, false);
+        }
+      }));
+    });
+
+    wrap.appendChild(baseGrid);
+    this.explorerView.appendChild(wrap);
+  }
+
+  drawShowcaseTankToCtx(ctx, cssSize, dpr, chassisKey, bodyFill, strokeColor) {
+    const chassis = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
+    if (!chassis || !ctx) return;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssSize, cssSize);
+    ctx.translate(cssSize / 2, cssSize / 2);
+
+    const customModel = getCustomChassisModel(chassis);
+    if (customModel === 'vickers') {
+      const vRadius = 86;
+      drawVickersChassis(ctx, 0, 0, vRadius, 0, 0, bodyFill, strokeColor, {
+        strokeWidth: Math.max(2.4, vRadius * 0.056)
+      });
+      ctx.restore();
+      return;
+    }
+
+    const playerR = CONFIG.PLAYER?.radius || 25;
+    const radius = 78;
+    const scale = radius / playerR;
+    const strokeWidth = Math.max(3.2, radius * 0.084);
+
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    }
+
+    const armorLayers = getOuterArmorLayers(chassis);
+    for (let i = 0; i < armorLayers.length; i++) {
+      const layer = armorLayers[i];
+      const outerRadius = radius * (layer.radiusMultiplier || 1.55);
+      const innerRadius = layer.innerRadiusMultiplier ? radius * layer.innerRadiusMultiplier : 0;
+      drawPreviewPolygon(
+        ctx, 0, 0, outerRadius,
+        layer.sides ?? 6,
+        layer.initialAngle || 0,
+        layer.color || '#343444',
+        layer.stroke || '#20202c',
+        strokeWidth,
+        innerRadius,
+        layer.shape || null
+      );
+    }
+
+    const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
+      ctx.save();
+      ctx.rotate(turret.angleOffset || 0);
+
+      const bx = (turret.xOffset || 0) * scale;
+      const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * scale;
+      const backWidth = (turret.width || 20) * scale;
+      const frontWidth = (turret.frontWidth || turret.width || 20) * scale;
+      const halfBack = backWidth / 2;
+      const halfFront = frontWidth / 2;
+      const tLen = (turret.length || 48) * scale;
+      const baseY = rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0);
+      const tY = baseY * scale;
+      const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
+
+      const rawFill = turret.fillColor || '#999999';
+      const rawStroke = turret.strokeColor || '#555555';
+      const shaded = (rotaryDepth !== undefined)
+        ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+        : { fill: rawFill, stroke: rawStroke };
+      const tFill = shaded.fill;
+      const tStroke = shaded.stroke;
+      const tStrokeW = turret.strokeWidth !== undefined
+        ? strokeWidth * 0.9 * (turret.strokeWidth / 3.5)
+        : strokeWidth * 0.9;
+
+      ctx.fillStyle = tFill;
+      ctx.strokeStyle = tStroke;
+      ctx.lineWidth = tStrokeW;
+
+      ctx.beginPath();
+      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+        for (let i = 0; i < turret.vertices.length; i++) {
+          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+      } else {
+        ctx.moveTo(bX, bY - halfBack);
+        ctx.lineTo(bX + tLen, bY - halfFront);
+        ctx.lineTo(bX + tLen, bY + halfFront);
+        ctx.lineTo(bX, bY + halfBack);
+      }
+      ctx.closePath();
+
+      ctx.fill();
+      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, 0, tStroke, tStrokeW);
+      }
+      ctx.lineJoin = turret.lineJoin || 'round';
+      ctx.stroke();
+
+      if (turret.isAutoTurret && !turret.hideMount) {
+        const mountR = (turret.mountRadius || 11) * scale;
+        ctx.beginPath();
+        ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
+        ctx.fillStyle = tFill;
+        ctx.fill();
+        ctx.lineWidth = tStrokeW * 0.94;
+        ctx.strokeStyle = tStroke;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+
+    const parts = chassis.rotaryBarrel
+      ? getDynamicTankRenderParts(chassis, null, 0.45)
+      : getTankRenderParts(chassis);
+    parts.forEach(part => {
+      if (part.type === 'body') {
+        drawPreviewPolygon(
+          ctx, 0, 0, radius,
+          chassis.sides || 0,
+          chassis.bodyAngleOffset || 0,
+          bodyFill,
+          strokeColor,
+          strokeWidth
+        );
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, 0, chassis.bodyEmblem, strokeWidth * 0.9, 0);
+        }
+      } else {
+        drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
+      }
+    });
+
+    if (chassis.orbitShield) {
+      drawPreviewOrbitShieldNodes(ctx, radius, 0, chassis.orbitShield, strokeWidth * 0.9);
+    }
+
+    ctx.restore();
+  }
+
+  renderShowcaseTankDataUrl(chassisKey) {
+    const chassis = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
+    if (!chassis) return '';
+
+    const { fillColor, strokeColor } = this.getActiveColors();
+    const staticBodyFill = (fillColor && typeof fillColor === 'object' && fillColor.isGradient)
+      ? { ...fillColor, animated: false }
+      : fillColor;
+    const cacheKey = `${chassisKey}|${serializeFillKey(staticBodyFill)}|${strokeColor}`;
+    const cached = this.showcasePreviewCache.get(cacheKey);
+    if (cached) return cached;
+
+    const cssSize = 460;
+    const dpr = 2;
+    if (!this._showcaseCanvas) {
+      this._showcaseCanvas = document.createElement('canvas');
+      this._showcaseCanvas.width = cssSize * dpr;
+      this._showcaseCanvas.height = cssSize * dpr;
+      this._showcaseCtx = this._showcaseCanvas.getContext('2d');
+    }
+    const ctx = this._showcaseCtx;
+    if (!ctx) return '';
+
+    this.drawShowcaseTankToCtx(ctx, cssSize, dpr, chassisKey, staticBodyFill, strokeColor);
+
+    const url = this._showcaseCanvas.toDataURL('image/png');
+    if (this.showcasePreviewCache.size >= 48) {
+      const oldest = this.showcasePreviewCache.keys().next().value;
+      if (oldest !== undefined) this.showcasePreviewCache.delete(oldest);
+    }
+    this.showcasePreviewCache.set(cacheKey, url);
+    return url;
   }
 
   syncHybridToggleButton() {
@@ -1507,6 +2572,273 @@ export class EvolutionTreeController {
     this.hybridToggleBtn.classList.toggle('is-active', this.showAllHybrids);
     this.hybridToggleBtn.setAttribute('aria-pressed', this.showAllHybrids ? 'true' : 'false');
     this.hybridToggleBtn.textContent = this.showAllHybrids ? 'HYBRIDS: ON' : 'HYBRIDS: OFF';
+  }
+
+  syncSidebarVisibility() {
+    if (!this.body) return;
+    this.body.classList.toggle('is-sidebar-collapsed', this.sidebarCollapsed);
+    if (this.sidebarToggleBtn) {
+      this.sidebarToggleBtn.setAttribute('aria-expanded', this.sidebarCollapsed ? 'false' : 'true');
+      this.sidebarToggleBtn.classList.toggle('is-active', !this.sidebarCollapsed);
+    }
+    requestAnimationFrame(() => {
+      if (this.viewport) {
+        this.viewportRect = this.viewport.getBoundingClientRect();
+      }
+      this.clampCamera();
+      this.updateVisibleDom();
+      this.drawTreeCanvas();
+      this.drawMinimap();
+    });
+  }
+
+  syncHomeJumpButton() {
+    if (!this.jumpHomeBtn) return;
+    if (this.currentTankKey && this.currentTankKey !== 'basic' && CONFIG.CHASSIS[this.currentTankKey]) {
+      const name = CONFIG.CHASSIS[this.currentTankKey].name || this.currentTankKey;
+      this.jumpHomeBtn.textContent = name;
+      this.jumpHomeBtn.title = `Jump to your current tank (${name})`;
+      this.jumpHomeBtn.classList.add('is-active-tank');
+    } else {
+      this.jumpHomeBtn.textContent = 'Basic Tank';
+      this.jumpHomeBtn.title = 'Jump to Basic Tank (Home)';
+      this.jumpHomeBtn.classList.remove('is-active-tank');
+    }
+  }
+
+  toggleNodeCollapse(key) {
+    if (!key || !this.positions[key]?.collapsible) return;
+    const prevPos = this.positions[key];
+    const anchorScreenX = prevPos.x * this.zoom + this.panX;
+    const anchorScreenY = prevPos.y * this.zoom + this.panY;
+
+    if (this.collapsedNodes.has(key)) {
+      this.collapsedNodes.delete(key);
+    } else {
+      this.collapsedNodes.add(key);
+    }
+    this.hoveredKey = null;
+    this.renderTree({ deferVisibleUpdate: true });
+
+    const nextPos = this.positions[key];
+    if (nextPos) {
+      this.panX = anchorScreenX - nextPos.x * this.zoom;
+      this.panY = anchorScreenY - nextPos.y * this.zoom;
+    }
+    this.clampCamera();
+    this.applyTransform();
+  }
+
+  toggleCollapseAll() {
+    if (!this.collapsibleKeys || this.collapsibleKeys.length === 0) return;
+    const anyCollapsed = this.collapsibleKeys.some(k => this.collapsedNodes.has(k));
+    if (anyCollapsed) {
+      this.collapsibleKeys.forEach(k => this.collapsedNodes.delete(k));
+    } else {
+      // Collapse top-level sub-branches (Tier 2 in All Branches, Tier 3 or direct children of clade root in isolated view)
+      const toCollapse = this.collapsibleKeys.filter(k => {
+        const p = this.positions[k];
+        if (!p) return false;
+        return this.isIsolated ? (p.tier === 3 || p.tier === 2) : (p.tier === 2 || p.tier === 3);
+      });
+      (toCollapse.length > 0 ? toCollapse : this.collapsibleKeys).forEach(k => this.collapsedNodes.add(k));
+    }
+    this.hoveredKey = null;
+    this.renderTree({ deferVisibleUpdate: true });
+    this.fitReadableView(true);
+  }
+
+  syncCollapseAllButton() {
+    if (!this.collapseAllBtn) return;
+    const hasCollapsible = Array.isArray(this.collapsibleKeys) && this.collapsibleKeys.length > 0;
+    this.collapseAllBtn.disabled = !hasCollapsible;
+    this.collapseAllBtn.classList.toggle('is-empty', !hasCollapsible);
+    const anyCollapsed = hasCollapsible && this.collapsibleKeys.some(k => this.collapsedNodes.has(k));
+    this.collapseAllBtn.textContent = anyCollapsed ? 'Expand All' : 'Collapse';
+    this.collapseAllBtn.classList.toggle('is-active', anyCollapsed);
+    this.collapseAllBtn.title = anyCollapsed
+      ? 'Expand all collapsed sub-branches'
+      : 'Collapse sub-branches for compact overview';
+  }
+
+  updateBreadcrumb() {
+    if (!this.breadcrumbEl) return;
+    const targetKey = this.selectedKey || this.hoveredKey;
+    if (targetKey && CONFIG.CHASSIS[targetKey]) {
+      const chain = [];
+      const seen = new Set();
+      let cur = targetKey;
+      while (cur && CONFIG.CHASSIS[cur] && !seen.has(cur)) {
+        seen.add(cur);
+        chain.unshift(cur);
+        const nextParent = this.primaryParentMap?.[cur] || this.allParentsMap?.[cur]?.[0] || null;
+        if (!nextParent && cur !== 'basic' && CONFIG.CHASSIS.basic) {
+          chain.unshift('basic');
+          break;
+        }
+        cur = nextParent;
+      }
+
+      this.breadcrumbEl.innerHTML = chain.map((k, idx) => {
+        const isLast = idx === chain.length - 1;
+        const name = CONFIG.CHASSIS[k]?.name || k;
+        const sep = idx > 0 ? '<span class="evo-crumb-sep" aria-hidden="true">/</span>' : '';
+        return `${sep}<button type="button" class="evo-crumb-btn${isLast ? ' is-current' : ''}" data-chassis="${k}">${name}</button>`;
+      }).join('');
+      return;
+    }
+
+    const totalVisible = Object.keys(this.positions || {}).length;
+    const cladeLabel = this.activeClade === 'all'
+      ? 'All Branches'
+      : (CLADES[this.activeClade]?.label || this.activeClade);
+    const tierNote = this.activeTier === 'all' ? '' : ` · Tier ${this.activeTier}`;
+    this.breadcrumbEl.innerHTML = `<span class="evo-crumb-summary">${cladeLabel}${tierNote} · ${totalVisible} tanks</span>`;
+  }
+
+  bindMinimapControls() {
+    if (this.minimapToggleBtn && this.minimapWrap) {
+      this.minimapToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.minimapHidden = !this.minimapHidden;
+        this.minimapWrap.classList.toggle('is-collapsed', this.minimapHidden);
+        this.minimapToggleBtn.textContent = this.minimapHidden ? 'Show' : 'Hide';
+        this.minimapToggleBtn.setAttribute('aria-expanded', this.minimapHidden ? 'false' : 'true');
+        if (!this.minimapHidden) {
+          this.drawMinimap();
+        }
+      });
+    }
+
+    if (!this.minimapCanvas) return;
+
+    const scrubToEvent = (e) => {
+      if (!this.minimapTransform || !this.viewport) return;
+      const rect = this.minimapCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const { scale, offsetX, offsetY } = this.minimapTransform;
+      if (!scale) return;
+      const worldX = (mx - offsetX) / scale;
+      const worldY = (my - offsetY) / scale;
+      const vw = this.viewport.clientWidth || window.innerWidth || 1;
+      const vh = this.viewport.clientHeight || window.innerHeight || 1;
+      this.cameraAnim = null;
+      this.panX = vw * 0.5 - worldX * this.zoom;
+      this.panY = vh * 0.5 - worldY * this.zoom;
+      this.clampCamera();
+      this.applyTransform();
+    };
+
+    this.minimapCanvas.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.minimapDragging = true;
+      if (this.minimapCanvas.setPointerCapture) {
+        try {
+          this.minimapCanvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
+      scrubToEvent(e);
+    });
+
+    this.minimapCanvas.addEventListener('pointermove', (e) => {
+      if (!this.minimapDragging) return;
+      e.stopPropagation();
+      scrubToEvent(e);
+    });
+
+    const endScrub = (e) => {
+      if (!this.minimapDragging) return;
+      e.stopPropagation();
+      this.minimapDragging = false;
+    };
+    this.minimapCanvas.addEventListener('pointerup', endScrub);
+    this.minimapCanvas.addEventListener('pointercancel', endScrub);
+  }
+
+  drawMinimap() {
+    if (!this.minimapCtx || !this.minimapCanvas || this.minimapHidden || !this.modalOpen || !this.viewport) return;
+    const cssW = this.minimapCanvas.clientWidth || 184;
+    const cssH = this.minimapCanvas.clientHeight || 140;
+    if (cssW < 20 || cssH < 20) return;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (this.minimapCanvas.width !== targetW || this.minimapCanvas.height !== targetH) {
+      this.minimapCanvas.width = targetW;
+      this.minimapCanvas.height = targetH;
+    }
+
+    const ctx = this.minimapCtx;
+    const isLight = document.body.classList.contains('theme-light');
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const pad = 6;
+    const ww = Math.max(1, this.worldWidth);
+    const wh = Math.max(1, this.worldHeight);
+    const scale = Math.min((cssW - pad * 2) / ww, (cssH - pad * 2) / wh);
+    const offsetX = (cssW - ww * scale) * 0.5;
+    const offsetY = (cssH - wh * scale) * 0.5;
+    this.minimapTransform = { scale, offsetX, offsetY };
+
+    // Swimlane blocks
+    for (let i = 0; i < this.swimlanes.length; i++) {
+      const lane = this.swimlanes[i];
+      const lx = offsetX + lane.x * scale;
+      const ly = offsetY + lane.y * scale;
+      const lw = Math.max(2, lane.w * scale);
+      const lh = Math.max(2, lane.h * scale);
+      ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.06)';
+      ctx.fillRect(lx, ly, lw, lh);
+      ctx.fillStyle = lane.color;
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(lx, ly, Math.max(2.5, 4 * scale + 1.5), lh);
+      ctx.globalAlpha = 1.0;
+    }
+
+    // Node dots
+    const st = this.spotlightState;
+    for (let i = 0; i < this.orderedKeys.length; i++) {
+      const key = this.orderedKeys[i];
+      const pos = this.positions[key];
+      if (!pos) continue;
+      const nx = offsetX + pos.x * scale;
+      const ny = offsetY + pos.y * scale;
+      const isSelected = key === this.selectedKey || key === this.currentTankKey;
+      const isActive = st.active && st.activeNodes?.has(key);
+      const cladeColor = CLADES[pos.clade]?.bright || '#38bdf8';
+      ctx.fillStyle = isSelected ? '#ffffff' : cladeColor;
+      ctx.globalAlpha = st.active ? (isActive ? 1 : 0.24) : 0.82;
+      const r = isSelected ? 2.4 : (pos.tier === 1 ? 2.1 : 1.15);
+      ctx.fillRect(nx - r, ny - r * 0.7, r * 2, r * 1.4);
+    }
+    ctx.globalAlpha = 1.0;
+
+    // Live Viewport Frame
+    const vw = Math.max(1, this.viewport.clientWidth || window.innerWidth || 1);
+    const vh = Math.max(1, this.viewport.clientHeight || window.innerHeight || 1);
+    const invZ = 1 / Math.max(0.05, this.zoom);
+    const vx1 = offsetX + (-this.panX * invZ) * scale;
+    const vy1 = offsetY + (-this.panY * invZ) * scale;
+    const vx2 = offsetX + ((vw - this.panX) * invZ) * scale;
+    const vy2 = offsetY + ((vh - this.panY) * invZ) * scale;
+    const rx = Math.max(1, Math.min(cssW - 3, vx1));
+    const ry = Math.max(1, Math.min(cssH - 3, vy1));
+    const rw = Math.max(8, Math.min(cssW - rx - 1, vx2 - rx));
+    const rh = Math.max(8, Math.min(cssH - ry - 1, vy2 - ry));
+
+    ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.16)' : 'rgba(56, 189, 248, 0.18)';
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.strokeStyle = isLight ? '#0284c7' : '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    ctx.restore();
   }
 
   getActiveColors() {
@@ -1530,24 +2862,38 @@ export class EvolutionTreeController {
 
   renderCladeBar() {
     if (!this.cladeBar) return;
-    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'desmos', 'sniper', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'otherworld', 'origin'];
+    const order = ['all', 'twin', 'flank', 'director', 'trapper', 'desmos', 'sniper', 'single', 'machinegun', 'pounder', 'smasher', 'whirlwind', 'otherworld', 'origin'];
+    const totalCount = Object.keys(CONFIG.CHASSIS).length;
     this.cladeBar.innerHTML = '';
     this.cladeFilterButtons.clear();
 
     order.forEach(cladeKey => {
+      const group = document.createElement('div');
+      group.className = 'evo-branch-group';
+      group.dataset.clade = cladeKey;
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'evo-clade-btn';
+      btn.className = 'evo-branch-btn';
       btn.dataset.clade = cladeKey;
       btn.setAttribute('role', 'tab');
 
+      const count = cladeKey === 'all' ? totalCount : (this.cladeCounts?.[cladeKey] ?? 0);
       if (cladeKey === 'all') {
-        btn.textContent = 'All Branches';
         btn.style.setProperty('--clade-accent', '#00b2e1');
+        btn.innerHTML = `
+          <span class="evo-branch-swatch"></span>
+          <span class="evo-branch-label">All Evolutions</span>
+          <span class="evo-branch-count">${count}</span>
+        `;
       } else {
         const info = CLADES[cladeKey];
-        btn.textContent = info?.short || cladeKey;
         btn.style.setProperty('--clade-accent', info?.color || '#00b2e1');
+        btn.innerHTML = `
+          <span class="evo-branch-swatch"></span>
+          <span class="evo-branch-label">${info?.label || cladeKey}</span>
+          <span class="evo-branch-count">${count}</span>
+        `;
       }
 
       btn.addEventListener('click', (e) => {
@@ -1555,11 +2901,60 @@ export class EvolutionTreeController {
         this.setCladeFilter(cladeKey, true);
       });
 
-      this.cladeBar.appendChild(btn);
+      group.appendChild(btn);
       this.cladeFilterButtons.set(cladeKey, btn);
+
+      // Sub-branch quick jump links directly under the active branch
+      const subBranches = cladeKey !== 'all' ? (this.cladeSubBranches?.[cladeKey] || []) : [];
+      if (subBranches.length >= 2) {
+        const subList = document.createElement('div');
+        subList.className = 'evo-subbranch-list';
+        subBranches.forEach(sub => {
+          const subBtn = document.createElement('button');
+          subBtn.type = 'button';
+          subBtn.className = 'evo-subbranch-btn';
+          subBtn.dataset.chassis = sub.key;
+          subBtn.innerHTML = `
+            <span class="evo-subbranch-name">${sub.name}</span>
+            <span class="evo-subbranch-count">${sub.count}</span>
+          `;
+          subBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.jumpToSubBranch(cladeKey, sub.key);
+          });
+          subList.appendChild(subBtn);
+        });
+        group.appendChild(subList);
+      }
+
+      this.cladeBar.appendChild(group);
     });
 
     this.syncCladeButtons();
+  }
+
+  jumpToSubBranch(cladeKey, subKey) {
+    const wasOverlay = this.isShowingExplorerOverlay();
+    if (this.activeClade !== cladeKey) {
+      this.activeClade = cladeKey;
+      this.syncCladeButtons();
+    }
+    if (this.activeTier !== 'all') {
+      this.activeTier = 'all';
+      this.syncTierButtons();
+    }
+    this.expandAncestorsFor(subKey);
+    if (this.collapsedNodes.has(subKey)) {
+      this.collapsedNodes.delete(subKey);
+    }
+    this.syncViewModeUI();
+    this.renderTree({ deferVisibleUpdate: wasOverlay });
+    if (wasOverlay) {
+      this.revealBranchTreeCanvas({ focusKey: subKey, animate: false, selectFocus: true });
+      return;
+    }
+    this.selectTank(subKey, { forceSelect: true, centerNode: true, zoomToReadable: true });
+    this.ensureNodeMounted(subKey)?.focus({ preventScroll: true });
   }
 
   syncCladeButtons() {
@@ -1567,6 +2962,10 @@ export class EvolutionTreeController {
       const active = key === this.activeClade;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      const group = btn.closest('.evo-branch-group');
+      if (group) {
+        group.classList.toggle('is-expanded', active && key !== 'all');
+      }
     });
   }
 
@@ -1582,8 +2981,10 @@ export class EvolutionTreeController {
       btn.dataset.tier = String(tier);
       btn.setAttribute('role', 'tab');
       btn.style.setProperty('--tier-accent', accent);
+      const shortLabel = tier === 'all' ? 'All' : `T${tier}`;
+      btn.title = label;
       btn.innerHTML = `
-        <span class="evo-tier-btn-label">${label}</span>
+        <span class="evo-tier-btn-label">${shortLabel}</span>
         <span class="evo-tier-btn-count" data-tier-count="${tier}">0</span>
       `;
       btn.addEventListener('click', (e) => {
@@ -1636,49 +3037,79 @@ export class EvolutionTreeController {
     const counts = this.getTierCounts();
     if (nextTier !== 'all' && counts.all > 0 && counts[nextTier] === 0) return;
 
-    this.activeTier = nextTier;
-    if (this.selectedKey && this.activeTier !== 'all') {
-      const selTier = this.positions[this.selectedKey]?.tier;
-      if (selTier !== this.activeTier) {
-        this.selectedKey = null;
-        this.updatePreviewWindow(false);
+    const changed = nextTier !== this.activeTier;
+    const apply = () => {
+      this.activeTier = nextTier;
+      if (this.selectedKey && this.activeTier !== 'all') {
+        const selTier = this.positions[this.selectedKey]?.tier;
+        if (selTier !== this.activeTier) {
+          this.selectedKey = null;
+          this.updatePreviewWindow(false);
+        }
       }
-    }
-    this.hoveredKey = null;
-    this.syncTierButtons();
-    this.applySpotlight();
+      this.hoveredKey = null;
+      this.syncTierButtons();
+      this.applySpotlight();
+      this.updateBreadcrumb();
 
-    if (animateCamera) {
-      if (this.activeTier === 'all') {
-        this.fitToViewport(true);
-      } else {
-        this.fitToTier(this.activeTier, true);
+      if (this.isShowingExplorerOverlay()) {
+        this.renderExplorer();
+        return;
       }
+
+      if (animateCamera) {
+        if (this.activeTier === 'all') {
+          this.fitReadableView(true);
+        } else {
+          this.fitToTier(this.activeTier, true);
+        }
+      }
+    };
+
+    if (changed && this.isShowingExplorerOverlay()) {
+      this.transitionPanel(this.explorerView, apply, () => this.explorerView);
+      return;
     }
+    apply();
   }
 
   setCladeFilter(cladeKey, animateCamera = false) {
     const nextClade = CLADES[cladeKey] ? cladeKey : 'all';
+    const wasOverlay = this.isShowingExplorerOverlay();
     const changed = nextClade !== this.activeClade;
-    this.activeClade = nextClade;
-    this.syncCladeButtons();
-    if (changed) {
-      this.selectedKey = null;
-      this.hoveredKey = null;
-      this.updatePreviewWindow(false);
-      this.renderTree();
-    } else {
-      this.syncTierButtons();
-      this.applySpotlight();
-    }
+    const outEl = wasOverlay ? this.explorerView : this.viewport;
 
-    if (animateCamera) {
-      if (this.activeTier !== 'all') {
-        this.fitToTier(this.activeTier, true);
+    const apply = () => {
+      this.activeClade = nextClade;
+      this.syncCladeButtons();
+      if (changed) {
+        this.selectedKey = null;
+        this.hoveredKey = null;
+        this.updatePreviewWindow(false);
+        this.renderTree({ deferVisibleUpdate: true });
       } else {
-        this.fitToViewport(true);
+        this.syncTierButtons();
+        this.applySpotlight();
+        this.updateBreadcrumb();
       }
+
+      this.syncViewModeUI();
+
+      if (this.isShowingExplorerOverlay()) {
+        this.renderExplorer();
+        return;
+      }
+
+      if (wasOverlay || changed || animateCamera) {
+        this.revealBranchTreeCanvas({ animate: !wasOverlay && animateCamera });
+      }
+    };
+
+    if (wasOverlay || changed) {
+      this.transitionPanel(outEl, apply, () => (this.isShowingExplorerOverlay() ? this.explorerView : this.viewport));
+      return;
     }
+    apply();
   }
 
   getLineageSets(chassisKey) {
@@ -1778,6 +3209,7 @@ export class EvolutionTreeController {
     if (this.hoveredKey === next) return;
     this.hoveredKey = next;
     this.applySpotlight();
+    this.updateBreadcrumb();
   }
 
   getVisibleWorldBounds(screenPad = 180) {
@@ -1798,6 +3230,7 @@ export class EvolutionTreeController {
     const st = this.spotlightState;
     const isTierMatch = st.activeTierNum !== null && this.positions[key]?.tier === st.activeTierNum;
     nodeEl.classList.toggle('is-tier-match', isTierMatch);
+    nodeEl.classList.toggle('is-current-tank', Boolean(this.currentTankKey && key === this.currentTankKey));
 
     if (st.active) {
       const isFocus = key === st.focusKey;
@@ -1826,9 +3259,10 @@ export class EvolutionTreeController {
     if (!cfg || !pos) return null;
 
     const cladeInfo = CLADES[pos.clade] || CLADES.origin;
-    const iconSize = pos.tier === 1 || pos.tier >= 5 ? 42 : 36;
+    const iconSize = pos.tier === 1 || pos.tier >= 5 ? 38 : 34;
     const parentKeys = this.allParentsMap[key] || this.parentsMap[key] || [];
     const isHybrid = parentKeys.length > 1;
+    const isCurrent = Boolean(this.currentTankKey && key === this.currentTankKey);
     const lvlText = cfg.reqLevel <= 1 ? 'Lvl 1' : `Lvl ${cfg.reqLevel}`;
 
     const parentNames = parentKeys.map(pk => CONFIG.CHASSIS[pk]?.name || pk).join(' or ');
@@ -1838,7 +3272,7 @@ export class EvolutionTreeController {
 
     const node = document.createElement('button');
     node.type = 'button';
-    node.className = `evo-tree-node evo-node-card tier-${pos.tier}${isHybrid ? ' is-hybrid' : ''}`;
+    node.className = `evo-tree-node evo-node-card tier-${pos.tier}${isHybrid ? ' is-hybrid' : ''}${pos.isCollapsed ? ' is-collapsed-branch' : ''}${isCurrent ? ' is-current-tank' : ''}`;
     node.dataset.chassis = key;
     node.dataset.clade = pos.clade;
     node.setAttribute('aria-label', ariaDesc);
@@ -1851,7 +3285,10 @@ export class EvolutionTreeController {
     node.style.setProperty('--evo-clade-bright', cladeInfo.bright);
 
     const iconSrc = generateTankPreviewDataUrl(key, this.activeFillColor, this.activeStrokeColor, iconSize);
-    const subText = isHybrid ? `${lvlText} · Hybrid` : lvlText;
+    const subParts = [lvlText];
+    if (isCurrent) subParts.push('Active');
+    else if (isHybrid) subParts.push('Hybrid');
+    const subText = subParts.join(' · ');
 
     node.innerHTML = `
       <span class="evo-node-medallion">
@@ -1862,6 +3299,32 @@ export class EvolutionTreeController {
         <span class="evo-node-sub">${subText}</span>
       </span>
     `;
+
+    if (pos.collapsible) {
+      const collapseBtn = document.createElement('span');
+      collapseBtn.className = `evo-node-collapse-btn${pos.isCollapsed ? ' is-collapsed' : ''}`;
+      collapseBtn.setAttribute('role', 'button');
+      collapseBtn.setAttribute('tabindex', '0');
+      collapseBtn.title = pos.isCollapsed
+        ? `Expand ${pos.hiddenDescendants} upgrades under ${cfg.name}`
+        : `Collapse ${pos.totalDescendants} upgrades under ${cfg.name}`;
+      collapseBtn.textContent = pos.isCollapsed ? `+${pos.hiddenDescendants}` : '−';
+      collapseBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      collapseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleNodeCollapse(key);
+      });
+      collapseBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.toggleNodeCollapse(key);
+        }
+      });
+      node.appendChild(collapseBtn);
+    }
 
     node.addEventListener('pointerenter', () => {
       if (!this.isDragging) {
@@ -1914,9 +3377,6 @@ export class EvolutionTreeController {
     }
     for (let i = 0; i < this.swimlaneHeaderMeta.length; i++) {
       this.swimlaneHeaderMeta[i].mounted = false;
-    }
-    if (this.diagramKeyMeta) {
-      this.diagramKeyMeta.mounted = false;
     }
   }
 
@@ -1983,25 +3443,6 @@ export class EvolutionTreeController {
     // 3. Cull / mount swimlane headers
     for (let i = 0; i < this.swimlaneHeaderMeta.length; i++) {
       const meta = this.swimlaneHeaderMeta[i];
-      const isVisible = (
-        meta.maxX >= bounds.minX &&
-        meta.minX <= bounds.maxX &&
-        meta.maxY >= bounds.minY &&
-        meta.minY <= bounds.maxY
-      );
-      if (isVisible && !meta.mounted) {
-        toMountFrag.appendChild(meta.el);
-        meta.mounted = true;
-        hasMounts = true;
-      } else if (!isVisible && meta.mounted) {
-        meta.el.remove();
-        meta.mounted = false;
-      }
-    }
-
-    // 4. Cull / mount diagram key
-    if (this.diagramKeyMeta) {
-      const meta = this.diagramKeyMeta;
       const isVisible = (
         meta.maxX >= bounds.minX &&
         meta.minX <= bounds.maxX &&
@@ -2140,10 +3581,12 @@ export class EvolutionTreeController {
     if (this.wings) {
       const wingsList = this.wings.isolated
         ? [{ geom: this.wings.isolated, topY: this.wings.guideTopY, bottomY: this.wings.guideBottomY, tiers: this.wings.isolated.tiers }]
-        : [
-            { geom: this.wings.left, topY: WING_TOP_Y - 26, bottomY: this.leftBottomY - SWIMLANE_GAP + 14, tiers: this.wings.left.tiers },
-            { geom: this.wings.right, topY: WING_TOP_Y - 26, bottomY: this.rightBottomY - SWIMLANE_GAP + 14, tiers: this.wings.right.tiers }
-          ];
+        : (this.wings.columns || []).map(geom => ({
+            geom,
+            topY: WING_TOP_Y - 26,
+            bottomY: geom.bottomY - SWIMLANE_GAP + 14,
+            tiers: geom.tiers
+          }));
 
       ctx.save();
       wingsList.forEach(({ geom, topY, bottomY, tiers }) => {
@@ -2322,26 +3765,30 @@ export class EvolutionTreeController {
     this.activeFillColor = fillColor;
     this.activeStrokeColor = strokeColor;
     const chassisCount = Object.keys(CONFIG.CHASSIS).length;
-    const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}|${this.activeClade}`;
+    const collapseSig = Array.from(this.collapsedNodes).sort().join(',');
+    const signature = `${serializeFillKey(fillColor)}|${strokeColor}|${chassisCount}|${this.activeClade}|${collapseSig}|${this.currentTankKey || ''}`;
 
-    if (this.cladeBar && this.cladeFilterButtons.size === 0) {
-      this.renderCladeBar();
-    }
     if (this.tierBar && this.tierFilterButtons.size === 0) {
       this.renderTierBar();
     }
     this.syncHybridToggleButton();
 
     if (this.renderedTreeSignature === signature && this.orderedKeys.length > 0) {
+      if (this.cladeBar && this.cladeFilterButtons.size === 0) {
+        this.renderCladeBar();
+      }
       this.syncTierButtons();
+      this.syncCollapseAllButton();
       this.applySpotlight();
+      this.updateBreadcrumb();
       if (!deferVisibleUpdate) {
         this.updateVisibleDom();
+        this.drawMinimap();
       }
       return;
     }
 
-    const layout = buildTreeLayout(this.activeClade);
+    const layout = buildTreeLayout(this.activeClade, this.collapsedNodes);
     this.positions = layout.positions;
     this.edges = layout.edges;
     this.childrenMap = layout.childrenMap;
@@ -2349,14 +3796,23 @@ export class EvolutionTreeController {
     this.allParentsMap = layout.allParentsMap;
     this.allChildrenMap = layout.allChildrenMap;
     this.allNodeClades = layout.allNodeClades;
+    this.primaryParentMap = layout.primaryParentMap;
+    this.cladeCounts = layout.cladeCounts;
+    this.cladeSubBranches = layout.cladeSubBranches;
+    this.collapsibleKeys = layout.collapsibleKeys;
     this.swimlanes = layout.swimlanes;
     this.wings = layout.wings;
+    this.rootX = layout.rootX;
     this.isIsolated = layout.isIsolated;
     this.leftBottomY = layout.leftBottomY;
     this.rightBottomY = layout.rightBottomY;
     this.orderedKeys = layout.orderedKeys;
     this.worldWidth = layout.worldWidth;
     this.worldHeight = layout.worldHeight;
+
+    if (this.cladeBar && this.cladeFilterButtons.size === 0) {
+      this.renderCladeBar();
+    }
 
     this.stage.style.width = `${this.worldWidth}px`;
     this.stage.style.height = `${this.worldHeight}px`;
@@ -2368,7 +3824,6 @@ export class EvolutionTreeController {
     this.tierHeaderElements = [];
     this.tierHeaderMeta = [];
     this.swimlaneHeaderMeta = [];
-    this.diagramKeyMeta = null;
 
     // 1. Tier Column Headers & Origin Banner (mounted lazily only when in viewport)
     layout.topColHeaders.forEach(({ x, y, tier, label, isOrigin }) => {
@@ -2407,12 +3862,13 @@ export class EvolutionTreeController {
       hdr.style.left = `${hx}px`;
       hdr.style.top = `${hy}px`;
       hdr.style.setProperty('--evo-clade-color', lane.color);
-      const backLabel = this.isIsolated ? ' · All Branches' : '';
+      const backLabel = this.isIsolated ? ' · All Branches' : ' · Focus Branch';
       hdr.innerHTML = `
         <span class="evo-swimlane-swatch" style="background:${lane.color}"></span>
         <span class="evo-swimlane-title">${lane.label}</span>
         <span class="evo-swimlane-count">${lane.count} Tanks${backLabel}</span>
       `;
+      hdr.addEventListener('pointerdown', (e) => e.stopPropagation());
       hdr.addEventListener('click', (e) => {
         e.stopPropagation();
         this.setCladeFilter(this.activeClade === lane.clade ? 'all' : lane.clade, true);
@@ -2441,7 +3897,7 @@ export class EvolutionTreeController {
       if (edge.isPrimary) {
         const wingGeom = this.wings.isolated
           ? this.wings.isolated
-          : (toPos.wing === 'left' ? this.wings.left : this.wings.right);
+          : (this.wings.byName?.[toPos.wing] || this.wings.columns?.[0]);
         const bus = createOrthogonalBusPath(fromPos, toPos, wingGeom);
         this.edgeElements.push({
           from: edge.from,
@@ -2481,45 +3937,21 @@ export class EvolutionTreeController {
       }
     });
 
-    // 4. Compact Diagram Key placed cleanly in open space below shorter wing (culled when offscreen)
-    const keyEl = document.createElement('div');
-    keyEl.className = 'evo-diagram-key';
-    keyEl.style.left = `${layout.legendPos.x}px`;
-    keyEl.style.top = `${layout.legendPos.y}px`;
-    keyEl.style.width = `${layout.legendPos.w}px`;
-    keyEl.innerHTML = `
-      <div class="evo-key-group">
-        <span class="evo-key-line solid"></span>
-        <span>Primary Upgrade Path</span>
-      </div>
-      <div class="evo-key-group">
-        <span class="evo-key-line dashed"></span>
-        <span>Hybrid Cross-Upgrade (Hover/Select any tank or toggle Hybrids)</span>
-      </div>
-      <div class="evo-key-group">
-        <span class="evo-key-meta">Arrow keys navigate tree · Enter opens details · Home jumps to Basic Tank</span>
-      </div>
-    `;
-    this.diagramKeyMeta = {
-      el: keyEl,
-      minX: layout.legendPos.x,
-      maxX: layout.legendPos.x + layout.legendPos.w,
-      minY: layout.legendPos.y,
-      maxY: layout.legendPos.y + 180,
-      mounted: false
-    };
-
     this.renderedTreeSignature = signature;
 
+    this.syncCladeButtons();
     this.syncTierButtons();
+    this.syncCollapseAllButton();
     this.applySpotlight();
+    this.updateBreadcrumb();
     if (!deferVisibleUpdate) {
       this.updateVisibleDom();
+      this.drawMinimap();
     }
     this.updatePreviewWindow(false);
   }
 
-  selectTank(chassisKey, { forceSelect = false, centerNode = false, zoomToReadable = false } = {}) {
+  selectTank(chassisKey, { forceSelect = false, centerNode = false, zoomToReadable = false, fromExplorer = false } = {}) {
     const prevKey = this.selectedKey;
     if (!chassisKey) {
       this.selectedKey = null;
@@ -2532,10 +3964,19 @@ export class EvolutionTreeController {
     }
 
     this.applySpotlight();
-    this.updateVisibleDom();
+    this.updateBreadcrumb();
+    const showingOverlay = this.isShowingExplorerOverlay();
+    if (showingOverlay) {
+      if (!fromExplorer) {
+        this.syncExplorerSelection();
+      }
+    } else {
+      this.updateVisibleDom();
+      this.drawMinimap();
+    }
     this.updatePreviewWindow(prevKey !== this.selectedKey);
 
-    if (this.selectedKey) {
+    if (this.selectedKey && !showingOverlay) {
       if (centerNode) {
         this.centerOnNode(this.selectedKey, zoomToReadable);
       } else {
@@ -2929,6 +4370,54 @@ export class EvolutionTreeController {
       return;
     }
 
+    if (customModel === 'crusader') {
+      const cRadius = Math.min(w, h) * 0.205;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawCrusaderChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'cromwell') {
+      const cRadius = Math.min(w, h) * 0.198;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawCromwellChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, cRadius * 0.065),
+        trackOffsetL: this.spinAngle * 22,
+        trackOffsetR: this.spinAngle * 22
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'churchill') {
+      const chRadius = Math.min(w, h) * 0.186;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawChurchillChassis(ctx, 0, 0, chRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, chRadius * 0.065),
+        trackOffsetL: this.spinAngle * 18,
+        trackOffsetR: this.spinAngle * 18
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'blackprince') {
+      const bpRadius = Math.min(w, h) * 0.172;
+      const hullPreviewAngle = Math.PI * 0.84;
+      drawBlackPrinceChassis(ctx, 0, 0, bpRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.0, bpRadius * 0.065),
+        trackOffsetL: this.spinAngle * 16,
+        trackOffsetR: this.spinAngle * 16
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'hago') {
       const hRadius = Math.min(w, h) * 0.218;
       const hullPreviewAngle = Math.PI * 0.84;
@@ -3048,12 +4537,13 @@ export class EvolutionTreeController {
       const layerAngle = (layer.initialAngle || 0) + this.spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
       drawPreviewPolygon(
         ctx, 0, 0, outerRadius,
-        layer.sides || 6,
+        layer.sides ?? 6,
         layerAngle,
         layer.color || '#343444',
         layer.stroke || '#20202c',
         strokeWidth,
-        innerRadius
+        innerRadius,
+        layer.shape || null
       );
     }
 
@@ -3180,21 +4670,59 @@ export class EvolutionTreeController {
       const effNx = this.curNx + swayNx;
       const effNy = this.curNy + swayNy;
 
+      const showingOverlay = this.isShowingExplorerOverlay();
       const isCompact = window.innerWidth <= 900;
+      const allowParallax = !isCompact;
+
       if (this.headerLeft) {
-        this.headerLeft.style.transform = isCompact
-          ? ''
-          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+        this.headerLeft.style.transform = allowParallax
+          ? `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`
+          : '';
       }
       if (this.headerRight) {
-        this.headerRight.style.transform = isCompact
-          ? ''
-          : `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`;
+        this.headerRight.style.transform = allowParallax
+          ? `translate3d(${(-effNx * 4).toFixed(2)}px, ${(-effNy * 3).toFixed(2)}px, 0)`
+          : '';
+      }
+      if (this.workspaceBar) {
+        if (allowParallax) {
+          this.workspaceBar.style.setProperty('--evo-bar-x', `${(-effNx * 4.5).toFixed(2)}px`);
+          this.workspaceBar.style.setProperty('--evo-bar-y', `${(-effNy * 2.5).toFixed(2)}px`);
+        } else {
+          this.workspaceBar.style.removeProperty('--evo-bar-x');
+          this.workspaceBar.style.removeProperty('--evo-bar-y');
+        }
       }
       if (this.previewInfo) {
         this.previewInfo.style.transform = isCompact
           ? ''
           : `perspective(920px) translate3d(${(-effNx * 6).toFixed(2)}px, ${(-effNy * 4.5).toFixed(2)}px, 0) rotateY(${(-5 + effNx * 1.8).toFixed(2)}deg) rotateX(${(1 - effNy * 1.4).toFixed(2)}deg)`;
+      }
+
+      if (allowParallax && showingOverlay && this.explorerView) {
+        this.explorerView.style.setProperty('--evo-px', `${(effNx * 9).toFixed(2)}px`);
+        this.explorerView.style.setProperty('--evo-py', `${(effNy * 6.5).toFixed(2)}px`);
+        this.explorerView.style.setProperty('--evo-bg-x', `${(-effNx * 28).toFixed(1)}px`);
+        this.explorerView.style.setProperty('--evo-bg-y', `${(-effNy * 20).toFixed(1)}px`);
+      } else if (this.explorerView) {
+        this.explorerView.style.removeProperty('--evo-px');
+        this.explorerView.style.removeProperty('--evo-py');
+        this.explorerView.style.removeProperty('--evo-bg-x');
+        this.explorerView.style.removeProperty('--evo-bg-y');
+      }
+
+      if (allowParallax && !showingOverlay && this.viewport) {
+        this.viewport.style.setProperty('--evo-bg-x', `${(-effNx * 26).toFixed(1)}px`);
+        this.viewport.style.setProperty('--evo-bg-y', `${(-effNy * 18).toFixed(1)}px`);
+        if (!this.isDragging) {
+          this.viewport.style.setProperty('--evo-tree-tx', `${(-effNx * 7.5).toFixed(2)}px`);
+          this.viewport.style.setProperty('--evo-tree-ty', `${(-effNy * 5).toFixed(2)}px`);
+        }
+      } else if (this.viewport) {
+        this.viewport.style.removeProperty('--evo-bg-x');
+        this.viewport.style.removeProperty('--evo-bg-y');
+        this.viewport.style.removeProperty('--evo-tree-tx');
+        this.viewport.style.removeProperty('--evo-tree-ty');
       }
 
       if (this.selectedKey) {
@@ -3212,6 +4740,8 @@ export class EvolutionTreeController {
           bgTarget.style.backgroundPosition = `${bgX.toFixed(1)}px ${bgY.toFixed(1)}px, ${bgX.toFixed(1)}px ${bgY.toFixed(1)}px`;
         }
       }
+    } else {
+      this.clearParallax();
     }
 
     if (this.selectedKey) {
@@ -3233,6 +4763,23 @@ export class EvolutionTreeController {
       }
       this.drawPreviewTank();
     }
+
+    if (
+      this._animatedShowcaseCanvases.length > 0
+      && this.isShowingExplorerOverlay()
+      && this.activeTier === 'all'
+      && this._animatedShowcaseGrid?.isConnected
+    ) {
+      const { fillColor, strokeColor } = this.getActiveColors();
+      const gridRect = this._animatedShowcaseGrid.getBoundingClientRect();
+      const pad = 260;
+      for (let i = 0; i < this._animatedShowcaseCanvases.length; i++) {
+        const entry = this._animatedShowcaseCanvases[i];
+        const r = entry.card.getBoundingClientRect();
+        if (r.right < gridRect.left - pad || r.left > gridRect.right + pad) continue;
+        this.drawShowcaseTankToCtx(entry.ctx, 460, 1, entry.chassisKey, fillColor, strokeColor);
+      }
+    }
   }
 
   startLoop() {
@@ -3251,16 +4798,64 @@ export class EvolutionTreeController {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  clearParallax() {
+    if (this.workspaceBar) {
+      this.workspaceBar.style.removeProperty('--evo-bar-x');
+      this.workspaceBar.style.removeProperty('--evo-bar-y');
+    }
+    if (this.explorerView) {
+      this.explorerView.style.removeProperty('--evo-px');
+      this.explorerView.style.removeProperty('--evo-py');
+      this.explorerView.style.removeProperty('--evo-bg-x');
+      this.explorerView.style.removeProperty('--evo-bg-y');
+    }
+    if (this.viewport) {
+      this.viewport.style.removeProperty('--evo-bg-x');
+      this.viewport.style.removeProperty('--evo-bg-y');
+      this.viewport.style.removeProperty('--evo-tree-tx');
+      this.viewport.style.removeProperty('--evo-tree-ty');
+    }
+  }
+
   stopLoop() {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
     this.cameraAnim = null;
+    this.clearParallax();
     if (this.headerLeft) this.headerLeft.style.transform = '';
     if (this.headerRight) this.headerRight.style.transform = '';
     if (this.previewStage) this.previewStage.style.transform = '';
     if (this.previewInfo) this.previewInfo.style.transform = '';
+  }
+
+  clampCamera() {
+    if (!this.viewport) return;
+    const vw = this.viewport.clientWidth || window.innerWidth || 1;
+    const vh = this.viewport.clientHeight || window.innerHeight || 1;
+    const contentW = this.worldWidth * this.zoom;
+    const contentH = this.worldHeight * this.zoom;
+    const marginX = Math.max(120, vw * 0.22);
+    const marginY = Math.max(120, vh * 0.22);
+
+    if (contentW + marginX * 2 <= vw) {
+      const center = (vw - contentW) / 2;
+      this.panX = Math.max(center - 160, Math.min(center + 160, this.panX));
+    } else {
+      const minPanX = vw - contentW - marginX;
+      const maxPanX = marginX;
+      this.panX = Math.max(minPanX, Math.min(maxPanX, this.panX));
+    }
+
+    if (contentH + marginY * 2 <= vh) {
+      const center = (vh - contentH) / 2;
+      this.panY = Math.max(center - 160, Math.min(center + 160, this.panY));
+    } else {
+      const minPanY = vh - contentH - marginY;
+      const maxPanY = marginY;
+      this.panY = Math.max(minPanY, Math.min(maxPanY, this.panY));
+    }
   }
 
   zoomAtViewportCenter(factor) {
@@ -3279,7 +4874,54 @@ export class EvolutionTreeController {
     this.zoom = nextZoom;
     this.panX = viewX - worldX * this.zoom;
     this.panY = viewY - worldY * this.zoom;
+    this.clampCamera();
     if (!deferApply) this.applyTransform();
+  }
+
+  fitReadableView(animate = false) {
+    if (!this.viewport) return;
+    const vw = this.viewport.clientWidth || window.innerWidth;
+    const vh = this.viewport.clientHeight || window.innerHeight;
+    const padX = 32;
+    const padTop = 26;
+    const padBottom = 28;
+
+    let targetZoom;
+    let targetPanX;
+    let targetPanY;
+
+    if (this.isIsolated) {
+      const scaleX = (vw - padX * 2) / this.worldWidth;
+      const scaleY = (vh - padTop - padBottom) / this.worldHeight;
+      const fullFit = Math.min(scaleX, scaleY);
+      if (fullFit >= 0.62) {
+        targetZoom = Math.min(1.0, fullFit);
+        targetPanX = (vw - this.worldWidth * targetZoom) / 2;
+        targetPanY = padTop + Math.max(0, (vh - padTop - padBottom - this.worldHeight * targetZoom) / 2);
+      } else {
+        targetZoom = Math.min(0.96, Math.max(0.68, scaleX));
+        targetPanX = (vw - this.worldWidth * targetZoom) / 2;
+        targetPanY = padTop;
+      }
+    } else {
+      // All Branches (4-column overview): open at readable scale centered on Basic Tank & top columns
+      const colW = this.wings?.colWidth || 1330;
+      const scaleTarget = (vw - padX * 2) / Math.max(920, colW * 1.18);
+      targetZoom = Math.min(0.84, Math.max(0.64, scaleTarget));
+      const focusX = Number.isFinite(this.rootX) && this.rootX > 0 ? this.rootX : this.worldWidth * 0.5;
+      targetPanX = vw * 0.5 - focusX * targetZoom;
+      targetPanY = 20;
+    }
+
+    if (animate) {
+      this.animateCamera(targetPanX, targetPanY, targetZoom);
+    } else {
+      this.zoom = targetZoom;
+      this.panX = targetPanX;
+      this.panY = targetPanY;
+      this.clampCamera();
+      this.applyTransform();
+    }
   }
 
   fitToViewport(animate = false) {
@@ -3287,8 +4929,8 @@ export class EvolutionTreeController {
     const vw = this.viewport.clientWidth || window.innerWidth;
     const vh = this.viewport.clientHeight || window.innerHeight;
 
-    const padX = 36;
-    const padTop = 108;
+    const padX = 32;
+    const padTop = 24;
     const padBottom = 26;
     const scaleX = (vw - padX * 2) / this.worldWidth;
     const scaleY = (vh - padTop - padBottom) / this.worldHeight;
@@ -3310,7 +4952,7 @@ export class EvolutionTreeController {
     if (!this.viewport) return;
     const matching = Object.values(this.positions || {}).filter(pos => pos && pos.tier === tierNum);
     if (matching.length === 0) {
-      this.fitToViewport(animate);
+      this.fitReadableView(animate);
       return;
     }
 
@@ -3320,7 +4962,7 @@ export class EvolutionTreeController {
     let maxY = -Infinity;
     matching.forEach(pos => {
       const hw = (pos.cardW || 168) / 2;
-      const hh = (pos.cardH || 54) / 2;
+      const hh = (pos.cardH || 50) / 2;
       minX = Math.min(minX, pos.x - hw);
       maxX = Math.max(maxX, pos.x + hw);
       minY = Math.min(minY, pos.y - hh);
@@ -3329,18 +4971,22 @@ export class EvolutionTreeController {
 
     const vw = this.viewport.clientWidth || window.innerWidth;
     const vh = this.viewport.clientHeight || window.innerHeight;
-    const padX = 64;
-    const padTop = 114;
-    const padBottom = 38;
+    const padX = 56;
+    const padTop = 36;
+    const padBottom = 36;
     const boxW = Math.max(260, maxX - minX);
     const boxH = Math.max(160, maxY - minY);
     const scaleX = (vw - padX * 2) / boxW;
     const scaleY = (vh - padTop - padBottom) / boxH;
-    const targetZoom = Math.min(1.05, Math.max(this.minZoom, Math.min(scaleX, scaleY)));
+    const fullFit = Math.min(scaleX, scaleY);
+    const targetZoom = fullFit >= 0.52
+      ? Math.min(1.02, fullFit)
+      : Math.min(0.86, Math.max(0.62, scaleX));
     const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
     const targetPanX = vw / 2 - centerX * targetZoom;
-    const targetPanY = padTop + (vh - padTop - padBottom) / 2 - centerY * targetZoom;
+    const targetPanY = fullFit >= 0.52
+      ? (padTop + (vh - padTop - padBottom) / 2 - ((minY + maxY) / 2) * targetZoom)
+      : (padTop - minY * targetZoom + 12);
 
     if (animate) {
       this.animateCamera(targetPanX, targetPanY, targetZoom);
@@ -3348,6 +4994,7 @@ export class EvolutionTreeController {
       this.zoom = targetZoom;
       this.panX = targetPanX;
       this.panY = targetPanY;
+      this.clampCamera();
       this.applyTransform();
     }
   }
@@ -3372,6 +5019,7 @@ export class EvolutionTreeController {
     }
     this.updateVisibleDom();
     this.drawTreeCanvas();
+    this.drawMinimap();
     if (this.zoomLabel) {
       const pctText = `${Math.round(this.zoom * 100)}%`;
       if (pctText !== this.lastZoomText) {
@@ -3401,9 +5049,10 @@ export class EvolutionTreeController {
     if (!this.modal) return;
     this.cancelHoverTimers();
     this.modal.classList.toggle('ingame-translucent', Boolean(inGame));
+    const activeChassis = inGame ? (this.ui?.activeChassis || null) : null;
+    this.currentTankKey = (activeChassis && CONFIG.CHASSIS[activeChassis]) ? activeChassis : null;
     this.selectedKey = null;
     this.hoveredKey = null;
-    this.activeClade = 'all';
     this.activeTier = 'all';
     if (this.searchInput) this.searchInput.value = '';
     this.closeSearchResults();
@@ -3411,25 +5060,62 @@ export class EvolutionTreeController {
     this.targetNx = 0;
     this.targetNy = 0;
     this.modalOpen = true;
+
+    // If opened mid-run on an evolved tank, focus straight into its branch for instant navigation
+    let initialClade = 'all';
+    if (this.currentTankKey && this.currentTankKey !== 'basic') {
+      const found = TREE_ASSIGNMENTS.find(([k]) => k === this.currentTankKey);
+      if (found && CLADES[found[1]]) {
+        initialClade = found[1];
+      }
+    }
+    this.activeClade = initialClade;
+    if (this.currentTankKey) {
+      this.expandAncestorsFor(this.currentTankKey);
+    }
+
+    this.syncViewModeUI();
+    this.syncHomeJumpButton();
     this.renderTree({ deferVisibleUpdate: true });
     this.syncCladeButtons();
     this.syncTierButtons();
     this.ui.openModal(this.modal);
     this.syncSlantGeometry();
-    this.fitToViewport(false);
+
+    if (this.isShowingExplorerOverlay()) {
+      this.renderExplorer();
+    } else {
+      const applyInitialCamera = () => {
+        if (this.viewport) {
+          this.viewportRect = this.viewport.getBoundingClientRect();
+        }
+        this.syncSlantGeometry();
+        if (this.currentTankKey && this.currentTankKey !== 'basic' && this.positions[this.currentTankKey]) {
+          const pos = this.positions[this.currentTankKey];
+          const vw = this.viewport?.clientWidth || window.innerWidth;
+          const vh = this.viewport?.clientHeight || window.innerHeight;
+          this.zoom = 0.92;
+          this.panX = vw * 0.5 - pos.x * this.zoom;
+          this.panY = vh * 0.5 - pos.y * this.zoom;
+          this.clampCamera();
+          this.applyTransform();
+        } else {
+          this.fitReadableView(false);
+        }
+      };
+
+      applyInitialCamera();
+      requestAnimationFrame(applyInitialCamera);
+    }
     this.startLoop();
-    requestAnimationFrame(() => {
-      if (this.viewport) {
-        this.viewportRect = this.viewport.getBoundingClientRect();
-      }
-      this.syncSlantGeometry();
-      this.fitToViewport(false);
-    });
   }
 
   close() {
     if (!this.modal) return;
     this.cancelHoverTimers();
+    this.stopExplorerScrollAnim();
+    this._animatedShowcaseCanvases = [];
+    this._animatedShowcaseGrid = null;
     this.modalOpen = false;
     this.selectedKey = null;
     this.hoveredKey = null;

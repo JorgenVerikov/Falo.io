@@ -31,6 +31,117 @@ export function tintHexColor(hex, amount = 0.22) {
   return tintHexStringToHex(hex, amount);
 }
 
+const EGG_LAYER_SCALES = {
+  2: [1.0, 0.52],
+  3: [1.0, 0.65, 0.34],
+  4: [1.0, 0.55, 0.34, 0.18]
+};
+
+export function getStackedShapeLayers(sides, radius, stackLayers = 1) {
+  const count = Math.max(1, Math.floor(stackLayers || 1));
+  if (count <= 1) {
+    return [{ radius, angleOffset: 0 }];
+  }
+  if (sides === 0) {
+    const scales = EGG_LAYER_SCALES[count] || EGG_LAYER_SCALES[4];
+    const layers = new Array(Math.min(count, scales.length));
+    for (let i = 0; i < layers.length; i++) {
+      layers[i] = { radius: radius * scales[i], angleOffset: 0 };
+    }
+    return layers;
+  }
+  const stepScale = Math.cos(Math.PI / sides);
+  const stepAngle = Math.PI / sides;
+  const layers = new Array(count);
+  for (let i = 0; i < count; i++) {
+    layers[i] = {
+      radius: radius * Math.pow(stepScale, i),
+      angleOffset: (i % 2 === 1) ? stepAngle : 0
+    };
+  }
+  return layers;
+}
+
+function hslToHex(h, s, l) {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const lig = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) {
+    r = c; g = x; b = 0;
+  } else if (hue < 120) {
+    r = x; g = c; b = 0;
+  } else if (hue < 180) {
+    r = 0; g = c; b = x;
+  } else if (hue < 240) {
+    r = 0; g = x; b = c;
+  } else if (hue < 300) {
+    r = x; g = 0; b = c;
+  } else {
+    r = c; g = 0; b = x;
+  }
+  const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+const _rainbowColorOut = { color: '#ff6b6b', stroke: '#b83c3c' };
+
+export function getRainbowShapeColors(timeSec, phaseOffset = 0, out = _rainbowColorOut) {
+  const speed = CONFIG.SHAPES?.mutations?.rainbow?.hueCycleDegPerSec ?? 90;
+  const hue = timeSec * speed + phaseOffset * 57.2957795;
+  out.color = hslToHex(hue, 0.9, 0.64);
+  out.stroke = hslToHex(hue, 0.72, 0.42);
+  return out;
+}
+
+export function rollShapeMutation(rng = Math.random) {
+  const muts = CONFIG.SHAPES?.mutations;
+  if (!muts) return null;
+  const rainbowChance = muts.rainbow?.chance ?? (1 / 76000000);
+  const legendaryChance = muts.legendary?.chance ?? (1 / 1000000);
+  const shinyChance = muts.shiny?.chance ?? (1 / 50000);
+  const roll = rng();
+  if (roll < rainbowChance) return 'rainbow';
+  if (roll < rainbowChance + legendaryChance) return 'legendary';
+  if (roll < rainbowChance + legendaryChance + shinyChance) return 'shiny';
+  return null;
+}
+
+export function rollShapeCrasher(rng = Math.random) {
+  const chance = CONFIG.SHAPES?.mutations?.crasher?.chance ?? (1 / 20);
+  return rng() < chance;
+}
+
+export function formatRareShapeDestroyToast(shapeType, isAlly = false, mutation = null, isCrasher = false) {
+  const cfg = CONFIG.SHAPES?.types?.[shapeType];
+  if (!cfg) return null;
+  const actor = isAlly ? 'An Ally' : "You've";
+  const mutKey = mutation && mutation !== 'crasher' && CONFIG.SHAPES?.mutations?.[mutation] ? mutation : null;
+  const crasherWord = isCrasher ? 'Crasher ' : '';
+  if (mutKey) {
+    const mutCfg = CONFIG.SHAPES.mutations[mutKey];
+    const shapeName = String(cfg.name || '').trim();
+    if (!shapeName) return null;
+    return `${actor} destroyed a ${mutCfg.label} ${crasherWord}${shapeName}`;
+  }
+  const variantRaw = cfg.shapeVariant;
+  if (variantRaw !== 'alpha' && variantRaw !== 'omega') return null;
+  const variantLabel = variantRaw === 'alpha' ? 'Alpha' : 'Omega';
+  const rawName = String(cfg.name || '');
+  const prefix = `${variantLabel} `;
+  const baseShapeName = rawName.startsWith(prefix) ? rawName.slice(prefix.length) : rawName;
+  if (!baseShapeName) return null;
+  if (isCrasher) {
+    return `${actor} destroyed a Crasher ${variantLabel} ${baseShapeName}`;
+  }
+  return `${actor} destroyed an ${variantLabel} ${baseShapeName}`;
+}
+
 export class Particle {
   constructor(x, y, color) {
     this.x = x;
@@ -518,7 +629,7 @@ export function drawBushCanopy(ctx, x, y, radius, angle, cfg, opts = {}) {
 }
 
 export class ResourceShape {
-  constructor(x, y, shapeType) {
+  constructor(x, y, shapeType, mutationOverride = undefined) {
     this.x = x;
     this.y = y;
     this.type = shapeType;
@@ -551,6 +662,38 @@ export class ResourceShape {
     this.ramDamage = this.config.ramDamage;
     this.color = this.config.color;
     this.stroke = this.config.stroke;
+
+    const canMutate = !this.isTree && !this.isStone && !this.isBush && !this.isPassable && !this.isSolidWall && !this.isIndestructible && !this.isStatic;
+    this.mutation = null;
+    this.isCrasher = false;
+    this.rainbowPhase = Math.random() * Math.PI * 2;
+    if (canMutate) {
+      let chosenMutation = null;
+      let chosenCrasher = false;
+      if (mutationOverride && typeof mutationOverride === 'object') {
+        if (mutationOverride.mutation === 'random') {
+          chosenMutation = rollShapeMutation();
+        } else if (mutationOverride.mutation && mutationOverride.mutation !== 'none') {
+          chosenMutation = mutationOverride.mutation;
+        }
+        chosenCrasher = Boolean(mutationOverride.crasher);
+      } else if (mutationOverride === 'crasher') {
+        chosenCrasher = true;
+      } else if (mutationOverride === 'random' || mutationOverride === undefined) {
+        chosenMutation = rollShapeMutation();
+        if (!this.config?.shapeVariant) {
+          chosenCrasher = rollShapeCrasher();
+        }
+      } else if (mutationOverride) {
+        chosenMutation = mutationOverride;
+      }
+      if (chosenMutation) {
+        this.applyMutation(chosenMutation, false);
+      }
+      if (chosenCrasher) {
+        this.applyCrasher(true);
+      }
+    }
 
     const shapesGlobalCfg = CONFIG.SHAPES || {};
     const rotRange = (this.config && this.config.rotSpeedRange !== undefined)
@@ -593,10 +736,48 @@ export class ResourceShape {
     this.floatNudgeTimer = 1.2 + Math.random() * 2.0;
   }
 
+  applyMutation(mutationKey, preserveBaseStats = true) {
+    const mutCfg = mutationKey ? CONFIG.SHAPES?.mutations?.[mutationKey] : null;
+    if (!mutCfg) {
+      this.mutation = null;
+      return;
+    }
+    this.mutation = mutCfg.key || mutationKey;
+    const baseCfg = this.config || CONFIG.SHAPES?.types?.[this.type];
+    const baseHp = preserveBaseStats ? (baseCfg?.hp ?? this.maxHp) : this.maxHp;
+    const baseXp = preserveBaseStats ? (baseCfg?.xp ?? this.xp) : this.xp;
+    this.maxHp = baseHp * (mutCfg.hpMult || 1);
+    this.hp = this.maxHp;
+    this.xp = Math.round(baseXp * (mutCfg.xpMult || 1));
+    if (mutCfg.isRainbow) {
+      this.color = { isGradient: true, colors: mutCfg.particleColors || ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#c77dff'] };
+      this.stroke = '#ffffff';
+    } else {
+      this.color = mutCfg.color || this.color;
+      this.stroke = mutCfg.stroke || this.stroke;
+    }
+  }
+
+  applyCrasher(enabled = true) {
+    const crasherCfg = CONFIG.SHAPES?.mutations?.crasher;
+    this.isCrasher = Boolean(enabled);
+    if (!this.isCrasher || !crasherCfg) return;
+    const baseRam = Math.max(0, Number(this.config?.ramDamage) || 0);
+    this.ramDamage = baseRam > 0 ? Math.max(0, baseRam * (crasherCfg.ramDamageMult ?? 1)) : 0;
+    if (!this.mutation) {
+      this.color = crasherCfg.color || '#f177dd';
+      this.stroke = crasherCfg.stroke || '#b359a3';
+    } else if (this.mutation !== 'rainbow') {
+      this.stroke = crasherCfg.stackedStroke || '#e35cc9';
+    }
+  }
+
   evolve(targetType, waveMgr = null) {
     const targetCfg = CONFIG.SHAPES.types[targetType];
     if (!targetCfg) return;
 
+    const prevMutation = this.mutation;
+    const prevCrasher = this.isCrasher;
     this.type = targetType;
     this.config = targetCfg;
     this.isTree = Boolean(targetCfg.isTree);
@@ -616,10 +797,16 @@ export class ResourceShape {
     this.ramDamage = targetCfg.ramDamage;
     this.color = targetCfg.color;
     this.stroke = targetCfg.stroke;
+    if (prevMutation) {
+      this.applyMutation(prevMutation, true);
+    }
+    if (prevCrasher) {
+      this.applyCrasher(true);
+    }
     this.flashTimer = 0.22;
 
     if (waveMgr && typeof waveMgr.spawnShatterParticles === 'function') {
-      waveMgr.spawnShatterParticles(this.x, this.y, targetCfg.color, 8);
+      waveMgr.spawnShatterParticles(this.x, this.y, this.color, 8);
     }
   }
 
@@ -636,7 +823,7 @@ export class ResourceShape {
     this.deathTimer = 0;
   }
 
-  update(dt, waveMgr = null) {
+  update(dt, waveMgr = null, crasherTargets = null) {
     if (!this.config) {
       const cfg = CONFIG.SHAPES.types[this.type];
       if (cfg) {
@@ -654,10 +841,25 @@ export class ResourceShape {
         if (!this.isDying) {
           this.radius = cfg.radius;
         }
-        this.color = cfg.color;
-        this.stroke = cfg.stroke;
+        const mutCfg = this.mutation ? CONFIG.SHAPES?.mutations?.[this.mutation] : null;
+        if (mutCfg) {
+          this.xp = Math.round(cfg.xp * (mutCfg.xpMult || 1));
+          if (mutCfg.isRainbow) {
+            this.color = { isGradient: true, colors: mutCfg.particleColors || ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#c77dff'] };
+            this.stroke = '#ffffff';
+          } else {
+            this.color = mutCfg.color || cfg.color;
+            this.stroke = mutCfg.stroke || cfg.stroke;
+          }
+        } else {
+          this.color = cfg.color;
+          this.stroke = cfg.stroke;
+          this.xp = cfg.xp;
+        }
         this.ramDamage = cfg.ramDamage;
-        this.xp = cfg.xp;
+        if (this.isCrasher) {
+          this.applyCrasher(true);
+        }
       }
     }
 
@@ -713,16 +915,65 @@ export class ResourceShape {
       return;
     }
 
+    // Aggressive chase AI for Crasher polygons
+    let isChasing = false;
+    if (this.isCrasher && !this.isStatic && Array.isArray(crasherTargets) && crasherTargets.length > 0) {
+      const crasherCfg = CONFIG.SHAPES?.mutations?.crasher || {};
+      const detectRange = (crasherCfg.detectRange ?? 640) + this.radius;
+      const detectRangeSq = detectRange * detectRange;
+      let nearest = null;
+      let bestDistSq = detectRangeSq;
+      for (let i = 0; i < crasherTargets.length; i++) {
+        const t = crasherTargets[i];
+        if (!t || t.dead || t.isDying || t.destroyed || t.isSpectating || t.isDowned) continue;
+        const dx = t.x - this.x;
+        const dy = t.y - this.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          nearest = t;
+        }
+      }
+      if (nearest) {
+        isChasing = true;
+        const dist = Math.max(0.001, Math.sqrt(bestDistSq));
+        const dx = (nearest.x - this.x) / dist;
+        const dy = (nearest.y - this.y) / dist;
+        const sizeFactor = Math.max(0.45, Math.min(1.2, Math.pow(30 / Math.max(12, this.radius), 0.5)));
+        const maxSpd = (crasherCfg.chaseSpeed ?? 175) * sizeFactor;
+        const accel = (crasherCfg.chaseAccel ?? 500) * sizeFactor;
+        this.vx += dx * accel * dt;
+        this.vy += dy * accel * dt;
+        const spd = Math.hypot(this.vx, this.vy);
+        if (spd > maxSpd) {
+          const k = maxSpd / spd;
+          this.vx *= k;
+          this.vy *= k;
+        }
+        const desiredAngle = Math.atan2(dy, dx);
+        let diff = desiredAngle - this.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.angle += diff * Math.min(1, dt * 8);
+      }
+    }
+
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    const damping = (this.config && this.config.floatDamping !== undefined)
-      ? this.config.floatDamping
-      : ((CONFIG.SHAPES && CONFIG.SHAPES.floatDamping !== undefined) ? CONFIG.SHAPES.floatDamping : 0.95);
-    this.vx *= damping;
-    this.vy *= damping;
-
-    this.angle += this.rotSpeed * dt;
+    if (isChasing) {
+      const chaseDrag = CONFIG.SHAPES?.mutations?.crasher?.chaseDrag ?? 3.6;
+      const dragFactor = Math.exp(-chaseDrag * dt);
+      this.vx *= dragFactor;
+      this.vy *= dragFactor;
+    } else {
+      const damping = (this.config && this.config.floatDamping !== undefined)
+        ? this.config.floatDamping
+        : ((CONFIG.SHAPES && CONFIG.SHAPES.floatDamping !== undefined) ? CONFIG.SHAPES.floatDamping : 0.95);
+      this.vx *= damping;
+      this.vy *= damping;
+      this.angle += this.rotSpeed * dt;
+    }
   }
 
   takeDamage(amount) {
@@ -758,18 +1009,66 @@ export class ResourceShape {
       return;
     }
 
-    ctx.save();
-    if (this.isDying) {
-      ctx.globalAlpha = alpha;
+    const mutCfg = (this.mutation && this.mutation !== 'crasher') ? CONFIG.SHAPES?.mutations?.[this.mutation] : null;
+    const crasherCfg = this.isCrasher ? CONFIG.SHAPES?.mutations?.crasher : null;
+    let baseFill = cfg.color || this.color;
+    let baseStroke = cfg.stroke || this.stroke;
+    if (mutCfg) {
+      if (mutCfg.isRainbow) {
+        const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+        const rc = getRainbowShapeColors(nowSec, this.rainbowPhase || 0);
+        baseFill = rc.color;
+        baseStroke = crasherCfg ? (crasherCfg.stackedStroke || '#e35cc9') : rc.stroke;
+      } else {
+        baseFill = mutCfg.color || baseFill;
+        baseStroke = crasherCfg ? (crasherCfg.stackedStroke || '#e35cc9') : (mutCfg.stroke || baseStroke);
+      }
+    } else if (crasherCfg) {
+      baseFill = crasherCfg.color || '#f177dd';
+      baseStroke = crasherCfg.stroke || '#b359a3';
     }
-    const baseFill = cfg.color || this.color;
-    const baseStroke = cfg.stroke || this.stroke;
     const fillColor = flashStrength > 0.005 ? tintHexColor(baseFill, flashStrength * 0.22) : baseFill;
     const strokeColor = flashStrength > 0.005 ? tintHexColor(baseStroke, flashStrength * 0.18) : baseStroke;
     const strokeWidth = cfg.strokeWidth || 3.5;
     const sides = (cfg && cfg.sides !== undefined) ? cfg.sides : (this.sides ?? 0);
-    canvasMgr.drawPolygon(this.x, this.y, this.radius, sides, this.angle, fillColor, strokeColor, strokeWidth);
-    ctx.restore();
+    const stackLayers = Math.max(1, cfg?.stackLayers || 1);
+
+    if (stackLayers > 1) {
+      const layers = getStackedShapeLayers(sides, this.radius, stackLayers);
+      const useOffscreen = this.isDying && alpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
+      if (useOffscreen) {
+        canvasMgr.beginOffscreenLayer(this.x, this.y, Math.max(48, Math.ceil(this.radius + strokeWidth + 10)), 2);
+      } else {
+        ctx.save();
+        if (this.isDying) ctx.globalAlpha = alpha;
+      }
+      for (let i = 0; i < layers.length; i++) {
+        const layer = layers[i];
+        const lw = i === 0 ? strokeWidth : Math.max(1.8, strokeWidth * 0.9);
+        canvasMgr.drawPolygon(
+          this.x,
+          this.y,
+          layer.radius,
+          sides,
+          this.angle + layer.angleOffset,
+          fillColor,
+          strokeColor,
+          lw
+        );
+      }
+      if (useOffscreen) {
+        canvasMgr.endOffscreenLayer(alpha);
+      } else {
+        ctx.restore();
+      }
+    } else {
+      ctx.save();
+      if (this.isDying) {
+        ctx.globalAlpha = alpha;
+      }
+      canvasMgr.drawPolygon(this.x, this.y, this.radius, sides, this.angle, fillColor, strokeColor, strokeWidth);
+      ctx.restore();
+    }
 
     if (showOverlays) {
       this.drawOverlays(canvasMgr.ctx);

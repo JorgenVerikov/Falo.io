@@ -82,6 +82,10 @@ export function sanitizeProfile(raw = {}) {
     ? raw.playerName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
     : '';
   const playerName = safeName || 'Pilot';
+  const safeUsername = typeof raw.profileUsername === 'string'
+    ? raw.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+    : '';
+  const profileUsername = safeUsername;
 
   const colors = resolveColorPair(
     raw.activeColor || 'default',
@@ -136,8 +140,68 @@ export function sanitizeProfile(raw = {}) {
       })
     : [];
 
+  const safeBio = typeof raw.playerBio === 'string'
+    ? raw.playerBio
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+        .slice(0, 160)
+    : '';
+
+  let accountId = null;
+  if (typeof raw.accountId === 'string') {
+    const digits = raw.accountId.trim().replace(/^#/, '');
+    if (/^\d{1,12}$/.test(digits)) {
+      const n = Number(digits);
+      if (Number.isSafeInteger(n) && n > 0) {
+        accountId = String(n).padStart(8, '0');
+      }
+    }
+  } else if (Number.isSafeInteger(raw.accountId) && raw.accountId > 0) {
+    accountId = String(raw.accountId).padStart(8, '0');
+  }
+
+  let avatarUrl = null;
+  if (typeof raw.avatarUrl === 'string') {
+    const trimmedUrl = raw.avatarUrl.trim();
+    if (trimmedUrl && trimmedUrl.length <= 512 && !/[\s\u0000-\u001F\u007F]/.test(trimmedUrl)) {
+      try {
+        const parsed = new URL(trimmedUrl);
+        if (parsed.protocol === 'https:' && parsed.hostname) {
+          avatarUrl = parsed.href;
+        }
+      } catch {}
+    }
+  }
+
+  const rawShowcase = typeof raw.showcaseChassis === 'string' ? raw.showcaseChassis.trim().slice(0, 48) : '';
+  const showcaseChassis = (rawShowcase && CONFIG.CHASSIS?.[rawShowcase] && validChassis.has(rawShowcase))
+    ? rawShowcase
+    : 'basic';
+
+  const rawStats = (raw.stats && typeof raw.stats === 'object') ? raw.stats : {};
+  const clampStat = (v, min = 0, max = 999999999) => Math.max(min, Math.min(max, Math.floor(Number(v) || 0)));
+  const stats = {
+    highScore: clampStat(rawStats.highScore, 0, 9999999999),
+    maxWave: clampStat(rawStats.maxWave, 1, 99999),
+    enemiesDestroyed: clampStat(rawStats.enemiesDestroyed, 0, 999999999),
+    bossesKilled: clampStat(rawStats.bossesKilled, 0, 99999999),
+    shapesDestroyed: clampStat(rawStats.shapesDestroyed, 0, 999999999),
+    totalPlayTimeSec: clampStat(rawStats.totalPlayTimeSec, 0, 999999999),
+    unlockedChassisCount: Math.max(validChassis.size, clampStat(rawStats.unlockedChassisCount, 1, 9999)),
+    unlockedColorsCount: clampStat(rawStats.unlockedColorsCount, 1, 9999),
+    unlockedAchievementsCount: clampStat(rawStats.unlockedAchievementsCount, 0, 9999)
+  };
+
   return {
     playerName,
+    profileUsername,
+    playerBio: safeBio,
+    accountId,
+    avatarUrl,
+    showcaseChassis,
+    stats,
     isGuest: raw.isGuest === undefined ? true : Boolean(raw.isGuest),
     activeColor: colors.activeColor,
     customColor: colors.customColor,
@@ -214,7 +278,7 @@ export class CoopPlayer {
 
     this.isDying = false;
     this.deathTimer = 0;
-    this.deathDuration = 0.75;
+    this.deathDuration = 0.36;
     this.deathScale = 1.0;
     this.deathAlpha = 1.0;
     this.dead = false;
@@ -471,12 +535,16 @@ export class CoopWorld {
     this.waveMgr.onHumanKilledShape = (killerEntry, shape, isInfect = false, isRam = false) => {
       const killerId = killerEntry?.player?.id || null;
       if (killerId) {
-        this._pendingEvents.push({
+        const shapeMutation = (shape?.mutation && shape.mutation !== 'crasher') ? shape.mutation : null;
+        const ev = {
           kind: 'shape_kill',
           shapeType: shape?.type || 'square',
           isRam: Boolean(isRam),
           killerId
-        });
+        };
+        if (shapeMutation) ev.shapeMutation = shapeMutation;
+        if (shape?.isCrasher) ev.shapeCrasher = true;
+        this._pendingEvents.push(ev);
       }
       const baseXp = Math.max(0, Number(shape?.xp) || 0);
       if (baseXp <= 0) return;
@@ -505,6 +573,20 @@ export class CoopWorld {
     };
 
     this.waveMgr.onAllyKilledShape = (ally, shape) => {
+      const shapeType = shape?.type || 'square';
+      const shapeVariant = shape?.config?.shapeVariant || CONFIG.SHAPES?.types?.[shapeType]?.shapeVariant;
+      const shapeMutation = (shape?.mutation && shape.mutation !== 'crasher') ? shape.mutation : null;
+      if (shapeVariant === 'alpha' || shapeVariant === 'omega' || shapeMutation) {
+        const ev = {
+          kind: 'shape_kill',
+          shapeType,
+          isRam: false,
+          killerId: null
+        };
+        if (shapeMutation) ev.shapeMutation = shapeMutation;
+        if (shape?.isCrasher) ev.shapeCrasher = true;
+        this._pendingEvents.push(ev);
+      }
       const baseXp = Math.max(0, Number(shape?.xp) || 0);
       if (baseXp <= 0) return;
       this.awardSharedXP(null, baseXp);
@@ -569,14 +651,16 @@ export class CoopWorld {
       this.playersOrder.push(p);
     }
 
-    this.waveMgr.beginPreWaveBriefing(150.0);
-    this._pendingEvents.push({ kind: 'overwatch_intro' });
-
     const hostPlayer = this.playersOrder.find(p => p.isHost) || this.playersOrder[0] || null;
     if (this.allowAI && hostPlayer && this.hostProfile.hiredAllies.some(a => a && a.enabled !== false)) {
       this.waveMgr.spawnAlliesForRun(hostPlayer, this.hostProfile, hostPlayer.level, hostPlayer.activeChassis, false);
       this.syncAlliesColorToHost();
     }
+
+    const includeSquadBanter = (this.waveMgr.allies.length > 0) || (this.players.size > 1);
+    this._includeSquadBanter = includeSquadBanter;
+    this.waveMgr.beginPreWaveBriefing(includeSquadBanter ? 150.0 : 66.0);
+    this._pendingEvents.push({ kind: 'overwatch_intro', includeSquadBanter });
   }
 
   syncAlliesColorToHost() {
@@ -846,7 +930,7 @@ export class CoopWorld {
     player.reviveProgress = 0;
     player.isDying = true;
     player.deathTimer = 0;
-    player.deathDuration = 0.75;
+    player.deathDuration = 0.36;
     player.deathScale = 1.0;
     player.deathAlpha = 1.0;
     player.weaponSys.projectiles = [];
@@ -2171,13 +2255,20 @@ export class CoopWorld {
           ? msg.shapeType
           : 'square';
         const count = Math.max(1, Math.min(50, Math.floor(Number(msg.count) || 1)));
-        this.waveMgr.spawnShape(spawnAnchor, shapeType, count, true);
+        const validMuts = { shiny: true, legendary: true, rainbow: true, random: true };
+        const mutation = (typeof msg.mutation === 'string' && validMuts[msg.mutation]) ? msg.mutation : null;
+        const crasher = Boolean(msg.crasher);
+        this.waveMgr.spawnShape(spawnAnchor, shapeType, count, true, { mutation, crasher });
         const shapeName = CONFIG.SHAPES.types[shapeType]?.name || shapeType.toUpperCase();
+        const mutLabel = mutation && mutation !== 'random'
+          ? (CONFIG.SHAPES.mutations?.[mutation]?.label || mutation).toUpperCase() + ' '
+          : (mutation === 'random' ? 'RANDOM ' : '');
+        const crasherLabel = crasher ? 'CRASHER ' : '';
         if (msg.showToast !== false) {
           this._pendingEvents.push({
             kind: 'toast',
             targetId: p.id,
-            text: `ADMIN: SPAWNED ${count}x ${shapeName.toUpperCase()}`
+            text: `ADMIN: SPAWNED ${count}x ${mutLabel}${crasherLabel}${shapeName.toUpperCase()}`
           });
         }
         return true;
@@ -2237,14 +2328,15 @@ export class CoopWorld {
 
     if (p.isDying) {
       p.deathTimer += dt;
-      const progress = Math.min(1.0, p.deathTimer / Math.max(0.05, p.deathDuration || 0.75));
-      p.deathScale = 1.0 + progress * 0.45;
-      p.deathAlpha = Math.max(0, 1.0 - progress);
+      const progress = Math.min(1.0, p.deathTimer / Math.max(0.05, p.deathDuration || 0.36));
+      const expandProgress = 1.0 - Math.pow(1.0 - progress, 2.4);
+      p.deathScale = 1.0 + expandProgress * 0.9;
+      p.deathAlpha = Math.max(0, Math.pow(1.0 - progress, 2.1));
       p.vx *= Math.max(0, 1 - 4.0 * dt);
       p.vy *= Math.max(0, 1 - 4.0 * dt);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.deathTimer >= (p.deathDuration || 0.75)) {
+      if (p.deathTimer >= (p.deathDuration || 0.36)) {
         this._finishPlayerElimination(p);
       }
       return;
@@ -2281,7 +2373,8 @@ export class CoopWorld {
       p.hp = Infinity;
     } else {
       const regenStat = p.stats.regenRate || 0;
-      const regenRate = CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint);
+      const pChassisCfg = CONFIG.CHASSIS[p.activeChassis] || {};
+      const regenRate = (CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint)) * (pChassisCfg.regenMultiplier || 1.0);
       if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
         const activeRegen = (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
           ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
@@ -2498,7 +2591,7 @@ export class CoopWorld {
         throttle: realTankDrive ? realTankDrive.throttle : 0
       });
     } else {
-      const effDrag = CONFIG.PLAYER.drag * waterDragMult;
+      const effDrag = CONFIG.PLAYER.drag * (chassisConfig?.dragMultiplier || 1.0) * waterDragMult;
       p.vx -= p.vx * effDrag * dt;
       p.vy -= p.vy * effDrag * dt;
     }
@@ -3187,6 +3280,8 @@ export class CoopWorld {
         dy: s.isDying ? 1 : 0,
         da: s.isDying ? roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2) : 1
       };
+      if (s.mutation) out.mu = s.mutation;
+      if (s.isCrasher) out.cr = 1;
       if (Math.abs(s.vx || 0) >= 0.5) out.vx = Math.round(s.vx);
       if (Math.abs(s.vy || 0) >= 0.5) out.vy = Math.round(s.vy);
       if (Math.abs(s.rotSpeed || 0) >= 0.02) out.va = roundNum(s.rotSpeed, 2);
@@ -3280,7 +3375,8 @@ export class CoopWorld {
       seq: this.tickSeq,
       wave: this.waveMgr.waveNumber,
       isPreWaveBriefing: Boolean(this.waveMgr.isPreWaveBriefing),
-      briefingElapsed: this.waveMgr.isPreWaveBriefing ? roundNum(this.waveMgr.preWaveBriefingElapsed || 0, 2) : 0,
+      briefingElapsed: this.waveMgr.isPreWaveBriefing ? roundNum(this.waveMgr.preWaveBriefingTimer || 0, 2) : 0,
+      briefingIncludeSquad: Boolean(this._includeSquadBanter),
       bossIntro: this.waveMgr.aresIntroState
         ? {
             profile: this.waveMgr.aresIntroState.profile || 'ares',

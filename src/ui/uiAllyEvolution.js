@@ -18,6 +18,7 @@ const CLADE_FILTERS = [
   { key: 'trapper', label: CLADES.trapper.short, accent: CLADES.trapper.bright },
   { key: 'desmos', label: CLADES.desmos.short, accent: CLADES.desmos.bright },
   { key: 'sniper', label: CLADES.sniper.short, accent: CLADES.sniper.bright },
+  { key: 'single', label: CLADES.single.short, accent: CLADES.single.bright },
   { key: 'machinegun', label: CLADES.machinegun.short, accent: CLADES.machinegun.bright },
   { key: 'pounder', label: CLADES.pounder.short, accent: CLADES.pounder.bright },
   { key: 'smasher', label: CLADES.smasher.short, accent: CLADES.smasher.bright },

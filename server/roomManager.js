@@ -238,6 +238,12 @@ export class RoomManager {
       members: room.members.map(m => ({
         id: m.playerId,
         name: m.name,
+        username: m.profile?.profileUsername || '',
+        bio: m.profile?.playerBio || '',
+        accountId: m.profile?.accountId || null,
+        avatarUrl: m.profile?.avatarUrl || null,
+        showcaseChassis: m.profile?.showcaseChassis || 'basic',
+        stats: m.profile?.stats || null,
         fillColor: m.fillColor,
         strokeColor: m.strokeColor,
         activeColor: m.activeColor,

@@ -691,7 +691,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/0/0/7/7/7/5/7',
     desc: 'Long-range precision glass cannon with high bullet velocity.',
     targetPath: ['sniper', 'assassin', 'ranger'],
-    fallbackTargets: ['stalker', 'predator', 'xhunter', 'autohunter', 'poacher', 'ordnance', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'subverter', 'zipper', 'widget', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'duo', 'single', 'doubledual', 'threefold', 'dual', 'doublemusket', 'flintlock', 'musket', 'crossbow', 'armsman', 'autorifle', 'ransacker', 'thunderclap', 'assassin'],
+    fallbackTargets: ['stalker', 'predator', 'xhunter', 'autohunter', 'poacher', 'ordnance', 'megahunter', 'prober', 'scoper', 'butcher', 'reverberator', 'machgun', 'subverter', 'zipper', 'widget', 'deadeye', 'revolver', 'nimrod', 'fork', 'bushwhacker', 'executor', 'railgun', 'coilgun', 'sharpshooter', 'buttbuttin', 'autoassassin', 'hitman', 'sniper3', 'enforcer', 'courser', 'duo', 'mono', 'assistant', 'autosingle', 'single', 'doubledual', 'threefold', 'dual', 'doublemusket', 'flintlock', 'musket', 'crossbow', 'armsman', 'autorifle', 'ransacker', 'thunderclap', 'assassin'],
     stats: [0, 0, 0, 7, 7, 7, 5, 7],
     statPriority: ['shellSpeed', 'shellPenetration', 'shellDamage', 'reloadSpeed', 'moveSpeed']
   },
@@ -702,7 +702,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/3/7/7/7/7/0',
     desc: 'Massive high-damage heavy shells or airburst firework rockets.',
     targetPath: ['pounder', 'destroyer', 'annihilator'],
-    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'bruiser', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'pitcher', 'projector', 'heaver', 'autolauncher', 'launcherhurler', 'inception', 'rocketeer', 'destroyer'],
+    fallbackTargets: ['decimator', 'harrier', 'toppler', 'orbitalstrike', 'deathstar', 'seriemas', 'supplant', 'pumper', 'ruination', 'bruiser', 'boomstick', 'autodestroyer', 'hurler', 'slinker', 'hybrid', 'queller', 'force', 'megahunter', 'subverter', 'conqueror', 'blower', 'constructor', 'firework', 'fieldgun', 'twister', 'beehive', 'pitcher', 'projector', 'heaver', 'autolauncher', 'launcherhurler', 'inception', 'rocketeer', 'destroyer'],
     stats: [0, 2, 3, 7, 7, 7, 7, 0],
     statPriority: ['shellPenetration', 'shellDamage', 'shellSpeed', 'reloadSpeed', 'bodyDamage', 'maxHp']
   },
@@ -713,7 +713,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/2/6/6/6/5/6',
     desc: 'Close-to-mid range twin pellet burst skirmisher.',
     targetPath: ['pounder', 'shotgun', 'dualbarrel'],
-    fallbackTargets: ['pelletshot', 'shotgun'],
+    fallbackTargets: ['pumper', 'pelletshot', 'sawedoff', 'shotgun'],
     stats: [0, 2, 2, 6, 6, 6, 5, 6],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp', 'bodyDamage']
   },
@@ -724,7 +724,7 @@ export const ALLY_BUILDS = {
     buildCode: '3/10/10/0/0/0/0/10',
     desc: 'Armored close-quarters Vanguard using Smasher surge dashes.',
     targetPath: ['smasher', 'spike'],
-    fallbackTargets: ['landmine', 'autosmasher', 'pion', 'revolutioner', 'smasher'],
+    fallbackTargets: ['megasmasher', 'landmine', 'autosmasher', 'bonker', 'banger', 'smasherdrifter', 'accelerator', 'oversmasher', 'pion', 'revolutioner', 'smasher'],
     stats: [3, 10, 10, 0, 0, 0, 0, 10],
     statPriority: ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
   },
@@ -735,7 +735,7 @@ export const ALLY_BUILDS = {
     buildCode: '0/2/0/5/7/7/7/5',
     desc: 'Deploys defensive traps around the squad while laying down auto fire.',
     targetPath: ['trapper', 'autotrapper'],
-    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'peashooter', 'incarcerator', 'mechguard', 'tritrapguard', 'garrison', 'overtrapguard', 'custodian', 'tripen', 'trimech', 'prodigy', 'trimegatrapper', 'tripletwintrapper', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'machinemegatrapper', 'hutch', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'ransacker', 'outrider', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'stall', 'fashioner', 'charger', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
+    fallbackTargets: ['gunnertrapper', 'equalizer', 'autotrapguard', 'peashooter', 'incarcerator', 'mechguard', 'tritrapguard', 'garrison', 'overtrapguard', 'custodian', 'tricker', 'tripen', 'trimech', 'prodigy', 'trimegatrapper', 'tripletwintrapper', 'automachinetrapper', 'autotwintrapper', 'megatwintrapper', 'machinemegatrapper', 'hutch', 'pen', 'mech', 'operator', 'interner', 'autopen', 'cobbler', 'automech', 'sawedoff', 'sty', 'technician', 'cog', 'expeller', 'coalesce', 'bulwark', 'bushwhacker', 'ransacker', 'outrider', 'butcher', 'executor', 'bomber', 'conqueror', 'constructor', 'autobuilder', 'engineer', 'forger', 'discharger', 'boomer', 'assembler', 'stall', 'fashioner', 'charger', 'blockade', 'chipmunk', 'fortress', 'septatrapper', 'architect', 'barricade', 'frother', 'dieseltrapper', 'scout', 'encircler', 'machinemech', 'trimachine', 'deviation', 'hexatrapper', 'tritrapper', 'overtrapper', 'trapper'],
     stats: [0, 2, 0, 5, 7, 7, 7, 5],
     statPriority: ['shellPenetration', 'shellDamage', 'reloadSpeed', 'shellSpeed', 'moveSpeed', 'maxHp']
   },

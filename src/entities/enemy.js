@@ -719,7 +719,14 @@ export class EnemyUnit {
     const pVy = perceivedPlayer.vy || 0;
 
     // 1. Turret Aiming & Ballistic Lead Prediction (or Area Sweep when player is invisible)
-    if ((this.isRanged || this.hasSpawner || this.archetypeKey === 'taskmaster') && (this.config.weapon || (this.config.turrets && this.config.turrets.length > 0))) {
+    const isInfantryRetreatingStart = (
+      this.config.enemyClass === 'Infantry' &&
+      this.isRetreating &&
+      !this.neverRetreat &&
+      !this.config.ai?.neverRetreat &&
+      !(this.isBossMinion && this.owner && !this.owner.dead && !this.owner.destroyed)
+    );
+    if (!isInfantryRetreatingStart && (this.isRanged || this.hasSpawner || this.archetypeKey === 'taskmaster') && (this.config.weapon || (this.config.turrets && this.config.turrets.length > 0))) {
       let targetAimAngle;
       if (playerCloaked) {
         this.searchSweepPhase = (this.searchSweepPhase || Math.random() * Math.PI * 2) + dt * 1.8;
@@ -1317,6 +1324,24 @@ export class EnemyUnit {
       }
     }
 
+    const infantryFleeingNow = (
+      enemyClass === 'Infantry' &&
+      this.isRetreating &&
+      !this.neverRetreat &&
+      !this.config.ai?.neverRetreat &&
+      !(this.isBossMinion && this.owner && !this.owner.dead && !this.owner.destroyed)
+    );
+    if (infantryFleeingNow) {
+      const fleeMag = Math.hypot(dirX, dirY);
+      if (fleeMag > 0.01) {
+        const fleeAngle = Math.atan2(dirY, dirX);
+        const fleeDiff = Math.atan2(Math.sin(fleeAngle - this.angle), Math.cos(fleeAngle - this.angle));
+        const turnRate = Math.max(9.5, this.config.ai?.turretTurnSpeed || 9.5);
+        this.angle += Math.sign(fleeDiff) * Math.min(Math.abs(fleeDiff), turnRate * dt);
+        this.aimError = Math.abs(Math.atan2(Math.sin(fleeAngle - this.angle), Math.cos(fleeAngle - this.angle)));
+      }
+    }
+
     // 7. Integrate Physics (bosses and flying drones glide unhindered across rivers; ground tanks slow down)
     const isRiverExempt = Boolean(
       this.isBoss ||
@@ -1358,7 +1383,7 @@ export class EnemyUnit {
 
     // 8. Weapon Discharge (fires normally at visible targets, or fires sweep probes into the nearest last-seen area when searching)
     const shouldFireProbe = !playerCloaked || this.hasReachedLastSeen || distToLastSeen < 480;
-    if (shouldFireProbe && (isRanged || this.archetypeKey === 'phantom') && this.config.weapon) {
+    if (!infantryFleeingNow && shouldFireProbe && (isRanged || this.archetypeKey === 'phantom') && this.config.weapon) {
       this.updateWeaponFiring(dt, enemyBullets);
     } else {
       this._wasAlternatingFiring = false;
@@ -1420,15 +1445,6 @@ export class EnemyUnit {
     const tShots = Math.max(1, turret.bulletsPerShot ?? tb?.bulletsPerShot ?? wCfg.bulletsPerShot ?? 1);
     const tRecoil = turret.recoilForce ?? wCfg.recoilForce ?? 0;
 
-    const baseTurretAngle = this.angle + (turret.angleOffset || 0);
-    const tx = (turret.xOffset || 0) * sizeScale;
-    const ty = (turret.yOffset || 0) * sizeScale;
-    const barrelTipOffset = ((turret.length || 48) * sizeScale) + 2;
-    const cosT = Math.cos(baseTurretAngle);
-    const sinT = Math.sin(baseTurretAngle);
-    const spawnX = this.x + cosT * (tx + barrelTipOffset) - sinT * ty;
-    const spawnY = this.y + sinT * (tx + barrelTipOffset) + cosT * ty;
-
     const cannonBaseWidth = (turret.width !== undefined) ? turret.width : 20;
     const turretSizeMult = (turret.bulletSize !== undefined) ? turret.bulletSize : (tb?.size ?? 1.0);
     const cfgSizeMult = (wCfg.bulletSize !== undefined) ? wCfg.bulletSize : 1.0;
@@ -1437,6 +1453,15 @@ export class EnemyUnit {
       ? (turret.bulletRadius ?? tb.radius)
       : (baseBulletRad * (cannonBaseWidth / 20));
     const bRad = (tBaseRad * turretSizeMult * cfgSizeMult * globalSizeMult) * sizeScale;
+
+    const baseTurretAngle = this.angle + (turret.angleOffset || 0);
+    const rawTipLen = ((turret.xOffset || 0) + (turret.length || 0)) * sizeScale;
+    const tx = Math.max(0, rawTipLen - bRad);
+    const ty = (turret.yOffset || 0) * sizeScale;
+    const cosT = Math.cos(baseTurretAngle);
+    const sinT = Math.sin(baseTurretAngle);
+    const spawnX = this.x + cosT * tx - sinT * ty;
+    const spawnY = this.y + sinT * tx + cosT * ty;
 
     const bulletOpts = extractBulletOptions(wCfg, turret) || {};
     const missileProfile = turret.missileProfile || wCfg.missileProfile || null;

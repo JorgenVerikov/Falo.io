@@ -51,6 +51,8 @@ export function syncUnitChassisAndStats({
 
   const driverMult = 1.0 + ((crew.driver || 0) * CONFIG.CREW.driverBonus) + ((stats.moveSpeed || 0) * inc.moveSpeedMult);
   unit.accel = CONFIG.PLAYER.acceleration * driverMult * (chassisConfig.speedMultiplier || 1.0);
+  unit.dragMult = chassisConfig.dragMultiplier || 1.0;
+  unit.regenMult = chassisConfig.regenMultiplier || 1.0;
 
   if (!weaponSys) return chassisConfig;
 

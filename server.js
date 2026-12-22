@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -12,16 +13,195 @@ const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 
 const app = express();
+app.set('trust proxy', 1);
+
+const OAUTH_RELAY_TTL_MS = 3 * 60 * 1000;
+const OAUTH_RELAY_MAX_ENTRIES = 200;
+const OAUTH_TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
+const ALLOWED_OAUTH_PARAMS = new Set([
+  'access_token',
+  'refresh_token',
+  'code',
+  'error',
+  'error_code',
+  'error_description',
+  'expires_in',
+  'expires_at',
+  'provider_token',
+  'provider_refresh_token',
+  'token_type',
+  'type'
+]);
+const oauthRelays = new Map();
+
+function pruneOAuthRelays(now = Date.now()) {
+  for (const [id, entry] of oauthRelays.entries()) {
+    if (!entry || entry.expiresAt <= now) {
+      oauthRelays.delete(id);
+    }
+  }
+  while (oauthRelays.size >= OAUTH_RELAY_MAX_ENTRIES) {
+    const oldestKey = oauthRelays.keys().next().value;
+    if (!oldestKey) break;
+    oauthRelays.delete(oldestKey);
+  }
+}
+
+function normalizeHost(rawHost) {
+  return String(rawHost || '').split(',')[0].trim().toLowerCase().replace(/:(443|80)$/, '');
+}
+
+function isSameOriginRequest(req) {
+  const hostHeader = normalizeHost(req.headers['x-forwarded-host'] || req.headers.host);
+  if (!hostHeader) return false;
+
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim()) {
+    try {
+      const parsed = new URL(origin.trim());
+      return normalizeHost(parsed.host) === hostHeader;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = req.headers.referer;
+  if (typeof referer === 'string' && referer.trim()) {
+    try {
+      const parsed = new URL(referer.trim());
+      return normalizeHost(parsed.host) === hostHeader;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function sanitizeOAuthParamString(raw, prefixChar) {
+  if (typeof raw !== 'string' || !raw || raw.length > 4096) return '';
+  const stripped = raw.startsWith(prefixChar) ? raw.slice(1) : raw;
+  const input = new URLSearchParams(stripped);
+  const filtered = new URLSearchParams();
+  for (const [key, value] of input.entries()) {
+    if (ALLOWED_OAUTH_PARAMS.has(key) && value.length <= 3500) {
+      filtered.set(key, value);
+    }
+  }
+  const serialized = filtered.toString();
+  return serialized ? `${prefixChar}${serialized}` : '';
+}
+
+function timingSafeTokenEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
+  if (!req.path.startsWith('/api/oauth/relay')) {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type');
+  }
   next();
 });
 
 app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
+});
+
+app.post('/api/oauth/relay/init', express.json({ limit: '4kb' }), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const now = Date.now();
+  pruneOAuthRelays(now);
+  const relayId = crypto.randomBytes(24).toString('base64url');
+  const pollSecret = crypto.randomBytes(32).toString('base64url');
+  oauthRelays.set(relayId, {
+    pollSecret,
+    completed: false,
+    hash: '',
+    search: '',
+    expiresAt: now + OAUTH_RELAY_TTL_MS
+  });
+  res.status(200).json({ relayId, pollSecret, expiresInMs: OAUTH_RELAY_TTL_MS });
+});
+
+app.post('/api/oauth/relay/complete', express.json({ limit: '16kb' }), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const relayId = typeof req.body?.relayId === 'string' ? req.body.relayId.trim() : '';
+  if (!OAUTH_TOKEN_RE.test(relayId)) {
+    res.status(400).json({ error: 'Invalid relay token' });
+    return;
+  }
+  const now = Date.now();
+  const entry = oauthRelays.get(relayId);
+  if (!entry || entry.expiresAt <= now) {
+    oauthRelays.delete(relayId);
+    res.status(404).json({ error: 'Relay session expired or unknown' });
+    return;
+  }
+  if (entry.completed) {
+    res.status(200).json({ ok: true, alreadyCompleted: true });
+    return;
+  }
+
+  const safeHash = sanitizeOAuthParamString(req.body?.hash, '#');
+  const safeSearch = sanitizeOAuthParamString(req.body?.search, '?');
+  if (!safeHash && !safeSearch) {
+    res.status(400).json({ error: 'No OAuth callback parameters provided' });
+    return;
+  }
+
+  entry.hash = safeHash;
+  entry.search = safeSearch;
+  entry.completed = true;
+  entry.expiresAt = Math.min(entry.expiresAt, now + 60 * 1000);
+  res.status(200).json({ ok: true });
+});
+
+app.post('/api/oauth/relay/claim', express.json({ limit: '4kb' }), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const relayId = typeof req.body?.relayId === 'string' ? req.body.relayId.trim() : '';
+  const pollSecret = typeof req.body?.pollSecret === 'string' ? req.body.pollSecret.trim() : '';
+  if (!OAUTH_TOKEN_RE.test(relayId) || !OAUTH_TOKEN_RE.test(pollSecret)) {
+    res.status(400).json({ error: 'Invalid relay credentials' });
+    return;
+  }
+
+  const now = Date.now();
+  const entry = oauthRelays.get(relayId);
+  if (!entry || entry.expiresAt <= now) {
+    oauthRelays.delete(relayId);
+    res.status(404).json({ status: 'expired' });
+    return;
+  }
+  if (!timingSafeTokenEqual(entry.pollSecret, pollSecret)) {
+    res.status(403).json({ error: 'Invalid relay secret' });
+    return;
+  }
+  if (!entry.completed) {
+    res.status(200).json({ status: 'pending' });
+    return;
+  }
+
+  const { hash, search } = entry;
+  oauthRelays.delete(relayId);
+  res.status(200).json({ status: 'ready', hash, search });
 });
 
 app.get(['/auth/callback', '/auth/callback/', '/auth/callback.html', '/callback.html'], (req, res) => {

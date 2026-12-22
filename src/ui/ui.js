@@ -27,7 +27,8 @@ import {
 import {
   ensureSettingsController,
   initSettingsUI,
-  syncSettingsView
+  syncSettingsView,
+  switchSettingsTab
 } from './uiSettings.js';
 import {
   initAdminMenuUI,
@@ -43,6 +44,8 @@ import { MainMenuController } from './uiMainMenu.js';
 import { EnemyGlossaryController } from './uiGlossary.js';
 import { AchievementsController } from './uiAchievements.js';
 import { DailyRewardsController } from './uiDailyRewards.js';
+import { PlayerProfileController, renderMainMenuProfileMiniTank } from './uiProfile.js';
+import { FriendsController } from './uiFriends.js';
 import { LegalController } from './uiLegal.js';
 
 export class UIManager {
@@ -150,6 +153,8 @@ export class UIManager {
     this.achievementsModal = document.getElementById('achievements-modal');
     this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
     this.legalModal = document.getElementById('legal-modal');
+    this.profileModal = document.getElementById('player-profile-modal');
+    this.friendsModal = document.getElementById('friends-modal');
     this.evolutionTreeModal = document.getElementById('evolution-tree-modal');
     this.allyEvolutionModal = document.getElementById('ally-evolution-modal');
     this.settingsModal = document.getElementById('settings-modal');
@@ -174,8 +179,11 @@ export class UIManager {
     this.achievements = new AchievementsController(this);
     this.dailyRewards = new DailyRewardsController(this);
     this.legal = new LegalController(this);
+    this.profile = new PlayerProfileController(this);
+    this.friends = new FriendsController(this);
     this.mainMenu = new MainMenuController(this);
     this.updateAchievementsButtonCount();
+    this.syncProfileDisplays();
   }
 
   initAuthUI() {
@@ -184,8 +192,10 @@ export class UIManager {
     this.authPassInput = document.getElementById('auth-password-input');
     this.authErrorMsg = document.getElementById('auth-error-msg');
     this.authStatusLabel = document.getElementById('auth-status-label');
+    this.authProfileNameEl = document.getElementById('auth-profile-name');
+    this.menuProfileTankIcon = document.getElementById('menu-profile-tank-icon');
+    this.menuProfileBtn = document.getElementById('main-menu-profile-btn');
     this.authOpenBtn = document.getElementById('auth-modal-open-btn');
-    this.authLogoutBtn = document.getElementById('auth-logout-btn');
 
     this.authTargetNx = 0;
     this.authTargetNy = 0;
@@ -209,6 +219,7 @@ export class UIManager {
       });
     }
 
+    this.menuProfileBtn?.addEventListener('click', () => this.showProfile());
     this.authOpenBtn?.addEventListener('click', () => this.showAuthModal());
     document.getElementById('close-auth-modal-btn')?.addEventListener('click', () => this.hideAuthModal());
     document.getElementById('auth-open-tos-btn')?.addEventListener('click', () => this.showLegal('tos'));
@@ -216,27 +227,34 @@ export class UIManager {
     document.getElementById('auth-signin-btn')?.addEventListener('click', async () => this.handleEmailAuth(false));
     document.getElementById('auth-signup-btn')?.addEventListener('click', async () => this.handleEmailAuth(true));
 
-    document.getElementById('auth-google-btn')?.addEventListener('click', async () => {
+    const googleBtn = document.getElementById('auth-google-btn');
+    googleBtn?.addEventListener('click', async () => {
+      if (googleBtn.disabled) return;
       const legalCheckbox = document.getElementById('auth-legal-checkbox');
       if (legalCheckbox && !legalCheckbox.checked) {
         this.showAuthError('Please agree to the Terms of Service and EULA before continuing.');
         legalCheckbox.focus();
         return;
       }
+      googleBtn.disabled = true;
       try {
         this.authErrorMsg?.classList.add('hidden');
         const result = await signInWithGoogle();
-        const email = result?.user?.email;
-        if (email) {
+        const signedInUser = result?.user || result?.session?.user || null;
+        const email = signedInUser?.email || null;
+        if (signedInUser) {
+          if (this.storage.currentUser?.id !== signedInUser.id) {
+            await this.storage.loadSaveData(signedInUser);
+          }
           this.updateAuthStatusDisplay(email);
-          await this.storage.loadSaveData();
           if (legalCheckbox?.checked) {
             this.legal?.recordAcceptance();
           }
           if (!this.storage.onDataChanged) {
             this.refreshAllUIFromStorage();
           }
-          this.showToast(`WELCOME, ${email.split('@')[0].toUpperCase()}!`);
+          const displayLabel = email ? email.split('@')[0].toUpperCase() : 'PILOT';
+          this.showToast(`WELCOME, ${displayLabel}!`);
           this.hideAuthModal();
           setTimeout(() => this.checkAndShowDailyRewardsPopup(), 420);
         }
@@ -244,53 +262,52 @@ export class UIManager {
         if (err?.message && !err.message.toLowerCase().includes('cancelled')) {
           this.showAuthError(err.message);
         }
-      }
-    });
-
-    this.authLogoutBtn?.addEventListener('click', async () => {
-      try {
-        await signOut();
-        await this.storage.handleLogout();
-        this.refreshAllUIFromStorage();
-        this.showToast('LOGGED OUT. RESTORED GUEST PROFILE.');
-      } catch (err) {
-        this.showToast(`LOGOUT ERROR: ${err.message}`);
+      } finally {
+        googleBtn.disabled = false;
       }
     });
 
     this.updateAuthStatusDisplay(this.storage.currentUser?.email || null);
 
-    onAuthStateChange(async (event, session) => {
+    onAuthStateChange((event, session) => {
       console.log(`[AUTH EVENT] ${event}`);
       const sessionUser = session?.user || null;
-      const currentUserId = this.storage.currentUser?.id || null;
 
-      if (sessionUser) {
-        this.updateAuthStatusDisplay(sessionUser.email);
-        if (session?.access_token) {
-          this.storage.updateRealtimeAuth?.(session.access_token);
+      // Defer async work off Supabase's internal auth lock callback to prevent deadlocks
+      setTimeout(async () => {
+        const currentUserId = this.storage.currentUser?.id || null;
+
+        if (sessionUser) {
+          if (session?.access_token) {
+            this.storage.updateRealtimeAuth?.(session.access_token);
+          }
+          if (event === 'TOKEN_REFRESHED' || currentUserId === sessionUser.id) {
+            this.updateAuthStatusDisplay(sessionUser.email);
+            return;
+          }
+          await this.storage.loadSaveData(sessionUser);
+          this.updateAuthStatusDisplay(sessionUser.email);
+          if (!this.storage.onDataChanged) {
+            this.refreshAllUIFromStorage();
+          }
+          if (event === 'SIGNED_IN') {
+            if (this.authModal?.classList.contains('active')) {
+              this.hideAuthModal();
+            }
+            setTimeout(() => this.checkAndShowDailyRewardsPopup(), 440);
+          }
+        } else {
+          this.updateAuthStatusDisplay(null);
+          if (!currentUserId && event !== 'SIGNED_OUT') {
+            return;
+          }
+          await this.storage.handleLogout();
+          this.updateAuthStatusDisplay(null);
+          if (!this.storage.onDataChanged) {
+            this.refreshAllUIFromStorage();
+          }
         }
-        // Token refreshes and same-user focus/initial events should not reload cloud data or override active state.
-        if (event === 'TOKEN_REFRESHED' || currentUserId === sessionUser.id) {
-          return;
-        }
-        await this.storage.loadSaveData();
-        if (!this.storage.onDataChanged) {
-          this.refreshAllUIFromStorage();
-        }
-        if (event === 'SIGNED_IN') {
-          setTimeout(() => this.checkAndShowDailyRewardsPopup(), 440);
-        }
-      } else {
-        this.updateAuthStatusDisplay(null);
-        if (!currentUserId && event !== 'SIGNED_OUT') {
-          return;
-        }
-        await this.storage.handleLogout();
-        if (!this.storage.onDataChanged) {
-          this.refreshAllUIFromStorage();
-        }
-      }
+      }, 0);
     });
   }
 
@@ -400,15 +417,63 @@ export class UIManager {
     }
   }
 
+  async performLogout() {
+    try {
+      await signOut();
+      await this.storage.handleLogout();
+      this.refreshAllUIFromStorage();
+      this.showToast('LOGGED OUT. RESTORED GUEST PROFILE.');
+    } catch (err) {
+      this.showToast(`LOGOUT ERROR: ${err.message}`);
+    }
+  }
+
+  syncProfileDisplays() {
+    const data = this.storage?.data || {};
+    const playerName = data.playerName || 'Player';
+    if (this.playerNameInput && document.activeElement !== this.playerNameInput) {
+      this.playerNameInput.value = playerName;
+    }
+    const hudPlayerName = document.getElementById('player-name-display');
+    if (hudPlayerName) {
+      hudPlayerName.textContent = playerName;
+    }
+    const userEmail = this.storage?.currentUser?.email || null;
+    this.updateAuthStatusDisplay(userEmail);
+    syncSettingsView(this);
+    this.profile?.refreshIfOpen?.();
+    this.coopLobbyUI?.refreshPilotHeader?.();
+  }
+
   updateAuthStatusDisplay(userEmail) {
+    const profileUsername = this.storage?.getProfileUsername?.() || 'Set Username';
+    const accountId = this.storage?.getFormattedAccountId?.() || null;
+
+    if (this.authProfileNameEl) {
+      this.authProfileNameEl.textContent = profileUsername;
+    }
+    if (this.menuProfileTankIcon) {
+      renderMainMenuProfileMiniTank(this.menuProfileTankIcon, this.storage);
+    }
+
     if (userEmail) {
-      this.authStatusLabel.textContent = `USER: ${userEmail}`;
-      this.authOpenBtn.classList.add('hidden');
-      this.authLogoutBtn.classList.remove('hidden');
+      if (this.authStatusLabel) {
+        this.authStatusLabel.textContent = accountId
+          ? `ID ${accountId} · Profile`
+          : 'Profile · Synced';
+      }
+      this.authOpenBtn?.classList.add('hidden');
     } else {
-      this.authStatusLabel.textContent = 'PROFILE: GUEST MODE';
-      this.authOpenBtn.classList.remove('hidden');
-      this.authLogoutBtn.classList.add('hidden');
+      if (this.authStatusLabel) {
+        this.authStatusLabel.textContent = 'Guest · Profile';
+      }
+      this.authOpenBtn?.classList.remove('hidden');
+    }
+
+    const nextAuthUid = this.storage?.currentUser?.id || null;
+    if (this._lastFriendsAuthUid !== nextAuthUid) {
+      this._lastFriendsAuthUid = nextAuthUid;
+      this.friends?.onAuthChanged?.();
     }
   }
 
@@ -442,6 +507,8 @@ export class UIManager {
     if (this.enemyGlossaryModal && !this.enemyGlossaryModal.classList.contains('hidden')) {
       this.enemyGlossary?.render?.({ animatePreview: false });
     }
+    this.profile?.refreshIfOpen?.();
+    this.coopLobbyUI?.refreshPilotHeader?.();
     const userEmail = this.storage.currentUser ? this.storage.currentUser.email : null;
     this.updateAuthStatusDisplay(userEmail);
     const isInMainMenu = Boolean(this.mainMenuModal && !this.mainMenuModal.classList.contains('hidden'));
@@ -660,7 +727,10 @@ export class UIManager {
     initSettingsUI(this);
 
     if (this.playerNameInput) {
-      this.playerNameInput.addEventListener('input', (e) => this.storage.setPlayerName(e.target.value));
+      this.playerNameInput.addEventListener('input', (e) => {
+        this.storage.setPlayerName(e.target.value);
+        this.syncProfileDisplays();
+      });
       this.playerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -1108,12 +1178,19 @@ export class UIManager {
     }, delay);
   }
 
-  showSettings() {
+  showSettings(initialTab = null) {
     this.applySettings();
     this.openModal(this.settingsModal);
     const controller = ensureSettingsController(this);
     controller.setOpen(true);
+    if (initialTab) {
+      switchSettingsTab(this, initialTab);
+    }
     requestAnimationFrame(() => controller.resizeCanvas());
+  }
+
+  openSettingsToTab(tab) {
+    this.showSettings(tab);
   }
 
   hideSettings() {
@@ -1122,6 +1199,29 @@ export class UIManager {
     }
     this.closeModal(this.settingsModal);
     this.settingsController?.setOpen(false);
+  }
+
+  showProfile() {
+    this.profileModal = document.getElementById('player-profile-modal');
+    this.profile?.openSelf();
+  }
+
+  inspectPlayerProfile(member, opts = {}) {
+    this.profileModal = document.getElementById('player-profile-modal');
+    this.profile?.openInspect(member, opts);
+  }
+
+  hideProfile() {
+    this.profile?.close();
+  }
+
+  showFriends(initialTab = 'friends') {
+    this.friendsModal = document.getElementById('friends-modal');
+    this.friends?.open(initialTab);
+  }
+
+  hideFriends() {
+    this.friends?.close();
   }
 
   isGameActive() {
@@ -1203,13 +1303,14 @@ export class UIManager {
     });
   }
 
-  showToast(message) {
+  showToast(message, durationMs = 2800) {
     this.toastEl.textContent = message;
     this.toastEl.classList.remove('hidden');
     clearTimeout(this.toastTimeout);
+    const ms = Math.max(400, Number(durationMs) || 2800);
     this.toastTimeout = setTimeout(() => {
       this.toastEl.classList.add('hidden');
-    }, 2800);
+    }, ms);
   }
 
   showBossNotification(primaryText, secondaryText = '') {
@@ -1599,17 +1700,26 @@ export class UIManager {
     this.closeModal(this.gameOverModal);
   }
 
-  showArmory() {
+  showArmory(initialTab = null) {
     this.openModal(this.armoryModal);
     const controller = ensureShopController(this);
+    if (initialTab) {
+      switchShopTab(this, initialTab);
+    } else {
+      this.renderShopContent();
+    }
     controller.setOpen(true);
-    this.renderShopContent();
     requestAnimationFrame(() => controller.resizeCanvas());
+  }
+
+  openArmoryToTab(tab) {
+    this.showArmory(tab);
   }
 
   hideArmory() {
     this.closeModal(this.armoryModal);
     this.shopController?.setOpen(false);
+    this.syncProfileDisplays();
   }
 
   showEvolutionTree(inGame = false) {
@@ -1777,7 +1887,9 @@ export class UIManager {
     const cube = document.getElementById('adm-shape-preview-cube');
     if (!cube) return;
     const key = shapeKey || document.getElementById('adm-shape-select')?.value || 'egg';
-    cube.innerHTML = generateShapeSvg(key, 72);
+    const mutation = document.getElementById('adm-shape-mutation')?.value || '';
+    const crasher = Boolean(document.getElementById('adm-shape-crasher')?.checked);
+    cube.innerHTML = generateShapeSvg(key, 72, { mutation: mutation || null, crasher });
     this._triggerAdminPreviewPop(cube);
   }
 

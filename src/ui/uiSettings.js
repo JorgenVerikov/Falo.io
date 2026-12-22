@@ -23,7 +23,7 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
   };
 }
 
-const SETTINGS_TAB_ORDER = ['display', 'controls'];
+const SETTINGS_TAB_ORDER = ['display', 'controls', 'account'];
 
 const CONTROL_ITEMS = {
   move: {
@@ -261,6 +261,20 @@ function generateControlSvg(key) {
         <line x1="26" y1="-18" x2="54" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
         <line x1="54" y1="-18" x2="26" y2="18" stroke="#f14e54" stroke-width="6" stroke-linecap="round"/>
         <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">SFX &amp; VOICE MUTED</text>
+      </g>`,
+    'account-signed': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="-16" r="24" fill="#00b2e1" fill-opacity="0.22" stroke="#00b2e1" stroke-width="4.5"/>
+        <path d="M -44 46 C -42 18 -24 8 0 8 C 24 8 42 18 44 46" fill="#00b2e1" fill-opacity="0.16" stroke="#00b2e1" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="42" cy="-34" r="15" fill="#10b981" stroke="#065f46" stroke-width="3.5"/>
+        <path d="M 35 -34 L 40 -29 L 49 -40" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">CLOUD ACCOUNT</text>
+      </g>`,
+    'account-guest': `
+      <g transform="translate(88,88)">
+        <circle cx="0" cy="-16" r="24" fill="#64748b" fill-opacity="0.2" stroke="#64748b" stroke-width="4.5"/>
+        <path d="M -44 46 C -42 18 -24 8 0 8 C 24 8 42 18 44 46" fill="#64748b" fill-opacity="0.14" stroke="#64748b" stroke-width="4.5" stroke-linecap="round"/>
+        <text class="control-svg-caption" x="0" y="74" text-anchor="middle" font-family="'Exo 2', sans-serif" font-weight="900" font-size="11" letter-spacing="0.8">LOCAL GUEST</text>
       </g>`
   };
 
@@ -1426,9 +1440,57 @@ function buildControlPreviewData(ui, controlKey) {
   };
 }
 
+function buildAccountPreviewData(ui) {
+  const user = ui.storage?.currentUser || null;
+  const email = user?.email || null;
+  const formattedId = ui.storage?.getFormattedAccountId?.() || null;
+  const username = ui.storage?.getProfileUsername?.() || 'Not set';
+
+  if (email) {
+    return {
+      kind: 'account',
+      key: 'account-signed',
+      svgKey: 'account-signed',
+      name: username,
+      metaText: formattedId ? `${email} · ID ${formattedId}` : `${email} · Signed In`,
+      desc: 'Your profile, bio, unlocked tanks, skins, and stats are synced to your account. Sign out here to return to your separate local guest save.',
+      btnClass: 'danger',
+      btnHtml: 'LOG OUT',
+      btnDisabled: false,
+      onAction: () => {
+        ui.performLogout?.();
+      }
+    };
+  }
+
+  return {
+    kind: 'account',
+    key: 'account-guest',
+    svgKey: 'account-guest',
+    name: `${username} (Guest)`,
+    metaText: 'Local Browser Save · Not Signed In',
+    desc: 'Sign in with email or Google to back up your progress to the cloud, receive a sequential User ID, and sync across devices.',
+    btnClass: 'equip-ready',
+    btnHtml: 'LOG IN / SYNC',
+    btnDisabled: false,
+    onAction: () => {
+      ui.hideSettings?.();
+      ui.showAuthModal?.();
+    }
+  };
+}
+
 function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
   const controller = ensureSettingsController(ui);
   const activeTab = ui.activeSettingsTab || 'display';
+
+  if (activeTab === 'account') {
+    const accountCard = document.getElementById('settings-account-card');
+    document.querySelectorAll('#settings-modal .is-preview-active').forEach(el => el.classList.remove('is-preview-active'));
+    accountCard?.classList.add('is-preview-active');
+    controller.setPreviewItem(buildAccountPreviewData(ui), { animate });
+    return;
+  }
 
   if (activeTab === 'controls') {
     const savedCtrl = ui.selectedSettingsPreviewByTab?.controls;
@@ -1503,27 +1565,8 @@ function selectActiveTabDefaultPreview(ui, { animate = false } = {}) {
 
 export function syncSettingsView(ui) {
   const theme = ui.storage?.data?.settings?.theme || 'light';
-  const scale = parseFloat(ui.storage?.data?.settings?.uiScale || 1.0);
-  const hz = normalizeRefreshRate(ui.storage?.data?.settings?.refreshRate || 240);
-  const shadowsEnabled = (typeof ui.storage?.data?.settings?.shadows === 'boolean')
-    ? ui.storage.data.settings.shadows
-    : true;
-  const bloomEnabled = (typeof ui.storage?.data?.settings?.bloom === 'boolean')
-    ? ui.storage.data.settings.bloom
-    : true;
-  const autoSkipWaveEnabled = Boolean(ui.storage?.data?.settings?.autoSkipWave);
-  const musicVol = normalizeMusicVolume(ui.storage?.data?.settings?.musicVolume);
-  const sfxVol = normalizeSfxVolume(ui.storage?.data?.settings?.sfxVolume);
   const mobileFireMode = normalizeMobileFireMode(ui.storage?.data?.settings?.mobileFireMode);
   const mobileAimAssist = normalizeMobileAimAssist(ui.storage?.data?.settings?.mobileAimAssist);
-  const pct = Math.round(scale * 100);
-  const musicLabel = musicVol <= 0 ? 'MUTED' : `${Math.round(musicVol * 100)}%`;
-  const sfxLabel = sfxVol <= 0 ? 'MUTED' : `${Math.round(sfxVol * 100)}%`;
-
-  const summaryEl = document.getElementById('settings-header-summary');
-  if (summaryEl) {
-    summaryEl.textContent = `${theme === 'light' ? 'LIGHT' : 'DARK'} · ${pct}% · ${hz}Hz · SHADOWS ${shadowsEnabled ? 'ON' : 'OFF'} · BLOOM ${bloomEnabled ? 'ON' : 'OFF'} · AUTO SKIP ${autoSkipWaveEnabled ? 'ON' : 'OFF'} · MUSIC ${musicLabel} · SFX ${sfxLabel}`;
-  }
 
   const mobileFireBadge = document.getElementById('current-mobile-fire-badge');
   if (mobileFireBadge) {
@@ -1570,6 +1613,50 @@ export function syncSettingsView(ui) {
     }
   }
 
+  const user = ui.storage?.currentUser || null;
+  const userEmail = user?.email || null;
+  const formattedId = ui.storage?.getFormattedAccountId?.() || null;
+  const username = ui.storage?.getProfileUsername?.() || 'Not set';
+
+  const accountBadge = document.getElementById('settings-account-status-badge');
+  if (accountBadge) {
+    accountBadge.textContent = userEmail ? 'SIGNED IN' : 'GUEST MODE';
+  }
+  const accountDesc = document.getElementById('settings-account-desc');
+  if (accountDesc) {
+    accountDesc.textContent = userEmail
+      ? 'Cloud save is active for this account. Logging out switches back to your local guest save.'
+      : 'Sign in to sync your profile, coins, unlocked tanks, and sequential User ID across devices.';
+  }
+  const accountEmailEl = document.getElementById('settings-account-email');
+  if (accountEmailEl) {
+    accountEmailEl.textContent = userEmail || 'Not signed in';
+  }
+  const accountIdEl = document.getElementById('settings-account-id');
+  if (accountIdEl) {
+    accountIdEl.textContent = userEmail ? (formattedId || 'Pending Sync') : 'Guest';
+  }
+  const accountCopyBtn = document.getElementById('settings-copy-id-btn');
+  if (accountCopyBtn) {
+    accountCopyBtn.classList.toggle('hidden', !formattedId);
+  }
+  const accountUsernameEl = document.getElementById('settings-account-username');
+  if (accountUsernameEl) {
+    accountUsernameEl.textContent = username;
+  }
+  const accountNicknameEl = document.getElementById('settings-account-nickname');
+  if (accountNicknameEl) {
+    accountNicknameEl.textContent = ui.storage?.data?.playerName || 'Player';
+  }
+  const settingsLoginBtn = document.getElementById('settings-login-btn');
+  if (settingsLoginBtn) {
+    settingsLoginBtn.classList.toggle('hidden', Boolean(userEmail));
+  }
+  const settingsLogoutBtn = document.getElementById('settings-logout-btn');
+  if (settingsLogoutBtn) {
+    settingsLogoutBtn.classList.toggle('hidden', !userEmail);
+  }
+
   const controller = ensureSettingsController(ui);
   if (controller.currentItem) {
     if (controller.currentItem.kind === 'theme') {
@@ -1592,6 +1679,8 @@ export function syncSettingsView(ui) {
       controller.setPreviewItem(buildMobileFirePreviewData(ui, controller.currentItem.mode), { animate: false });
     } else if (controller.currentItem.kind === 'mobileAssist') {
       controller.setPreviewItem(buildMobileAssistPreviewData(ui, controller.currentItem.mode), { animate: false });
+    } else if (controller.currentItem.kind === 'account') {
+      controller.setPreviewItem(buildAccountPreviewData(ui), { animate: false });
     }
   }
   controller.syncSlantGeometry();
@@ -1623,11 +1712,13 @@ export function switchSettingsTab(ui, nextTab) {
 
   const tabBtnMap = {
     display: document.getElementById('tab-settings-display-btn'),
-    controls: document.getElementById('tab-settings-controls-btn')
+    controls: document.getElementById('tab-settings-controls-btn'),
+    account: document.getElementById('tab-settings-account-btn')
   };
   const paneMap = {
     display: document.getElementById('settings-tab-display'),
-    controls: document.getElementById('settings-tab-controls')
+    controls: document.getElementById('settings-tab-controls'),
+    account: document.getElementById('settings-tab-account')
   };
 
   Object.entries(tabBtnMap).forEach(([key, btn]) => {
@@ -1711,6 +1802,9 @@ export function initSettingsUI(ui) {
   });
   document.getElementById('tab-settings-controls-btn')?.addEventListener('click', () => {
     switchSettingsTab(ui, 'controls');
+  });
+  document.getElementById('tab-settings-account-btn')?.addEventListener('click', () => {
+    switchSettingsTab(ui, 'account');
   });
 
   const setActivePreviewCard = (cardEl) => {
@@ -2032,6 +2126,39 @@ export function initSettingsUI(ui) {
   });
   document.getElementById('settings-open-eula-btn')?.addEventListener('click', () => {
     ui.showLegal?.('eula');
+  });
+
+  const accountCard = document.getElementById('settings-account-card');
+  const previewAccount = () => {
+    setActivePreviewCard(accountCard);
+    controller.setPreviewItem(buildAccountPreviewData(ui), { animate: true });
+  };
+  accountCard?.addEventListener('mouseenter', previewAccount);
+  accountCard?.addEventListener('focusin', previewAccount);
+
+  document.getElementById('settings-copy-id-btn')?.addEventListener('click', async () => {
+    const id = ui.storage?.getFormattedAccountId?.();
+    if (!id) return;
+    try {
+      await navigator.clipboard.writeText(id);
+      ui.showToast?.(`COPIED USER ID ${id}`);
+    } catch {
+      ui.showToast?.(`USER ID: ${id}`);
+    }
+  });
+
+  document.getElementById('settings-open-profile-btn')?.addEventListener('click', () => {
+    ui.hideSettings?.();
+    ui.showProfile?.();
+  });
+
+  document.getElementById('settings-login-btn')?.addEventListener('click', () => {
+    ui.hideSettings?.();
+    ui.showAuthModal?.();
+  });
+
+  document.getElementById('settings-logout-btn')?.addEventListener('click', () => {
+    ui.performLogout?.();
   });
 
   selectActiveTabDefaultPreview(ui, { animate: false });

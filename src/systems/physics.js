@@ -531,6 +531,17 @@ export class PhysicsSystem {
     }
   }
 
+  static notifyRareShapeDestroyed(waveMgr, shape, killerEntry = null, isAlly = false) {
+    if (!shape || shape.rareToastRecorded) return;
+    if (shape.isSolidWall || shape.config?.isSolidWall) return;
+    const shapeCfg = shape.config || CONFIG.SHAPES?.types?.[shape.type];
+    const mutation = (shape.mutation && shape.mutation !== 'crasher' && CONFIG.SHAPES?.mutations?.[shape.mutation]) ? shape.mutation : null;
+    const isRareVariant = Boolean(shapeCfg && (shapeCfg.shapeVariant === 'alpha' || shapeCfg.shapeVariant === 'omega'));
+    if (!mutation && !isRareVariant) return;
+    shape.rareToastRecorded = true;
+    waveMgr?.onRareShapeDestroyed?.(shape, killerEntry, Boolean(isAlly), mutation, Boolean(shape.isCrasher));
+  }
+
   static recordShapeKill(waveMgr, shape, killerEntry = null, isRam = false) {
     if (!shape || shape.achievementKillRecorded) return;
     if (shape.isSolidWall || shape.config?.isSolidWall) return;
@@ -539,6 +550,7 @@ export class PhysicsSystem {
     if (unlocked?.length) {
       waveMgr.onAchievementsUnlocked?.(unlocked);
     }
+    this.notifyRareShapeDestroyed(waveMgr, shape, killerEntry, false);
   }
 
   /**
@@ -1628,6 +1640,8 @@ export class PhysicsSystem {
             if (!infected) {
               waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
             }
+            this.notifyRareShapeDestroyed(waveMgr, shape, ally, true);
+            waveMgr.onAllyKilledShape?.(ally, shape, Boolean(infected));
             continue;
           }
 
@@ -1647,6 +1661,7 @@ export class PhysicsSystem {
             ally.takeDamage(shape.ramDamage, shape, waveMgr, allies);
           }
           if (shape.dead) {
+            this.notifyRareShapeDestroyed(waveMgr, shape, ally, true);
             if (waveMgr.onAllyKilledShape) {
               waveMgr.onAllyKilledShape(ally, shape, false);
             } else {
@@ -1704,7 +1719,10 @@ export class PhysicsSystem {
 
         // 8c. Soft Separation with Standing Humans & Other Standing Allies (weight-aware)
         for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
-          const { pushA, pushB } = getPushRatios(standingHumans[hIdx].unit, ally, 3.0, 1.0);
+          const humanMult = ally.activeChassis === 'gustav'
+            ? (12.0 * Math.max(1.0, ally._bodyWeight || 1.0))
+            : 3.0;
+          const { pushA, pushB } = getPushRatios(standingHumans[hIdx].unit, ally, humanMult, 1.0);
           this.resolveCircleOverlap(standingHumans[hIdx].unit, ally, pushA, pushB);
         }
         for (let bIdx = aIdx + 1; bIdx < allies.length; bIdx++) {
@@ -1938,6 +1956,7 @@ export class PhysicsSystem {
             if (shape.dead) {
               if (!isSolidWall) {
                 if (isHuman) this.recordShapeKill(waveMgr, shape, humanEntry);
+                else this.notifyRareShapeDestroyed(waveMgr, shape, ownerUnit, true);
                 wasInfected = Boolean(
                   isNecroInfectHit &&
                   weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius)
