@@ -3,6 +3,7 @@
  */
 import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
+import { getAccountLevelUnlockSummary } from '../core/accountLevel.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -163,6 +164,17 @@ export class UIManager {
     this.adminUserDataModal = document.getElementById('admin-user-data-modal');
 
     this.playerNameInput = document.getElementById('player-name-input');
+    this.mainMenuLevelBarBtn = document.getElementById('main-menu-level-bar');
+    this.mainMenuLevelNumEl = document.getElementById('main-menu-level-num');
+    this.mainMenuLevelXpEl = document.getElementById('main-menu-level-xp');
+    this.mainMenuLevelFillEl = document.getElementById('main-menu-level-fill');
+    this.armoryLevelDisplayEl = document.getElementById('armory-level-display');
+    this.accountLevelUpPopupEl = document.getElementById('account-levelup-popup');
+    this.accountLevelUpPrevEl = document.getElementById('account-levelup-prev');
+    this.accountLevelUpNextEl = document.getElementById('account-levelup-next');
+    this.accountLevelUpUnlockEl = document.getElementById('account-levelup-unlock');
+    this._accountLevelUpTimeout = null;
+    this._accountLevelUpStartLevel = null;
     this.mainMenuActionsEl = document.getElementById('main-menu-actions');
     this.primaryActionsLayer = document.getElementById('main-menu-primary-actions');
     this.deployActionsLayer = document.getElementById('main-menu-deploy-actions');
@@ -440,9 +452,29 @@ export class UIManager {
     }
     const userEmail = this.storage?.currentUser?.email || null;
     this.updateAuthStatusDisplay(userEmail);
+    this.syncAccountLevelUI();
     syncSettingsView(this);
     this.profile?.refreshIfOpen?.();
     this.coopLobbyUI?.refreshPilotHeader?.();
+  }
+
+  syncAccountLevelUI() {
+    const state = this.storage?.getAccountLevelState?.();
+    if (!state) return;
+    if (this.mainMenuLevelNumEl) {
+      this.mainMenuLevelNumEl.textContent = String(state.level);
+    }
+    if (this.mainMenuLevelFillEl) {
+      this.mainMenuLevelFillEl.style.width = `${Math.max(0, Math.min(100, state.progress * 100)).toFixed(1)}%`;
+    }
+    if (this.mainMenuLevelXpEl) {
+      this.mainMenuLevelXpEl.textContent = state.isMaxLevel
+        ? 'MAX LEVEL'
+        : `${state.currentXp.toLocaleString()} / ${state.nextLevelXp.toLocaleString()} XP`;
+    }
+    if (this.armoryLevelDisplayEl) {
+      this.armoryLevelDisplayEl.textContent = String(state.level);
+    }
   }
 
   updateAuthStatusDisplay(userEmail) {
@@ -490,6 +522,7 @@ export class UIManager {
     if (coinsEl) {
       coinsEl.textContent = (this.storage.data.coins || 0).toLocaleString();
     }
+    this.syncAccountLevelUI();
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
@@ -743,6 +776,10 @@ export class UIManager {
         }
       });
     }
+
+    this.mainMenuLevelBarBtn?.addEventListener('click', () => {
+      this.showProfile?.();
+    });
 
     document.getElementById('theme-select')?.addEventListener('change', (e) => {
       this.storage.saveSettings(e.target.value, parseFloat(document.getElementById('ui-scale-select')?.value || 1.0));
@@ -1076,6 +1113,7 @@ export class UIManager {
     if (pingRow) pingRow.classList.add('hidden');
     if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
     clearTimeout(this.bossAlertTimeout);
+    this.hideAccountLevelUpPopup();
     this._bossFightDarkness = false;
     this._aresVignetteMode = 'none';
     this._syncScreenVignette();
@@ -1099,6 +1137,7 @@ export class UIManager {
   showMainMenu({ animateEntrance = false } = {}) {
     this.hideInGameHUD();
     this.hideGameOver();
+    this.syncAccountLevelUI();
     this.setDeploySubmenuOpen(false);
     if (this.adminModal) {
       this.adminModal.classList.remove('active');
@@ -1330,6 +1369,78 @@ export class UIManager {
     this.bossAlertTimeout = setTimeout(() => {
       this.bossAlertEl.classList.add('hidden');
     }, 4200);
+  }
+
+  showAccountLevelUpPopup(oldLevel, newLevel) {
+    if (!this.accountLevelUpPopupEl) return;
+    const prevNum = Math.max(1, Math.floor(Number(oldLevel) || 1));
+    const nextNum = Math.max(prevNum + 1, Math.floor(Number(newLevel) || prevNum + 1));
+
+    const popup = this.accountLevelUpPopupEl;
+    const isCurrentlyVisible = !popup.classList.contains('hidden');
+    const isExiting = popup.classList.contains('is-exiting');
+    const displayFrom = (isCurrentlyVisible && this._accountLevelUpStartLevel != null)
+      ? Math.min(this._accountLevelUpStartLevel, prevNum)
+      : prevNum;
+    this._accountLevelUpStartLevel = displayFrom;
+
+    if (this.accountLevelUpPrevEl) {
+      this.accountLevelUpPrevEl.textContent = `LVL ${displayFrom}`;
+    }
+    if (this.accountLevelUpNextEl) {
+      this.accountLevelUpNextEl.textContent = `LVL ${nextNum}`;
+    }
+    if (this.accountLevelUpUnlockEl) {
+      const unlockSummary = getAccountLevelUnlockSummary(displayFrom, nextNum);
+      if (unlockSummary) {
+        this.accountLevelUpUnlockEl.textContent = unlockSummary;
+        this.accountLevelUpUnlockEl.classList.remove('hidden');
+      } else {
+        this.accountLevelUpUnlockEl.textContent = '';
+        this.accountLevelUpUnlockEl.classList.add('hidden');
+      }
+    }
+
+    const bossHud = document.getElementById('boss-hud-banner');
+    const hasBoss = Boolean(
+      this.uiContainer?.classList.contains('has-active-boss') ||
+      (bossHud && !bossHud.classList.contains('hidden'))
+    );
+    popup.classList.toggle('has-boss-offset', hasBoss);
+
+    if (isCurrentlyVisible && !isExiting) {
+      popup.classList.remove('is-popping', 'is-updating');
+      popup.classList.add('is-visible');
+      void popup.offsetWidth;
+      popup.classList.add('is-updating');
+    } else {
+      popup.classList.remove('hidden', 'is-exiting', 'is-updating', 'is-popping');
+      popup.classList.add('is-visible');
+      void popup.offsetWidth;
+      popup.classList.add('is-popping');
+    }
+
+    clearTimeout(this._accountLevelUpTimeout);
+    this._accountLevelUpTimeout = setTimeout(() => {
+      if (!this.accountLevelUpPopupEl) return;
+      this.accountLevelUpPopupEl.classList.remove('is-popping', 'is-updating');
+      this.accountLevelUpPopupEl.classList.add('is-visible');
+      void this.accountLevelUpPopupEl.offsetWidth;
+      this.accountLevelUpPopupEl.classList.add('is-exiting');
+      this._accountLevelUpTimeout = setTimeout(() => {
+        this.hideAccountLevelUpPopup();
+      }, 570);
+    }, 3400);
+  }
+
+  hideAccountLevelUpPopup() {
+    clearTimeout(this._accountLevelUpTimeout);
+    this._accountLevelUpTimeout = null;
+    this._accountLevelUpStartLevel = null;
+    if (this.accountLevelUpPopupEl) {
+      this.accountLevelUpPopupEl.classList.add('hidden');
+      this.accountLevelUpPopupEl.classList.remove('is-visible', 'is-popping', 'is-updating', 'is-exiting', 'has-boss-offset');
+    }
   }
 
   setAresSpeechVignette(mode = 'none') {

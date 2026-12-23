@@ -1576,6 +1576,7 @@ export class OverwatchSpeechManager {
     this.sfxVolume = 0.75;
     this.baseVolume = 0.95;
     this._activeStageIdx = 0;
+    this._activeStages = PREWAVE_BRIEFING_STAGES;
     this.isPlaying = false;
     this._startDelayTimer = null;
     this._rafId = null;
@@ -1601,7 +1602,8 @@ export class OverwatchSpeechManager {
   }
 
   _getStage(stageIdx = this._activeStageIdx) {
-    return PREWAVE_BRIEFING_STAGES[stageIdx] || PREWAVE_BRIEFING_STAGES[0];
+    const stages = this._activeStages || PREWAVE_BRIEFING_STAGES;
+    return stages[stageIdx] || stages[0] || PREWAVE_BRIEFING_STAGES[0];
   }
 
   setSfxVolume(volume) {
@@ -1728,30 +1730,36 @@ export class OverwatchSpeechManager {
     }
   }
 
-  unlock() {
+  unlock(includeSquad = true) {
     this._unlockStage('overwatch');
-    this._unlockStage('squad');
+    if (includeSquad) {
+      this._unlockStage('squad');
+    }
   }
 
   startBriefing(callbacks = {}) {
     this.stop({ silent: true });
+    const includeSquadBanter = callbacks.includeSquadBanter !== false;
     this._callbacks = callbacks;
     this.isPlaying = true;
     this._completeFired = false;
     this._activeStageIdx = 0;
+    this._activeStages = includeSquadBanter ? PREWAVE_BRIEFING_STAGES : [PREWAVE_BRIEFING_STAGES[0]];
 
     this.ensureAudio('overwatch');
-    this.ensureAudio('squad');
-    if (!this._audioUnlocked) {
-      this.unlock();
+    if (includeSquadBanter) {
+      this.ensureAudio('squad');
+    }
+    if (!this._unlockedStages.overwatch || (includeSquadBanter && !this._unlockedStages.squad)) {
+      this.unlock(includeSquadBanter);
     }
 
     let remainingSec = Math.max(0, Number(callbacks.startAtElapsedSec) || 0);
     let targetStageIdx = 0;
-    for (let i = 0; i < PREWAVE_BRIEFING_STAGES.length; i++) {
-      const st = PREWAVE_BRIEFING_STAGES[i];
+    for (let i = 0; i < this._activeStages.length; i++) {
+      const st = this._activeStages[i];
       const stageTotalSec = ((st.leadInMs || 0) / 1000) + (st.endSec || 0);
-      if (remainingSec < stageTotalSec || i === PREWAVE_BRIEFING_STAGES.length - 1) {
+      if (remainingSec < stageTotalSec || i === this._activeStages.length - 1) {
         targetStageIdx = i;
         break;
       }
@@ -1845,7 +1853,8 @@ export class OverwatchSpeechManager {
     this._setSubtitle('');
 
     const nextIdx = this._activeStageIdx + 1;
-    if (nextIdx < PREWAVE_BRIEFING_STAGES.length) {
+    const stages = this._activeStages || PREWAVE_BRIEFING_STAGES;
+    if (nextIdx < stages.length) {
       this._beginStage(nextIdx);
     } else {
       this.stop();
@@ -1885,6 +1894,7 @@ export class OverwatchSpeechManager {
       } catch (_) {}
     }
     this._activeStageIdx = 0;
+    this._activeStages = PREWAVE_BRIEFING_STAGES;
     this.audio = this.audios.overwatch;
 
     this._setSubtitle('');

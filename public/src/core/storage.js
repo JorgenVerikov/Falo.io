@@ -21,6 +21,66 @@ import { GACHA_SPIN_COST, rollColorGachaReward } from '../config/gacha.config.js
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
 const USER_CACHE_PREFIX = 'FALO_USER_CACHE_';
+const USER_META_CACHE_PREFIX = 'FALO_USER_META_';
+
+export const MAX_PLAYER_BIO_LENGTH = 160;
+export const USERNAME_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function formatCooldownDuration(ms) {
+  const safeMs = Math.max(0, Math.ceil(Number(ms) || 0));
+  if (safeMs <= 0) return 'now';
+  const totalMinutes = Math.ceil(safeMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${Math.max(1, minutes)}m`;
+}
+
+export function formatAccountId(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'string') {
+    const digits = value.trim().replace(/^#/, '');
+    if (/^\d{1,12}$/.test(digits)) {
+      const n = Number(digits);
+      if (Number.isSafeInteger(n) && n > 0) {
+        return String(n).padStart(8, '0');
+      }
+    }
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isSafeInteger(num) || num <= 0) return null;
+  return String(num).padStart(8, '0');
+}
+
+export function sanitizeAvatarUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512 || /[\s\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizePlayerBio(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, MAX_PLAYER_BIO_LENGTH);
+}
 
 const REFRESH_RATE_PRESETS = [60, 90, 120, 144, 165, 240];
 const MUSIC_VOLUME_PRESETS = [0, 0.25, 0.5, 0.75, 1.0];
@@ -79,6 +139,10 @@ export function normalizeRefreshRate(value) {
 
 const DEFAULT_DATA = {
   playerName: 'Player',
+  profileUsername: '',
+  profileUsernameChangedAt: null,
+  playerBio: '',
+  profileShowcaseChassis: null,
   coins: 0,
   highScore: 0,
   maxWave: 1,
@@ -228,6 +292,12 @@ const REALTIME_RETRY_MAX_MS = 15000;
 export class StorageManager {
   constructor() {
     this.currentUser = null;
+    this.accountNumber = null;
+    this.accountDisplayId = null;
+    this.accountCreatedAt = null;
+    this.serverUsernameChangedAt = null;
+    this._lastConfirmedUsername = '';
+    this._lastConfirmedUsernameChangedAt = null;
     this.data = this.loadGuestData();
     this.isSyncing = false;
     this.pendingCloudSync = false;
@@ -410,6 +480,26 @@ export class StorageManager {
         mobileFireMode: effectiveMobileFireMode,
         mobileAimAssist: effectiveMobileAimAssist
       },
+      playerName: (typeof data.playerName === 'string' && data.playerName.replace(/[\r\n\t]+/g, ' ').trim())
+        ? data.playerName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+        : DEFAULT_DATA.playerName,
+      profileUsername: (typeof data.profileUsername === 'string')
+        ? data.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+        : '',
+      profileUsernameChangedAt: (() => {
+        const ts = Number(data.profileUsernameChangedAt);
+        return (Number.isFinite(ts) && ts > 0) ? Math.floor(ts) : null;
+      })(),
+      playerBio: sanitizePlayerBio(data.playerBio),
+      profileAvatarUrl: sanitizeAvatarUrl(data.profileAvatarUrl || null),
+      profileShowcaseChassis: (() => {
+        const rawKey = typeof data.profileShowcaseChassis === 'string' ? data.profileShowcaseChassis.trim() : '';
+        if (!rawKey) return null;
+        if (rawKey === 'quadtank') return 'hexatank';
+        if (rawKey === 'overclock' || rawKey === 'dualclock') return 'foreman';
+        if (rawKey === 'clockdriver') return 'foredriver';
+        return rawKey.slice(0, 48);
+      })(),
       unlockedChassis: Array.from(new Set(['basic', ...(data.unlockedChassis || []).map(k => {
         if (k === 'quadtank') return 'hexatank';
         if (k === 'overclock' || k === 'dualclock') return 'foreman';
@@ -471,15 +561,66 @@ export class StorageManager {
     };
   }
 
+  _applyAccountMetaFromRow(row) {
+    if (!row || typeof row !== 'object') return false;
+    const rawNum = row.account_number ?? row.player_number ?? row.seq_id ?? null;
+    const parsedNum = Number(rawNum);
+    const validNum = Number.isSafeInteger(parsedNum) && parsedNum > 0 ? parsedNum : null;
+    const formatted = formatAccountId(row.display_id ?? validNum);
+    let changed = false;
+
+    if (validNum !== null && this.accountNumber !== validNum) {
+      this.accountNumber = validNum;
+      changed = true;
+    }
+    if (formatted && this.accountDisplayId !== formatted) {
+      this.accountDisplayId = formatted;
+      changed = true;
+    }
+    const createdAt = row.created_at || this.currentUser?.created_at || null;
+    if (createdAt && this.accountCreatedAt !== createdAt) {
+      this.accountCreatedAt = String(createdAt);
+      changed = true;
+    }
+    if (row.username_changed_at) {
+      const serverTs = Date.parse(String(row.username_changed_at));
+      if (Number.isFinite(serverTs) && serverTs > 0) {
+        const rounded = Math.floor(serverTs);
+        if (this.serverUsernameChangedAt !== rounded) {
+          this.serverUsernameChangedAt = rounded;
+          changed = true;
+        }
+      }
+    }
+    if (changed && this.currentUser?.id) {
+      try {
+        localStorage.setItem(
+          USER_META_CACHE_PREFIX + this.currentUser.id,
+          JSON.stringify({
+            accountNumber: this.accountNumber,
+            accountDisplayId: this.accountDisplayId,
+            accountCreatedAt: this.accountCreatedAt,
+            serverUsernameChangedAt: this.serverUsernameChangedAt
+          })
+        );
+      } catch (_) {}
+    }
+    return changed;
+  }
+
   /**
    * Fetches cloud save if authenticated, or loads guest data if not.
    * Keeps user account save separate from guest profile.
    */
-  async loadSaveData() {
-    this.currentUser = await getUser();
+  async loadSaveData(explicitUser = undefined) {
+    this.currentUser = explicitUser !== undefined ? (explicitUser || null) : await getUser();
 
     if (!this.currentUser) {
       this.stopCloudRealtime();
+      this.accountNumber = null;
+      this.accountDisplayId = null;
+      this.accountCreatedAt = null;
+      this.serverUsernameChangedAt = null;
       this.data = this.loadGuestData();
       this.localRevision = 0;
       this.lastSyncedRevision = 0;
@@ -494,6 +635,11 @@ export class StorageManager {
       return this.data;
     }
 
+    this.accountNumber = null;
+    this.accountDisplayId = null;
+    this.accountCreatedAt = this.currentUser.created_at || null;
+    this.serverUsernameChangedAt = null;
+
     const client = getSupabase();
     let userSave = null;
 
@@ -502,6 +648,17 @@ export class StorageManager {
       const cached = localStorage.getItem(USER_CACHE_PREFIX + this.currentUser.id);
       if (cached) {
         userSave = JSON.parse(cached);
+      }
+      const cachedMeta = localStorage.getItem(USER_META_CACHE_PREFIX + this.currentUser.id);
+      if (cachedMeta) {
+        const parsedMeta = JSON.parse(cachedMeta);
+        if (parsedMeta && typeof parsedMeta === 'object') {
+          this.accountNumber = Number.isSafeInteger(parsedMeta.accountNumber) ? parsedMeta.accountNumber : null;
+          this.accountDisplayId = formatAccountId(parsedMeta.accountDisplayId ?? this.accountNumber);
+          if (parsedMeta.accountCreatedAt) this.accountCreatedAt = String(parsedMeta.accountCreatedAt);
+          const sTs = Number(parsedMeta.serverUsernameChangedAt);
+          this.serverUsernameChangedAt = (Number.isFinite(sTs) && sTs > 0) ? Math.floor(sTs) : null;
+        }
       }
     } catch (e) {
       console.warn('[STORAGE] Failed to read user cache:', e);
@@ -514,7 +671,7 @@ export class StorageManager {
         const cloudResult = await Promise.race([
           client
             .from('player_saves')
-            .select('save_data')
+            .select('*')
             .eq('user_id', this.currentUser.id)
             .maybeSingle(),
           new Promise((resolve) => {
@@ -536,6 +693,7 @@ export class StorageManager {
             }
           } else if (cloudRow && cloudRow.save_data) {
             userSave = cloudRow.save_data;
+            this._applyAccountMetaFromRow(cloudRow);
             this._lastCloudPayloadJson = canonicalizeJson(cloudRow.save_data);
             this.lastCloudSyncAt = Date.now();
             console.log('[STORAGE] Cloud save loaded for authenticated user.');
@@ -560,6 +718,8 @@ export class StorageManager {
     }
 
     this.data = this.mergeWithDefaults(userSave || DEFAULT_DATA);
+    this._lastConfirmedUsername = this.data.profileUsername || '';
+    this._lastConfirmedUsernameChangedAt = this.data.profileUsernameChangedAt || null;
     if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
       writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
     }
@@ -750,8 +910,12 @@ export class StorageManager {
   _handleRealtimeSavePayload(payload, targetUserId) {
     if (!this.currentUser || this.currentUser.id !== targetUserId) return;
     if (!payload) return;
+    const metaChanged = payload.new ? this._applyAccountMetaFromRow(payload.new) : false;
     // Do not clobber an active local foreground write in flight
     if (this.isSyncing || this.syncDebounceTimer || this._queuedCloudSync || this.pendingCloudSync) {
+      if (metaChanged && this.onDataChanged) {
+        this.onDataChanged(this.data, true, { source: 'realtime' });
+      }
       return;
     }
     if (payload.eventType === 'DELETE') {
@@ -759,8 +923,16 @@ export class StorageManager {
       return;
     }
     const rawSave = payload.new?.save_data;
-    if (!rawSave || typeof rawSave !== 'object') return;
-    this._applyRemoteSaveData(rawSave, { source: 'realtime' });
+    if (!rawSave || typeof rawSave !== 'object') {
+      if (metaChanged && this.onDataChanged) {
+        this.onDataChanged(this.data, true, { source: 'realtime' });
+      }
+      return;
+    }
+    const applied = this._applyRemoteSaveData(rawSave, { source: 'realtime' });
+    if (!applied && metaChanged && this.onDataChanged) {
+      this.onDataChanged(this.data, true, { source: 'realtime' });
+    }
   }
 
   async refreshCloudSaveIfClean({ minIntervalMs = 4000, source = 'refresh' } = {}) {
@@ -785,7 +957,7 @@ export class StorageManager {
     try {
       const { data: cloudRow, error } = await client
         .from('player_saves')
-        .select('save_data')
+        .select('*')
         .eq('user_id', targetUserId)
         .maybeSingle();
 
@@ -796,7 +968,12 @@ export class StorageManager {
       }
       if (this.localRevision !== startRev) return false;
 
-      return this._applyRemoteSaveData(cloudRow.save_data, { source });
+      const metaChanged = this._applyAccountMetaFromRow(cloudRow);
+      const applied = this._applyRemoteSaveData(cloudRow.save_data, { source });
+      if (!applied && metaChanged && this.onDataChanged) {
+        this.onDataChanged(this.data, true, { source });
+      }
+      return applied || metaChanged;
     } catch {
       return false;
     }
@@ -889,6 +1066,10 @@ export class StorageManager {
 
     this.stopCloudRealtime();
     this.currentUser = null;
+    this.accountNumber = null;
+    this.accountDisplayId = null;
+    this.accountCreatedAt = null;
+    this.serverUsernameChangedAt = null;
     this.localRevision = 0;
     this.lastSyncedRevision = 0;
     this.lastCloudSyncAt = 0;
@@ -962,13 +1143,20 @@ export class StorageManager {
     try {
       syncPayload = JSON.parse(JSON.stringify(syncPayload));
     } catch (_) {}
+    if (syncPayload && typeof syncPayload === 'object') {
+      const latestAvatar = this.getAvatarUrl();
+      if (latestAvatar) {
+        syncPayload.profileAvatarUrl = latestAvatar;
+      }
+    }
     const payloadCanonical = canonicalizeJson(syncPayload);
 
     const runSync = (async () => {
+      let result = { ok: false, usernameTaken: false, error: null };
       try {
         this.isSyncing = true;
         this.pendingCloudSync = false;
-        const { error } = await client
+        const { data: upsertedRow, error } = await client
           .from('player_saves')
           .upsert(
             {
@@ -976,25 +1164,52 @@ export class StorageManager {
               save_data: syncPayload
             },
             { onConflict: 'user_id' }
-          );
+          )
+          .select('*')
+          .maybeSingle();
 
         if (error) {
-          if (isNetworkFetchError(error)) {
+          const isUniqueUsernameErr = error.code === '23505' && /username/i.test(`${error.message || ''} ${error.details || ''}`);
+          if (isUniqueUsernameErr) {
+            result = { ok: false, usernameTaken: true, error };
+            const prevUsername = this._lastConfirmedUsername || '';
+            const prevChangedAt = this._lastConfirmedUsernameChangedAt || null;
+            this.data.profileUsername = prevUsername;
+            this.data.profileUsernameChangedAt = prevChangedAt;
+            this._writeLocalCache();
+            console.warn('[STORAGE] Username already taken; reverted to last confirmed username.');
+            if (this.onDataChanged) {
+              this.onDataChanged(this.data, true, { source: 'username_conflict' });
+            }
+          } else if (isNetworkFetchError(error)) {
             this.pendingCloudSync = true;
+            result = { ok: false, usernameTaken: false, error };
             console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
           } else {
+            result = { ok: false, usernameTaken: false, error };
             console.error('[STORAGE] Cloud sync failed:', error);
           }
         } else {
+          const metaChanged = upsertedRow ? this._applyAccountMetaFromRow(upsertedRow) : false;
+          const savedU = typeof upsertedRow?.save_data?.profileUsername === 'string'
+            ? upsertedRow.save_data.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+            : (typeof syncPayload?.profileUsername === 'string' ? syncPayload.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20) : '');
+          this._lastConfirmedUsername = savedU;
+          this._lastConfirmedUsernameChangedAt = upsertedRow?.save_data?.profileUsernameChangedAt ?? this.data.profileUsernameChangedAt ?? null;
           this.lastSyncedRevision = Math.max(this.lastSyncedRevision, syncRevision);
           this.lastCloudSyncAt = Date.now();
           this._lastCloudPayloadJson = payloadCanonical;
+          result = { ok: true, usernameTaken: false, error: null };
           if (!quiet || !this._hasLoggedCloudSync) {
             this._hasLoggedCloudSync = true;
             console.log('[STORAGE] Cloud sync complete.');
           }
+          if (metaChanged && this.onDataChanged) {
+            this.onDataChanged(this.data, true, { source: 'meta' });
+          }
         }
       } catch (err) {
+        result = { ok: false, usernameTaken: false, error: err };
         if (isNetworkFetchError(err)) {
           this.pendingCloudSync = true;
           console.warn('[STORAGE] Cloud sync skipped (network unreachable); saved locally.');
@@ -1015,6 +1230,7 @@ export class StorageManager {
           }
         }
       }
+      return result;
     })();
 
     this._activeSyncPromise = runSync;
@@ -1023,11 +1239,190 @@ export class StorageManager {
 
   // --- Mutator Helpers ---
 
+  getFormattedAccountId() {
+    if (!this.currentUser) return null;
+    return formatAccountId(this.accountDisplayId ?? this.accountNumber);
+  }
+
+  getProfileUsername() {
+    return typeof this.data?.profileUsername === 'string'
+      ? this.data.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+      : '';
+  }
+
+  getAvatarUrl() {
+    const user = this.currentUser;
+    if (!user || typeof user !== 'object') return null;
+    const meta = user.user_metadata || {};
+    const idData = Array.isArray(user.identities) && user.identities[0]?.identity_data
+      ? user.identities[0].identity_data
+      : {};
+    return sanitizeAvatarUrl(
+      meta.avatar_url || meta.picture || idData.avatar_url || idData.picture || null
+    );
+  }
+
+  async checkUsernameAvailability(candidate) {
+    const cleaned = typeof candidate === 'string'
+      ? candidate.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20)
+      : '';
+    if (!cleaned) return { available: false, checked: true };
+    const currentStored = this.getProfileUsername();
+    if (currentStored && cleaned.toLowerCase() === currentStored.toLowerCase()) {
+      return { available: true, checked: true };
+    }
+    if (!this.currentUser || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return { available: true, checked: false };
+    }
+    const client = getSupabase();
+    if (!client) {
+      return { available: true, checked: false };
+    }
+    try {
+      const { data, error } = await client.rpc('is_username_available', {
+        candidate_username: cleaned
+      });
+      if (error) {
+        // RPC not installed yet in Supabase (pre-migration) — fail open so client keeps working
+        if (error.code === '42883' || error.code === 'PGRST202' || isNetworkFetchError(error)) {
+          return { available: true, checked: false };
+        }
+        console.warn('[STORAGE] Username availability check failed:', error);
+        return { available: true, checked: false };
+      }
+      return { available: data !== false, checked: true };
+    } catch {
+      return { available: true, checked: false };
+    }
+  }
+
+  getUsernameCooldownInfo(now = Date.now()) {
+    const localTs = Number(this.data?.profileUsernameChangedAt);
+    const serverTs = Number(this.serverUsernameChangedAt);
+    const validLocal = Number.isFinite(localTs) && localTs > 0 ? Math.floor(localTs) : 0;
+    const validServer = Number.isFinite(serverTs) && serverTs > 0 ? Math.floor(serverTs) : 0;
+    const lastChangedAt = Math.max(validLocal, validServer) || null;
+    if (!lastChangedAt) {
+      return { canChange: true, remainingMs: 0, nextChangeAt: null, lastChangedAt: null };
+    }
+    const nextChangeAt = lastChangedAt + USERNAME_CHANGE_COOLDOWN_MS;
+    const remainingMs = Math.max(0, nextChangeAt - now);
+    return {
+      canChange: remainingMs <= 0,
+      remainingMs,
+      nextChangeAt: remainingMs > 0 ? nextChangeAt : null,
+      lastChangedAt
+    };
+  }
+
+  setProfileUsername(username) {
+    if (typeof username !== 'string') return { changed: false, blocked: false, remainingMs: 0 };
+    const cleaned = username.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    if (!cleaned) return { changed: false, blocked: false, remainingMs: 0 };
+    const currentStored = this.getProfileUsername();
+    if (cleaned === currentStored) {
+      return { changed: false, blocked: false, remainingMs: 0 };
+    }
+    const cd = this.getUsernameCooldownInfo();
+    if (!cd.canChange) {
+      return { changed: false, blocked: true, remainingMs: cd.remainingMs };
+    }
+    this.data.profileUsername = cleaned;
+    this.data.profileUsernameChangedAt = Date.now();
+    this.save();
+    return { changed: true, blocked: false, remainingMs: USERNAME_CHANGE_COOLDOWN_MS };
+  }
+
   setPlayerName(name) {
-    if (name && name.trim()) {
-      this.data.playerName = name.trim().slice(0, 20);
+    if (typeof name === 'string') {
+      const cleaned = name.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+      if (cleaned) {
+        this.data.playerName = cleaned;
+        this.save();
+      }
+    }
+  }
+
+  setPlayerBio(bio) {
+    this.data.playerBio = sanitizePlayerBio(bio);
+    this.save();
+  }
+
+  setProfileShowcaseChassis(chassisKey) {
+    if (!chassisKey || typeof chassisKey !== 'string') {
+      this.data.profileShowcaseChassis = null;
+      this.save();
+      return;
+    }
+    const clean = chassisKey.trim().slice(0, 48);
+    const unlocked = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
+    this.data.profileShowcaseChassis = unlocked.includes(clean) ? clean : (this.data.activeChassis || 'basic');
+    this.save();
+  }
+
+  updatePlayerProfile({ profileUsername, playerBio, profileShowcaseChassis } = {}) {
+    let changed = false;
+    let usernameChanged = false;
+    let usernameBlocked = false;
+    let usernameRemainingMs = 0;
+
+    if (typeof profileUsername === 'string') {
+      const cleanedUsername = profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+      const currentStored = this.getProfileUsername();
+      if (cleanedUsername && cleanedUsername !== currentStored) {
+        const cd = this.getUsernameCooldownInfo();
+        if (!cd.canChange) {
+          usernameBlocked = true;
+          usernameRemainingMs = cd.remainingMs;
+        } else {
+          this.data.profileUsername = cleanedUsername;
+          this.data.profileUsernameChangedAt = Date.now();
+          changed = true;
+          usernameChanged = true;
+        }
+      }
+    }
+    if (typeof playerBio === 'string') {
+      const cleanedBio = sanitizePlayerBio(playerBio);
+      if (cleanedBio !== (this.data.playerBio || '')) {
+        this.data.playerBio = cleanedBio;
+        changed = true;
+      }
+    }
+    if (profileShowcaseChassis !== undefined) {
+      const unlocked = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
+      const nextKey = (typeof profileShowcaseChassis === 'string' && unlocked.includes(profileShowcaseChassis.trim()))
+        ? profileShowcaseChassis.trim()
+        : null;
+      if (nextKey !== (this.data.profileShowcaseChassis || null)) {
+        this.data.profileShowcaseChassis = nextKey;
+        changed = true;
+      }
+    }
+    if (changed) {
       this.save();
     }
+    return { changed, usernameChanged, usernameBlocked, usernameRemainingMs };
+  }
+
+  getProfileStats() {
+    this._ensureAchievementData();
+    const ach = this.data.achievementStats || {};
+    const unlockedChassis = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
+    const unlockedColors = Array.isArray(this.data.unlockedColors) ? this.data.unlockedColors : ['default'];
+    const unlockedAchievements = Array.isArray(this.data.unlockedAchievements) ? this.data.unlockedAchievements : [];
+    return {
+      highScore: Math.max(0, Math.floor(Number(this.data.highScore) || 0)),
+      maxWave: Math.max(1, Math.floor(Number(this.data.maxWave) || 1)),
+      enemiesDestroyed: Math.max(0, Math.floor(Number(ach.enemiesDestroyed) || 0)),
+      bossesKilled: Math.max(0, Math.floor(Number(ach.bossesKilled) || 0)),
+      shapesDestroyed: Math.max(0, Math.floor(Number(ach.shapesDestroyed) || 0)),
+      totalPlayTimeSec: Math.max(0, Math.floor(Number(ach.totalPlayTimeSec) || 0)),
+      unlockedChassisCount: unlockedChassis.length,
+      unlockedColorsCount: unlockedColors.length + (this.data.unlockedColorWheel ? 1 : 0),
+      unlockedAchievementsCount: unlockedAchievements.length,
+      totalAchievementsCount: ACHIEVEMENTS_CONFIG.length
+    };
   }
 
   setLegalConsent(record) {
@@ -1769,6 +2164,9 @@ export class StorageManager {
     }
     if (typeof updates.playerName === 'string' && updates.playerName.trim()) {
       this.data.playerName = updates.playerName.trim().slice(0, 20);
+    }
+    if (typeof updates.profileUsername === 'string' && updates.profileUsername.trim()) {
+      this.data.profileUsername = updates.profileUsername.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
     }
     if (updates.crewLevels && typeof updates.crewLevels === 'object') {
       this.data.crewLevels = {

@@ -18,6 +18,10 @@ import {
   drawPz38tChassis,
   drawBt7Chassis,
   drawM3StuartChassis,
+  drawCrusaderChassis,
+  drawCromwellChassis,
+  drawChurchillChassis,
+  drawBlackPrinceChassis,
   drawHaGoChassis,
   drawChiHaChassis,
   drawChiNuChassis,
@@ -38,7 +42,7 @@ import {
  * and Co-op (local player, remote human players, and AI allies).
  */
 export function drawTankChassis(canvasMgr, unit, opts = {}) {
-  if (!unit || unit.dead || unit.destroyed || unit.isSpectating) return;
+  if (!unit || (unit.dead && !unit.isDying) || unit.destroyed || unit.isSpectating) return;
 
   const chassisKey = unit.activeChassis || 'basic';
   const chassis = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
@@ -114,11 +118,12 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     if (resolved?.strokeColor) strokeColor = resolved.strokeColor;
   }
 
-  const ctx = canvasMgr.ctx;
+  let ctx = canvasMgr.ctx;
   const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
   if (useOffscreen) {
     const halfExtent = Math.max(96, Math.ceil(maxReach + 18));
     canvasMgr.beginOffscreenLayer(x, y, halfExtent, 2);
+    ctx = canvasMgr.ctx;
   } else {
     ctx.save();
     ctx.globalAlpha = unitAlpha;
@@ -353,6 +358,123 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     const bowState = tStates && tStates[2] ? tStates[2] : null;
     const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
     drawM3StuartChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'crusader') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawCrusaderChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'cromwell') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawCromwellChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'churchill') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawChurchillChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
+      bodyFlashTint,
+      detailFlashTint,
+      trackOffsetL: unit.trackOffsetL || 0,
+      trackOffsetR: unit.trackOffsetR || 0,
+      mainRecoil,
+      secondaryRecoil,
+      bowTurretAngle: bowState && Number.isFinite(bowState.worldAngle) ? bowState.worldAngle : hullAngle,
+      bowRecoil: bowState ? (bowState.recoilOffset || 0) : 0,
+      coaxHeat: unit.weaponHeat ?? 0,
+      coaxOverheated: Boolean(unit.isOverheated),
+      strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
+    });
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+    return;
+  }
+
+  if (customModel === 'blackprince') {
+    const tStates = unit.turretStates || null;
+    const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
+    const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
+    const bowState = tStates && tStates[2] ? tStates[2] : null;
+    const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+    drawBlackPrinceChassis(ctx, x, y, radius, hullAngle, angle, fillColor, strokeColor, {
       bodyFlashTint,
       detailFlashTint,
       trackOffsetL: unit.trackOffsetL || 0,
@@ -717,7 +839,8 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       detailFlashTint > 0.005 ? tintHexColor(layerColor, detailFlashTint) : layerColor,
       detailFlashTint > 0.005 ? tintHexColor(layerStroke, detailFlashTint * 0.85) : layerStroke,
       CONFIG.PLAYER.strokeWidth,
-      innerRadius
+      innerRadius,
+      layer.shape || null
     );
   }
 
@@ -1263,6 +1386,35 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
 
   if (typeof canvasMgr.applyBloomPostProcess === 'function') {
     canvasMgr.applyBloomPostProcess(camera);
+  }
+
+  if (typeof callbacks.drawCanopies === 'function') {
+    canvasMgr.beginCamera(camera);
+    callbacks.drawCanopies(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (typeof callbacks.drawBeforeElevated === 'function') {
+    canvasMgr.beginCamera(camera);
+    callbacks.drawBeforeElevated(canvasMgr);
+    canvasMgr.endCamera();
+  }
+
+  if (typeof callbacks.drawElevatedEntities === 'function') {
+    const shouldDrawElevated = typeof callbacks.hasElevatedEntities === 'function'
+      ? Boolean(callbacks.hasElevatedEntities(canvasMgr))
+      : true;
+    if (shouldDrawElevated) {
+      if (useEntityPass) {
+        canvasMgr.beginShadowEntityPass(camera);
+        callbacks.drawElevatedEntities(canvasMgr);
+        canvasMgr.endShadowEntityPass(camera, { shadowScale: 1.75, skipBloomFlag: true });
+      } else {
+        canvasMgr.beginCamera(camera);
+        callbacks.drawElevatedEntities(canvasMgr);
+        canvasMgr.endCamera();
+      }
+    }
   }
 
   if (typeof callbacks.drawOverlays === 'function') {

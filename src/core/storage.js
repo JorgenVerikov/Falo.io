@@ -17,6 +17,7 @@ import {
   pickDailyRewardSkin
 } from '../config/dailyRewards.config.js';
 import { GACHA_SPIN_COST, rollColorGachaReward } from '../config/gacha.config.js';
+import { computeAccountLevelState } from './accountLevel.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -144,6 +145,8 @@ const DEFAULT_DATA = {
   playerBio: '',
   profileShowcaseChassis: null,
   coins: 0,
+  accountXp: 0,
+  accountLevel: 1,
   highScore: 0,
   maxWave: 1,
   enemyKills: {},
@@ -464,9 +467,14 @@ export class StorageManager {
       }
     }
 
+    const safeAccountXp = Math.max(0, Math.floor(Number(data.accountXp) || 0));
+    const derivedAccountState = computeAccountLevelState(safeAccountXp);
+
     return {
       ...DEFAULT_DATA,
       ...data,
+      accountXp: derivedAccountState.totalXp,
+      accountLevel: derivedAccountState.level,
       settings: {
         ...DEFAULT_DATA.settings,
         ...rawSettings,
@@ -1411,7 +1419,10 @@ export class StorageManager {
     const unlockedChassis = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
     const unlockedColors = Array.isArray(this.data.unlockedColors) ? this.data.unlockedColors : ['default'];
     const unlockedAchievements = Array.isArray(this.data.unlockedAchievements) ? this.data.unlockedAchievements : [];
+    const levelState = this.getAccountLevelState();
     return {
+      accountLevel: levelState.level,
+      accountXp: levelState.totalXp,
       highScore: Math.max(0, Math.floor(Number(this.data.highScore) || 0)),
       maxWave: Math.max(1, Math.floor(Number(this.data.maxWave) || 1)),
       enemiesDestroyed: Math.max(0, Math.floor(Number(ach.enemiesDestroyed) || 0)),
@@ -1422,6 +1433,49 @@ export class StorageManager {
       unlockedColorsCount: unlockedColors.length + (this.data.unlockedColorWheel ? 1 : 0),
       unlockedAchievementsCount: unlockedAchievements.length,
       totalAchievementsCount: ACHIEVEMENTS_CONFIG.length
+    };
+  }
+
+  getAccountLevelState() {
+    const state = computeAccountLevelState(this.data?.accountXp || 0);
+    if (this.data && this.data.accountLevel !== state.level) {
+      this.data.accountLevel = state.level;
+    }
+    return state;
+  }
+
+  getAccountLevel() {
+    return this.getAccountLevelState().level;
+  }
+
+  addAccountXp(amount) {
+    const cleanAdd = Math.max(0, Math.round(Number(amount) || 0));
+    const before = this.getAccountLevelState();
+    if (cleanAdd <= 0) {
+      return {
+        addedXp: 0,
+        oldLevel: before.level,
+        newLevel: before.level,
+        leveledUp: false,
+        state: before
+      };
+    }
+    const nextTotalXp = Math.max(0, Math.floor(Number(this.data.accountXp) || 0)) + cleanAdd;
+    const after = computeAccountLevelState(nextTotalXp);
+    this.data.accountXp = after.totalXp;
+    this.data.accountLevel = after.level;
+    const leveledUp = after.level > before.level;
+    if (leveledUp) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return {
+      addedXp: cleanAdd,
+      oldLevel: before.level,
+      newLevel: after.level,
+      leveledUp,
+      state: after
     };
   }
 
@@ -1773,7 +1827,9 @@ export class StorageManager {
     };
   }
 
-  unlockChassis(chassisKey, cost) {
+  unlockChassis(chassisKey, cost, reqAccountLevel = 1) {
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedChassis.includes(chassisKey)) {
       this.data.coins -= cost;
       this.data.unlockedChassis.push(chassisKey);
@@ -1793,7 +1849,9 @@ export class StorageManager {
     return false;
   }
 
-  unlockColorWheel(cost = 25000) {
+  unlockColorWheel(cost = 25000, reqAccountLevel = 1) {
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
       this.data.coins -= cost;
       this.data.unlockedColorWheel = true;
@@ -1815,10 +1873,12 @@ export class StorageManager {
     this.save();
   }
 
-  unlockColor(colorKey, cost) {
+  unlockColor(colorKey, cost, reqAccountLevel = 1) {
     if (COLOR_THEMES[colorKey]?.rarity === 'Mythical') {
       return false;
     }
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColors.includes(colorKey)) {
       this.data.coins -= cost;
       this.data.unlockedColors.push(colorKey);

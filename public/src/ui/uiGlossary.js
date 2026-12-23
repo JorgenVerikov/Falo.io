@@ -952,12 +952,13 @@ export class EnemyGlossaryController {
         0,
         0,
         outerRadius,
-        layer.sides || 6,
+        layer.sides ?? 6,
         layerAngle,
         isSilhouette ? '#181c24' : (layer.color || '#2b1e24'),
         isSilhouette ? '#0d1016' : (layer.stroke || '#150a0e'),
         strokeWidth,
-        innerRadius
+        innerRadius,
+        layer.shape || null
       );
     }
 

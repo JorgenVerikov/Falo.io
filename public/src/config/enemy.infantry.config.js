@@ -9,7 +9,7 @@ export const INFANTRY_ENEMIES_CONFIG = {
     name: 'Operative',
     enemyClass: 'Infantry',
     sides: 0,
-    radiusMultiplier: 0.38,
+    radiusMultiplier: 0.30,
     squadSizes: [4, 5, 6],
     hp: 20,
     speedMultiplier: 0.9,

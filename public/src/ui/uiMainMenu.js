@@ -1,17 +1,20 @@
 import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { pickHangarParkedFleet, renderMenuHangarBackground } from './uiMenuHangar.js';
 
 export class MainMenuController {
   constructor(uiMgr) {
     this.ui = uiMgr;
     this.overlay = document.getElementById('main-menu-overlay');
+    this.hangarCanvas = document.getElementById('menu-hangar-bg-canvas');
     this.scene = document.getElementById('main-menu-scene');
     this.rightPanel = document.getElementById('main-menu-right-panel');
     this.tankWrap = document.getElementById('main-menu-hero-tank-wrap');
     this.tankCanvas = document.getElementById('menu-hero-tank-canvas');
     this.authContainer = document.getElementById('auth-status-container');
+    this.friendsBtn = document.getElementById('main-menu-friends-btn');
     this.fullscreenBtn = document.getElementById('main-menu-fullscreen-btn');
     this.legalLinks = document.getElementById('main-menu-legal-links');
     this.achievementsBtn = document.getElementById('main-menu-achievements-btn');
@@ -35,6 +38,9 @@ export class MainMenuController {
 
     this.randomChassisKey = 'basic';
     this.randomColorKey = 'default';
+    this.hangarFleet = [];
+    this.hangarSeed = 3107;
+    this._hangarLastKey = '';
     this.pickRandomTank();
 
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
@@ -58,6 +64,9 @@ export class MainMenuController {
     if (colorKeys.length > 0) {
       this.randomColorKey = colorKeys[Math.floor(Math.random() * colorKeys.length)];
     }
+
+    this.hangarFleet = pickHangarParkedFleet(this.randomChassisKey);
+    this._hangarLastKey = '';
   }
 
   updatePointerTarget(clientX, clientY) {
@@ -138,6 +147,35 @@ export class MainMenuController {
     if (cRect.width > 0 && cRect.height > 0) {
       this._cachedCanvasRect = { left: cRect.left, top: cRect.top, width: cRect.width, height: cRect.height };
     }
+    this.renderHangarBg(true);
+  }
+
+  renderHangarBg(force = false) {
+    if (!this.hangarCanvas) return;
+    const vw = Math.max(320, Math.round(window.innerWidth || 1280));
+    const vh = Math.max(320, Math.round(window.innerHeight || 720));
+    const isLight = Boolean(document.body?.classList?.contains('theme-light'));
+    const dpr = getResponsiveCanvasDpr(vw, vh);
+    const wrapW = this.cssWidth || this.tankWrap?.clientWidth || 560;
+    const wrapH = this.cssHeight || this.tankWrap?.clientHeight || 560;
+    const { chassis } = this.getTankVisualConfig();
+    const layout = this.computeTankLayout(wrapW, wrapH, chassis);
+    const bayCenterX = Math.round((this.tankWrap?.offsetLeft || 0) + layout.cx);
+    const bayCenterY = Math.round((this.tankWrap?.offsetTop || 0) + layout.cy);
+    const key = `${vw}x${vh}:${dpr}:${isLight ? 1 : 0}:${bayCenterX}x${bayCenterY}:${this.hangarFleet.join(',')}`;
+    if (!force && key === this._hangarLastKey) return;
+    this._hangarLastKey = key;
+    renderMenuHangarBackground(this.hangarCanvas, {
+      cssWidth: vw,
+      cssHeight: vh,
+      dpr,
+      overscan: 24,
+      isLight,
+      bayCenterX,
+      bayCenterY,
+      parkedFleet: this.hangarFleet,
+      seed: this.hangarSeed
+    });
   }
 
   getTankVisualConfig() {
@@ -327,6 +365,54 @@ export class MainMenuController {
       return;
     }
 
+    if (customModel === 'crusader') {
+      const cRadius = Math.min(w, h) * 0.205;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawCrusaderChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, cRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'cromwell') {
+      const cRadius = Math.min(w, h) * 0.198;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawCromwellChassis(ctx, 0, 0, cRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, cRadius * 0.064),
+        trackOffsetL: this.spinAngle * 24,
+        trackOffsetR: this.spinAngle * 24
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'churchill') {
+      const chRadius = Math.min(w, h) * 0.186;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawChurchillChassis(ctx, 0, 0, chRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, chRadius * 0.064),
+        trackOffsetL: this.spinAngle * 20,
+        trackOffsetR: this.spinAngle * 20
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (customModel === 'blackprince') {
+      const bpRadius = Math.min(w, h) * 0.172;
+      const hullPreviewAngle = Math.PI * 0.86;
+      drawBlackPrinceChassis(ctx, 0, 0, bpRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
+        strokeWidth: Math.max(2.4, bpRadius * 0.064),
+        trackOffsetL: this.spinAngle * 18,
+        trackOffsetR: this.spinAngle * 18
+      });
+      ctx.restore();
+      return;
+    }
+
     if (customModel === 'hago') {
       const hRadius = Math.min(w, h) * 0.218;
       const hullPreviewAngle = Math.PI * 0.86;
@@ -446,12 +532,13 @@ export class MainMenuController {
       const layerAngle = (layer.initialAngle || 0) + this.spinAngle * ((layer.spinSpeed ?? 2.2) / 4);
       drawPreviewPolygon(
         ctx, 0, 0, outerRadius,
-        layer.sides || 6,
+        layer.sides ?? 6,
         layerAngle,
         layer.color || '#343444',
         layer.stroke || '#20202c',
         strokeWidth,
-        innerRadius
+        innerRadius,
+        layer.shape || null
       );
     }
 
@@ -610,6 +697,13 @@ export class MainMenuController {
         this.authContainer.style.setProperty('--auth-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
+      if (this.friendsBtn) {
+        this.friendsBtn.style.setProperty('--friends-tx', `${(-effNx * 5).toFixed(2)}px`);
+        this.friendsBtn.style.setProperty('--friends-ty', `${(-effNy * 4).toFixed(2)}px`);
+        this.friendsBtn.style.setProperty('--friends-rx', `${(5 - effNy * 1.5).toFixed(2)}deg`);
+        this.friendsBtn.style.setProperty('--friends-ry', `${(14 + effNx * 2.0).toFixed(2)}deg`);
+      }
+
       if (this.fullscreenBtn) {
         this.fullscreenBtn.style.setProperty('--fs-tx', `${(-effNx * 5).toFixed(2)}px`);
         this.fullscreenBtn.style.setProperty('--fs-ty', `${(-effNy * 4).toFixed(2)}px`);
@@ -638,30 +732,22 @@ export class MainMenuController {
         this.dailyBtn.style.setProperty('--daily-ry', `${(-14 + effNx * 2.0).toFixed(2)}deg`);
       }
 
-      if (this.tankWrap) {
-        const tankTx = -effNx * 22;
-        const tankTy = -effNy * 14 + Math.sin(this.swayTime * (swayCfg.bobSpeed ?? 1.15)) * (swayCfg.bobAmplitude ?? 6.0);
-        const tankTz = isPortraitNarrow ? 0 : (-effNx * 10);
-        const tankRy = isPortraitNarrow ? (-effNx * 2.0) : (3.5 - effNx * 2.5);
-        const tankRx = effNy * 2.8;
-        const tankRz = -effNx * 0.7;
-        this.tankWrap.style.transform =
-          `perspective(900px) translate3d(${tankTx.toFixed(2)}px, ${tankTy.toFixed(2)}px, ${tankTz.toFixed(2)}px) rotateY(${tankRy.toFixed(2)}deg) rotateX(${tankRx.toFixed(2)}deg) rotateZ(${tankRz.toFixed(2)}deg)`;
-      }
-
-      if (this.overlay) {
-        const bgX = Math.round(-effNx * 14 * 2) / 2;
-        const bgY = Math.round(-effNy * 11 * 2) / 2;
-        if (bgX !== this._lastBgX || bgY !== this._lastBgY) {
-          this._lastBgX = bgX;
-          this._lastBgY = bgY;
-          const glowX = (-effNx * 7).toFixed(1);
-          const glowY = (-effNy * 5).toFixed(1);
-          this.overlay.style.backgroundPosition = `${glowX}px ${glowY}px, ${bgX}px ${bgY}px, ${bgX}px ${bgY}px`;
+      const camX = Math.max(-20, Math.min(20, Math.round(-effNx * 14 * 4) / 4));
+      const camY = Math.max(-20, Math.min(20, Math.round(-effNy * 11 * 4) / 4));
+      if (camX !== this._lastBgX || camY !== this._lastBgY) {
+        this._lastBgX = camX;
+        this._lastBgY = camY;
+        const syncedTransform = `translate3d(${camX.toFixed(2)}px, ${camY.toFixed(2)}px, 0)`;
+        if (this.tankWrap) {
+          this.tankWrap.style.transform = syncedTransform;
+        }
+        if (this.hangarCanvas) {
+          this.hangarCanvas.style.transform = syncedTransform;
         }
       }
     }
 
+    this.renderHangarBg(false);
     this.drawHeroTank();
   }
 
@@ -669,6 +755,7 @@ export class MainMenuController {
     if (randomize) this.pickRandomTank();
     this._cachedCanvasRect = null;
     this.resizeCanvas();
+    this.renderHangarBg(true);
     this.drawHeroTank();
     this.startLoop();
   }

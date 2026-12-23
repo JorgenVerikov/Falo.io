@@ -241,6 +241,7 @@ export class RoomManager {
         username: m.profile?.profileUsername || '',
         bio: m.profile?.playerBio || '',
         accountId: m.profile?.accountId || null,
+        accountLevel: m.profile?.accountLevel || m.profile?.stats?.accountLevel || 1,
         avatarUrl: m.profile?.avatarUrl || null,
         showcaseChassis: m.profile?.showcaseChassis || 'basic',
         stats: m.profile?.stats || null,

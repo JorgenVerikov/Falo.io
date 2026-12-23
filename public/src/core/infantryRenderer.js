@@ -86,7 +86,7 @@ function traceFootPath(ctx, len, halfW) {
  * Compute world-space rest (hip-projected) position for left (-1) or right (+1) foot.
  */
 function computeRestFootWorld(unitX, unitY, radius, headingAngle, side, forwardBias = 0) {
-  const stanceHalfW = radius * 0.58;
+  const stanceHalfW = radius * 0.66;
   const fwdX = Math.cos(headingAngle);
   const fwdY = Math.sin(headingAngle);
   const rightX = -fwdY;
@@ -159,7 +159,7 @@ function snapInfantryFeet(state, x, y, r, angle) {
   state.strideAngle = angle || 0;
   for (let i = 0; i < 2; i++) {
     const f = state.feet[i];
-    const rest = computeRestFootWorld(x, y, r, state.strideAngle, f.side, f.side === -1 ? 0.12 : -0.10);
+    const rest = computeRestFootWorld(x, y, r, state.strideAngle, f.side, f.side === -1 ? 0.36 : -0.30);
     f.x = rest.x;
     f.y = rest.y;
     f.angle = state.strideAngle;
@@ -229,13 +229,29 @@ export function updateInfantryFootIK(state, x, y, radius, facingAngle, dt, vxOve
   const dirX = isMoving ? state.vx / state.speed : Math.cos(state.strideAngle);
   const dirY = isMoving ? state.vy / state.speed : Math.sin(state.strideAngle);
 
-  // 1. Advance currently stepping feet along smooth parabolic arcs
+  // Forward reach ahead of the body where every stepping boot visibly plants down (world-locked on touchdown)
+  const frontStepReach = isMoving ? r * 1.15 : 0;
+  const stepTriggerDist = isMoving ? r * 0.85 : r * 0.38;
+  const emergencyDist = r * 2.25;
+  const stepDuration = isMoving
+    ? clamp((r * 1.00) / Math.max(r * 3.5, state.speed), 0.11, 0.22)
+    : 0.16;
+
+  // 1. Advance currently stepping feet along smooth parabolic arcs.
+  // While airborne (swing phase), the landing target tracks the moving body's forward step spot
+  // so the boot ALWAYS lands cleanly in front of the body; once planted, it locks to world space.
   for (let i = 0; i < 2; i++) {
     const f = state.feet[i];
     if (!f.stepping) {
       f.lift = 0;
       continue;
     }
+    const idleBias = isMoving ? 0 : (f.side === -1 ? 0.32 : -0.26);
+    const liveRest = computeRestFootWorld(x, y, r, state.strideAngle, f.side, idleBias);
+    f.targetX = liveRest.x + dirX * frontStepReach;
+    f.targetY = liveRest.y + dirY * frontStepReach;
+    f.targetAngle = state.strideAngle;
+
     f.progress += safeDt / Math.max(0.08, f.duration);
     if (f.progress >= 1) {
       f.x = f.targetX;
@@ -254,14 +270,7 @@ export function updateInfantryFootIK(state, x, y, radius, facingAngle, dt, vxOve
     }
   }
 
-  // 2. Check which grounded foot needs to lift and plant forward next
-  const stepTriggerDist = isMoving ? r * 0.62 : r * 0.34;
-  const emergencyDist = r * 2.10;
-  const leadDist = isMoving ? clamp(state.speed * 0.095, r * 0.46, r * 0.92) : 0;
-  const stepDuration = isMoving
-    ? clamp((r * 0.85) / Math.max(r * 3.5, state.speed), 0.08, 0.20)
-    : 0.16;
-
+  // 2. Check which grounded foot has trailed behind and needs to lift and step forward
   let bestIdx = -1;
   let bestErr = -1;
   const anyStepping = state.feet[0].stepping || state.feet[1].stepping;
@@ -269,16 +278,18 @@ export function updateInfantryFootIK(state, x, y, radius, facingAngle, dt, vxOve
   for (let i = 0; i < 2; i++) {
     const f = state.feet[i];
     if (f.stepping) continue;
-    const idleBias = isMoving ? 0 : (f.side === -1 ? 0.10 : -0.08);
+    const idleBias = isMoving ? 0 : (f.side === -1 ? 0.32 : -0.26);
     const rest = computeRestFootWorld(x, y, r, state.strideAngle, f.side, idleBias);
     const err = Math.hypot(rest.x - f.x, rest.y - f.y);
     const angleErr = Math.abs(normalizeAngle(state.strideAngle - f.angle));
-    const triggerNow = err > emergencyDist || (!anyStepping && (err > stepTriggerDist || (!isMoving && angleErr > 0.75)));
+    // Trigger once foot lags behind the body (dot < 0 when moving) or drifts past trigger radius
+    const behindAmt = isMoving ? -((f.x - rest.x) * dirX + (f.y - rest.y) * dirY) : err;
+    const triggerNow = err > emergencyDist || (!anyStepping && (behindAmt > stepTriggerDist || (!isMoving && (err > stepTriggerDist || angleErr > 0.75))));
     if (!triggerNow) continue;
 
-    // Slightly favor alternating feet so they never shuffle the same boot twice in a row
-    const altBonus = f.side !== state.lastStepSide ? r * 0.22 : 0;
-    const score = err + altBonus + (angleErr * r * 0.12);
+    // Favor alternating feet so they never shuffle the same boot twice in a row
+    const altBonus = f.side !== state.lastStepSide ? r * 0.28 : 0;
+    const score = Math.max(err, behindAmt) + altBonus + (angleErr * r * 0.12);
     if (score > bestErr) {
       bestErr = score;
       bestIdx = i;
@@ -287,7 +298,7 @@ export function updateInfantryFootIK(state, x, y, radius, facingAngle, dt, vxOve
 
   if (bestIdx >= 0) {
     const f = state.feet[bestIdx];
-    const idleBias = isMoving ? 0 : (f.side === -1 ? 0.10 : -0.08);
+    const idleBias = isMoving ? 0 : (f.side === -1 ? 0.32 : -0.26);
     const rest = computeRestFootWorld(x, y, r, state.strideAngle, f.side, idleBias);
     f.stepping = true;
     f.progress = 0;
@@ -295,14 +306,14 @@ export function updateInfantryFootIK(state, x, y, radius, facingAngle, dt, vxOve
     f.startX = f.x;
     f.startY = f.y;
     f.startAngle = f.angle;
-    f.targetX = rest.x + dirX * leadDist;
-    f.targetY = rest.y + dirY * leadDist;
+    f.targetX = rest.x + dirX * frontStepReach;
+    f.targetY = rest.y + dirY * frontStepReach;
     f.targetAngle = state.strideAngle;
     f.lift = 0;
   }
 
   // Hard leash so feet can never drift impossibly far during huge lag spikes
-  const maxLeash = r * 2.30;
+  const maxLeash = r * 2.65;
   for (let i = 0; i < 2; i++) {
     const f = state.feet[i];
     const fx = f.x - x;
@@ -361,9 +372,9 @@ export function getInfantryGeometry(r, recoilPx = 0, isReloading = false) {
  * Render one rounded D-shaped foot in world space.
  */
 function drawSingleFoot(ctx, fx, fy, fAngle, r, footFill, footStroke, footStrokeW, lift, isSilhouette) {
-  const footLen = r * 0.68;
-  const footHalfW = r * 0.34;
-  const liftScale = 1 + clamp(lift, 0, 1) * 0.15;
+  const footLen = r * 0.78;
+  const footHalfW = r * 0.36;
+  const liftScale = 1 + clamp(lift, 0, 1) * 0.16;
 
   // Subtle ground shadow beneath lifting foot so steps visibly read over the ground
   if (lift > 0.04 && !isSilhouette) {
@@ -441,9 +452,9 @@ export function drawInfantryUnit(ctx, x, y, radius, angle, fillColor, strokeColo
     const fwdY = Math.sin(heading);
     const rightX = -fwdY;
     const rightY = fwdX;
-    const stanceHalfW = r * 0.58;
-    const leftFwd = hasPhase ? Math.sin(phase) * r * 0.58 : r * 0.14;
-    const rightFwd = hasPhase ? -Math.sin(phase) * r * 0.58 : -r * 0.12;
+    const stanceHalfW = r * 0.66;
+    const leftFwd = hasPhase ? Math.sin(phase) * r * 1.05 : r * 0.36;
+    const rightFwd = hasPhase ? -Math.sin(phase) * r * 1.05 : -r * 0.30;
     const leftLift = hasPhase ? Math.max(0, Math.cos(phase)) : 0;
     const rightLift = hasPhase ? Math.max(0, -Math.cos(phase)) : 0;
 
@@ -566,10 +577,10 @@ export function buildInfantrySvg(cfg, size = 72, options = {}) {
   const buttR = Math.min(g.gunBackHalfW, (g.gunEndX - g.gunStartX) * 0.25);
 
   const f = (n) => (+n.toFixed(2));
-  const footLen = bodyRadius * 0.68;
-  const footHalfW = bodyRadius * 0.34;
+  const footLen = bodyRadius * 0.78;
+  const footHalfW = bodyRadius * 0.36;
   const footD = buildFootSvgPath(footLen, footHalfW, f);
-  const stanceHalfW = bodyRadius * 0.58;
+  const stanceHalfW = bodyRadius * 0.66;
 
   const rifleD = [
     `M ${f(g.gunStartX + buttR)} ${f(g.gunY - g.gunBackHalfW)}`,
@@ -584,8 +595,8 @@ export function buildInfantrySvg(cfg, size = 72, options = {}) {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true">
     <g transform="translate(${f(cx)} ${f(cy)}) rotate(-90)">
-      <path d="${footD}" transform="translate(${f(bodyRadius * 0.26)} ${f(-stanceHalfW)})" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${footStrokeW}" stroke-linejoin="round"/>
-      <path d="${footD}" transform="translate(${f(-bodyRadius * 0.24)} ${f(stanceHalfW)})" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${footStrokeW}" stroke-linejoin="round"/>
+      <path d="${footD}" transform="translate(${f(bodyRadius * 0.56)} ${f(-stanceHalfW)})" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${footStrokeW}" stroke-linejoin="round"/>
+      <path d="${footD}" transform="translate(${f(-bodyRadius * 0.46)} ${f(stanceHalfW)})" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${footStrokeW}" stroke-linejoin="round"/>
       <circle cx="0" cy="0" r="${f(bodyRadius)}" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${bodyStrokeW}"/>
       <path d="${rifleD}" fill="${gunFill}" stroke="${gunStroke}" stroke-width="${gunStrokeW}" stroke-linejoin="round"/>
       <circle cx="${f(g.frontHandX)}" cy="${f(g.frontHandY)}" r="${f(g.handRadius)}" fill="${bodyFill}" stroke="${handStroke}" stroke-width="${handStrokeW}"/>

@@ -182,7 +182,9 @@ export function sanitizeProfile(raw = {}) {
 
   const rawStats = (raw.stats && typeof raw.stats === 'object') ? raw.stats : {};
   const clampStat = (v, min = 0, max = 999999999) => Math.max(min, Math.min(max, Math.floor(Number(v) || 0)));
+  const accountLevel = clampStat(raw.accountLevel ?? rawStats.accountLevel ?? 1, 1, 999);
   const stats = {
+    accountLevel,
     highScore: clampStat(rawStats.highScore, 0, 9999999999),
     maxWave: clampStat(rawStats.maxWave, 1, 99999),
     enemiesDestroyed: clampStat(rawStats.enemiesDestroyed, 0, 999999999),
@@ -199,6 +201,7 @@ export function sanitizeProfile(raw = {}) {
     profileUsername,
     playerBio: safeBio,
     accountId,
+    accountLevel,
     avatarUrl,
     showcaseChassis,
     stats,
@@ -533,20 +536,24 @@ export class CoopWorld {
     };
 
     this.waveMgr.onHumanKilledShape = (killerEntry, shape, isInfect = false, isRam = false) => {
-      const killerId = killerEntry?.player?.id || null;
+      const killerPlayer = killerEntry?.player || null;
+      const killerId = killerPlayer?.id || null;
+      const baseXp = Math.max(0, Number(shape?.xp) || 0);
       if (killerId) {
         const shapeMutation = (shape?.mutation && shape.mutation !== 'crasher') ? shape.mutation : null;
+        const killerAlive = Boolean(killerPlayer && !killerPlayer.dead && !killerPlayer.destroyed && !killerPlayer.isDying && !killerPlayer.isDowned && !killerPlayer.isSpectating && killerPlayer.hp > 0);
         const ev = {
           kind: 'shape_kill',
           shapeType: shape?.type || 'square',
+          shapeXp: baseXp,
           isRam: Boolean(isRam),
-          killerId
+          killerId,
+          killerAlive
         };
         if (shapeMutation) ev.shapeMutation = shapeMutation;
         if (shape?.isCrasher) ev.shapeCrasher = true;
         this._pendingEvents.push(ev);
       }
-      const baseXp = Math.max(0, Number(shape?.xp) || 0);
       if (baseXp <= 0) return;
       this.awardSharedXP(killerId, baseXp);
     };
@@ -561,12 +568,15 @@ export class CoopWorld {
       if (enemy && !enemy.isBossMinion && !enemy.noGlossaryRecord && !enemy.config?.noGlossaryRecord) {
         const archetypeKey = enemy.archetypeKey || enemy.config?.key;
         if (archetypeKey) {
+          const killerAlive = Boolean(killerPlayer && !killerPlayer.dead && !killerPlayer.destroyed && !killerPlayer.isDying && !killerPlayer.isDowned && !killerPlayer.isSpectating && killerPlayer.hp > 0);
           this._pendingEvents.push({
             kind: 'glossary_kill',
             archetypeKey,
             isBoss: Boolean(enemy.isBoss),
             isRam: Boolean(isRam),
-            killerId: killerPlayer?.id || null
+            enemyXp: baseXp,
+            killerId: killerPlayer?.id || null,
+            killerAlive
           });
         }
       }
@@ -603,6 +613,8 @@ export class CoopWorld {
           this._pendingEvents.push({
             kind: 'glossary_kill',
             archetypeKey,
+            isBoss: Boolean(enemy.isBoss),
+            enemyXp: baseXp,
             killerId: null
           });
         }

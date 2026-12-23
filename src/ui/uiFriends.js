@@ -1,4 +1,3 @@
-import { CONFIG } from '../core/config.js';
 import { FriendsService, sanitizeSearchQuery } from '../core/friendsService.js';
 import { sanitizeAvatarUrl } from '../core/storage.js';
 import { generateTankSvg } from './uiPreviews.js';
@@ -473,10 +472,8 @@ export class FriendsController {
 
     const metaEl = document.createElement('span');
     metaEl.className = 'friend-row-meta';
-    const chassisName = CONFIG.CHASSIS?.[card.showcaseChassis]?.name || 'Basic Tank';
     const idLabel = card.accountId ? `ID ${card.accountId}` : 'Registered Pilot';
-    const waveLabel = `Wave ${card.stats?.maxWave || 1}`;
-    metaEl.textContent = `${idLabel} · ${chassisName} · ${waveLabel}`;
+    metaEl.textContent = idLabel;
 
     textWrap.appendChild(nameEl);
     textWrap.appendChild(metaEl);

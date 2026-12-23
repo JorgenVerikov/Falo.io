@@ -83,6 +83,7 @@
     var PAYLOAD_KEY = 'falo_oauth_callback_payload';
     var PENDING_KEY = 'falo_oauth_popup_pending';
     var CHANNEL_NAME = 'falo_oauth_callback';
+    var RELAY_ID_RE = /^[A-Za-z0-9_-]{32,64}$/;
 
     var hash = window.location.hash || '';
     var search = window.location.search || '';
@@ -91,6 +92,8 @@
 
     var hashParams = new URLSearchParams(safeHash.replace(/^#/, ''));
     var searchParams = new URLSearchParams(safeSearch.replace(/^\?/, ''));
+    var rawRelayId = (searchParams.get('relay') || '').trim();
+    var relayId = RELAY_ID_RE.test(rawRelayId) ? rawRelayId : '';
 
     var errorText =
       hashParams.get('error_description') ||
@@ -105,6 +108,12 @@
       searchParams.get('code') ||
       errorText
     );
+
+    if (hasOAuthParams && window.history && typeof window.history.replaceState === 'function') {
+      try {
+        window.history.replaceState(null, '', window.location.pathname || '/auth/callback');
+      } catch (_) {}
+    }
 
     var statusEl = document.getElementById('status');
     var subEl = document.getElementById('sub');
@@ -152,9 +161,11 @@
       type: 'SUPABASE_OAUTH_CALLBACK',
       hash: safeHash,
       search: safeSearch,
+      relayId: relayId || undefined,
       ts: Date.now()
     };
 
+    var finished = false;
     var acked = false;
     var bc = null;
 
@@ -166,6 +177,8 @@
     }
 
     function finishPopup() {
+      if (finished) return;
+      finished = true;
       cleanupChannel();
       try { window.close(); } catch (_) {}
       setTimeout(function () {
@@ -226,14 +239,36 @@
       try {
         window.opener.postMessage(payload, window.location.origin);
       } catch (_) {}
+    }
 
+    if (relayId && typeof fetch === 'function') {
+      fetch('/api/oauth/relay/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        keepalive: true,
+        body: JSON.stringify({
+          relayId: relayId,
+          hash: safeHash,
+          search: safeSearch
+        })
+      })
+        .then(function (resp) {
+          if (resp && resp.ok) {
+            markAcked();
+          }
+        })
+        .catch(function () {});
+    }
+
+    if (hasOpener) {
       setTimeout(function () {
         if (!acked) finishPopup();
-      }, 180);
+      }, relayId ? 1500 : 800);
       return;
     }
 
-    var isKnownPopup = window.name === 'supabase_google_oauth';
+    var isKnownPopup = Boolean(relayId) || window.name === 'supabase_google_oauth';
     try {
       var pendingTs = Number(localStorage.getItem(PENDING_KEY) || 0);
       if (pendingTs && (Date.now() - pendingTs) < 300000) {
@@ -242,9 +277,9 @@
     } catch (_) {}
 
     var waited = 0;
-    var maxWait = isKnownPopup ? 550 : 280;
+    var maxWait = relayId ? 2500 : (isKnownPopup ? 1400 : 900);
     var checkTimer = setInterval(function () {
-      if (acked) {
+      if (acked || finished) {
         clearInterval(checkTimer);
         return;
       }
@@ -262,7 +297,7 @@
         return;
       }
 
-      waited += 60;
+      waited += 80;
       if (waited < maxWait) return;
 
       clearInterval(checkTimer);
@@ -285,7 +320,7 @@
       }
 
       window.location.replace(window.location.origin + '/' + safeSearch + safeHash);
-    }, 60);
+    }, 80);
   })();
   </script>
 </body>

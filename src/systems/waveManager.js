@@ -59,6 +59,7 @@ export class WaveManager {
     this.onAllyKilledShape = null;
     this.onAllyKilledEnemy = null;
     this.onRareShapeDestroyed = null;
+    this.onPlayerAccountXp = null;
     this._lastPlayer = null;
     this._lastChassisKey = 'basic';
     this._lastExtraCtx = {};

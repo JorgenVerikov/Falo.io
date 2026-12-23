@@ -75,7 +75,9 @@ export function normalizeRemotePlayerCard(row) {
   );
 
   const rawStats = (row.stats && typeof row.stats === 'object') ? row.stats : {};
+  const accountLevel = Math.max(1, Math.min(999, Math.floor(Number(row.account_level ?? rawStats.accountLevel ?? 1) || 1)));
   const stats = {
+    accountLevel,
     highScore: Math.max(0, Math.floor(Number(rawStats.highScore) || 0)),
     maxWave: Math.max(1, Math.floor(Number(rawStats.maxWave) || 1)),
     enemiesDestroyed: Math.max(0, Math.floor(Number(rawStats.enemiesDestroyed) || 0)),
@@ -99,6 +101,7 @@ export function normalizeRemotePlayerCard(row) {
     relation,
     createdAt: row.created_at ? String(row.created_at) : null,
     accountId: displayId,
+    accountLevel,
     username,
     hasCustomUsername: Boolean(rawUsername),
     bio,

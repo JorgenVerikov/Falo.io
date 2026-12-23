@@ -541,28 +541,29 @@ export const TIER6_CHASSIS_CONFIG = {
     },
     sides: 4,
     customModel: 't28',
-    radiusMultiplier: 1.72,
-    speedMultiplier: 0.62,
-    turnSpeed: 0.90,
-    damageResistance: 0.50,
+    radiusMultiplier: 1.82,
+    speedMultiplier: 0.48,
+    turnSpeed: 0.72,
+    damageResistance: 0.58,
+    knockbackResistance: 0.78,
     secondaryAutoFire: false,
     secondarySpaceFire: false,
     realTankPhysics: {
       model: 't28',
       fixedTurretToHull: true,
       gunTraverseLimitDeg: 20,
-      gunTraverseSpeed: 0.55,
+      gunTraverseSpeed: 0.46,
       gunPivotXOffset: 23.2,
-      hullTurnSpeed: 0.98,
-      hullTurnAccel: 2.3,
-      hullTurnDecel: 5.2,
-      reverseSpeedMult: 0.52,
-      forwardDrag: 3.6,
-      lateralDrag: 15.0,
-      brakeDrag: 8.4,
-      neutralTurnMult: 0.92,
-      mobileTurnSpeedMult: 1.15,
-      treadGaugeFactor: 0.96
+      hullTurnSpeed: 0.78,
+      hullTurnAccel: 1.9,
+      hullTurnDecel: 4.8,
+      reverseSpeedMult: 0.44,
+      forwardDrag: 4.1,
+      lateralDrag: 16.0,
+      brakeDrag: 9.0,
+      neutralTurnMult: 0.88,
+      mobileTurnSpeedMult: 1.10,
+      treadGaugeFactor: 0.98
     },
     turrets: [
       // Primary: Extended casemate super-heavy cannon (9.0s base reload; muzzle tip at (28.2 + 41.0) / 25 = 2.77r)
@@ -892,7 +893,7 @@ export const TIER6_CHASSIS_CONFIG = {
 
   chiri: {
     name: 'Kuro',
-    desc: 'Long-chassis medium-heavy tank evolving from Taka; drives on a stretched exposed-side tracked hull (W/S throttle, A/D hull steering) carrying an oversized hexagonal turret with a quicker-reloading single-shot 75mm cannon, a front-left 37mm bow hull auto cannon, a 360-degree cupola auto turret, and Shift/Scope optics.',
+    desc: 'A long-chassis medium-heavy tank evolved from the Taka with an oversized turret and assisted loading tray. It pairs a steadier, faster-cycling main cannon with a compact bow auto cannon, a full-circle cupola turret, and extended optics.',
     reqLevel: 75,
     tier: 5,
     upgradesFrom: ['chinu'],
@@ -1050,5 +1051,167 @@ export const TIER6_CHASSIS_CONFIG = {
         }
       )
     ]
+  },
+
+  blackprince: {
+    name: 'Galahad',
+    desc: 'A much larger, heavier evolution of the Bulldog built around a widened hull and a broad angular turret. It moves and turns slowly, trading speed for heavy bullet resistance, a long muzzle-braked high-velocity main cannon with extended optics, a coaxial machine gun, and a front bow auto gun.',
+    reqLevel: 75,
+    tier: 5,
+    upgradesFrom: ['churchill'],
+    shopCost: 75000,
+    customModel: 'blackprince',
+    cameraZoom: 0.56,
+    cameraScope: {
+      distanceMultiplier: 1.58,
+      maxDistance: 1240
+    },
+    sides: 4,
+    bodyAngleOffset: 0,
+    radiusMultiplier: 1.74,
+    speedMultiplier: 0.56,
+    turnSpeed: 0.90,
+    damageResistance: 0.52,
+    knockbackResistance: 0.62,
+    secondaryAutoFire: false,
+    secondarySpaceFire: false,
+    realTankPhysics: {
+      model: 'blackprince',
+      hullTurnSpeed: 1.02,
+      hullTurnAccel: 2.35,
+      hullTurnDecel: 5.4,
+      reverseSpeedMult: 0.52,
+      forwardDrag: 3.9,
+      lateralDrag: 15.2,
+      brakeDrag: 8.6,
+      neutralTurnMult: 0.98,
+      mobileTurnSpeedMult: 1.08,
+      treadGaugeFactor: 0.90
+    },
+    turrets: [
+      // Primary: Extended high-velocity main cannon with bulbous muzzle brake (muzzle tip at (20.05 + 38.0) / 25 = 2.322r)
+      createBarrelTurret(
+        {
+          width: 9.8,
+          length: 38.0,
+          frontWidth: 7.8,
+          angleOffset: 0,
+          xOffset: 20.05,
+          yOffset: 0,
+          playsRecoil: true,
+          barrelRecoilAmount: 10.5,
+          barrelRecoilDecay: 24,
+          layer: 0
+        },
+        {
+          damage: 13.6,
+          penetration: 4.85,
+          bulletSpeed: 3.02,
+          bulletSize: 0.88,
+          reload: 0.5,
+          spread: 0.011,
+          recoil: 4.8,
+          knockback: 2.85,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.30,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSec: 5.5,
+          minRefillSec: 2.45,
+          refillSpeed: 1.0
+        }
+      ),
+      // Secondary: Coaxial machine gun with thermal heat system (port side; muzzle tip at (11.65 + 9.5) / 25 = 0.846r)
+      createBarrelTurret(
+        {
+          width: 4.4,
+          length: 9.5,
+          frontWidth: 3.8,
+          angleOffset: 0,
+          xOffset: 11.65,
+          yOffset: -4.05,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 2.5,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 0.58,
+          penetration: 0.78,
+          bulletSpeed: 1.88,
+          bulletSize: 0.64,
+          reload: 0.135,
+          spread: 0.13,
+          recoil: 0.04,
+          knockback: 0.28,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 1.9,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 2.9,
+          coolRate: 25.5,
+          overheatLockoutTime: 1.9
+        }
+      ),
+      // Auto Gun: Front-left bow hull ball-mount auto gun (scaled recessed glacis at (1.0912r, -0.2352r))
+      createBarrelTurret(
+        {
+          width: 6.0,
+          length: 5.8,
+          frontWidth: 5.0,
+          angleOffset: 0,
+          xOffset: 27.28,
+          yOffset: -5.88,
+          isAutoTurret: true,
+          uncontrolled: true,
+          mountOnHull: true,
+          fireTrigger: 'secondary',
+          playsRecoil: true,
+          barrelRecoilAmount: 3.0,
+          barrelRecoilDecay: 20,
+          layer: 0,
+          drawAboveTank: true
+        },
+        {
+          damage: 1.15,
+          penetration: 1.40,
+          bulletSpeed: 1.92,
+          bulletSize: 0.72,
+          reload: 0.50,
+          spread: 0.085,
+          recoil: 0.08,
+          knockback: 0.68,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'COOLDOWN',
+          autoFov: 92,
+          autoRange: 820,
+          autoTurnSpeed: 7.4
+        }
+      )
+    ]
   }
 };
+

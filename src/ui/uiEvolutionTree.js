@@ -2270,6 +2270,10 @@ export class EvolutionTreeController {
     baseGrid.className = 'evo-base-grid';
     baseGrid.setAttribute('aria-label', '14 evolutions carousel');
 
+    const baseTrack = document.createElement('div');
+    baseTrack.className = 'evo-base-track';
+    baseGrid.appendChild(baseTrack);
+
     // Forward vertical or horizontal wheel input smoothly into the horizontal carousel
     this.bindSmoothWheelScroll(wrap, baseGrid, 'x');
 
@@ -2345,7 +2349,7 @@ export class EvolutionTreeController {
     };
 
     if (CONFIG.CHASSIS.basic) {
-      baseGrid.appendChild(createShowcaseCard({
+      baseTrack.appendChild(createShowcaseCard({
         dataKey: 'basic',
         label: 'Basic Tank',
         unlockLvl: 'Lvl 1',
@@ -2373,7 +2377,7 @@ export class EvolutionTreeController {
         : (leadCfg?.reqLevel > 1 ? `Lvl ${leadCfg.reqLevel}` : 'Special');
       const summary = BASE_EVOLUTION_SUMMARIES[cladeKey] || '';
 
-      baseGrid.appendChild(createShowcaseCard({
+      baseTrack.appendChild(createShowcaseCard({
         dataKey: cladeKey,
         label: info.label,
         unlockLvl,

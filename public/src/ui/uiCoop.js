@@ -10,6 +10,7 @@ export class CoopLobbyUI {
     this.statusEl = document.getElementById('coop-lobby-status');
     this.connPill = document.getElementById('coop-conn-pill');
     this.connLabel = document.getElementById('coop-conn-label');
+    this.pilotBadgeBtn = document.getElementById('coop-pilot-badge-btn');
     this.pilotNameEl = document.getElementById('coop-pilot-name');
     this.pilotSwatchEl = document.getElementById('coop-pilot-swatch');
 
@@ -79,6 +80,9 @@ export class CoopLobbyUI {
 
   _bindEvents() {
     this.closeBtn?.addEventListener('click', () => this.close(true));
+    this.pilotBadgeBtn?.addEventListener('click', () => {
+      this.ui?.showProfile?.();
+    });
 
     if (this.modal) {
       this.modal.addEventListener('pointermove', (e) => {
@@ -192,7 +196,8 @@ export class CoopLobbyUI {
 
     this.createRoomBtn?.addEventListener('click', () => {
       this.clearStatus();
-      const name = (this.roomNameInput?.value || '').trim() || `${this.getLocalProfile().playerName}'s Room`;
+      const localProfile = this.getLocalProfile();
+      const name = (this.roomNameInput?.value || '').trim() || `${localProfile.profileUsername || 'Pilot'}'s Room`;
       const maxPlayers = parseInt(this.roomCapSelect?.value || '4', 10) || 4;
       const visibility = this.roomVisSelect?.value === 'private' ? 'private' : 'public';
       const allowAI = Boolean(this.roomAiToggle?.checked);
@@ -248,20 +253,32 @@ export class CoopLobbyUI {
   }
 
   getLocalProfile() {
-    const data = this.ui?.storage?.data || {};
+    const storage = this.ui?.storage;
+    const data = storage?.data || {};
     const activeColor = data.activeColor || 'default';
     const customColor = data.customColor || '#00b2e1';
     const customColorInput = getCustomColorInput(data);
     const { fillColor, strokeColor } = resolveThemeFillAndStroke(activeColor, customColorInput, '#00b2e1', '#0083a8');
+    const unlocked = Array.isArray(data.unlockedChassis) ? [...data.unlockedChassis] : ['basic'];
+    const preferredShowcase = data.profileShowcaseChassis && unlocked.includes(data.profileShowcaseChassis)
+      ? data.profileShowcaseChassis
+      : (data.activeChassis || 'basic');
+    const showcaseChassis = CONFIG.CHASSIS?.[preferredShowcase] ? preferredShowcase : 'basic';
     return {
       playerName: data.playerName || 'Pilot',
-      isGuest: !Boolean(this.ui?.storage?.currentUser),
+      profileUsername: storage?.getProfileUsername?.() || '',
+      playerBio: typeof data.playerBio === 'string' ? data.playerBio : '',
+      accountId: storage?.getFormattedAccountId?.() || null,
+      avatarUrl: storage?.getAvatarUrl?.() || null,
+      showcaseChassis,
+      stats: storage?.getProfileStats?.() || null,
+      isGuest: !Boolean(storage?.currentUser),
       activeColor,
       customColor,
       customColorConfig: (customColorInput && typeof customColorInput === 'object') ? customColorInput : null,
       fillColor,
       strokeColor,
-      unlockedChassis: Array.isArray(data.unlockedChassis) ? [...data.unlockedChassis] : ['basic'],
+      unlockedChassis: unlocked,
       crewLevels: { ...(data.crewLevels || {}) },
       squadEvoSlots: Array.isArray(data.squadEvoSlots) ? data.squadEvoSlots.slice(0, 3) : [null, null, null],
       hiredAllies: Array.isArray(data.hiredAllies)
@@ -281,13 +298,14 @@ export class CoopLobbyUI {
   refreshPilotHeader() {
     const profile = this.getLocalProfile();
     this.client?.setLocalProfile?.(profile);
-    if (this.pilotNameEl) this.pilotNameEl.textContent = profile.playerName;
+    const displayName = profile.profileUsername || 'Set Username';
+    if (this.pilotNameEl) this.pilotNameEl.textContent = displayName;
     if (this.pilotSwatchEl) {
       this.pilotSwatchEl.style.background = resolveCssFill(profile.fillColor);
       this.pilotSwatchEl.style.borderColor = profile.strokeColor;
     }
     if (this.roomNameInput && !this.roomNameInput.value.trim()) {
-      this.roomNameInput.placeholder = `${profile.playerName}'s Squad`;
+      this.roomNameInput.placeholder = `${profile.profileUsername || 'Pilot'}'s Squad`;
     }
   }
 
@@ -682,8 +700,24 @@ export class CoopLobbyUI {
       this.stagingMembersEl.innerHTML = '';
       for (let i = 0; i < members.length; i++) {
         const m = members[i];
+        const isSelfMember = m.id === this.selfId;
         const row = document.createElement('div');
-        row.className = `falo-card falo-shop-tilt-card coop-member-row${m.id === this.selfId ? ' is-equipped' : ''}`;
+        row.className = `falo-card falo-shop-tilt-card coop-member-row is-inspectable${isSelfMember ? ' is-equipped' : ''}`;
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        const displayUsername = m.username || 'No Username Set';
+        row.setAttribute('aria-label', `Inspect profile of ${displayUsername}`);
+
+        const openMemberProfile = () => {
+          this.ui?.inspectPlayerProfile?.(m, { isSelf: isSelfMember });
+        };
+        row.addEventListener('click', openMemberProfile);
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openMemberProfile();
+          }
+        });
 
         const left = document.createElement('div');
         left.className = 'coop-member-left';
@@ -692,7 +726,8 @@ export class CoopLobbyUI {
         visual.className = 'coop-member-visual';
         const fill = m.fillColor || '#00b2e1';
         const stroke = m.strokeColor || computeStrokeColor(fill);
-        visual.innerHTML = generateTankSvg('basic', fill, stroke, 52);
+        const showcaseKey = (m.showcaseChassis && CONFIG.CHASSIS?.[m.showcaseChassis]) ? m.showcaseChassis : 'basic';
+        visual.innerHTML = generateTankSvg(showcaseKey, fill, stroke, 52);
         left.appendChild(visual);
 
         const info = document.createElement('div');
@@ -700,12 +735,14 @@ export class CoopLobbyUI {
 
         const nameEl = document.createElement('span');
         nameEl.className = 'coop-member-name';
-        nameEl.textContent = m.id === this.selfId ? `${m.name} (You)` : m.name;
+        nameEl.textContent = isSelfMember ? `${displayUsername} (You)` : displayUsername;
         info.appendChild(nameEl);
 
         const subEl = document.createElement('span');
         subEl.className = 'coop-member-sub';
-        subEl.textContent = m.isHost ? 'Squad Host · Leader' : 'Squad Member';
+        const rolePart = m.isHost ? 'Squad Host' : 'Squad Member';
+        const idPart = m.accountId ? `ID ${m.accountId}` : (m.isGuest === false ? 'Registered' : 'Guest');
+        subEl.textContent = `${rolePart} · ${idPart} · View Profile`;
         info.appendChild(subEl);
 
         left.appendChild(info);

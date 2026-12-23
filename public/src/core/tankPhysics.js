@@ -229,10 +229,11 @@ export function applyRealTankDrag(unit, dt, opts = {}) {
   const brakeDrag = cfg.brakeDrag ?? 7.5;
   const lateralDrag = cfg.lateralDrag ?? 13.5;
 
-  // Apply braking drag when actively opposing current forward motion or coasting to a stop
+  // Apply braking drag when actively opposing current forward motion or coasting to a stop (~0.4-0.8s from top speed)
   const opposingThrottle = (throttle > 0.05 && vFwd < -8) || (throttle < -0.05 && vFwd > 8);
   const coasting = Math.abs(throttle) < 0.05;
-  const longDrag = (opposingThrottle ? brakeDrag : (coasting ? forwardDrag * 1.38 : forwardDrag)) * waterDragMult;
+  const coastDrag = Math.min(brakeDrag * 0.94, forwardDrag * 2.15);
+  const longDrag = (opposingThrottle ? brakeDrag : (coasting ? coastDrag : forwardDrag)) * waterDragMult;
   const latDrag = lateralDrag * waterDragMult;
 
   const longFactor = Math.exp(-longDrag * dt);

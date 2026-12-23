@@ -1715,15 +1715,23 @@ export function setupAdminPanelListeners(deps) {
   document.getElementById('adm-spawn-shape')?.addEventListener('click', () => {
     const select = document.getElementById('adm-shape-select');
     const countInput = document.getElementById('adm-shape-count');
+    const mutSelect = document.getElementById('adm-shape-mutation');
+    const crasherInput = document.getElementById('adm-shape-crasher');
     const shapeType = select ? select.value : 'square';
     const count = Math.max(1, Math.min(50, parseInt(countInput ? countInput.value : 1, 10) || 1));
+    const mutation = mutSelect ? (mutSelect.value || null) : null;
+    const crasher = Boolean(crasherInput?.checked);
     if (state.isCoopMode && coopClient) {
-      sendCoopAdmin(coopClient, uiMgr, 'spawn_shape', { shapeType, count });
+      sendCoopAdmin(coopClient, uiMgr, 'spawn_shape', { shapeType, count, mutation, crasher });
       return;
     }
-    waveMgr.spawnShape(player, shapeType, count, true);
+    waveMgr.spawnShape(player, shapeType, count, true, { mutation, crasher });
     const shapeName = CONFIG.SHAPES.types[shapeType]?.name || shapeType.toUpperCase();
-    uiMgr.showToast(`ADMIN: SPAWNED ${count}x ${shapeName.toUpperCase()}`);
+    const mutLabel = mutation && mutation !== 'random'
+      ? (CONFIG.SHAPES.mutations?.[mutation]?.label || mutation).toUpperCase() + ' '
+      : (mutation === 'random' ? 'RANDOM ' : '');
+    const crasherLabel = crasher ? 'CRASHER ' : '';
+    uiMgr.showToast(`ADMIN: SPAWNED ${count}x ${mutLabel}${crasherLabel}${shapeName.toUpperCase()}`);
   });
 
   document.getElementById('adm-clear-shapes')?.addEventListener('click', () => {
@@ -1770,6 +1778,12 @@ export function setupAdminPanelListeners(deps) {
 
   document.getElementById('adm-shape-select')?.addEventListener('change', (e) => {
     if (uiMgr) uiMgr.updateAdminShapePreview(e.target.value);
+  });
+  document.getElementById('adm-shape-mutation')?.addEventListener('change', () => {
+    if (uiMgr) uiMgr.updateAdminShapePreview();
+  });
+  document.getElementById('adm-shape-crasher')?.addEventListener('change', () => {
+    if (uiMgr) uiMgr.updateAdminShapePreview();
   });
 
   document.getElementById('adm-enemy-select')?.addEventListener('change', (e) => {

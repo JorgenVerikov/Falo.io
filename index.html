@@ -266,6 +266,18 @@
       </div>
     </div>
 
+    <div id="account-levelup-popup" class="account-levelup-popup hidden" role="status" aria-live="polite">
+      <div class="account-levelup-inner">
+        <div class="account-levelup-kicker">ACCOUNT LEVEL UP</div>
+        <div class="account-levelup-levels">
+          <span id="account-levelup-prev" class="account-levelup-badge is-prev">LVL 1</span>
+          <span class="account-levelup-arrow" aria-hidden="true">→</span>
+          <span id="account-levelup-next" class="account-levelup-badge is-next">LVL 2</span>
+        </div>
+        <div id="account-levelup-unlock" class="account-levelup-unlock hidden"></div>
+      </div>
+    </div>
+
     <div id="downed-status-banner" class="hud-panel downed-status-banner hidden">
       <div id="downed-status-text" class="downed-status-text">DOWNED</div>
       <div class="downed-progress-track">
@@ -447,6 +459,18 @@
             <img class="main-menu-logo-img" src="/assets/aistudio/image_d421536e.png" alt="Falo.io" draggable="false" />
           </h1>
           <p class="main-menu-sub">This is the last stand of...</p>
+        </div>
+
+        <div class="main-menu-level-wrapper">
+          <button id="main-menu-level-bar" class="main-menu-level-bar" type="button" title="Account Level · Click to open Player Profile" aria-label="Account Level">
+            <span class="main-menu-level-inner">
+              <span class="main-menu-level-badge">LVL <span id="main-menu-level-num">1</span></span>
+              <span class="main-menu-level-track" aria-hidden="true">
+                <span id="main-menu-level-fill" class="main-menu-level-fill"></span>
+              </span>
+              <span id="main-menu-level-xp" class="main-menu-level-xp">0 / 120 XP</span>
+            </span>
+          </button>
         </div>
 
         <div class="player-name-wrapper">
@@ -2003,6 +2027,10 @@
         </div>
 
         <div class="falo-shop-header-right">
+          <div id="armory-level-chip" class="falo-level-chip" title="Your Account Level unlocks Armory tanks and skins">
+            <span class="chip-level-label">LVL</span>
+            <span id="armory-level-display" class="chip-level-amount">1</span>
+          </div>
           <div class="falo-coins-chip">
             <span class="chip-coin-icon"></span>
             <span id="armory-coins-display" class="chip-coins-amount">0</span>
@@ -2428,6 +2456,7 @@
         <div class="falo-shop-header-left">
           <div id="profile-modal-title" class="falo-shop-logo">PLAYER PROFILE</div>
           <div class="profile-header-id-wrap">
+            <span id="profile-header-level" class="profile-header-level">LVL 1</span>
             <span id="profile-header-id" class="profile-header-id">Guest Profile</span>
             <button id="profile-copy-id-btn" class="profile-copy-id-btn hidden" type="button">Copy ID</button>
           </div>
@@ -2520,6 +2549,15 @@
           <!-- Career Stats -->
           <div class="profile-stats-section">
             <div class="profile-section-heading">Career Stats</div>
+            <div id="profile-level-card" class="profile-level-card">
+              <div class="profile-level-card-top">
+                <span id="profile-level-title" class="profile-level-title">Account Level 1</span>
+                <span id="profile-level-xp-text" class="profile-level-xp-text">0 / 120 XP</span>
+              </div>
+              <div id="profile-level-track" class="profile-level-track">
+                <div id="profile-level-fill" class="profile-level-fill"></div>
+              </div>
+            </div>
             <div class="profile-stats-grid">
               <div class="profile-stat-cell">
                 <span class="profile-stat-label">Best Score</span>

@@ -269,6 +269,7 @@ export class CoopLobbyUI {
       profileUsername: storage?.getProfileUsername?.() || '',
       playerBio: typeof data.playerBio === 'string' ? data.playerBio : '',
       accountId: storage?.getFormattedAccountId?.() || null,
+      accountLevel: storage?.getAccountLevel?.() || 1,
       avatarUrl: storage?.getAvatarUrl?.() || null,
       showcaseChassis,
       stats: storage?.getProfileStats?.() || null,
@@ -705,8 +706,10 @@ export class CoopLobbyUI {
         row.className = `falo-card falo-shop-tilt-card coop-member-row is-inspectable${isSelfMember ? ' is-equipped' : ''}`;
         row.setAttribute('role', 'button');
         row.setAttribute('tabindex', '0');
-        const displayUsername = m.username || 'No Username Set';
-        row.setAttribute('aria-label', `Inspect profile of ${displayUsername}`);
+        const rawName = typeof m.name === 'string' ? m.name.trim() : '';
+        const rawUsername = typeof m.username === 'string' ? m.username.trim().replace(/^@+/, '') : '';
+        const displayName = rawName || rawUsername || 'Pilot';
+        row.setAttribute('aria-label', `Inspect profile of ${rawUsername ? `${displayName} (@${rawUsername})` : displayName}`);
 
         const openMemberProfile = () => {
           this.ui?.inspectPlayerProfile?.(m, { isSelf: isSelfMember });
@@ -733,10 +736,28 @@ export class CoopLobbyUI {
         const info = document.createElement('div');
         info.className = 'coop-member-info';
 
+        const nameRow = document.createElement('div');
+        nameRow.className = 'coop-member-name-row';
+
         const nameEl = document.createElement('span');
         nameEl.className = 'coop-member-name';
-        nameEl.textContent = isSelfMember ? `${displayUsername} (You)` : displayUsername;
-        info.appendChild(nameEl);
+        nameEl.textContent = displayName;
+        nameRow.appendChild(nameEl);
+
+        if (rawUsername) {
+          const handleEl = document.createElement('span');
+          handleEl.className = 'coop-member-handle';
+          handleEl.textContent = `@${rawUsername}`;
+          nameRow.appendChild(handleEl);
+        }
+
+        const memberLevel = Math.max(1, Math.min(999, Math.floor(Number(m.accountLevel ?? m.stats?.accountLevel ?? 1) || 1)));
+        const levelEl = document.createElement('span');
+        levelEl.className = 'coop-member-level';
+        levelEl.textContent = `LVL ${memberLevel}`;
+        nameRow.appendChild(levelEl);
+
+        info.appendChild(nameRow);
 
         const subEl = document.createElement('span');
         subEl.className = 'coop-member-sub';

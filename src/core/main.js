@@ -11,6 +11,7 @@ import {
   normalizeSfxVolume,
   normalizeMobileAimAssist
 } from './storage.js';
+import { getShapeAccountXp, getEnemyAccountXp } from './accountLevel.js';
 import {
   BossMusicManager,
   CombatMusicManager,
@@ -619,6 +620,24 @@ async function initGame() {
     const crasherFlag = Boolean(isCrasher || shape?.isCrasher);
     const msg = formatRareShapeDestroyToast(shape?.type, Boolean(isAlly), mutKey, crasherFlag);
     if (msg) uiMgr?.showToast(msg, mutKey ? 2400 : 1250);
+  };
+  waveMgr.onPlayerAccountXp = (payload) => {
+    if (!payload || state.isCoopMode || !state.isPlaying || state.isGameOver || state.inMenu) return;
+    if (!player || player.dead || player.destroyed || player.isDying || player.isDowned || player.hp <= 0) return;
+    let xpGain = 0;
+    if (payload.kind === 'shape') {
+      xpGain = getShapeAccountXp(payload.shape || payload.shapeType, payload.mutation, payload.shapeXp);
+    } else if (payload.kind === 'boss') {
+      xpGain = getEnemyAccountXp(payload.enemy || payload.enemyXp, true);
+    } else if (payload.kind === 'enemy') {
+      xpGain = getEnemyAccountXp(payload.enemy || payload.enemyXp, false);
+    }
+    if (xpGain <= 0) return;
+    const result = storageMgr.addAccountXp(xpGain);
+    uiMgr?.syncAccountLevelUI?.();
+    if (result?.leveledUp) {
+      uiMgr?.showAccountLevelUpPopup?.(result.oldLevel, result.newLevel);
+    }
   };
   const initialMusicVolume = normalizeMusicVolume(storageMgr.data?.settings?.musicVolume);
   const initialSfxVolume = normalizeSfxVolume(storageMgr.data?.settings?.sfxVolume);
@@ -1505,6 +1524,31 @@ function handleCoopSnapshot(msg) {
   if (msg.world && Number.isFinite(Number(msg.world.terrainSeed)) && (Number(msg.world.terrainSeed) >>> 0) !== getTerrainSeed()) {
     setTerrainSeed(msg.world.terrainSeed);
   }
+  const snapshotPlayers = Array.isArray(msg.world?.players)
+    ? msg.world.players
+    : (Array.isArray(msg.players) ? msg.players : []);
+  const selfCoopPlayer = snapshotPlayers.find((p) => p && p.id === state.coopSelfId) || null;
+  const isCoopSelfAlive = Boolean(
+    selfCoopPlayer &&
+    !selfCoopPlayer.dead &&
+    !selfCoopPlayer.destroyed &&
+    !selfCoopPlayer.dy &&
+    !selfCoopPlayer.dn &&
+    !selfCoopPlayer.spec &&
+    !selfCoopPlayer.isDying &&
+    !selfCoopPlayer.isDowned &&
+    !selfCoopPlayer.isSpectating &&
+    Number(selfCoopPlayer.hp) > 0
+  );
+  const awardCoopAccountXp = (xpGain) => {
+    if (!isCoopSelfAlive || xpGain <= 0) return;
+    const result = storageMgr.addAccountXp(xpGain);
+    uiMgr?.syncAccountLevelUI?.();
+    if (result?.leveledUp) {
+      uiMgr?.showAccountLevelUpPopup?.(result.oldLevel, result.newLevel);
+    }
+  };
+
   const events = Array.isArray(msg.events) ? msg.events : [];
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
@@ -1528,11 +1572,19 @@ function handleCoopSnapshot(msg) {
       }
       if (ev.killerId && ev.killerId === state.coopSelfId) {
         handleAchievementsUnlocked(storageMgr.recordAchievementEnemyKill?.(ev.archetypeKey, Boolean(ev.isBoss), Boolean(ev.isRam)));
+        if (ev.killerAlive !== false) {
+          awardCoopAccountXp(getEnemyAccountXp(ev.enemyXp || 0, Boolean(ev.isBoss)));
+        }
+      } else if (ev.isBoss) {
+        awardCoopAccountXp(getEnemyAccountXp(ev.enemyXp || 0, true));
       }
     } else if (ev.kind === 'shape_kill') {
       const isSelfKill = Boolean(ev.killerId && ev.killerId === state.coopSelfId);
       if (isSelfKill) {
         handleAchievementsUnlocked(storageMgr.recordShapeKill?.(ev.shapeType, Boolean(ev.isRam)));
+        if (ev.killerAlive !== false) {
+          awardCoopAccountXp(getShapeAccountXp(ev.shapeType, ev.shapeMutation || null, ev.shapeXp));
+        }
       }
       const mutKey = ev.shapeMutation || null;
       const msg = formatRareShapeDestroyToast(ev.shapeType, !isSelfKill, mutKey, Boolean(ev.shapeCrasher));

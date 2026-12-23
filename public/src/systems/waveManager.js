@@ -58,6 +58,7 @@ export class WaveManager {
     this.onHumanKilledEnemy = null;
     this.onAllyKilledShape = null;
     this.onAllyKilledEnemy = null;
+    this.onRareShapeDestroyed = null;
     this._lastPlayer = null;
     this._lastChassisKey = 'basic';
     this._lastExtraCtx = {};
@@ -444,7 +445,7 @@ export class WaveManager {
     return count;
   }
 
-  spawnShape(player, shapeType = 'square', count = 1, nearPlayer = true) {
+  spawnShape(player, shapeType = 'square', count = 1, nearPlayer = true, mutationOpts = undefined) {
     const minR = CONFIG.SHAPES.minSpawnDist ?? 380;
     const maxR = Math.max(minR + 100, CONFIG.SHAPES.maxSpawnDist ?? 2800);
     for (let i = 0; i < count; i++) {
@@ -454,7 +455,7 @@ export class WaveManager {
         : Math.sqrt(minR * minR + Math.random() * (maxR * maxR - minR * minR));
       const x = (player ? player.x : 0) + Math.cos(angle) * dist;
       const y = (player ? player.y : 0) + Math.sin(angle) * dist;
-      this.shapes.push(new ResourceShape(x, y, shapeType));
+      this.shapes.push(new ResourceShape(x, y, shapeType, mutationOpts));
     }
   }
 
@@ -773,9 +774,29 @@ export class WaveManager {
       }
     }
 
+    let crasherTargets = this._crasherTargetsScratch;
+    if (!crasherTargets) {
+      crasherTargets = [];
+      this._crasherTargetsScratch = crasherTargets;
+    }
+    crasherTargets.length = 0;
+    if (activeHumanEntries) {
+      for (let i = 0; i < livingHumanUnits.length; i++) {
+        crasherTargets.push(livingHumanUnits[i]);
+      }
+    } else if (primaryTarget) {
+      crasherTargets.push(primaryTarget);
+    }
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (a && !a.dead && !a.isDying && !a.destroyed) {
+        crasherTargets.push(a);
+      }
+    }
+
     const shapesList = this.shapes;
     for (let i = 0; i < shapesList.length; i++) {
-      shapesList[i].update(dt, this);
+      shapesList[i].update(dt, this, crasherTargets);
     }
 
     const pendingAresIntro = this.aresIntroState
@@ -1150,7 +1171,7 @@ export class WaveManager {
       const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
       const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 155 : 190);
       const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
-      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : 30;
+      const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : Math.max(30, maxCfgRadius + 10);
       const obstacleVisualPad = isSpawningObstacle
         ? (Math.max(typeCfg.canopyRadius || maxCfgRadius, maxCfgRadius) + 90)
         : 0;
@@ -1506,10 +1527,13 @@ export class WaveManager {
       );
     }
     if (cfg?.outerArmor) {
-      outerRadius = Math.max(
-        outerRadius,
-        bodyRadius * (cfg.outerArmor.radiusMultiplier ?? 1.55)
-      );
+      const layers = Array.isArray(cfg.outerArmor) ? cfg.outerArmor : [cfg.outerArmor];
+      for (let i = 0; i < layers.length; i++) {
+        outerRadius = Math.max(
+          outerRadius,
+          bodyRadius * (layers[i]?.radiusMultiplier ?? 1.55)
+        );
+      }
     }
     return outerRadius + extraPad;
   }
@@ -1910,6 +1934,7 @@ export class WaveManager {
     }
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
+      if (opts.skipGustav && a && a.activeChassis === 'gustav') continue;
       if (bounds) {
         const pad = (a.radius || 30) * 3.5 + 140;
         if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
@@ -1917,16 +1942,6 @@ export class WaveManager {
         }
       }
       a.draw(canvasMgr, showOverlays);
-    }
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (bounds) {
-        const pad = (e.radius || 40) * 3.5 + 180;
-        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
-          continue;
-        }
-      }
-      e.draw(canvasMgr, showOverlays);
     }
     for (let i = 0; i < this.enemyBullets.length; i++) {
       const b = this.enemyBullets[i];
@@ -1937,6 +1952,16 @@ export class WaveManager {
         }
       }
       b.draw(canvasMgr.ctx);
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 180;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.draw(canvasMgr, showOverlays);
     }
     if (!opts.skipParticles) {
       for (let i = 0; i < this.particles.length; i++) {
@@ -1949,6 +1974,38 @@ export class WaveManager {
         }
         p.draw(canvasMgr.ctx);
       }
+    }
+  }
+
+  hasVisibleGustavAllies(canvasMgr) {
+    const bounds = canvasMgr?._camBounds;
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (!a || (a.dead && !a.isDying) || a.destroyed || a.activeChassis !== 'gustav') continue;
+      if (!bounds) return true;
+      const scale = a.isDying ? 1.9 : 1.0;
+      const pad = (a.radius || 50) * 4.2 * scale + 220;
+      if (a.x + pad >= bounds.minX && a.x - pad <= bounds.maxX && a.y + pad >= bounds.minY && a.y - pad <= bounds.maxY) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  drawGustavAllies(canvasMgr, opts = {}) {
+    const showOverlays = Boolean(opts.showOverlays);
+    const bounds = canvasMgr._camBounds;
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (!a || (a.dead && !a.isDying) || a.destroyed || a.activeChassis !== 'gustav') continue;
+      if (bounds) {
+        const scale = a.isDying ? 1.9 : 1.0;
+        const pad = (a.radius || 50) * 4.2 * scale + 220;
+        if (a.x + pad < bounds.minX || a.x - pad > bounds.maxX || a.y + pad < bounds.minY || a.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      a.draw(canvasMgr, showOverlays);
     }
   }
 
@@ -1997,7 +2054,9 @@ export class WaveManager {
     if (!opts.skipParticles) {
       this.drawParticles(canvasMgr);
     }
-    this.drawTreeCanopies(canvasMgr);
+    if (!opts.skipCanopies) {
+      this.drawTreeCanopies(canvasMgr);
+    }
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
       if (s.isTree || s.config?.isTree || s.isBush || s.config?.isBush || s.isIndestructible || s.config?.isIndestructible) continue;

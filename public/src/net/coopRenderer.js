@@ -94,6 +94,9 @@ function _hydrateShapeAdapter(s) {
   _shapeAdapter.isSolidWall = Boolean(cfg.isSolidWall);
   _shapeAdapter.isIndestructible = Boolean(cfg.isIndestructible);
   _shapeAdapter.sides = cfg.sides ?? 0;
+  _shapeAdapter.mutation = s.mu || null;
+  _shapeAdapter.isCrasher = Boolean(s.cr);
+  _shapeAdapter.rainbowPhase = ((Number(s.id) || 0) * 1.37) % (Math.PI * 2);
   _shapeAdapter.color = cfg.color || '#ffe869';
   _shapeAdapter.stroke = cfg.stroke || '#caba4d';
   _shapeAdapter.destroyed = false;
@@ -149,8 +152,8 @@ function _hydrateProjectileAdapter(p) {
       slot.angleOffset = mt.ao || 0;
       slot.xOffset = mt.bx || 0;
       slot.yOffset = mt.by || 0;
-      slot.fillColor = mt.c || null;
-      slot.strokeColor = mt.sc || null;
+      slot.fillColor = mt.c || '#999999';
+      slot.strokeColor = mt.sc || '#727272';
       slot.strokeWidth = mt.sw || 3;
       slot.lineJoin = mt.lj || 'round';
     }
@@ -386,12 +389,13 @@ function _hydrateTankAdapter(u, isHuman) {
   _tankAdapter.spawnScale = u.sps ?? 1.0;
   _tankAdapter.spawnAlpha = u.spa ?? 1.0;
   _tankAdapter.isDying = Boolean(u.dy);
+  const _allyDeathP = u.dy ? Math.max(0, Math.min(1.0, 1.0 - (u.da ?? 1.0))) : 0;
   _tankAdapter.deathScale = isHuman
     ? (u.dys ?? 1.0)
-    : (u.dy ? (1.0 + (1.0 - (u.da ?? 1.0)) * 0.4) : 1.0);
+    : (u.dy ? (1.0 + (1.0 - Math.pow(1.0 - _allyDeathP, 2.4)) * 0.9) : 1.0);
   _tankAdapter.deathAlpha = isHuman
     ? (u.dya ?? 1.0)
-    : (u.da ?? 1.0);
+    : (u.dy ? Math.max(0, Math.pow(1.0 - _allyDeathP, 2.1)) : 1.0);
   _tankAdapter.dead = Boolean(u.dead);
   _tankAdapter.destroyed = Boolean(u.destroyed);
   _tankAdapter.isSpectating = Boolean(u.spec);
@@ -425,10 +429,11 @@ function _hydrateTankAdapter(u, isHuman) {
  * Renders the Co-op entity pass using Singleplayer's exact draw order & prototype methods:
  * Shapes -> Allies -> Enemies -> Enemy Bullets -> Friendly Projectiles & Drones -> Human Players.
  */
-export function renderCoopEntities(canvasMgr, snap) {
+export function renderCoopEntities(canvasMgr, snap, opts = {}) {
   if (!snap) return;
   const ctx = canvasMgr.ctx;
   const bounds = canvasMgr._camBounds;
+  const skipGustav = Boolean(opts.skipGustav);
 
   // 1. Shapes (including oak tree trunks & stones; bushes render in overlay canopy pass)
   const shapes = snap.shapes || [];
@@ -444,11 +449,20 @@ export function renderCoopEntities(canvasMgr, snap) {
   const allies = snap.allies || [];
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
-    if (!a || a.dead || a.destroyed) continue;
+    if (!a || (a.dead && !a.dy) || a.destroyed) continue;
+    if (skipGustav && a.ch === 'gustav') continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(a, false), { showOverlays: false });
   }
 
-  // 3. Enemies & Bosses
+  // 3. Enemy Bullets (drawn under enemies so shots emerge from cannon bases)
+  const enemyBullets = snap.enemyBullets || [];
+  for (let i = 0; i < enemyBullets.length; i++) {
+    const b = enemyBullets[i];
+    if (_isOutsideBounds(bounds, b.x, b.y, (b.r || 10) * 2.5 + 20)) continue;
+    _hydrateProjectileAdapter(b).draw(ctx);
+  }
+
+  // 4. Enemies & Bosses
   const enemies = snap.enemies || [];
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
@@ -461,14 +475,6 @@ export function renderCoopEntities(canvasMgr, snap) {
     for (const [k, st] of _infantryFootStates) {
       if (st.lastTimeMs < cutoff) _infantryFootStates.delete(k);
     }
-  }
-
-  // 4. Enemy Bullets
-  const enemyBullets = snap.enemyBullets || [];
-  for (let i = 0; i < enemyBullets.length; i++) {
-    const b = enemyBullets[i];
-    if (_isOutsideBounds(bounds, b.x, b.y, (b.r || 10) * 2.5 + 20)) continue;
-    _hydrateProjectileAdapter(b).draw(ctx);
   }
 
   // 5. Friendly Projectiles & Drones
@@ -495,18 +501,94 @@ export function renderCoopEntities(canvasMgr, snap) {
   const players = snap.players || [];
   for (let i = 0; i < players.length; i++) {
     const p = players[i];
-    if (!p || p.spec || p.dead || p.destroyed) continue;
+    if (!p || p.spec || (p.dead && !p.dy) || p.destroyed) continue;
+    if (skipGustav && p.ch === 'gustav') continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
   }
 
   // 7. Above-tank Friendly Projectiles (e.g. Gustav deck-mounted auto twin turrets)
-  if (hasOverProjectiles) {
+  if (hasOverProjectiles && !skipGustav) {
     for (let i = 0; i < projectiles.length; i++) {
       const p = projectiles[i];
       if (!p.ov) continue;
       if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
       _hydrateProjectileAdapter(p).draw(ctx);
     }
+  }
+}
+
+export function hasVisibleCoopGustav(canvasMgr, snap) {
+  if (!snap) return false;
+  const bounds = canvasMgr?._camBounds;
+  const inBounds = (u) => {
+    if (!u || (u.dead && !u.dy) || u.destroyed || u.spec || u.ch !== 'gustav') return false;
+    if (!bounds) return true;
+    const scale = u.dy ? 1.9 : 1.0;
+    const pad = (u.r || 50) * 4.2 * scale + 220;
+    return u.x + pad >= bounds.minX && u.x - pad <= bounds.maxX && u.y + pad >= bounds.minY && u.y - pad <= bounds.maxY;
+  };
+  const allies = snap.allies || [];
+  for (let i = 0; i < allies.length; i++) {
+    if (inBounds(allies[i])) return true;
+  }
+  const players = snap.players || [];
+  for (let i = 0; i < players.length; i++) {
+    if (inBounds(players[i])) return true;
+  }
+  const projectiles = snap.projectiles || [];
+  for (let i = 0; i < projectiles.length; i++) {
+    const p = projectiles[i];
+    if (p && p.ov && !_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) return true;
+  }
+  return false;
+}
+
+export function renderCoopCanopies(canvasMgr, snap) {
+  if (!snap) return;
+  const bounds = canvasMgr._camBounds;
+  const shapes = snap.shapes || [];
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'bush') continue;
+    const pad = (s.r || 66) + 32;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'oak_tree') continue;
+    const pad = (s.r || 24) * 3.2 + 20;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
+}
+
+export function renderCoopElevatedEntities(canvasMgr, snap) {
+  if (!snap) return;
+  const ctx = canvasMgr.ctx;
+  const bounds = canvasMgr._camBounds;
+  const allies = snap.allies || [];
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    if (!a || (a.dead && !a.dy) || a.destroyed || a.ch !== 'gustav') continue;
+    const pad = (a.r || 50) * 4.2 * (a.dy ? 1.9 : 1.0) + 220;
+    if (_isOutsideBounds(bounds, a.x, a.y, pad)) continue;
+    drawTankChassis(canvasMgr, _hydrateTankAdapter(a, false), { showOverlays: false });
+  }
+  const players = snap.players || [];
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!p || p.spec || (p.dead && !p.dy) || p.destroyed || p.ch !== 'gustav') continue;
+    const pad = (p.r || 50) * 4.2 * (p.dy ? 1.9 : 1.0) + 220;
+    if (_isOutsideBounds(bounds, p.x, p.y, pad)) continue;
+    drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
+  }
+  const projectiles = snap.projectiles || [];
+  for (let i = 0; i < projectiles.length; i++) {
+    const p = projectiles[i];
+    if (!p || !p.ov) continue;
+    if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 10) * 2.5 + 20)) continue;
+    _hydrateProjectileAdapter(p).draw(ctx);
   }
 }
 
@@ -556,19 +638,8 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
 
   // 2. Bush & Oak Tree Canopies (dense bushes, then semi-transparent tree leaves above tanks/bullets)
   const shapes = snap.shapes || [];
-  for (let i = 0; i < shapes.length; i++) {
-    const s = shapes[i];
-    if (s.t !== 'bush') continue;
-    const pad = (s.r || 66) + 32;
-    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
-    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
-  }
-  for (let i = 0; i < shapes.length; i++) {
-    const s = shapes[i];
-    if (s.t !== 'oak_tree') continue;
-    const pad = (s.r || 24) * 3.2 + 20;
-    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
-    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  if (!opts.skipCanopies) {
+    renderCoopCanopies(canvasMgr, snap);
   }
 
   // 3. Regular Shape Overlays (HP bars)

@@ -1145,7 +1145,7 @@ export class CoopClient {
     const riverSpeedMult = getRiverSpeedMultiplier(p.x, p.y, riverSeed);
     const waterDragMult = riverSpeedMult < 1.0 ? (1.0 + (1.0 - riverSpeedMult) * 0.65) : 1.0;
     const accel = (selfState.acc || CONFIG.PLAYER.acceleration) * riverSpeedMult * waterDragMult;
-    const drag = CONFIG.PLAYER.drag * waterDragMult;
+    const drag = CONFIG.PLAYER.drag * (chassisConfig?.dragMultiplier || 1.0) * waterDragMult;
     const dragKeep = Math.max(0, 1 - drag * safeDt);
     const moveX = moveInput?.moveX || 0;
     const moveY = moveInput?.moveY || 0;
@@ -1367,9 +1367,9 @@ export class CoopClient {
       return;
     }
 
-    const drag = CONFIG.PLAYER.drag;
-    const playerRadius = selfEntity.r || CONFIG.PLAYER.radius || 25;
     const activeChassisCfg = CONFIG.CHASSIS[selfState.activeChassis || selfEntity.ch || 'basic'];
+    const drag = CONFIG.PLAYER.drag * (activeChassisCfg?.dragMultiplier || 1.0);
+    const playerRadius = selfEntity.r || CONFIG.PLAYER.radius || 25;
     const realTankCfg = activeChassisCfg && activeChassisCfg.realTankPhysics ? activeChassisCfg.realTankPhysics : null;
     const simUnit = {
       x: selfEntity.x,

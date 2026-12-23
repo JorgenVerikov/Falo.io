@@ -247,12 +247,14 @@ export class CanvasManager {
     this.beginCamera(camera);
   }
 
-  endShadowEntityPass(camera) {
+  endShadowEntityPass(camera, opts = {}) {
     if (!this._shadowSavedCtx || !this._entityCanvas) return;
     this.endCamera();
     this.ctx = this._shadowSavedCtx;
     this._shadowSavedCtx = null;
-    this._hasEntityBufferThisFrame = true;
+    if (!opts.skipBloomFlag) {
+      this._hasEntityBufferThisFrame = true;
+    }
 
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -269,10 +271,11 @@ export class CanvasManager {
 
     const zoom = (camera && camera.zoom) ? camera.zoom : 0.85;
     const s = Math.max(0.35, zoom * this.dpr);
-    const cartoonyX = -5.5 * s;
-    const cartoonyY = 6.5 * s;
-    const blurY = 7.5 * s;
-    const blurR = Math.min(24, 14 * s);
+    const shadowScale = Number.isFinite(opts.shadowScale) && opts.shadowScale > 0 ? opts.shadowScale : 1.0;
+    const cartoonyX = -5.5 * s * shadowScale;
+    const cartoonyY = 6.5 * s * shadowScale;
+    const blurY = 7.5 * s * shadowScale;
+    const blurR = Math.min(30, 14 * s * Math.min(1.45, shadowScale));
 
     // Mobile fast path: reuse a single downscaled solid silhouette canvas for both soft & offset
     // shadows instead of running a Gaussian blur filter and full-res ctx.shadowColor pass every frame.
@@ -540,7 +543,7 @@ export class CanvasManager {
     ctx.restore();
   }
 
-  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4, innerRadius = 0) {
+  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4, innerRadius = 0, shapeStyle = null) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
@@ -549,6 +552,37 @@ export class CanvasManager {
     ctx.beginPath();
     if (sides === 0) {
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    } else if (shapeStyle === 'concaveStar' && innerRadius > 0) {
+      const step = (2 * Math.PI) / sides;
+      const cRad = 2 * innerRadius - radius * Math.cos(step * 0.5);
+      for (let i = 0; i < sides; i++) {
+        const a0 = rot + i * step;
+        const aMid = a0 + step * 0.5;
+        const a1 = rot + ((i + 1) % sides) * step;
+        if (i === 0) ctx.moveTo(radius * Math.cos(a0), radius * Math.sin(a0));
+        ctx.quadraticCurveTo(cRad * Math.cos(aMid), cRad * Math.sin(aMid), radius * Math.cos(a1), radius * Math.sin(a1));
+      }
+      ctx.closePath();
+    } else if ((shapeStyle === 'tire' || shapeStyle === 'lobed') && innerRadius > 0) {
+      const step = (2 * Math.PI) / sides;
+      const rShoulder = radius * 0.992;
+      const rCrown = radius * 1.008;
+      const rValley = innerRadius * 0.995;
+      for (let i = 0; i < sides; i++) {
+        const aMid = rot + i * step;
+        const aBaseL = aMid - 0.34 * step;
+        const aTopL = aMid - 0.24 * step;
+        const aTopR = aMid + 0.24 * step;
+        const aBaseR = aMid + 0.34 * step;
+        const aValley = aMid + 0.50 * step;
+        const aBaseNext = aMid + 0.66 * step;
+        if (i === 0) ctx.moveTo(innerRadius * Math.cos(aBaseL), innerRadius * Math.sin(aBaseL));
+        ctx.lineTo(rShoulder * Math.cos(aTopL), rShoulder * Math.sin(aTopL));
+        ctx.quadraticCurveTo(rCrown * Math.cos(aMid), rCrown * Math.sin(aMid), rShoulder * Math.cos(aTopR), rShoulder * Math.sin(aTopR));
+        ctx.lineTo(innerRadius * Math.cos(aBaseR), innerRadius * Math.sin(aBaseR));
+        ctx.quadraticCurveTo(rValley * Math.cos(aValley), rValley * Math.sin(aValley), innerRadius * Math.cos(aBaseNext), innerRadius * Math.sin(aBaseNext));
+      }
+      ctx.closePath();
     } else if (innerRadius > 0) {
       const totalPts = sides * 2;
       for (let i = 0; i < totalPts; i++) {
@@ -971,10 +1005,12 @@ export class CanvasManager {
       this._layerCanvas = document.createElement('canvas');
       this._layerCtx = this._layerCanvas.getContext('2d');
     }
-    const effectiveScale = this.isMobile
+    const baseScale = this.isMobile
       ? Math.min(pixelScale, this.mobileQualityTier >= 2 ? 0.85 : (this.mobileQualityTier >= 1 ? 1.0 : 1.15))
       : pixelScale;
-    const size = Math.max(64, Math.ceil(halfExtent * 2 * effectiveScale));
+    const maxDim = this.isMobile ? 1024 : 2048;
+    const effectiveScale = Math.min(baseScale, maxDim / Math.max(1, halfExtent * 2));
+    const size = Math.max(64, Math.min(maxDim, Math.ceil(halfExtent * 2 * effectiveScale)));
     if (this._layerCanvas.width !== size || this._layerCanvas.height !== size) {
       this._layerCanvas.width = size;
       this._layerCanvas.height = size;

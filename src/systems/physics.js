@@ -524,6 +524,21 @@ export class PhysicsSystem {
     if (killerInfo?.isPlayer) {
       const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey, Boolean(enemy.isBoss), Boolean(killerInfo.isRam));
       if (unlocked?.length) waveMgr.onAchievementsUnlocked?.(unlocked);
+      if (killerInfo.isAlive !== false) {
+        waveMgr.onPlayerAccountXp?.({
+          kind: enemy.isBoss ? 'boss' : 'enemy',
+          enemy,
+          enemyXp: enemy.xp || enemy.config?.xp || 0,
+          isBoss: Boolean(enemy.isBoss)
+        });
+      }
+    } else if (enemy.isBoss) {
+      waveMgr.onPlayerAccountXp?.({
+        kind: 'boss',
+        enemy,
+        enemyXp: enemy.xp || enemy.config?.xp || 0,
+        isBoss: true
+      });
     }
 
     if (enemy.isBoss) {
@@ -549,6 +564,19 @@ export class PhysicsSystem {
     const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam));
     if (unlocked?.length) {
       waveMgr.onAchievementsUnlocked?.(unlocked);
+    }
+    const killerUnit = killerEntry?.unit || killerEntry?.player || null;
+    const isAlive = killerUnit
+      ? (!killerUnit.dead && !killerUnit.destroyed && !killerUnit.isDying && !killerUnit.isDowned && !killerUnit.isSpectating && killerUnit.hp > 0)
+      : true;
+    if (isAlive) {
+      waveMgr?.onPlayerAccountXp?.({
+        kind: 'shape',
+        shape,
+        shapeType: shape.type || 'square',
+        shapeXp: shape.xp ?? shape.config?.xp ?? 0,
+        mutation: (shape.mutation && shape.mutation !== 'crasher') ? shape.mutation : null
+      });
     }
     this.notifyRareShapeDestroyed(waveMgr, shape, killerEntry, false);
   }
@@ -1205,6 +1233,7 @@ export class PhysicsSystem {
           this.recordEnemyKill(waveMgr, enemy, {
             isPlayer: true,
             isRam: true,
+            isAlive: Boolean(hUnit && !hUnit.dead && !hUnit.destroyed && !hUnit.isDying && !hUnit.isDowned && !hUnit.isSpectating && hUnit.hp > 0),
             playerId: hp.entry.id,
             name: hp.entry.name || hUnit.name || waveMgr.storage?.data?.playerName || 'Player'
           });
@@ -2062,6 +2091,7 @@ export class PhysicsSystem {
             if (isHuman) {
               this.recordEnemyKill(waveMgr, enemy, {
                 isPlayer: true,
+                isAlive: Boolean(ownerUnit && !ownerUnit.dead && !ownerUnit.destroyed && !ownerUnit.isDying && !ownerUnit.isDowned && !ownerUnit.isSpectating && ownerUnit.hp > 0),
                 playerId: humanEntry.id,
                 name: humanEntry.name || ownerUnit.name || waveMgr.storage?.data?.playerName || 'Player'
               });

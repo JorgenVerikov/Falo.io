@@ -7,6 +7,7 @@ import {
   closeColorGachaModal
 } from './uiGacha.js';
 import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { getTankRequiredAccountLevel, getSkinRequiredAccountLevel } from '../core/accountLevel.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -1676,6 +1677,8 @@ export function renderShopContent(ui, { animatePreview = false } = {}) {
   closeColorGachaModal(ui);
   const coinsEl = document.getElementById('armory-coins-display');
   if (coinsEl) coinsEl.textContent = (ui.storage.data.coins || 0).toLocaleString();
+  const levelEl = document.getElementById('armory-level-display');
+  if (levelEl) levelEl.textContent = String(ui.storage?.getAccountLevel?.() || 1);
 
   const controller = ensureShopController(ui);
   if (controller.tabSwitchTimer) {
@@ -2402,14 +2405,24 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     const canAfford = coins >= tank.cost;
     const tierNum = tank.tier || getTankTierByPrice(tank.cost);
     const tierLabel = `Tier ${tierNum}`;
+    const accountLevel = ui.storage?.getAccountLevel?.() || 1;
+    const reqAccountLevel = getTankRequiredAccountLevel(tank.key, tierNum, tank.cost, CONFIG.CHASSIS[tank.key]);
+    const isLevelLocked = !isUnlocked && accountLevel < reqAccountLevel;
     const parentSummary = lineage.parents.length > 0
       ? `From ${lineage.parents.map(p => p.name).join(' / ')}`
+      : '';
+    const levelReqMeta = (!isUnlocked && reqAccountLevel > 1)
+      ? `Requires Account Lv ${reqAccountLevel}`
       : '';
 
     const handleTankAction = () => {
       if (isUnlocked) return;
+      if (isLevelLocked) {
+        ui.showToast(`REACH ACCOUNT LEVEL ${reqAccountLevel} TO UNLOCK ${tank.name.toUpperCase()}`);
+        return;
+      }
       if (canAfford) {
-        if (ui.storage.unlockChassis(tank.key, tank.cost)) {
+        if (ui.storage.unlockChassis(tank.key, tank.cost, reqAccountLevel)) {
           ui.showToast(`UNLOCKED ${tank.name.toUpperCase()} FOR IN-GAME EVOLUTIONS!`);
           if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
           ui.selectedShopItemByTab.tanks = tank.key;
@@ -2424,15 +2437,17 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       kind: 'tank',
       key: tank.key,
       name: tank.name,
-      metaText: [tierLabel, parentSummary, `Evolves at Level ${tank.reqLvl || 1}`].filter(Boolean).join(' · '),
+      metaText: [tierLabel, parentSummary, `Evolves at Level ${tank.reqLvl || 1}`, levelReqMeta].filter(Boolean).join(' · '),
       desc: tank.desc,
       dossier: CONFIG.CHASSIS[tank.key]?.dossier || null,
       color: playerPaintColor,
       stroke: playerPaintStroke,
-      btnClass: isUnlocked ? 'unlocked' : (canAfford ? '' : 'disabled'),
+      btnClass: isUnlocked ? 'unlocked' : ((isLevelLocked || !canAfford) ? 'disabled' : ''),
       btnHtml: isUnlocked
         ? 'UNLOCKED'
-        : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
+        : isLevelLocked
+          ? `LOCKED · LVL ${reqAccountLevel}`
+          : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
       btnDisabled: isUnlocked,
       lineage,
       onSelectLineage: (targetKey, relation) => handleLineageSelect(targetKey, relation, tank.key),
@@ -2466,6 +2481,17 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       );
     });
 
+    const accountLevelForFilter = ui.storage?.getAccountLevel?.() || 1;
+    const isTankBuyableNow = (t) => {
+      if (coins < t.cost) return false;
+      const reqLvl = getTankRequiredAccountLevel(
+        t.key,
+        t.tier || getTankTierByPrice(t.cost),
+        t.cost,
+        CONFIG.CHASSIS[t.key]
+      );
+      return accountLevelForFilter >= reqLvl;
+    };
     const statusCounts = {
       all: queryMatchedTanks.length,
       buyable: 0,
@@ -2478,7 +2504,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         statusCounts.owned += 1;
       } else {
         statusCounts.locked += 1;
-        if (coins >= t.cost) {
+        if (isTankBuyableNow(t)) {
           statusCounts.buyable += 1;
         }
       }
@@ -2618,9 +2644,18 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       // Focused Parent Header Card
       const parentIsOwned = unlocked.includes(parentTank.key);
       const parentCanAfford = coins >= parentTank.cost;
+      const parentAccountLevel = ui.storage?.getAccountLevel?.() || 1;
+      const parentReqLevel = getTankRequiredAccountLevel(
+        parentTank.key,
+        parentTank.tier || getTankTierByPrice(parentTank.cost),
+        parentTank.cost,
+        CONFIG.CHASSIS[parentTank.key]
+      );
+      const parentIsLevelLocked = !parentIsOwned && parentAccountLevel < parentReqLevel;
       const parentCard = document.createElement('div');
       parentCard.className = 'falo-drill-parent-card';
       if (parentIsOwned) parentCard.classList.add('is-unlocked');
+      if (parentIsLevelLocked) parentCard.classList.add('is-level-locked');
       if (savedKey && savedKey === parentTank.key) parentCard.classList.add('is-preview-active');
 
       const childCountLabel = `${directChildren.length} direct ${directChildren.length === 1 ? 'evolution' : 'evolutions'}`;
@@ -2638,9 +2673,11 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         <div class="falo-drill-parent-status">
           ${parentIsOwned
             ? `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`
-            : `<span class="falo-card-status-label is-price ${parentCanAfford ? '' : 'is-unaffordable'}">
-                ${parentTank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${parentTank.cost.toLocaleString()}`}
-               </span>`
+            : parentIsLevelLocked
+              ? `<span class="falo-card-status-label is-level-locked">LVL ${parentReqLevel} REQ</span>`
+              : `<span class="falo-card-status-label is-price ${parentCanAfford ? '' : 'is-unaffordable'}">
+                  ${parentTank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${parentTank.cost.toLocaleString()}`}
+                 </span>`
           }
         </div>
       `;
@@ -2682,7 +2719,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
         const isOwned = unlocked.includes(t.key);
         if (currentStatus === 'owned') return isOwned;
         if (currentStatus === 'locked') return !isOwned;
-        if (currentStatus === 'buyable') return !isOwned && coins >= t.cost;
+        if (currentStatus === 'buyable') return !isOwned && isTankBuyableNow(t);
         return true;
       });
 
@@ -2702,8 +2739,8 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
             : `No ${currentStatus} ${tierPhrase}tanks matching "${rawQuery}".`;
         } else if (currentStatus === 'buyable') {
           emptyEl.textContent = currentTierNum !== null
-            ? `No locked Tier ${currentTierNum} tanks are currently affordable with your coins.`
-            : 'No locked tanks are currently affordable with your coins.';
+            ? `No locked Tier ${currentTierNum} tanks match your current Account Level and coins.`
+            : 'No locked tanks match your current Account Level and coins.';
         } else if (currentStatus === 'locked') {
           emptyEl.textContent = currentTierNum !== null
             ? `Every Tier ${currentTierNum} tank chassis is already unlocked.`
@@ -2847,6 +2884,9 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
   const isUnlocked = unlocked.includes(tank.key);
   const canAfford = coins >= tank.cost;
   const tierNum = tank.tier || getTankTierByPrice(tank.cost);
+  const accountLevel = ui.storage?.getAccountLevel?.() || 1;
+  const reqAccountLevel = getTankRequiredAccountLevel(tank.key, tierNum, tank.cost, CONFIG.CHASSIS[tank.key]);
+  const isLevelLocked = !isUnlocked && accountLevel < reqAccountLevel;
   const tierColorMap = {
     1: '#6b7280',
     2: '#3b82f6',
@@ -2862,6 +2902,8 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
 
   if (isUnlocked) {
     card.classList.add('is-unlocked');
+  } else if (isLevelLocked) {
+    card.classList.add('is-level-locked');
   }
 
   const parentHintText = (options.showParentHint && lineage.parents.length > 0)
@@ -2881,9 +2923,11 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
       <div class="falo-card-status-row">
         ${isUnlocked
           ? `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`
-          : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
-              ${tank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`}
-             </span>`
+          : isLevelLocked
+            ? `<span class="falo-card-status-label is-level-locked">LVL ${reqAccountLevel} REQ</span>`
+            : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
+                ${tank.cost === 0 ? 'FREE' : `<span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`}
+               </span>`
         }
         ${childCount > 0 && typeof options.onDrill === 'function'
           ? `<button type="button" class="falo-card-drill-btn" title="Explore ${childCount} ${childCount === 1 ? 'upgrade' : 'upgrades'}">${childCount} ${childCount === 1 ? 'upgrade' : 'upgrades'} ›</button>`
@@ -2910,8 +2954,12 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
 
   const handleTankAction = () => {
     if (isUnlocked) return;
+    if (isLevelLocked) {
+      ui.showToast(`REACH ACCOUNT LEVEL ${reqAccountLevel} TO UNLOCK ${tank.name.toUpperCase()}`);
+      return;
+    }
     if (canAfford) {
-      if (ui.storage.unlockChassis(tank.key, tank.cost)) {
+      if (ui.storage.unlockChassis(tank.key, tank.cost, reqAccountLevel)) {
         ui.showToast(`UNLOCKED ${tank.name.toUpperCase()} FOR IN-GAME EVOLUTIONS!`);
         if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
         ui.selectedShopItemByTab.tanks = tank.key;
@@ -2926,15 +2974,20 @@ export function createTankCard(ui, tank, coins, unlocked, playerPaintColor, play
     kind: 'tank',
     key: tank.key,
     name: tank.name,
-    metaText: `${tierLabel} · Evolves at Level ${tank.reqLvl || 1}`,
+    metaText: [
+      `${tierLabel} · Evolves at Level ${tank.reqLvl || 1}`,
+      (!isUnlocked && reqAccountLevel > 1) ? `Requires Account Lv ${reqAccountLevel}` : ''
+    ].filter(Boolean).join(' · '),
     desc: tank.desc,
     dossier: CONFIG.CHASSIS[tank.key]?.dossier || null,
     color: playerPaintColor,
     stroke: playerPaintStroke,
-    btnClass: isUnlocked ? 'unlocked' : (canAfford ? '' : 'disabled'),
+    btnClass: isUnlocked ? 'unlocked' : ((isLevelLocked || !canAfford) ? 'disabled' : ''),
     btnHtml: isUnlocked
       ? 'UNLOCKED'
-      : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
+      : isLevelLocked
+        ? `LOCKED · LVL ${reqAccountLevel}`
+        : (tank.cost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${tank.cost.toLocaleString()}`),
     btnDisabled: isUnlocked,
     lineage,
     onAction: handleTankAction
@@ -3703,11 +3756,16 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
   const isUnlocked = unlockedColors.includes(theme.key);
   const isActive = activeColor === theme.key;
   const canAfford = coins >= finalCost;
+  const accountLevel = ui.storage?.getAccountLevel?.() || 1;
+  const reqAccountLevel = getSkinRequiredAccountLevel(theme.key, theme);
+  const isLevelLocked = !isUnlocked && accountLevel < reqAccountLevel;
 
   if (isActive) {
     card.classList.add('is-equipped');
   } else if (isUnlocked) {
     card.classList.add('is-unlocked');
+  } else if (isLevelLocked) {
+    card.classList.add('is-level-locked');
   }
 
   const rarityColorMap = {
@@ -3731,8 +3789,10 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
         ui.selectedColorWasFeatured = isFeatured;
         renderShopContent(ui);
       }
+    } else if (isLevelLocked) {
+      ui.showToast(`REACH ACCOUNT LEVEL ${reqAccountLevel} TO UNLOCK ${theme.name.toUpperCase()}`);
     } else if (canAfford) {
-      if (ui.storage.unlockColor(theme.key, finalCost)) {
+      if (ui.storage.unlockColor(theme.key, finalCost, reqAccountLevel)) {
         if (ui.onColorChangeCallback) ui.onColorChangeCallback();
         ui.showToast(`UNLOCKED ${theme.name.toUpperCase()} PAINT THEME!`);
         if (!ui.selectedShopItemByTab) ui.selectedShopItemByTab = {};
@@ -3752,18 +3812,20 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
     </div>
     <div class="falo-card-footer">
       <div class="falo-card-details-row">
-        <span class="falo-card-title">${theme.name}</span>
-        <span class="falo-card-rarity-label" style="color: ${rarityColor}; font-weight: 900;">${theme.rarity}</span>
+        <span class="falo-card-title">${escapeHtml(theme.name)}</span>
+        <span class="falo-card-rarity-label" style="color: ${rarityColor}; font-weight: 900;">${escapeHtml(theme.rarity)}</span>
       </div>
       <div class="falo-card-status-row">
         ${isUnlocked
           ? (isActive
               ? `<span class="falo-card-status-label is-equipped">EQUIPPED</span>`
               : `<span class="falo-card-status-label is-unlocked">UNLOCKED</span>`)
-          : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
-              ${oldCost ? `<span class="falo-old-price"><span class="falo-coin-icon"></span>${oldCost.toLocaleString()}</span>` : ''}
-              <span class="falo-coin-icon"></span>${finalCost === 0 ? 'FREE' : finalCost.toLocaleString()}
-             </span>`
+          : isLevelLocked
+            ? `<span class="falo-card-status-label is-level-locked">LVL ${reqAccountLevel} REQ</span>`
+            : `<span class="falo-card-status-label is-price ${canAfford ? '' : 'is-unaffordable'}">
+                ${oldCost ? `<span class="falo-old-price"><span class="falo-coin-icon"></span>${oldCost.toLocaleString()}</span>` : ''}
+                <span class="falo-coin-icon"></span>${finalCost === 0 ? 'FREE' : finalCost.toLocaleString()}
+               </span>`
         }
       </div>
     </div>
@@ -3773,17 +3835,23 @@ export function createColorCard(ui, theme, coins, unlockedColors, activeColor, f
     kind: 'color',
     key: theme.key,
     name: theme.name,
-    metaText: `${theme.rarity} · Basic Tank Paint Finish${discountBadge ? ` · ${discountBadge}` : ''}`,
+    metaText: [
+      `${theme.rarity} · Basic Tank Paint Finish`,
+      discountBadge || '',
+      (!isUnlocked && reqAccountLevel > 1) ? `Requires Account Lv ${reqAccountLevel}` : ''
+    ].filter(Boolean).join(' · '),
     desc: theme.desc,
     color: theme.color,
     stroke: theme.stroke,
     isGradient: Boolean(theme.isGradient),
     gradientColors: theme.gradientColors || null,
     gradientStops: theme.gradientStops || null,
-    btnClass: isUnlocked ? (isActive ? 'equipped' : 'equip-ready') : (canAfford ? '' : 'disabled'),
+    btnClass: isUnlocked ? (isActive ? 'equipped' : 'equip-ready') : ((isLevelLocked || !canAfford) ? 'disabled' : ''),
     btnHtml: isUnlocked
       ? (isActive ? 'EQUIPPED' : 'EQUIP PAINT')
-      : `${oldCost ? `<span class="falo-old-price"><span class="falo-coin-icon"></span>${oldCost.toLocaleString()}</span>` : ''}${finalCost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${finalCost.toLocaleString()}`}`,
+      : isLevelLocked
+        ? `LOCKED · LVL ${reqAccountLevel}`
+        : `${oldCost ? `<span class="falo-old-price"><span class="falo-coin-icon"></span>${oldCost.toLocaleString()}</span>` : ''}${finalCost === 0 ? 'UNLOCK FREE' : `BUY <span class="falo-coin-icon"></span>${finalCost.toLocaleString()}`}`,
     btnDisabled: isActive,
     onAction: handleColorAction
   };
