@@ -18,6 +18,7 @@ import {
   MenuMusicManager,
   AresSpeechManager,
   OverwatchSpeechManager,
+  TankBurningAudioManager,
   getBossMusicTrackForConfig,
   getBossMusicTrackForEntity,
   isAresBossConfig,
@@ -42,7 +43,9 @@ import {
   drawTankChassis,
   drawTankOverlays,
   drawUnitDownedRing,
-  drawMobileAimReticle
+  drawMobileAimReticle,
+  getWaveAtmosphereProgress,
+  buildWaveAtmosphereCssFilter
 } from './worldRenderer.js';
 import { stepRealTankDrive, applyRealTankDrag, stepLimitedCasemateAim } from './tankPhysics.js';
 import {
@@ -102,6 +105,7 @@ const state = {
   preWaveBriefingStage: 'overwatch',
   isCoopMode: false,
   coopSelfId: null,
+  waveAtmosphere: 0,
 
   level: 1,
   xp: 0,
@@ -142,6 +146,18 @@ const camera = {
 };
 
 let exitTransitionTimeout = null;
+let activeCanvasBlurPx = 0;
+let lastAppliedCanvasFilter = '';
+
+function syncArenaCanvasFilter() {
+  const canvas = canvasMgr?.canvas;
+  if (!canvas) return;
+  const nextFilter = buildWaveAtmosphereCssFilter(state.waveAtmosphere, activeCanvasBlurPx);
+  if (nextFilter !== lastAppliedCanvasFilter) {
+    lastAppliedCanvasFilter = nextFilter;
+    canvas.style.filter = nextFilter;
+  }
+}
 
 function getViewportZoomFactor() {
   const w = (canvasMgr && canvasMgr.width) || window.innerWidth || 1280;
@@ -273,6 +289,7 @@ const combatMusicMgr = new CombatMusicManager();
 const menuMusicMgr = new MenuMusicManager();
 const aresSpeechMgr = new AresSpeechManager();
 const overwatchSpeechMgr = new OverwatchSpeechManager();
+const tankBurningAudioMgr = new TankBurningAudioManager();
 const coopClient = new CoopClient();
 const tankTracks = new TankTrackSystem();
 const exhaustSmoke = new ExhaustSmokeSystem();
@@ -422,9 +439,11 @@ function hasActiveBossInSession() {
   return false;
 }
 
-function getLivingArenaEnemyCount() {
+function getRemainingWaveEnemyCount() {
   if (!state.isPlaying || state.isGameOver || state.inMenu) return 0;
   if (state.isCoopMode) {
+    const remaining = Number(coopClient.latestWorld?.remainingEnemies);
+    if (Number.isFinite(remaining)) return Math.max(0, Math.floor(remaining));
     const enemies = coopClient.latestWorld?.enemies;
     if (!Array.isArray(enemies)) return 0;
     let count = 0;
@@ -434,6 +453,9 @@ function getLivingArenaEnemyCount() {
       count++;
     }
     return count;
+  }
+  if (typeof waveMgr?.getRemainingEnemyCount === 'function') {
+    return Math.max(0, Math.floor(Number(waveMgr.getRemainingEnemyCount()) || 0));
   }
   const enemies = waveMgr?.enemies;
   if (!Array.isArray(enemies)) return 0;
@@ -495,9 +517,13 @@ function syncBossMusicState() {
   const bossFadeDuck = (!suppressed && bossMusicMgr.fadeFactor > 0.005)
     ? Math.max(0, 1 - bossMusicMgr.fadeFactor * 1.15)
     : 1.0;
+  const currentWaveNumber = inActiveRun
+    ? (state.isCoopMode ? (coopClient.latestWorld?.wave || 1) : (waveMgr?.waveNumber || 1))
+    : 1;
   combatMusicMgr.setCombatState({
     active: inActiveRun,
-    enemyCount: inActiveRun ? getLivingArenaEnemyCount() : 0,
+    enemyCount: inActiveRun ? getRemainingWaveEnemyCount() : 0,
+    waveNumber: currentWaveNumber,
     suppressed,
     bossDuckFactor: bossFadeDuck
   });
@@ -639,6 +665,18 @@ async function initGame() {
       uiMgr?.showAccountLevelUpPopup?.(result.oldLevel, result.newLevel);
     }
   };
+  waveMgr.onEnemyBurningDeath = (enemy, clipIndex, duration) => {
+    if (!enemy || state.isCoopMode || !state.isPlaying || state.isGameOver || state.inMenu) return;
+    tankBurningAudioMgr.playTankBurning({
+      clipIndex,
+      duration,
+      x: enemy.x,
+      y: enemy.y,
+      getPosition: () => ({ x: enemy.x, y: enemy.y }),
+      listenerX: Number.isFinite(player?.x) ? player.x : camera?.x,
+      listenerY: Number.isFinite(player?.y) ? player.y : camera?.y
+    });
+  };
   const initialMusicVolume = normalizeMusicVolume(storageMgr.data?.settings?.musicVolume);
   const initialSfxVolume = normalizeSfxVolume(storageMgr.data?.settings?.sfxVolume);
   bossMusicMgr.setMusicVolume(initialMusicVolume);
@@ -646,6 +684,7 @@ async function initGame() {
   menuMusicMgr.setMusicVolume(initialMusicVolume);
   aresSpeechMgr.setSfxVolume(initialSfxVolume);
   overwatchSpeechMgr.setSfxVolume(initialSfxVolume);
+  tankBurningAudioMgr.setSfxVolume(initialSfxVolume);
   if (!audioFocusMuteBound && typeof window !== 'undefined') {
     audioFocusMuteBound = true;
     installAudioFocusMuteHandlers([
@@ -653,7 +692,8 @@ async function initGame() {
       combatMusicMgr,
       menuMusicMgr,
       aresSpeechMgr,
-      overwatchSpeechMgr
+      overwatchSpeechMgr,
+      tankBurningAudioMgr
     ]);
   }
   if (!audioUnlockBound && typeof window !== 'undefined') {
@@ -661,12 +701,14 @@ async function initGame() {
     const handlePreUnlock = () => {
       aresSpeechMgr.unlock();
       overwatchSpeechMgr.unlock();
+      tankBurningAudioMgr.unlock();
       bossMusicMgr.unlock();
       combatMusicMgr.unlock();
       menuMusicMgr.unlock();
       if (
         aresSpeechMgr._audioUnlocked &&
         overwatchSpeechMgr._audioUnlocked &&
+        tankBurningAudioMgr._audioUnlocked &&
         bossMusicMgr._audioUnlocked &&
         combatMusicMgr._audioUnlocked &&
         menuMusicMgr._audioUnlocked
@@ -788,6 +830,7 @@ async function initGame() {
     menuMusicMgr.setMusicVolume(vol);
     aresSpeechMgr.setSfxVolume(sfxVol);
     overwatchSpeechMgr.setSfxVolume(sfxVol);
+    tankBurningAudioMgr.setSfxVolume(sfxVol);
   };
 
   setupInputs();
@@ -947,6 +990,7 @@ async function initGame() {
       menuMusicMgr.setMusicVolume(vol);
       aresSpeechMgr.setSfxVolume(sfxVol);
       overwatchSpeechMgr.setSfxVolume(sfxVol);
+      tankBurningAudioMgr.setSfxVolume(sfxVol);
       if (state.inMenu && newData && newData.activeChassis) {
         setActiveChassis(newData.activeChassis);
       }
@@ -1005,6 +1049,8 @@ function unloadGame() {
   state.isPlaying = false;
   state.playTimeSec = 0;
   state.isGameOver = false;
+  state.waveAtmosphere = 0;
+  activeCanvasBlurPx = 0;
   storageMgr?.flushPlayTime?.();
   state.isCoopMode = false;
   state.coopSelfId = null;
@@ -1023,6 +1069,7 @@ function unloadGame() {
   uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
+  tankBurningAudioMgr.stopAll();
   waveMgr.clearAll();
   tankTracks.clear();
   exhaustSmoke.clear();
@@ -1075,6 +1122,7 @@ function unloadGame() {
 
   if (canvasMgr) {
     if (canvasMgr.canvas) {
+      lastAppliedCanvasFilter = '';
       canvasMgr.canvas.style.filter = '';
       canvasMgr.canvas.classList.add('hidden');
     }
@@ -1123,6 +1171,7 @@ function returnToMenu(destination = 'menu') {
   uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
+  tankBurningAudioMgr.stopAll();
   menuMusicMgr.startMenuMusic();
 
   clearTimeout(exitTransitionTimeout);
@@ -1178,6 +1227,8 @@ function loadAndStartGame() {
   state.isExitingToMenu = false;
   state.isPlaying = true;
   state.playTimeSec = 0;
+  state.waveAtmosphere = 0;
+  activeCanvasBlurPx = 0;
   menuMusicMgr.stopMenuMusic();
   state.isGameOver = false;
   state.autoFire = false;
@@ -1261,7 +1312,11 @@ function loadAndStartGame() {
   tankTracks.clear();
   exhaustSmoke.clear();
   muzzleFlashes.clear();
-  combatMusicMgr.preload();
+  setTimeout(() => {
+    if (state.isPlaying && !state.inMenu) {
+      tankBurningAudioMgr.preload();
+    }
+  }, 3500);
   overwatchSpeechMgr.ensureAudio('overwatch');
   waveMgr.spawnAlliesForRun(player, storageMgr.data, state.level, state.activeChassis, state.allyGodMode);
   const includeSquadBanter = waveMgr.allies.length > 0;
@@ -1413,6 +1468,8 @@ function enterCoopMatch(msg) {
   state.isExitingToMenu = false;
   state.isPlaying = true;
   state.playTimeSec = 0;
+  state.waveAtmosphere = 0;
+  activeCanvasBlurPx = 0;
   closeCoopChatBox(true);
   clearCoopChatHistory(false);
   menuMusicMgr.stopMenuMusic();
@@ -1441,7 +1498,11 @@ function enterCoopMatch(msg) {
   if (restartBtn) restartBtn.textContent = 'RETURN TO STAGING';
 
   waveMgr.clearAll();
-  combatMusicMgr.preload();
+  setTimeout(() => {
+    if (state.isPlaying && !state.inMenu) {
+      tankBurningAudioMgr.preload();
+    }
+  }, 3500);
   weaponSys.projectiles = [];
   weaponSys.drones = [];
   weaponSys.activeDroneCount = 0;
@@ -1589,6 +1650,16 @@ function handleCoopSnapshot(msg) {
       const mutKey = ev.shapeMutation || null;
       const msg = formatRareShapeDestroyToast(ev.shapeType, !isSelfKill, mutKey, Boolean(ev.shapeCrasher));
       if (msg) uiMgr?.showToast(msg, mutKey ? 2400 : 1250);
+    } else if (ev.kind === 'enemy_burn') {
+      const useCam = Boolean(player?.isSpectating);
+      tankBurningAudioMgr.playTankBurning({
+        clipIndex: ev.clipIndex,
+        duration: ev.duration,
+        x: ev.x,
+        y: ev.y,
+        listenerX: useCam ? camera?.x : (Number.isFinite(player?.x) ? player.x : camera?.x),
+        listenerY: useCam ? camera?.y : (Number.isFinite(player?.y) ? player.y : camera?.y)
+      });
     } else if (ev.kind === 'overwatch_intro') {
       if (!overwatchSpeechMgr.isPlaying && !state.isGameOver && !state.inMenu) {
         const includeSquadBanter = ev.includeSquadBanter !== undefined ? Boolean(ev.includeSquadBanter) : true;
@@ -1686,6 +1757,7 @@ function handleCoopGameOver(msg) {
   uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
+  tankBurningAudioMgr.stopAll();
   state.isGameOver = true;
   state.isPlaying = false;
   closeCoopChatBox(true);
@@ -1875,7 +1947,7 @@ function updateCoopFrame(dt) {
     camera.y += (camTargetY - camera.y) * camSmoothAlpha;
     camera.zoom += (camera.targetZoom - camera.zoom) * zoomAlpha;
     camera.spawnZoomTimer = 0;
-    if (canvasMgr?.canvas?.style.filter) canvasMgr.canvas.style.filter = '';
+    activeCanvasBlurPx = 0;
 
     player.vx = 0;
     player.vy = 0;
@@ -2011,7 +2083,7 @@ function updateCoopFrame(dt) {
     camera.zoom = startZ + (camera.targetZoom - startZ) * zEase;
     if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(1 - zProgress, 1.35) * 10;
-      canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
+      activeCanvasBlurPx = blurPx > 0.08 ? blurPx : 0;
     }
   } else {
     camera.zoom += (camera.targetZoom - camera.zoom) * zoomAlpha;
@@ -2087,6 +2159,7 @@ function triggerGameOver() {
   uiMgr?.setBossFightDarkness?.(false);
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
+  tankBurningAudioMgr.stopAll();
   state.isGameOver = true;
   state.isPlaying = false;
   state.autoFire = false;
@@ -3036,12 +3109,18 @@ function updatePlayer(dt) {
 
   const regenStat = state.stats.regenRate || 0;
   const activeChassisCfg = CONFIG.CHASSIS[state.activeChassis] || {};
+  const minRegenDelay = Math.max(0, Number(activeChassisCfg.inCombatRegenDelay) || 0);
   const regenRate = (CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint)) * (activeChassisCfg.regenMultiplier || 1.0);
-  if (player.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
+  if (player.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || (regenStat > 0 && player.timeSinceLastDamage >= minRegenDelay)) {
     const activeRegen = (player.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
       ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
       : regenRate;
     player.hp = Math.min(player.maxHp, player.hp + activeRegen * dt * (player.maxHp / CONFIG.PLAYER.baseMaxHp));
+  }
+  const selfHealPct = Math.max(0, Number(activeChassisCfg.selfHealPercentPerSec) || 0);
+  if (selfHealPct > 0 && !player.isDying && !player.isDowned && player.hp > 0 && player.hp < player.maxHp && Number.isFinite(player.maxHp)) {
+    const healPowerBonus = 1 + (state.stats.shellDamage || 0) * 0.05;
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * selfHealPct * healPowerBonus * dt);
   }
 
   const armorLayers = getOuterArmorLayers(chassisConfig);
@@ -3339,7 +3418,7 @@ function updatePlayer(dt) {
     camera.zoom = startZ + (camera.targetZoom - startZ) * zEase;
     if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(1 - zProgress, 1.35) * 10;
-      canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
+      activeCanvasBlurPx = blurPx > 0.08 ? blurPx : 0;
     }
   } else {
     const zoomAlpha = 1 - Math.pow(1 - CONFIG.CAMERA.zoomLerpSpeed, dt * 60);
@@ -3754,6 +3833,11 @@ function gameLoop(timestamp) {
         handleAchievementsUnlocked(storageMgr.recordAchievementBasicLevel?.(state.level, state.activeChassis));
       }
     }
+    const useCamListener = Boolean(state.isCoopMode && player?.isSpectating);
+    tankBurningAudioMgr.updateListenerPosition(
+      useCamListener ? camera?.x : (Number.isFinite(player?.x) ? player.x : camera?.x),
+      useCamListener ? camera?.y : (Number.isFinite(player?.y) ? player.y : camera?.y)
+    );
   }
 
   syncBossMusicState();
@@ -3769,11 +3853,28 @@ function gameLoop(timestamp) {
     camera.zoom = camera.exitZoomStart + (camera.exitZoomEnd - camera.exitZoomStart) * zEase;
     if (canvasMgr?.canvas && !canvasMgr.isMobile) {
       const blurPx = Math.pow(zp, 0.85) * 10;
-      canvasMgr.canvas.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : '';
+      activeCanvasBlurPx = blurPx > 0.08 ? blurPx : 0;
     }
-  } else if (camera.spawnZoomTimer <= 0 && canvasMgr?.canvas?.style.filter) {
-    canvasMgr.canvas.style.filter = '';
+  } else if (camera.spawnZoomTimer <= 0) {
+    activeCanvasBlurPx = 0;
   }
+
+  const activeWaveForAtmo = state.isPlaying && !state.inMenu
+    ? (state.isCoopMode ? (coopClient.latestWorld?.wave || 1) : (waveMgr?.waveNumber || 1))
+    : 1;
+  const targetAtmo = (state.isPlaying && !state.inMenu)
+    ? getWaveAtmosphereProgress(activeWaveForAtmo)
+    : 0;
+  if (state.inMenu) {
+    state.waveAtmosphere = 0;
+  } else {
+    const lerpAlpha = 1 - Math.exp(-Math.max(0.001, dt) * 1.4);
+    state.waveAtmosphere += (targetAtmo - state.waveAtmosphere) * lerpAlpha;
+    if (Math.abs(targetAtmo - state.waveAtmosphere) < 0.001) {
+      state.waveAtmosphere = targetAtmo;
+    }
+  }
+  syncArenaCanvasFilter();
 
   const shouldRenderArena =
     (state.isPlaying || state.isGameOver || camera.exitZoomTimer > 0) &&
@@ -3940,6 +4041,7 @@ function gameLoop(timestamp) {
       }
 
       renderArenaScene(canvasMgr, camera, {
+        waveAtmosphere: state.waveAtmosphere,
         drawGroundDecals: (cm) => {
           tankTracks.draw(cm.ctx, cm.theme, cm._camBounds);
         },
@@ -4097,6 +4199,7 @@ function gameLoop(timestamp) {
       }
 
       renderArenaScene(canvasMgr, camera, {
+        waveAtmosphere: state.waveAtmosphere,
         drawGroundDecals: (cm) => {
           tankTracks.draw(cm.ctx, cm.theme, cm._camBounds);
         },

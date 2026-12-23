@@ -553,8 +553,10 @@ export const TIER5_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.8,
     speedMultiplier: 1.25,
-    damageResistance: 0.15,
-    maxHpMultiplier: 1.42,
+    damageResistance: 0.46,
+    maxHpMultiplier: 1.24,
+    regenMultiplier: 0.35,
+    inCombatRegenDelay: 6.0,
     knockbackResistance: 0.48,
     hasDashAbility: true,
     dashCooldownSec: 4,
@@ -581,7 +583,7 @@ export const TIER5_CHASSIS_CONFIG = {
       nodeStroke: '#343444',
       spinSpeed: 1.05,
       initialAngle: -Math.PI * 0.75,
-      deflectPenetrationDrain: 1.8,
+      deflectPenetrationDrain: 1.1,
       parryChance: 0.2
     },
     turrets: [
@@ -9247,7 +9249,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   blockade: {
     name: 'Blockade',
-    desc: 'Builder and Barricade Tier 5 evolution stacking three flared Builder Set Trap launchers front-to-back to fire a rapid continuous stream of clinging concave octagonal blocks.',
+    desc: 'Builder and Barricade Tier 5 evolution stacking three flared Builder Set Trap launchers front-to-back to fire a rapid continuous stream of clinging concave octagonal blocks using the heat system.',
     reqLevel: 60,
     tier: 4,
     upgradesFrom: ['builder', 'barricade'],
@@ -9290,8 +9292,8 @@ export const TIER5_CHASSIS_CONFIG = {
             barrelRecoilDecay: 20
           },
           {
-            damage: 1.15,
-            penetration: 4.1,
+            damage: 1.45,
+            penetration: 6.0,
             bulletSpeed: 0.92,
             bulletSize: 1.15,
             reload: 1.05,
@@ -9300,7 +9302,7 @@ export const TIER5_CHASSIS_CONFIG = {
             knockback: 1.25,
             launchSpeed: 1,
             bulletsPerShot: 1,
-            lifetime: 20,
+            lifetime: 26,
             fireDelay: spec.fireDelay,
             bulletShape: 'trap',
             bulletSides: 4,
@@ -9308,9 +9310,10 @@ export const TIER5_CHASSIS_CONFIG = {
             bulletAngleOffset: Math.PI / 4
           },
           {
-            type: 'READY_RACK',
-            maxRack: 4,
-            refillSpeed: 1.15,
+            type: 'THERMAL',
+            heatPerShot: 2.0,
+            coolRate: 16,
+            overheatLockoutTime: 2.0,
             isTrap: true,
             isSetTrap: true,
             setTrapClingDuration: 2.0,
@@ -9369,8 +9372,8 @@ export const TIER5_CHASSIS_CONFIG = {
           barrelRecoilDecay: 18
         },
         {
-          damage: 1.85,
-          penetration: 6.1,
+          damage: 2.35,
+          penetration: 9.0,
           bulletSpeed: 0.85,
           bulletSize: 1.25,
           reload: 1.1,
@@ -9379,7 +9382,7 @@ export const TIER5_CHASSIS_CONFIG = {
           knockback: 1.4,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 32,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,

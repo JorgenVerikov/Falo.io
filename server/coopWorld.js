@@ -627,6 +627,17 @@ export class CoopWorld {
       this.waveMgr.score += pts;
       this._grantXPToPlayer(healer, pts, false);
     };
+
+    this.waveMgr.onEnemyBurningDeath = (enemy, clipIndex, duration) => {
+      if (!enemy) return;
+      this._pendingEvents.push({
+        kind: 'enemy_burn',
+        x: Math.round(enemy.x),
+        y: Math.round(enemy.y),
+        clipIndex,
+        duration: roundNum(duration, 2)
+      });
+    };
   }
 
   startMatch(initialMembers = []) {
@@ -2386,12 +2397,18 @@ export class CoopWorld {
     } else {
       const regenStat = p.stats.regenRate || 0;
       const pChassisCfg = CONFIG.CHASSIS[p.activeChassis] || {};
+      const minRegenDelay = Math.max(0, Number(pChassisCfg.inCombatRegenDelay) || 0);
       const regenRate = (CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint)) * (pChassisCfg.regenMultiplier || 1.0);
-      if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0) {
+      if (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || (regenStat > 0 && p.timeSinceLastDamage >= minRegenDelay)) {
         const activeRegen = (p.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
           ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
           : regenRate;
         p.hp = Math.min(p.maxHp, p.hp + activeRegen * dt * (p.maxHp / CONFIG.PLAYER.baseMaxHp));
+      }
+      const selfHealPct = Math.max(0, Number(pChassisCfg.selfHealPercentPerSec) || 0);
+      if (selfHealPct > 0 && !p.isDying && !p.isDowned && p.hp > 0 && p.hp < p.maxHp && Number.isFinite(p.maxHp)) {
+        const healPowerBonus = 1 + (p.stats.shellDamage || 0) * 0.05;
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * selfHealPct * healPowerBonus * dt);
       }
     }
 
@@ -3350,6 +3367,12 @@ export class CoopWorld {
         ib: e.isBoss ? 1 : 0
       };
       if (e.isBossDrone) out.ibd = 1;
+      if (e.isBurningDeath) {
+        out.brn = 1;
+        out.bt = roundNum(e.deathTimer || 0, 2);
+        out.bd = roundNum(e.deathDuration || 10.0, 2);
+        out.bs = Math.round(e.burnSeed || 0);
+      }
       if (Math.abs(e.vx || 0) >= 1) out.vx = Math.round(e.vx);
       if (Math.abs(e.vy || 0) >= 1) out.vy = Math.round(e.vy);
       if (e.shieldTurretStates && e.shieldTurretStates.length > 0) {

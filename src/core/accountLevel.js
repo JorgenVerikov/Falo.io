@@ -141,7 +141,7 @@ export function getTankRequiredAccountLevel(tankKey, tierNum = 1, cost = 0, chas
  */
 export function getSkinRequiredAccountLevel(themeKey, theme = null) {
   if (!themeKey || themeKey === 'default' || themeKey === 'cyan' || themeKey === 'classic') return 1;
-  if (themeKey === 'custom' || themeKey === 'colorWheel') return 55;
+  if (themeKey === 'custom' || themeKey === 'colorWheel') return 999;
 
   const explicit = Number(theme?.reqAccountLevel);
   if (Number.isFinite(explicit) && explicit >= 1) {
@@ -176,7 +176,7 @@ export function getAccountLevelUnlockSummary(oldLevel, newLevel) {
     { level: 40, label: 'Elite Epic Skins' },
     { level: 45, label: 'Tier 4 Tanks' },
     { level: 50, label: 'Legendary Skins' },
-    { level: 55, label: 'Elite Legendary Skins & Color Wheel' },
+    { level: 55, label: 'Elite Legendary Skins' },
     { level: 60, label: 'Tier 5 Tanks' },
     { level: 65, label: 'Mythical Skins' },
     { level: 70, label: 'Apex Mythical Skins' },

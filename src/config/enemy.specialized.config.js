@@ -518,7 +518,7 @@ export const SPECIALIZED_ENEMIES_CONFIG = {
       fireRateSec: 2.2,
       minFireRateSec: 1.0,
       bulletSpeed: 420,
-      bulletPenetration: 220.0,
+      bulletPenetration: 45.0,
       bulletDamage: 55.0,
       bulletRadius: 24.8,
       bulletSpread: 0.14,

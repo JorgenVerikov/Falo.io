@@ -1,4 +1,5 @@
 import { getSupabase, getUser, syncRealtimeAuth } from './auth.js';
+import { isUserAdmin } from './adminWhitelist.js';
 import {
   ACHIEVEMENTS_CONFIG,
   ACHIEVEMENT_BY_ID,
@@ -1850,6 +1851,7 @@ export class StorageManager {
   }
 
   unlockColorWheel(cost = 25000, reqAccountLevel = 1) {
+    if (!isUserAdmin(this.currentUser)) return false;
     const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
     if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
@@ -1863,6 +1865,7 @@ export class StorageManager {
   }
 
   setCustomColor(hexOrConfig) {
+    if (!isUserAdmin(this.currentUser)) return false;
     const normalizedCfg = normalizeCustomColorConfig(hexOrConfig, this.data.customColor || '#00b2e1');
     this.data.customColorConfig = normalizedCfg;
     this.data.customColor = normalizedCfg.mode === 'gradient'
@@ -1871,6 +1874,7 @@ export class StorageManager {
     this.data.unlockedColorWheel = true;
     this.data.activeColor = 'custom';
     this.save();
+    return true;
   }
 
   unlockColor(colorKey, cost, reqAccountLevel = 1) {
@@ -1935,6 +1939,7 @@ export class StorageManager {
 
   setActiveColor(colorKey) {
     if (colorKey === 'custom') {
+      if (!isUserAdmin(this.currentUser)) return false;
       this.data.unlockedColorWheel = true;
       this.data.activeColor = 'custom';
       this.save();

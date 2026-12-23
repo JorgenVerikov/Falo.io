@@ -1380,12 +1380,14 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
     canvasMgr.endCamera();
   }
 
+  const waveAtmo = Math.max(0, Math.min(1, Number(callbacks.waveAtmosphere) || 0));
+
   if (typeof canvasMgr.drawCloudShadows === 'function') {
-    canvasMgr.drawCloudShadows(camera);
+    canvasMgr.drawCloudShadows(camera, undefined, waveAtmo);
   }
 
   if (typeof canvasMgr.applyBloomPostProcess === 'function') {
-    canvasMgr.applyBloomPostProcess(camera);
+    canvasMgr.applyBloomPostProcess(camera, waveAtmo);
   }
 
   if (typeof callbacks.drawCanopies === 'function') {
@@ -1423,7 +1425,225 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
     canvasMgr.endCamera();
   }
 
+  if (callbacks.waveAtmosphere > 0.005) {
+    drawWaveAtmosphereOverlay(canvasMgr, callbacks.waveAtmosphere);
+  }
+
   if (typeof callbacks.drawScreenSpace === 'function') {
     callbacks.drawScreenSpace(canvasMgr, camera);
   }
+}
+
+let _waveGrainTile = null;
+let _rainSeeds = null;
+
+function getRainSeeds() {
+  if (_rainSeeds) return _rainSeeds;
+  const count = 96;
+  const seeds = [];
+  let s = 0x2c1b3c6d;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < count; i++) {
+    seeds.push({
+      x: rand(),
+      y: rand(),
+      speed: 0.72 + rand() * 0.56,
+      len: 0.7 + rand() * 0.85,
+      alpha: 0.45 + rand() * 0.55
+    });
+  }
+  _rainSeeds = seeds;
+  return seeds;
+}
+
+function getWaveGrainTile() {
+  if (_waveGrainTile) return _waveGrainTile;
+  if (typeof document === 'undefined') return null;
+  const size = 192;
+  const tile = document.createElement('canvas');
+  tile.width = size;
+  tile.height = size;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+  const img = tctx.createImageData(size, size);
+  const data = img.data;
+  // Deterministic LCG with cool-neutral slate tones (no warm/sepia speckles)
+  let seed = 0x5f3759df;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < data.length; i += 4) {
+    const v = rand();
+    if (v > 0.88) {
+      data[i] = 196;
+      data[i + 1] = 204;
+      data[i + 2] = 212;
+      data[i + 3] = Math.round((v - 0.88) * 145);
+    } else if (v < 0.14) {
+      data[i] = 18;
+      data[i + 1] = 22;
+      data[i + 2] = 26;
+      data[i + 3] = Math.round((0.14 - v) * 165);
+    }
+  }
+  tctx.putImageData(img, 0, 0);
+  _waveGrainTile = tile;
+  return tile;
+}
+
+/**
+ * Maps wave number to an overcast weather / desaturation factor in [0, 1].
+ * Wave 1 is clear and vibrant (0.0); by wave 80+ the arena sits under heavy
+ * overcast weather with muted, drained colors (1.0).
+ */
+export function getWaveAtmosphereProgress(waveNumber) {
+  const w = Math.max(1, Number(waveNumber) || 1);
+  const t = Math.max(0, Math.min(1, (w - 1) / 79));
+  return Math.pow(t, 0.85);
+}
+
+/**
+ * Composes GPU CSS filter string shifting the arena toward flat, overcast,
+ * desaturated bad-weather colors while preserving any spawn/exit blur.
+ */
+export function buildWaveAtmosphereCssFilter(progress, blurPx = 0) {
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const safeBlur = Math.max(0, Number(blurPx) || 0);
+  const parts = [];
+  if (p > 0.004) {
+    const saturate = 1.0 - p * 0.68;   // 1.00 -> 0.32 (drained, muted color)
+    const contrast = 1.0 - p * 0.08;   // 1.00 -> 0.92 (flat overcast light)
+    const brightness = 1.0 - p * 0.14; // 1.00 -> 0.86 (heavy cloud gloom)
+    parts.push(
+      `saturate(${saturate.toFixed(3)})`,
+      `contrast(${contrast.toFixed(3)})`,
+      `brightness(${brightness.toFixed(3)})`
+    );
+  }
+  if (safeBlur > 0.08) {
+    parts.push(`blur(${safeBlur.toFixed(2)}px)`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Draws an overcast bad-weather atmosphere (cool slate haze, drifting mist,
+ * subtle wind-blown drizzle, wide soft corner vignette, and light texture) in
+ * raw backing-canvas coordinates so it always spans the full HiDPI viewport.
+ */
+export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const ctx = canvasMgr?.ctx;
+  const canvas = ctx?.canvas || canvasMgr?.canvas;
+  if (!ctx || !canvas || p <= 0.005) return;
+  const w = canvas.width || 0;
+  const h = canvas.height || 0;
+  if (w <= 0 || h <= 0) return;
+
+  const isLowMobile = Boolean(canvasMgr.isMobile && canvasMgr.mobileQualityTier >= 2);
+  const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  const dpr = Math.max(1, Number(canvasMgr.dpr) || 1);
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // 1. Cool flat overcast haze to lift warmth out of bright grass/dirt (no sepia)
+  const veilAlpha = p * 0.15;
+  if (veilAlpha > 0.004) {
+    ctx.fillStyle = `rgba(98, 110, 120, ${veilAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+  // Subtle storm-dimming slate wash so high waves feel heavier and weather-beaten
+  const gloomAlpha = p * 0.14;
+  if (gloomAlpha > 0.004) {
+    ctx.fillStyle = `rgba(22, 29, 36, ${gloomAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 2. Slow drifting overcast mist patches
+  if (!isLowMobile && p > 0.18) {
+    const mistP = (p - 0.18) / 0.82;
+    const baseMistAlpha = mistP * 0.085;
+    const maxDim = Math.max(w, h);
+    for (let i = 0; i < 3; i++) {
+      const driftX = ((nowSec * (0.018 + i * 0.007) + i * 0.37) % 1.6) - 0.3;
+      const driftY = 0.22 + i * 0.28 + Math.sin(nowSec * 0.14 + i * 2.1) * 0.06;
+      const mx = driftX * w;
+      const my = driftY * h;
+      const mr = maxDim * (0.36 + i * 0.07);
+      const mistGrad = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+      mistGrad.addColorStop(0, `rgba(148, 160, 170, ${baseMistAlpha.toFixed(3)})`);
+      mistGrad.addColorStop(1, 'rgba(148, 160, 170, 0)');
+      ctx.fillStyle = mistGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  // 3. Restrained wind-driven drizzle / light rain streaks in worsening weather
+  if (!isLowMobile && p > 0.24) {
+    const rainP = Math.min(1, (p - 0.24) / 0.76);
+    const seeds = getRainSeeds();
+    const activeDrops = Math.max(12, Math.round(rainP * seeds.length));
+    const dxNorm = -0.055; // Gentle leftward wind slant
+    const streakBase = (16 + rainP * 14) * dpr;
+    const rainAlpha = 0.05 + rainP * 0.14;
+    ctx.strokeStyle = `rgba(196, 210, 222, ${rainAlpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, dpr * 0.9);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < activeDrops; i++) {
+      const s = seeds[i];
+      const travel = nowSec * (0.78 * s.speed) + s.y;
+      const ny = travel % 1.16 - 0.08;
+      const nx = ((s.x + travel * (dxNorm * 3.1)) % 1.24 + 1.24) % 1.24 - 0.12;
+      const px = nx * w;
+      const py = ny * h;
+      const len = streakBase * s.len;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + len * -0.22, py + len);
+    }
+    ctx.stroke();
+  }
+
+  // 4. Wide, gentle overcast corner vignette (cool slate, never tight or boxy)
+  const vigAlpha = p * 0.24;
+  if (vigAlpha > 0.008) {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const innerR = Math.min(w, h) * 0.40;
+    const outerR = Math.hypot(cx, cy) * 1.06;
+    const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    grad.addColorStop(0, 'rgba(14, 18, 22, 0)');
+    grad.addColorStop(0.68, `rgba(14, 18, 22, ${(vigAlpha * 0.28).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(10, 14, 18, ${vigAlpha.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 5. Light worn atmosphere grain (subtle cool grit, skipped on lowest mobile tier)
+  if (!isLowMobile && p > 0.12) {
+    const grainTile = getWaveGrainTile();
+    if (grainTile) {
+      const grainAlpha = Math.min(0.16, Math.pow((p - 0.12) / 0.88, 0.9) * 0.14);
+      const tick = Math.floor((nowSec * 1000) / 110);
+      const scaledTileW = grainTile.width * dpr;
+      const scaledTileH = grainTile.height * dpr;
+      const ox = (tick * 53) % scaledTileW;
+      const oy = (tick * 97) % scaledTileH;
+      const pattern = ctx.createPattern(grainTile, 'repeat');
+      if (pattern) {
+        ctx.globalAlpha = grainAlpha;
+        ctx.translate(-ox, -oy);
+        ctx.scale(dpr, dpr);
+        ctx.fillStyle = pattern;
+        ctx.fillRect(0, 0, (w + ox) / dpr, (h + oy) / dpr);
+      }
+    }
+  }
+
+  ctx.restore();
 }

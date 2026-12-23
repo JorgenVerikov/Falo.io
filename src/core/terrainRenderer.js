@@ -1741,7 +1741,7 @@ export function drawWorldFlowerBloom(ctx, themeName, minX, minY, maxX, maxY) {
   ctx.restore();
 }
 
-export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, timeSec) {
+export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, timeSec, overcast = 0) {
   if (!ctx || typeof document === 'undefined') return;
   if (isMobileTerrainMode && mobileTerrainQualityTier >= 1) return;
   const w = maxX - minX;
@@ -1752,21 +1752,28 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
   if (!cloudMaps) return;
 
   const isDark = themeName === 'dark';
+  const oc = Math.max(0, Math.min(1, Number(overcast) || 0));
   const t = Number.isFinite(timeSec)
     ? timeSec
     : ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
+  const driftMult = 1 + oc * 0.35;
+
+  const primaryAlpha = isMobileTerrainMode
+    ? (isDark ? 0.20 + oc * 0.16 : 0.17 + oc * 0.18)
+    : (isDark ? 0.18 + oc * 0.18 : 0.15 + oc * 0.19);
+  const secondaryAlpha = isDark ? 0.09 + oc * 0.15 : 0.07 + oc * 0.15;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
 
-  // Primary cumulus cloud shadow layer drifting slowly across the battlefield
+  // Primary cumulus cloud shadow layer drifting across the battlefield (heavier as weather worsens)
   drawTransformedPattern(
     ctx,
     cloudMaps.primaryCanvas,
     minX, minY, w, h,
-    t * 17, t * 9.5,
+    t * 17 * driftMult, t * 9.5 * driftMult,
     -0.16, 5.2, 5.2,
-    isMobileTerrainMode ? (isDark ? 0.20 : 0.17) : (isDark ? 0.18 : 0.15),
+    primaryAlpha,
     'source-over'
   );
 
@@ -1776,9 +1783,9 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
       ctx,
       cloudMaps.secondaryCanvas,
       minX, minY, w, h,
-      t * 10.5 + 380, t * 6.0 - 240,
+      t * 10.5 * driftMult + 380, t * 6.0 * driftMult - 240,
       0.20, 7.0, 7.0,
-      isDark ? 0.09 : 0.07,
+      secondaryAlpha,
       'source-over'
     );
   }

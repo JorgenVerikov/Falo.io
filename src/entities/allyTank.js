@@ -1933,12 +1933,18 @@ export class AllyTank {
     this.timeSinceLastDamage += dt;
 
     const regenStat = this.stats.regenRate || 0;
+    const minRegenDelay = Math.max(0, Number(chassisConfig.inCombatRegenDelay) || 0);
     const regenRate = (CONFIG.PLAYER.baseRegenRate + (regenStat * CONFIG.PLAYER.regenRatePerPoint)) * (chassisConfig.regenMultiplier || 1.0);
-    if (Number.isFinite(this.maxHp) && (this.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || regenStat > 0)) {
+    if (Number.isFinite(this.maxHp) && (this.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay || (regenStat > 0 && this.timeSinceLastDamage >= minRegenDelay))) {
       const activeRegen = (this.timeSinceLastDamage >= CONFIG.PLAYER.regenDelay)
         ? (regenRate * CONFIG.PLAYER.outOfCombatRegenMult)
         : regenRate;
       this.hp = Math.min(this.maxHp, this.hp + activeRegen * dt * (this.maxHp / CONFIG.PLAYER.baseMaxHp));
+    }
+    const selfHealPct = Math.max(0, Number(chassisConfig.selfHealPercentPerSec) || 0);
+    if (selfHealPct > 0 && !this.dead && !this.isDying && !this.isDowned && this.hp > 0 && this.hp < this.maxHp && Number.isFinite(this.maxHp)) {
+      const healPowerBonus = 1 + (this.stats.shellDamage || 0) * 0.05;
+      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * selfHealPct * healPowerBonus * dt);
     }
 
     const broadsideProfile = getBroadsideProfile(this.activeChassis, this.weaponSys?.turrets);

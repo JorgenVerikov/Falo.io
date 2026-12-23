@@ -110,8 +110,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.22,
-    maxHpMultiplier: 1.30,
+    damageResistance: 0.42,
+    maxHpMultiplier: 1.20,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.42,
     statRules: {
       maxStatLevel: 10,
@@ -162,8 +164,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.22,
-    maxHpMultiplier: 1.30,
+    damageResistance: 0.44,
+    maxHpMultiplier: 1.20,
+    regenMultiplier: 0.42,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.42,
     alwaysAutoSpin: true,
     autoSpinSpeed: 0.45,
@@ -288,8 +292,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 4.5,
     speedMultiplier: 1.28,
-    damageResistance: 0.20,
-    maxHpMultiplier: 1.34,
+    damageResistance: 0.42,
+    maxHpMultiplier: 1.24,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.45,
     statRules: {
       maxStatLevel: 10,
@@ -323,8 +329,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.18,
-    maxHpMultiplier: 1.34,
+    damageResistance: 0.42,
+    maxHpMultiplier: 1.22,
+    regenMultiplier: 0.40,
+    inCombatRegenDelay: 6.0,
     knockbackResistance: 0.45,
     statRules: {
       maxStatLevel: 12,
@@ -349,7 +357,7 @@ export const TIER4_CHASSIS_CONFIG = {
       nodeStroke: '#343444',
       spinSpeed: 0.65,
       initialAngle: -Math.PI * 0.75,
-      deflectPenetrationDrain: 1.6,
+      deflectPenetrationDrain: 1.0,
       parryChance: 0.2
     },
     turrets: [],
@@ -370,11 +378,12 @@ export const TIER4_CHASSIS_CONFIG = {
     cameraZoom: 0.82,
     sides: 0,
     radiusMultiplier: 1.0,
-    regenMultiplier: 1.15,
+    regenMultiplier: 0.55,
+    inCombatRegenDelay: 4.5,
     bodyDamageMultiplier: 3.95,
     speedMultiplier: 1.34,
-    damageResistance: 0.28,
-    maxHpMultiplier: 1.36,
+    damageResistance: 0.36,
+    maxHpMultiplier: 1.28,
     knockbackResistance: 0.46,
     statRules: {
       maxStatLevel: 10,
@@ -407,8 +416,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 0.86,
     bodyDamageMultiplier: 3.6,
     speedMultiplier: 1.38,
-    damageResistance: 0.20,
-    maxHpMultiplier: 1.22,
+    damageResistance: 0.48,
+    maxHpMultiplier: 1.14,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.34,
     statRules: {
       maxStatLevel: 10,
@@ -441,8 +452,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.14,
     bodyDamageMultiplier: 4.1,
     speedMultiplier: 1.14,
-    damageResistance: 0.25,
-    maxHpMultiplier: 1.44,
+    damageResistance: 0.38,
+    maxHpMultiplier: 1.30,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.52,
     statRules: {
       maxStatLevel: 10,
@@ -478,8 +491,10 @@ export const TIER4_CHASSIS_CONFIG = {
     bodyDamageMultiplier: 3.6,
     speedMultiplier: 0.40,
     dragMultiplier: 0.22,
-    damageResistance: 0.20,
-    maxHpMultiplier: 1.28,
+    damageResistance: 0.44,
+    maxHpMultiplier: 1.18,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.38,
     statRules: {
       maxStatLevel: 10,
@@ -513,8 +528,10 @@ export const TIER4_CHASSIS_CONFIG = {
     bodyDamageMultiplier: 3.65,
     speedMultiplier: 2.35,
     dragMultiplier: 1.95,
-    damageResistance: 0.22,
-    maxHpMultiplier: 1.30,
+    damageResistance: 0.42,
+    maxHpMultiplier: 1.20,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.44,
     statRules: {
       maxStatLevel: 10,
@@ -558,8 +575,10 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.22,
-    maxHpMultiplier: 1.30,
+    damageResistance: 0.44,
+    maxHpMultiplier: 1.20,
+    regenMultiplier: 0.42,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.42,
     alwaysAutoSpin: true,
     autoSpinSpeed: 0.45,
@@ -9112,8 +9131,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.7,
-          penetration: 5.8,
+          damage: 2.15,
+          penetration: 8.5,
           bulletSpeed: 0.8,
           bulletSize: 1.25,
           reload: 1.15,
@@ -9122,7 +9141,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 30,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -11217,7 +11236,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   architect: {
     name: 'Architect',
-    desc: 'Builder, Tri-Trapper, and Auto 3 evolution mounting three smaller rotating Block Launchers on semi-circular bases with involuntary Auto Spin; automatically targets and deploys 12-second Blocks at nearby enemies and shapes, and lets you steer them manually with Override (R) or cursor fire.',
+    desc: 'Builder, Tri-Trapper, and Auto 3 evolution mounting three smaller rotating Block Launchers on semi-circular bases with involuntary Auto Spin; automatically targets and deploys 18-second Blocks at nearby enemies and shapes, and lets you steer them manually with Override (R) or cursor fire.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['builder', 'tritrapper', 'auto3'],
@@ -11282,8 +11301,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.05,
-          penetration: 3.6,
+          damage: 1.35,
+          penetration: 5.2,
           bulletSpeed: 0.9,
           bulletSize: 1.0,
           reload: 1.0,
@@ -11292,7 +11311,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.15,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 12,
+          lifetime: 18,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -11374,8 +11393,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 2.8,
-          penetration: 7.0,
+          damage: 3.5,
+          penetration: 10.5,
           bulletSpeed: 0.9,
           bulletSize: 1.45,
           reload: 1.45,
@@ -11384,7 +11403,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.75,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 32,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -11461,8 +11480,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.7,
-          penetration: 5.8,
+          damage: 2.15,
+          penetration: 8.5,
           bulletSpeed: 0.8,
           bulletSize: 1.25,
           reload: 1.15,
@@ -11471,7 +11490,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 30,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -11627,8 +11646,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.55,
-          penetration: 5.5,
+          damage: 1.95,
+          penetration: 8.0,
           bulletSpeed: 0.80,
           bulletSize: 1.25,
           reload: 1.30,
@@ -11637,7 +11656,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 20,
+          lifetime: 26,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -11756,8 +11775,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.35,
-          penetration: 4.4,
+          damage: 1.7,
+          penetration: 6.4,
           bulletSpeed: 1.25,
           bulletSize: 1.0,
           reload: 0.56,
@@ -11840,8 +11859,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.15,
-          penetration: 3.4,
+          damage: 1.45,
+          penetration: 5.0,
           bulletSpeed: 0.85,
           bulletSize: 1.25,
           reload: 0.92,
@@ -11850,7 +11869,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 20,
+          lifetime: 26,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -17581,7 +17600,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   medic: {
     name: 'Medic',
-    desc: 'Healer evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds and wide Sniper vision.',
+    desc: 'Healer evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds, wide Sniper vision, and strong passive self-healing.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['healer'],
@@ -17590,6 +17609,7 @@ export const TIER4_CHASSIS_CONFIG = {
     sides: 0,
     radiusMultiplier: 1.0,
     isHealing: true,
+    selfHealPercentPerSec: 0.04,
     statLabelOverrides: {
       shellDamage: 'Heal Power',
       shellPenetration: 'Heal Endurance'
@@ -17670,7 +17690,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   ambulance: {
     name: 'Ambulance',
-    desc: 'Healer evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage.',
+    desc: 'Healer evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage and passive self-healing.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['healer'],
@@ -17681,6 +17701,7 @@ export const TIER4_CHASSIS_CONFIG = {
     speedMultiplier: 1.12,
     firingMode: 'alternating',
     isHealing: true,
+    selfHealPercentPerSec: 0.035,
     statLabelOverrides: {
       shellDamage: 'Heal Power',
       shellPenetration: 'Heal Endurance'
@@ -17839,7 +17860,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
   paramedic: {
     name: 'Paramedic',
-    desc: 'Healer evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously.',
+    desc: 'Healer evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously, with passive self-healing.',
     reqLevel: 45,
     tier: 3,
     upgradesFrom: ['healer'],
@@ -17849,6 +17870,7 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     firingMode: 'simultaneous',
     isHealing: true,
+    selfHealPercentPerSec: 0.035,
     statLabelOverrides: {
       shellDamage: 'Heal Power',
       shellPenetration: 'Heal Endurance'
@@ -23411,8 +23433,8 @@ export const TIER4_CHASSIS_CONFIG = {
           barrelRecoilDecay: 18
         },
         {
-          damage: 1.7,
-          penetration: 5.8,
+          damage: 2.15,
+          penetration: 8.5,
           bulletSpeed: 0.8,
           bulletSize: 1.25,
           reload: 1.15,
@@ -23421,7 +23443,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 30,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -27676,8 +27698,8 @@ export const TIER4_CHASSIS_CONFIG = {
           bulletRadius: 10.4
         },
         {
-          damage: 1.15,
-          penetration: 3.6,
+          damage: 1.45,
+          penetration: 5.2,
           bulletSpeed: 0.86,
           bulletSize: 1.05,
           reload: 1.45,
@@ -27686,7 +27708,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.2,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 20,
+          lifetime: 26,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -27736,8 +27758,8 @@ export const TIER4_CHASSIS_CONFIG = {
           barrelRecoilDecay: 18
         },
         {
-          damage: 1.45,
-          penetration: 4.8,
+          damage: 1.85,
+          penetration: 7.0,
           bulletSpeed: 0.80,
           bulletSize: 1.2,
           reload: 1.45,
@@ -27746,7 +27768,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.3,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 22,
+          lifetime: 28,
           fireDelay: 0.12,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -27810,8 +27832,8 @@ export const TIER4_CHASSIS_CONFIG = {
           barrelRecoilDecay: 18
         },
         {
-          damage: 1.7,
-          penetration: 5.8,
+          damage: 2.15,
+          penetration: 8.5,
           bulletSpeed: 0.8,
           bulletSize: 1.25,
           reload: 1.15,
@@ -27820,7 +27842,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 30,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -27914,8 +27936,8 @@ export const TIER4_CHASSIS_CONFIG = {
           bulletRadius: 12.6
         },
         {
-          damage: 1.65,
-          penetration: 5.2,
+          damage: 2.1,
+          penetration: 7.5,
           bulletSpeed: 0.80,
           bulletSize: 1.25,
           reload: 1.35,
@@ -27924,7 +27946,7 @@ export const TIER4_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 16,
+          lifetime: 22,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -27952,8 +27974,8 @@ export const TIER4_CHASSIS_CONFIG = {
             onDestroy: true,
             scaleFromParent: true,
             anglesDeg: [0, 60, 120, 180, 240, 300],
-            damage: 0.55,
-            penetration: 0.48,
+            damage: 0.65,
+            penetration: 0.62,
             bulletSpeed: 2.4,
             bulletSize: 0.74,
             lifetime: 10,

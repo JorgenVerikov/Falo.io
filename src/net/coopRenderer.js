@@ -279,8 +279,15 @@ function _hydrateEnemyAdapter(e) {
   _enemyAdapter.stroke = e.sc || cfg.stroke;
   _enemyAdapter.isBoss = Boolean(e.ib || cfg.isBoss);
   _enemyAdapter.isDying = Boolean(e.dy);
-  _enemyAdapter.deathDuration = 1.0;
-  _enemyAdapter.deathTimer = e.dy ? Math.max(0, Math.min(1, 1 - (e.da ?? 1))) : 0;
+  _enemyAdapter.isBurningDeath = Boolean(e.brn);
+  _enemyAdapter.burnSeed = e.bs || 0;
+  if (e.brn) {
+    _enemyAdapter.deathDuration = Math.max(1.0, e.bd || 10.0);
+    _enemyAdapter.deathTimer = Math.max(0, e.bt || 0);
+  } else {
+    _enemyAdapter.deathDuration = 1.0;
+    _enemyAdapter.deathTimer = e.dy ? Math.max(0, Math.min(1, 1 - (e.da ?? 1))) : 0;
+  }
   _enemyAdapter.cloakAlpha = e.ca ?? 1.0;
   _enemyAdapter.flashTimer = e.ft || 0;
   _enemyAdapter.outerArmorAngle = e.oaa || 0;

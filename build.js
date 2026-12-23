@@ -8,6 +8,13 @@ const __dirname = path.dirname(__filename);
 const BUNDLE_OUT_FILE = path.join(__dirname, 'assets', 'app.bundle.js');
 const SRC_DIR = path.join(__dirname, 'src');
 
+function copyFileAtomic(src, dest) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = `${dest}.${process.pid}.tmp`;
+  fs.cpSync(src, tmp);
+  fs.renameSync(tmp, dest);
+}
+
 function syncPublicCoreFiles() {
   const publicDir = path.resolve(__dirname, 'public');
   const publicAssetsDir = path.join(publicDir, 'assets');
@@ -19,24 +26,31 @@ function syncPublicCoreFiles() {
   ];
   for (const [src, dest] of pairs) {
     if (fs.existsSync(src)) {
-      fs.cpSync(src, dest);
+      copyFileAtomic(src, dest);
     }
   }
 }
 
 export async function buildClientBundle() {
   const entryPoint = path.join(SRC_DIR, 'core', 'main.js');
-  await esbuild.build({
-    entryPoints: [entryPoint],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: ['es2020'],
-    minify: true,
-    sourcemap: false,
-    outfile: BUNDLE_OUT_FILE,
-    logLevel: 'silent'
-  });
+  const tmpOut = `${BUNDLE_OUT_FILE}.${process.pid}.tmp`;
+  try {
+    await esbuild.build({
+      entryPoints: [entryPoint],
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      target: ['es2020'],
+      minify: true,
+      sourcemap: false,
+      outfile: tmpOut,
+      logLevel: 'silent'
+    });
+    fs.renameSync(tmpOut, BUNDLE_OUT_FILE);
+  } catch (err) {
+    try { fs.rmSync(tmpOut, { force: true }); } catch (_) {}
+    throw err;
+  }
   return BUNDLE_OUT_FILE;
 }
 

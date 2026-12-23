@@ -11,7 +11,7 @@ export const HIVEMIND_BOSS_MUSIC_URL =
   '/assets/audio/library_of_ruina_inspired_sketch_0f6799e9.mp3';
 
 export const MIRAGE_BOSS_MUSIC_URL =
-  '/assets/aistudio/Liquid_Smooth_Luma_ddc21918.mp3';
+  '/assets/audio/Liquid_Smooth_Luma_ddc21918.mp3';
 
 export const FALLEN_OVERLORD_BOSS_MUSIC_URL =
   '/assets/audio/Limbus_Company_-_Canto_I_Battle_Theme_B2_b5cb906a.mp3';
@@ -132,7 +132,7 @@ export const ARES_SPEECH_CUES = [
   { start: 21.38, end: 24.20, text: 'This ends now.' }
 ];
 
-export const MIRAGE_SPEECH_AUDIO_URL = '/assets/aistudio/Springtrap__I_See_You__869eacf0.mp3';
+export const MIRAGE_SPEECH_AUDIO_URL = '/assets/audio/Springtrap__I_See_You__869eacf0.mp3';
 
 export const MIRAGE_ENTRANCE_LEAD_IN_MS = 700;
 export const MIRAGE_ENTRANCE_SPEECH_END_SEC = 5.95;
@@ -163,7 +163,7 @@ const BOSS_SPEECH_PROFILES = {
   }
 };
 
-export const OVERWATCH_INTRO_AUDIO_URL = '/assets/aistudio/Overwatch_Start_54c11813.mp3';
+export const OVERWATCH_INTRO_AUDIO_URL = '/assets/audio/Overwatch_Start_54c11813.mp3';
 export const OVERWATCH_INTRO_LEAD_IN_MS = 250;
 export const OVERWATCH_INTRO_END_SEC = 64.25;
 
@@ -189,7 +189,7 @@ export const OVERWATCH_INTRO_CUES = [
   { start: 59.25, end: 61.40, speaker: 'TRANSMISSION ENDED', text: '[Channel closed]' }
 ];
 
-export const SQUAD_BANTER_AUDIO_URL = '/assets/aistudio/Complains_Start_860169ac.mp3';
+export const SQUAD_BANTER_AUDIO_URL = '/assets/audio/Complains_Start_860169ac.mp3';
 export const SQUAD_BANTER_LEAD_IN_MS = 300;
 export const SQUAD_BANTER_END_SEC = 82.35;
 
@@ -458,7 +458,7 @@ export class BossMusicManager {
   _createAudioElement(src, trackKey, deckIdx) {
     const audio = new Audio(src);
     audio.loop = false;
-    audio.preload = 'auto';
+    audio.preload = deckIdx === 0 ? 'auto' : 'metadata';
     audio.volume = 0;
     audio._pendingSeekSec = null;
     audio.addEventListener('loadedmetadata', () => {
@@ -665,7 +665,6 @@ export class BossMusicManager {
     }
     if (this._audioUnlocked || this._primingPromise) return;
     try {
-      const wasMuted = audio.muted;
       audio.muted = true;
       const p = audio.play();
       if (p && typeof p.then === 'function') {
@@ -677,7 +676,7 @@ export class BossMusicManager {
             if (!this.shouldPlay) {
               try { audio.currentTime = 0; } catch (_) {}
             }
-            audio.muted = this.isBackgroundMuted ? true : wasMuted;
+            audio.muted = this.isBackgroundMuted ? true : false;
           } else {
             audio.muted = false;
             this.applyAudioVolume();
@@ -685,7 +684,7 @@ export class BossMusicManager {
           }
         }).catch(() => {
           this._primingPromise = null;
-          audio.muted = this.isBackgroundMuted ? true : (this.shouldPlay ? false : wasMuted);
+          audio.muted = this.isBackgroundMuted ? true : false;
         });
       } else {
         this._audioUnlocked = true;
@@ -694,7 +693,7 @@ export class BossMusicManager {
           if (!this.shouldPlay) {
             try { audio.currentTime = 0; } catch (_) {}
           }
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : false;
         } else {
           audio.muted = false;
           this.applyAudioVolume();
@@ -1030,6 +1029,9 @@ export class BossMusicManager {
   _attemptPlay() {
     if (this.isBackgroundMuted || !this.audio || !this.shouldPlay || this.musicVolume <= 0) return;
     try {
+      if (this.audio.error) {
+        try { this.audio.load(); } catch (_) {}
+      }
       this.audio.muted = false;
       const playPromise = this.audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
@@ -1257,12 +1259,11 @@ export class AresSpeechManager {
     if (this._unlockedProfiles[profileKey] || this.isBackgroundMuted) return;
     const audio = this.ensureAudio(profileKey);
     if (!audio || this._primingPromises[profileKey]) return;
-    if (this.isPlaying && this._activeProfileKey === profileKey && !audio.paused) {
-      this._unlockedProfiles[profileKey] = true;
+    if (this.isPlaying && this._activeProfileKey === profileKey) {
+      if (!audio.paused) this._unlockedProfiles[profileKey] = true;
       return;
     }
     try {
-      const wasMuted = audio.muted;
       audio.muted = true;
       const p = audio.play();
       if (p && typeof p.then === 'function') {
@@ -1270,27 +1271,29 @@ export class AresSpeechManager {
           this._primingPromises[profileKey] = null;
           this._unlockedProfiles[profileKey] = true;
           this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
-          if (this.isBackgroundMuted || !this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
+          const isActiveNow = !this.isBackgroundMuted && this.isPlaying && this._activeProfileKey === profileKey;
+          if (!isActiveNow) {
             if (!audio.paused) audio.pause();
             if (!this.isBackgroundMuted) {
               try { audio.currentTime = 0; } catch (_) {}
             }
           }
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : false;
         }).catch(() => {
           this._primingPromises[profileKey] = null;
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : false;
         });
       } else {
         this._unlockedProfiles[profileKey] = true;
         this._audioUnlocked = Boolean(this._unlockedProfiles.ares && this._unlockedProfiles.mirage);
-        if (this.isBackgroundMuted || !this.isPlaying || this._activeProfileKey !== profileKey || this._startDelayTimer) {
+        const isActiveNow = !this.isBackgroundMuted && this.isPlaying && this._activeProfileKey === profileKey;
+        if (!isActiveNow) {
           if (!audio.paused) audio.pause();
           if (!this.isBackgroundMuted) {
             try { audio.currentTime = 0; } catch (_) {}
           }
         }
-        audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        audio.muted = this.isBackgroundMuted ? true : false;
       }
     } catch (_) {
       this._primingPromises[profileKey] = null;
@@ -1371,9 +1374,6 @@ export class AresSpeechManager {
       audio.muted = false;
       audio.currentTime = initialAudioSec;
     } catch (_) {}
-    if (!this._unlockedProfiles[profileKey]) {
-      this._unlockProfile(profileKey);
-    }
 
     const startPlayback = () => {
       this._startDelayTimer = null;
@@ -1512,6 +1512,9 @@ export class AresSpeechManager {
     if (this.isBackgroundMuted || !this.audio || !this.isPlaying) return;
     const profile = this._getProfile(this._activeProfileKey);
     try {
+      if (this.audio.error) {
+        try { this.audio.load(); } catch (_) {}
+      }
       this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
@@ -1689,13 +1692,14 @@ export class OverwatchSpeechManager {
     if (this._unlockedStages[stageKey] || this.isBackgroundMuted) return;
     const audio = this.ensureAudio(stageKey);
     if (!audio || this._primingPromises[stageKey]) return;
-    if (this.isPlaying && this.activeStageKey === stageKey && !audio.paused) {
-      this._unlockedStages[stageKey] = true;
-      this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
+    if (this.isPlaying && this.activeStageKey === stageKey) {
+      if (!audio.paused) {
+        this._unlockedStages[stageKey] = true;
+        this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
+      }
       return;
     }
     try {
-      const wasMuted = audio.muted;
       audio.muted = true;
       const p = audio.play();
       if (p && typeof p.then === 'function') {
@@ -1703,27 +1707,29 @@ export class OverwatchSpeechManager {
           this._primingPromises[stageKey] = null;
           this._unlockedStages[stageKey] = true;
           this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
-          if (this.isBackgroundMuted || !this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+          const isActiveNow = !this.isBackgroundMuted && this.isPlaying && this.activeStageKey === stageKey;
+          if (!isActiveNow) {
             if (!audio.paused) audio.pause();
             if (!this.isBackgroundMuted) {
               try { audio.currentTime = 0; } catch (_) {}
             }
           }
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : false;
         }).catch(() => {
           this._primingPromises[stageKey] = null;
-          audio.muted = this.isBackgroundMuted ? true : wasMuted;
+          audio.muted = this.isBackgroundMuted ? true : false;
         });
       } else {
         this._unlockedStages[stageKey] = true;
         this._audioUnlocked = Boolean(this._unlockedStages.overwatch && this._unlockedStages.squad);
-        if (this.isBackgroundMuted || !this.isPlaying || this.activeStageKey !== stageKey || this._startDelayTimer) {
+        const isActiveNow = !this.isBackgroundMuted && this.isPlaying && this.activeStageKey === stageKey;
+        if (!isActiveNow) {
           if (!audio.paused) audio.pause();
           if (!this.isBackgroundMuted) {
             try { audio.currentTime = 0; } catch (_) {}
           }
         }
-        audio.muted = this.isBackgroundMuted ? true : wasMuted;
+        audio.muted = this.isBackgroundMuted ? true : false;
       }
     } catch (_) {
       this._primingPromises[stageKey] = null;
@@ -1749,9 +1755,6 @@ export class OverwatchSpeechManager {
     this.ensureAudio('overwatch');
     if (includeSquadBanter) {
       this.ensureAudio('squad');
-    }
-    if (!this._unlockedStages.overwatch || (includeSquadBanter && !this._unlockedStages.squad)) {
-      this.unlock(includeSquadBanter);
     }
 
     let remainingSec = Math.max(0, Number(callbacks.startAtElapsedSec) || 0);
@@ -1984,6 +1987,9 @@ export class OverwatchSpeechManager {
     if (this.isBackgroundMuted || !this.audio || !this.isPlaying) return;
     const stage = this._getStage();
     try {
+      if (this.audio.error) {
+        try { this.audio.load(); } catch (_) {}
+      }
       this.applyAudioVolume();
       this.audio.muted = false;
       if (syncFromElapsed && this._lastKnownTimeSec > 0.15) {
@@ -2042,9 +2048,9 @@ export class OverwatchSpeechManager {
 }
 
 export const COMBAT_MUSIC_STEMS = {
-  drums: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Drums__2f0f9aa0.wav',
-  bass: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Bass__55075398.wav',
-  other: '/assets/aistudio/1_BATTLE_UNDER_A_BROKEN_SKY__Other__85968749.wav'
+  drums: '/assets/audio/1_BATTLE_UNDER_A_BROKEN_SKY__Drums__2f0f9aa0.wav',
+  bass: '/assets/audio/1_BATTLE_UNDER_A_BROKEN_SKY__Bass__55075398.wav',
+  other: '/assets/audio/1_BATTLE_UNDER_A_BROKEN_SKY__Other__85968749.wav'
 };
 
 export const COMBAT_MUSIC_STEM_KEYS = ['drums', 'bass', 'other'];
@@ -2055,6 +2061,34 @@ export const COMBAT_MUSIC_LOOP_CONFIG = {
   loopEndSec: 58.0,
   loopCrossfadeSec: 0.04
 };
+
+export const SHADOWS_COMBAT_MUSIC_MIN_WAVE = 31;
+
+export const COMBAT_MUSIC_TRACKS = {
+  broken_sky: {
+    stems: COMBAT_MUSIC_STEMS,
+    stemKeys: ['drums', 'bass', 'other'],
+    loop: COMBAT_MUSIC_LOOP_CONFIG
+  },
+  shadows: {
+    stems: {
+      drums: '/assets/audio/1_Shadows_(Drums).wav',
+      bass: '/assets/audio/1_Shadows_(Bass).wav',
+      other: '/assets/audio/1_Shadows_(Other).wav',
+      vocals: '/assets/audio/1_Shadows_(Vocals).wav'
+    },
+    stemKeys: ['drums', 'bass', 'other', 'vocals'],
+    loop: {
+      introStartSec: 0.0,
+      loopStartSec: 16.0,
+      loopEndSec: 145.0,
+      loopCrossfadeSec: 0.08
+    },
+    keepFullDuringIntermission: true
+  }
+};
+
+export const COMBAT_MUSIC_TRACK_KEYS = ['broken_sky', 'shadows'];
 
 export const COMBAT_MUSIC_THRESHOLDS = {
   drumsMinEnemies: 1,
@@ -2068,27 +2102,50 @@ export class CombatMusicManager {
   constructor() {
     this.audioCtx = null;
     this.masterGain = null;
-    this.stemGains = { drums: null, bass: null, other: null };
-    this.stemBuffers = { drums: null, bass: null, other: null };
-    this.stemSources = { drums: null, bass: null, other: null };
+    this.trackStates = {};
 
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const trackKey = COMBAT_MUSIC_TRACK_KEYS[i];
+      const stemKeys = COMBAT_MUSIC_TRACKS[trackKey].stemKeys;
+      const stemGains = {};
+      const stemBuffers = {};
+      const stemSources = {};
+      const currentVolumes = {};
+      const targetVolumes = {};
+      for (let j = 0; j < stemKeys.length; j++) {
+        const sk = stemKeys[j];
+        stemGains[sk] = null;
+        stemBuffers[sk] = null;
+        stemSources[sk] = null;
+        currentVolumes[sk] = 0;
+        targetVolumes[sk] = 0;
+      }
+      this.trackStates[trackKey] = {
+        key: trackKey,
+        stemKeys,
+        stemGains,
+        stemBuffers,
+        stemSources,
+        currentVolumes,
+        targetVolumes,
+        isPlayingNodes: false,
+        loadPromise: null,
+        buffersReady: false,
+        loadFailed: false,
+        loadRetryCount: 0,
+        nextLoadRetryAt: 0
+      };
+    }
+
+    this.activeTrackKey = 'broken_sky';
+    this.waveNumber = 1;
     this.musicVolume = 1.0;
     this.headroomScale = 1.0;
     this.bossDuckFactor = 1.0;
 
-    this.currentVolumes = { drums: 0, bass: 0, other: 0 };
-    this.targetVolumes = { drums: 0, bass: 0, other: 0 };
-
     this.isActive = false;
     this.isSuppressed = false;
     this.enemyCount = 0;
-    this.isPlayingNodes = false;
-
-    this._loadPromise = null;
-    this._buffersReady = false;
-    this._loadFailed = false;
-    this._loadRetryCount = 0;
-    this._nextLoadRetryAt = 0;
     this.isBackgroundMuted = false;
     this._audioUnlocked = false;
     this._pendingUnlock = false;
@@ -2098,6 +2155,30 @@ export class CombatMusicManager {
     this._boundUnlockHandler = () => {
       this._handleUserGestureUnlock();
     };
+  }
+
+  get stemGains() {
+    return this.trackStates[this.activeTrackKey]?.stemGains || {};
+  }
+
+  get stemBuffers() {
+    return this.trackStates[this.activeTrackKey]?.stemBuffers || {};
+  }
+
+  get currentVolumes() {
+    return this.trackStates[this.activeTrackKey]?.currentVolumes || {};
+  }
+
+  get targetVolumes() {
+    return this.trackStates[this.activeTrackKey]?.targetVolumes || {};
+  }
+
+  get isPlayingNodes() {
+    return COMBAT_MUSIC_TRACK_KEYS.some((tk) => this.trackStates[tk].isPlayingNodes);
+  }
+
+  get _buffersReady() {
+    return Boolean(this.trackStates[this.activeTrackKey]?.buffersReady);
   }
 
   _ensureContext() {
@@ -2114,22 +2195,25 @@ export class CombatMusicManager {
     this.audioCtx = ctx;
     this.masterGain = masterGain;
 
-    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-      const key = COMBAT_MUSIC_STEM_KEYS[i];
-      const gainNode = ctx.createGain();
-      gainNode.gain.value = 0;
-      gainNode.connect(masterGain);
-      this.stemGains[key] = gainNode;
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        const key = track.stemKeys[j];
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = 0;
+        gainNode.connect(masterGain);
+        track.stemGains[key] = gainNode;
+      }
     }
     return ctx;
   }
 
-  _bakeLoopCrossfade(buffer) {
+  _bakeLoopCrossfade(buffer, loopCfg = COMBAT_MUSIC_LOOP_CONFIG) {
     if (!buffer || !Number.isFinite(buffer.sampleRate)) return buffer;
     const sr = buffer.sampleRate;
-    const startIdx = Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopStartSec * sr);
-    const endIdx = Math.min(buffer.length, Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopEndSec * sr));
-    const fadeSamples = Math.floor(COMBAT_MUSIC_LOOP_CONFIG.loopCrossfadeSec * sr);
+    const startIdx = Math.floor(loopCfg.loopStartSec * sr);
+    const endIdx = Math.min(buffer.length, Math.floor(loopCfg.loopEndSec * sr));
+    const fadeSamples = Math.floor(loopCfg.loopCrossfadeSec * sr);
     if (fadeSamples <= 8 || endIdx <= startIdx + fadeSamples) {
       return buffer;
     }
@@ -2149,7 +2233,6 @@ export class CombatMusicManager {
           data[tailIdx] = data[tailIdx] * fadeOut + data[leadIdx] * fadeIn;
         }
       } else {
-        // Loop wraps back to 0:00 — smoothly taper tail to zero at loopEndSec and soften start sample
         for (let k = 0; k < fadeSamples; k++) {
           const t = k / fadeSamples;
           const fadeOut = Math.cos(t * Math.PI * 0.5);
@@ -2165,46 +2248,54 @@ export class CombatMusicManager {
     return buffer;
   }
 
-  preload() {
-    if (this._buffersReady) return this._loadPromise;
-    if (this._loadPromise) return this._loadPromise;
-    if (this._loadFailed) {
-      if (this._loadRetryCount >= 2 || Date.now() < this._nextLoadRetryAt) {
+  _preloadTrack(trackKey = this.activeTrackKey) {
+    const cfg = COMBAT_MUSIC_TRACKS[trackKey];
+    const track = this.trackStates[trackKey];
+    if (!cfg || !track) return null;
+    if (track.buffersReady) return track.loadPromise;
+    if (track.loadPromise) return track.loadPromise;
+    if (track.loadFailed) {
+      if (track.loadRetryCount >= 2 || Date.now() < track.nextLoadRetryAt) {
         return null;
       }
-      this._loadFailed = false;
+      track.loadFailed = false;
     }
 
     const ctx = this._ensureContext();
     if (!ctx || typeof fetch === 'undefined') return null;
 
-    this._loadPromise = Promise.all(
-      COMBAT_MUSIC_STEM_KEYS.map(async (key) => {
-        if (this.stemBuffers[key]) return;
-        const res = await fetch(COMBAT_MUSIC_STEMS[key]);
+    track.loadPromise = (async () => {
+      for (let i = 0; i < cfg.stemKeys.length; i++) {
+        const key = cfg.stemKeys[i];
+        if (track.stemBuffers[key]) continue;
+        const res = await fetch(cfg.stems[key]);
         if (!res.ok) {
-          throw new Error(`Failed to load combat stem ${key}: ${res.status}`);
+          throw new Error(`Failed to load combat stem ${trackKey}/${key}: ${res.status}`);
         }
         const arrayBuf = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arrayBuf);
-        this.stemBuffers[key] = this._bakeLoopCrossfade(decoded);
-      })
-    ).then(() => {
-      this._buffersReady = true;
-      this._loadFailed = false;
-      if (this.isActive && !this.isBackgroundMuted) {
-        this._ensureNodesStarted();
+        track.stemBuffers[key] = this._bakeLoopCrossfade(decoded, cfg.loop);
+      }
+    })().then(() => {
+      track.buffersReady = true;
+      track.loadFailed = false;
+      if (this.isActive && !this.isBackgroundMuted && this.activeTrackKey === trackKey) {
+        this._ensureNodesStarted(trackKey);
         this._startFadeLoop();
       }
     }).catch((err) => {
-      console.warn('[CombatMusic] Could not load combat music stems:', err);
-      this._loadRetryCount += 1;
-      this._nextLoadRetryAt = Date.now() + 8000;
-      this._loadFailed = true;
-      this._loadPromise = null;
+      console.warn(`[CombatMusic] Could not load combat music stems for ${trackKey}:`, err);
+      track.loadRetryCount += 1;
+      track.nextLoadRetryAt = Date.now() + 8000;
+      track.loadFailed = true;
+      track.loadPromise = null;
     });
 
-    return this._loadPromise;
+    return track.loadPromise;
+  }
+
+  preload(trackKey = this.activeTrackKey) {
+    return this._preloadTrack(trackKey);
   }
 
   unlock() {
@@ -2214,8 +2305,9 @@ export class CombatMusicManager {
     if (ctx.state === 'running') {
       this._audioUnlocked = true;
       this._removeUnlockListeners();
-      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
-        this._ensureNodesStarted();
+      const activeTrack = this.trackStates[this.activeTrackKey];
+      if (this.isActive && activeTrack?.buffersReady && !activeTrack.isPlayingNodes) {
+        this._ensureNodesStarted(this.activeTrackKey);
       }
       return;
     }
@@ -2231,7 +2323,7 @@ export class CombatMusicManager {
             this._audioUnlocked = true;
             this._removeUnlockListeners();
             if (this.isActive) {
-              this._ensureNodesStarted();
+              this._ensureNodesStarted(this.activeTrackKey);
               this._startFadeLoop();
             }
           }
@@ -2266,6 +2358,7 @@ export class CombatMusicManager {
       return;
     }
 
+    const activeTrack = this.trackStates[this.activeTrackKey];
     if (ctx && (this.isActive || this._hasAudibleCurrent())) {
       if (ctx.state === 'suspended') {
         try {
@@ -2273,8 +2366,9 @@ export class CombatMusicManager {
           if (p && typeof p.then === 'function') {
             p.then(() => {
               if (!this.isBackgroundMuted && this.isActive) {
-                if (this._buffersReady && !this.isPlayingNodes) {
-                  this._ensureNodesStarted();
+                const cur = this.trackStates[this.activeTrackKey];
+                if (cur?.buffersReady && !cur.isPlayingNodes) {
+                  this._ensureNodesStarted(this.activeTrackKey);
                 }
                 this._applyGains();
                 if (this._needsFadeStep()) this._startFadeLoop();
@@ -2287,8 +2381,8 @@ export class CombatMusicManager {
           this._attachUnlockListeners();
         }
       }
-      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
-        this._ensureNodesStarted();
+      if (this.isActive && activeTrack?.buffersReady && !activeTrack.isPlayingNodes) {
+        this._ensureNodesStarted(this.activeTrackKey);
       }
     }
     this._applyGains();
@@ -2306,8 +2400,9 @@ export class CombatMusicManager {
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         this.unlock();
       }
-      if (this._buffersReady && !this.isPlayingNodes) {
-        this._ensureNodesStarted();
+      const activeTrack = this.trackStates[this.activeTrackKey];
+      if (activeTrack?.buffersReady && !activeTrack.isPlayingNodes) {
+        this._ensureNodesStarted(this.activeTrackKey);
       }
       if (this._needsFadeStep()) {
         this._startFadeLoop();
@@ -2316,61 +2411,103 @@ export class CombatMusicManager {
   }
 
   _hasPositiveTarget() {
-    return (
-      this.targetVolumes.drums > 0.001 ||
-      this.targetVolumes.bass > 0.001 ||
-      this.targetVolumes.other > 0.001
-    );
-  }
-
-  _hasAudibleCurrent() {
-    return (
-      this.currentVolumes.drums > 0.001 ||
-      this.currentVolumes.bass > 0.001 ||
-      this.currentVolumes.other > 0.001
-    );
-  }
-
-  _needsFadeStep() {
-    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-      const key = COMBAT_MUSIC_STEM_KEYS[i];
-      if (Math.abs(this.currentVolumes[key] - this.targetVolumes[key]) > 0.001) {
-        return true;
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        if (track.targetVolumes[track.stemKeys[j]] > 0.001) return true;
       }
     }
     return false;
   }
 
-  setCombatState({ active = false, enemyCount = 0, suppressed = false, bossDuckFactor = 1.0 } = {}) {
+  _hasAudibleTrack(trackKey) {
+    const track = this.trackStates[trackKey];
+    if (!track) return false;
+    for (let j = 0; j < track.stemKeys.length; j++) {
+      if (track.currentVolumes[track.stemKeys[j]] > 0.001) return true;
+    }
+    return false;
+  }
+
+  _hasAudibleCurrent() {
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      if (this._hasAudibleTrack(COMBAT_MUSIC_TRACK_KEYS[i])) return true;
+    }
+    return false;
+  }
+
+  _needsFadeStep() {
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        const key = track.stemKeys[j];
+        if (Math.abs(track.currentVolumes[key] - track.targetVolumes[key]) > 0.001) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  setCombatState({ active = false, enemyCount = 0, waveNumber = this.waveNumber, suppressed = false, bossDuckFactor = 1.0 } = {}) {
     const safeCount = Math.max(0, Math.floor(Number(enemyCount) || 0));
+    const safeWave = Math.max(1, Math.floor(Number(waveNumber) || 1));
     const safeDuck = Math.max(0, Math.min(1, Number.isFinite(bossDuckFactor) ? bossDuckFactor : 1.0));
     const duckChanged = Math.abs(safeDuck - this.bossDuckFactor) > 0.002;
+    const desiredTrackKey = safeWave >= SHADOWS_COMBAT_MUSIC_MIN_WAVE ? 'shadows' : 'broken_sky';
 
     this.isActive = Boolean(active);
     this.isSuppressed = Boolean(suppressed);
     this.enemyCount = safeCount;
+    this.waveNumber = safeWave;
     this.bossDuckFactor = safeDuck;
+    this.activeTrackKey = desiredTrackKey;
 
-    if (!this.isActive || this.isSuppressed) {
-      this.targetVolumes.drums = 0;
-      this.targetVolumes.bass = 0;
-      this.targetVolumes.other = 0;
-    } else if (safeCount < COMBAT_MUSIC_THRESHOLDS.drumsMinEnemies) {
-      this.targetVolumes.drums = COMBAT_MUSIC_IDLE_DRUMS_VOLUME;
-      this.targetVolumes.bass = 0;
-      this.targetVolumes.other = 0;
-    } else {
-      this.targetVolumes.drums = 1;
-      this.targetVolumes.bass = safeCount >= COMBAT_MUSIC_THRESHOLDS.bassMinEnemies ? 1 : 0;
-      this.targetVolumes.other = safeCount >= COMBAT_MUSIC_THRESHOLDS.otherMinEnemies ? 1 : 0;
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const trackKey = COMBAT_MUSIC_TRACK_KEYS[i];
+      const track = this.trackStates[trackKey];
+      const isSelected = trackKey === desiredTrackKey;
+
+      if (!this.isActive || this.isSuppressed || !isSelected) {
+        for (let j = 0; j < track.stemKeys.length; j++) {
+          track.targetVolumes[track.stemKeys[j]] = 0;
+        }
+      } else if (safeCount < COMBAT_MUSIC_THRESHOLDS.drumsMinEnemies) {
+        const keepFull = Boolean(COMBAT_MUSIC_TRACKS[trackKey]?.keepFullDuringIntermission);
+        for (let j = 0; j < track.stemKeys.length; j++) {
+          const sk = track.stemKeys[j];
+          track.targetVolumes[sk] = keepFull
+            ? 1
+            : (sk === 'drums' ? COMBAT_MUSIC_IDLE_DRUMS_VOLUME : 0);
+        }
+      } else {
+        const highIntensity = safeCount >= COMBAT_MUSIC_THRESHOLDS.otherMinEnemies ? 1 : 0;
+        track.targetVolumes.drums = 1;
+        track.targetVolumes.bass = safeCount >= COMBAT_MUSIC_THRESHOLDS.bassMinEnemies ? 1 : 0;
+        track.targetVolumes.other = highIntensity;
+        if (Object.prototype.hasOwnProperty.call(track.targetVolumes, 'vocals')) {
+          track.targetVolumes.vocals = highIntensity;
+        }
+      }
     }
 
     if (this.isActive) {
-      if (!this._buffersReady && !this._loadPromise) {
-        this.preload();
+      const activeTrack = this.trackStates[desiredTrackKey];
+      if (!this.isSuppressed && !activeTrack.buffersReady && !activeTrack.loadPromise) {
+        this._preloadTrack(desiredTrackKey);
       }
-      if (!this.isBackgroundMuted && this._buffersReady && !this.isPlayingNodes) {
-        this._ensureNodesStarted();
+      // Quietly pre-warm Shadows right before Wave 31 so the transition feels seamless
+      if (
+        !this.isSuppressed &&
+        safeWave === SHADOWS_COMBAT_MUSIC_MIN_WAVE - 1 &&
+        this.trackStates.broken_sky.buffersReady &&
+        !this.trackStates.shadows.buffersReady &&
+        !this.trackStates.shadows.loadPromise
+      ) {
+        this._preloadTrack('shadows');
+      }
+      if (!this.isBackgroundMuted && activeTrack.buffersReady && !activeTrack.isPlayingNodes) {
+        this._ensureNodesStarted(desiredTrackKey);
       }
     }
 
@@ -2387,16 +2524,23 @@ export class CombatMusicManager {
     this.isActive = false;
     this.isSuppressed = false;
     this.enemyCount = 0;
-    this.targetVolumes.drums = 0;
-    this.targetVolumes.bass = 0;
-    this.targetVolumes.other = 0;
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        track.targetVolumes[track.stemKeys[j]] = 0;
+      }
+    }
     this._removeUnlockListeners();
 
     if (immediate || !this.isPlayingNodes) {
-      this.currentVolumes.drums = 0;
-      this.currentVolumes.bass = 0;
-      this.currentVolumes.other = 0;
-      this._stopNodes();
+      for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+        const trackKey = COMBAT_MUSIC_TRACK_KEYS[i];
+        const track = this.trackStates[trackKey];
+        for (let j = 0; j < track.stemKeys.length; j++) {
+          track.currentVolumes[track.stemKeys[j]] = 0;
+        }
+        this._stopNodes(trackKey);
+      }
       this._applyGains();
       this._stopFadeLoop();
       return;
@@ -2407,8 +2551,10 @@ export class CombatMusicManager {
     }
   }
 
-  _ensureNodesStarted() {
-    if (this.isBackgroundMuted || this.isPlayingNodes || !this._buffersReady) return;
+  _ensureNodesStarted(trackKey = this.activeTrackKey) {
+    const cfg = COMBAT_MUSIC_TRACKS[trackKey];
+    const track = this.trackStates[trackKey];
+    if (!cfg || !track || this.isBackgroundMuted || track.isPlayingNodes || !track.buffersReady) return;
     const ctx = this._ensureContext();
     if (!ctx) return;
 
@@ -2435,47 +2581,52 @@ export class CombatMusicManager {
       this._audioUnlocked = true;
     }
 
-    const startOffset = COMBAT_MUSIC_LOOP_CONFIG.introStartSec;
+    const startOffset = cfg.loop.introStartSec;
     const startAt = ctx.currentTime + 0.04;
 
-    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-      const key = COMBAT_MUSIC_STEM_KEYS[i];
-      const buffer = this.stemBuffers[key];
-      const gainNode = this.stemGains[key];
+    for (let i = 0; i < cfg.stemKeys.length; i++) {
+      const key = cfg.stemKeys[i];
+      const buffer = track.stemBuffers[key];
+      const gainNode = track.stemGains[key];
       if (!buffer || !gainNode) continue;
 
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       src.loop = true;
-      src.loopStart = COMBAT_MUSIC_LOOP_CONFIG.loopStartSec;
-      src.loopEnd = Math.min(COMBAT_MUSIC_LOOP_CONFIG.loopEndSec, buffer.duration);
+      src.loopStart = Math.min(cfg.loop.loopStartSec, Math.max(0, buffer.duration - 0.1));
+      src.loopEnd = Math.min(cfg.loop.loopEndSec, buffer.duration);
       src.connect(gainNode);
       try {
         src.start(startAt, Math.min(startOffset, Math.max(0, buffer.duration - 0.1)));
       } catch (_) {
         src.start(startAt);
       }
-      this.stemSources[key] = src;
+      track.stemSources[key] = src;
     }
 
-    this.isPlayingNodes = true;
+    track.isPlayingNodes = true;
     this._applyGains();
   }
 
-  _stopNodes() {
-    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-      const key = COMBAT_MUSIC_STEM_KEYS[i];
-      const src = this.stemSources[key];
-      this.stemSources[key] = null;
-      if (!src) continue;
-      try {
-        src.stop();
-      } catch (_) {}
-      try {
-        src.disconnect();
-      } catch (_) {}
+  _stopNodes(trackKey = null) {
+    const keys = trackKey ? [trackKey] : COMBAT_MUSIC_TRACK_KEYS;
+    for (let i = 0; i < keys.length; i++) {
+      const track = this.trackStates[keys[i]];
+      if (!track) continue;
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        const key = track.stemKeys[j];
+        const src = track.stemSources[key];
+        track.stemSources[key] = null;
+        if (!src) continue;
+        try {
+          src.stop();
+        } catch (_) {}
+        try {
+          src.disconnect();
+        } catch (_) {}
+      }
+      track.isPlayingNodes = false;
     }
-    this.isPlayingNodes = false;
   }
 
   _applyGains() {
@@ -2497,16 +2648,19 @@ export class CombatMusicManager {
       this.masterGain.gain.value = masterLevel;
     }
 
-    for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-      const key = COMBAT_MUSIC_STEM_KEYS[i];
-      const gainNode = this.stemGains[key];
-      if (!gainNode) continue;
-      const linear = Math.max(0, Math.min(1, this.currentVolumes[key] || 0));
-      const shaped = linear <= 0.0005 ? 0 : Math.pow(linear, 1.35);
-      try {
-        gainNode.gain.setTargetAtTime(shaped, now, 0.035);
-      } catch (_) {
-        gainNode.gain.value = shaped;
+    for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+      const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+      for (let j = 0; j < track.stemKeys.length; j++) {
+        const key = track.stemKeys[j];
+        const gainNode = track.stemGains[key];
+        if (!gainNode) continue;
+        const linear = Math.max(0, Math.min(1, track.currentVolumes[key] || 0));
+        const shaped = linear <= 0.0005 ? 0 : Math.pow(linear, 1.35);
+        try {
+          gainNode.gain.setTargetAtTime(shaped, now, 0.035);
+        } catch (_) {
+          gainNode.gain.value = shaped;
+        }
       }
     }
   }
@@ -2540,38 +2694,47 @@ export class CombatMusicManager {
       const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTickTime) / 1000));
       this._lastTickTime = now;
 
-      if (this.isActive && this._buffersReady && !this.isPlayingNodes) {
-        this._ensureNodesStarted();
+      const activeTrack = this.trackStates[this.activeTrackKey];
+      if (this.isActive && activeTrack?.buffersReady && !activeTrack.isPlayingNodes) {
+        this._ensureNodesStarted(this.activeTrackKey);
       }
 
       const fadeInSec = 1.15;
       const fadeOutSec = this.isSuppressed ? 1.45 : 2.35;
       let anyChanging = false;
 
-      for (let i = 0; i < COMBAT_MUSIC_STEM_KEYS.length; i++) {
-        const key = COMBAT_MUSIC_STEM_KEYS[i];
-        const cur = this.currentVolumes[key];
-        const target = this.targetVolumes[key];
-        if (cur < target) {
-          const next = Math.min(target, cur + dt / fadeInSec);
-          this.currentVolumes[key] = next;
-          if (Math.abs(next - target) > 0.001) anyChanging = true;
-        } else if (cur > target) {
-          const next = Math.max(target, cur - dt / fadeOutSec);
-          this.currentVolumes[key] = next;
-          if (Math.abs(next - target) > 0.001) anyChanging = true;
+      for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+        const track = this.trackStates[COMBAT_MUSIC_TRACK_KEYS[i]];
+        for (let j = 0; j < track.stemKeys.length; j++) {
+          const key = track.stemKeys[j];
+          const cur = track.currentVolumes[key];
+          const target = track.targetVolumes[key];
+          if (cur < target) {
+            const next = Math.min(target, cur + dt / fadeInSec);
+            track.currentVolumes[key] = next;
+            if (Math.abs(next - target) > 0.001) anyChanging = true;
+          } else if (cur > target) {
+            const next = Math.max(target, cur - dt / fadeOutSec);
+            track.currentVolumes[key] = next;
+            if (Math.abs(next - target) > 0.001) anyChanging = true;
+          }
         }
       }
 
       this._applyGains();
 
-      const hasAudible = this._hasAudibleCurrent();
-
-      // Only stop nodes after leaving an active run (menu / game over); during runs keep all stems playing silently
-      if (!this.isActive && !hasAudible) {
-        if (this.isPlayingNodes) {
-          this._stopNodes();
+      // Stop inactive tracks once fully faded out so we don't keep unused stems decoding/mixing
+      for (let i = 0; i < COMBAT_MUSIC_TRACK_KEYS.length; i++) {
+        const tk = COMBAT_MUSIC_TRACK_KEYS[i];
+        const track = this.trackStates[tk];
+        const shouldStopTrack = (!this.isActive || tk !== this.activeTrackKey) && !this._hasAudibleTrack(tk);
+        if (shouldStopTrack && track.isPlayingNodes) {
+          this._stopNodes(tk);
         }
+      }
+
+      const hasAudible = this._hasAudibleCurrent();
+      if (!this.isActive && !hasAudible) {
         return;
       }
 
@@ -2590,7 +2753,7 @@ export class CombatMusicManager {
   }
 }
 
-export const MAIN_MENU_MUSIC_URL = '/assets/aistudio/The_Last_Pale_Light_a169aaad.mp3';
+export const MAIN_MENU_MUSIC_URL = '/assets/audio/The_Last_Pale_Light_a169aaad.mp3';
 
 export class MenuMusicManager {
   constructor() {
@@ -3116,6 +3279,401 @@ export class MenuMusicManager {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
     }
+  }
+}
+
+export const TANK_BURNING_VOICE_URLS = [
+  '/assets/audio/Tank_Burning_1_c3036090.mp3',
+  '/assets/audio/Tank_Burning_2_1495ed6b.mp3',
+  '/assets/audio/Tank_Burning_3_b2ceaf41.mp3',
+  '/assets/audio/Tank_Burning_4_d2b286e1.mp3',
+  '/assets/audio/Tank_Burning_5_4d58bb6d.mp3',
+  '/assets/audio/Tank_Burning_6_c0c8675d.mp3',
+  '/assets/audio/Tank_Burning_7_f64bfadb.mp3',
+  '/assets/audio/Tank_Burning_8_a8f9a9b5.mp3'
+];
+
+export const TANK_BURNING_VOICE_DURATIONS = [
+  8.16,
+  5.57,
+  5.35,
+  5.69,
+  5.26,
+  5.02,
+  6.65,
+  6.26
+];
+
+export const TANK_BURNING_FIRE_URL = '/assets/audio/Burning_Fire_52e783b9.mp3';
+
+export class TankBurningAudioManager {
+  constructor() {
+    this.audioCtx = null;
+    this.masterGain = null;
+    this.sfxVolume = 0.75;
+    this.isBackgroundMuted = false;
+    this._audioUnlocked = false;
+    this._bufferCache = new Map();
+    this._bufferPromises = new Map();
+    this._activeInstances = new Set();
+    this.maxConcurrent = 3;
+    this.baseVoiceVolume = 0.8;
+    this.baseFireVolume = 0.28; // Reduced fire volume so it blends cleanly under the voice clip
+    this.fireFadeInSec = 0.7;
+    this.fireFadeOutSec = 1.8;
+    this.attenNearDist = 200;
+    this.attenFarDist = 1000;
+    this._lastListenerX = null;
+    this._lastListenerY = null;
+  }
+
+  _ensureContext() {
+    if (typeof window === 'undefined') return null;
+    if (!this.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.audioCtx = new AudioCtx();
+        this.masterGain = this.audioCtx.createGain();
+        this.masterGain.gain.value = this.isBackgroundMuted ? 0 : this.sfxVolume;
+        this.masterGain.connect(this.audioCtx.destination);
+      } catch (_err) {
+        return null;
+      }
+    }
+    return this.audioCtx;
+  }
+
+  unlock() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        this._audioUnlocked = true;
+      }).catch(() => {});
+    } else if (ctx.state === 'running') {
+      this._audioUnlocked = true;
+    }
+  }
+
+  preload() {
+    if (this._preloadPromise) return this._preloadPromise;
+    const ctx = this._ensureContext();
+    if (!ctx) return null;
+    this._preloadPromise = (async () => {
+      await this._loadBuffer(TANK_BURNING_FIRE_URL);
+      for (let i = 0; i < TANK_BURNING_VOICE_URLS.length; i++) {
+        await this._loadBuffer(TANK_BURNING_VOICE_URLS[i]);
+      }
+    })().finally(() => {
+      this._preloadPromise = null;
+    });
+    return this._preloadPromise;
+  }
+
+  _loadBuffer(url) {
+    if (!url) return Promise.resolve(null);
+    if (this._bufferCache.has(url)) {
+      return Promise.resolve(this._bufferCache.get(url));
+    }
+    if (this._bufferPromises.has(url)) {
+      return this._bufferPromises.get(url);
+    }
+    const ctx = this._ensureContext();
+    if (!ctx) return Promise.resolve(null);
+
+    const promise = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((decoded) => {
+        this._bufferCache.set(url, decoded);
+        this._bufferPromises.delete(url);
+        return decoded;
+      })
+      .catch(() => {
+        this._bufferPromises.delete(url);
+        return null;
+      });
+
+    this._bufferPromises.set(url, promise);
+    return promise;
+  }
+
+  setSfxVolume(vol) {
+    const num = Number(vol);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this._syncMasterGain();
+  }
+
+  setBackgroundMuted(muted) {
+    const next = Boolean(muted);
+    if (this.isBackgroundMuted === next) return;
+    this.isBackgroundMuted = next;
+    this._syncMasterGain();
+  }
+
+  _syncMasterGain() {
+    if (!this.audioCtx || !this.masterGain) return;
+    const now = this.audioCtx.currentTime;
+    const target = this.isBackgroundMuted ? 0 : this.sfxVolume;
+    try {
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
+      this.masterGain.gain.linearRampToValueAtTime(target, now + 0.06);
+    } catch (_err) {
+      this.masterGain.gain.value = target;
+    }
+  }
+
+  _computeDistanceAttenuation(x, y, listenerX, listenerY) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(listenerX) || !Number.isFinite(listenerY)) {
+      return 1.0;
+    }
+    const dist = Math.hypot(x - listenerX, y - listenerY);
+    if (dist <= this.attenNearDist) return 1.0;
+    if (dist >= this.attenFarDist) return 0;
+    const t = (dist - this.attenNearDist) / (this.attenFarDist - this.attenNearDist);
+    return Math.max(0, Math.pow(1 - t, 1.8));
+  }
+
+  _getInstancePosition(inst) {
+    if (inst && typeof inst.getPosition === 'function') {
+      const pos = inst.getPosition();
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        inst.x = pos.x;
+        inst.y = pos.y;
+      }
+    }
+    return { x: inst?.x, y: inst?.y };
+  }
+
+  updateListenerPosition(listenerX, listenerY) {
+    if (!Number.isFinite(listenerX) || !Number.isFinite(listenerY)) return;
+    this._lastListenerX = listenerX;
+    this._lastListenerY = listenerY;
+    if (!this.audioCtx || this._activeInstances.size === 0) return;
+
+    const now = this.audioCtx.currentTime;
+    for (const inst of this._activeInstances) {
+      if (!inst || inst.stopped) continue;
+      const pos = this._getInstancePosition(inst);
+      const targetAtten = this._computeDistanceAttenuation(pos.x, pos.y, listenerX, listenerY);
+      inst.currentAtten = targetAtten;
+      if (inst.attenGain) {
+        try {
+          inst.attenGain.gain.setTargetAtTime(targetAtten, now, 0.08);
+        } catch (_e) {
+          inst.attenGain.gain.value = targetAtten;
+        }
+      }
+    }
+  }
+
+  _fadeOutInstance(inst, fadeSec = 0.22) {
+    if (!inst || inst.stopped) return;
+    inst.stopped = true;
+    this._activeInstances.delete(inst);
+    const ctx = this.audioCtx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const safeFade = Math.max(0.02, fadeSec);
+
+    const stopPair = (src, gainNode) => {
+      if (gainNode) {
+        try {
+          gainNode.gain.cancelScheduledValues(now);
+          gainNode.gain.setValueAtTime(Math.max(0.0001, gainNode.gain.value), now);
+          gainNode.gain.linearRampToValueAtTime(0.0001, now + safeFade);
+        } catch (_e) {}
+      }
+      if (src) {
+        try {
+          src.stop(now + safeFade + 0.03);
+        } catch (_e) {}
+      }
+    };
+
+    stopPair(inst.voiceSource, inst.voiceGain);
+    stopPair(inst.fireSource, inst.fireGain);
+  }
+
+  playTankBurning({ clipIndex = 0, duration = null, x = null, y = null, listenerX = null, listenerY = null, getPosition = null } = {}) {
+    if (this.isBackgroundMuted || this.sfxVolume <= 0.001) return;
+
+    if (Number.isFinite(listenerX) && Number.isFinite(listenerY)) {
+      this._lastListenerX = listenerX;
+      this._lastListenerY = listenerY;
+    }
+
+    const effListenerX = Number.isFinite(this._lastListenerX) ? this._lastListenerX : listenerX;
+    const effListenerY = Number.isFinite(this._lastListenerY) ? this._lastListenerY : listenerY;
+    const initialAtten = this._computeDistanceAttenuation(x, y, effListenerX, effListenerY);
+
+    const ctx = this._ensureContext();
+    if (!ctx || !this.masterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const safeIdx = ((Math.floor(Number(clipIndex) || 0) % TANK_BURNING_VOICE_URLS.length) + TANK_BURNING_VOICE_URLS.length) % TANK_BURNING_VOICE_URLS.length;
+    const voiceUrl = TANK_BURNING_VOICE_URLS[safeIdx];
+    const fallbackDur = TANK_BURNING_VOICE_DURATIONS[safeIdx] || 5.6;
+
+    // Trim quietest (farthest) burning instance if at concurrency cap
+    while (this._activeInstances.size >= this.maxConcurrent) {
+      let victim = null;
+      let lowestAtten = Infinity;
+      for (const active of this._activeInstances) {
+        const a = Number.isFinite(active.currentAtten) ? active.currentAtten : 1.0;
+        if (a < lowestAtten) {
+          lowestAtten = a;
+          victim = active;
+        }
+      }
+      if (!victim) break;
+      this._fadeOutInstance(victim, 0.25);
+    }
+
+    const inst = {
+      stopped: false,
+      x,
+      y,
+      getPosition: typeof getPosition === 'function' ? getPosition : null,
+      currentAtten: initialAtten,
+      attenGain: null,
+      voiceSource: null,
+      voiceGain: null,
+      fireSource: null,
+      fireGain: null
+    };
+    this._activeInstances.add(inst);
+
+    Promise.all([
+      this._loadBuffer(voiceUrl),
+      this._loadBuffer(TANK_BURNING_FIRE_URL)
+    ]).then(([voiceBuf, fireBuf]) => {
+      if (inst.stopped || !this.audioCtx || !this.masterGain) {
+        this._activeInstances.delete(inst);
+        return;
+      }
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+
+      const now = this.audioCtx.currentTime;
+      const pos = this._getInstancePosition(inst);
+      const liveAtten = this._computeDistanceAttenuation(pos.x, pos.y, this._lastListenerX, this._lastListenerY);
+      inst.currentAtten = liveAtten;
+
+      const attenGain = this.audioCtx.createGain();
+      attenGain.gain.setValueAtTime(liveAtten, now);
+      attenGain.connect(this.masterGain);
+      inst.attenGain = attenGain;
+
+      const voiceDur = voiceBuf ? voiceBuf.duration : fallbackDur;
+      const totalBurnDur = Math.max(
+        voiceDur + 0.35,
+        Number.isFinite(duration) && duration > 1 ? duration : (voiceDur + 0.45)
+      );
+
+      let pendingNodes = 0;
+      const markDone = () => {
+        pendingNodes--;
+        if (pendingNodes <= 0) {
+          inst.stopped = true;
+          this._activeInstances.delete(inst);
+          if (inst.attenGain) {
+            try { inst.attenGain.disconnect(); } catch (_e) {}
+            inst.attenGain = null;
+          }
+        }
+      };
+
+      if (voiceBuf) {
+        const vSrc = this.audioCtx.createBufferSource();
+        const vGain = this.audioCtx.createGain();
+        const vPeak = Math.max(0.01, this.baseVoiceVolume);
+
+        vSrc.buffer = voiceBuf;
+        vGain.gain.setValueAtTime(vPeak, now);
+        vSrc.connect(vGain);
+        vGain.connect(attenGain);
+        inst.voiceSource = vSrc;
+        inst.voiceGain = vGain;
+        pendingNodes++;
+        vSrc.onended = () => {
+          try { vSrc.disconnect(); vGain.disconnect(); } catch (_e) {}
+          markDone();
+        };
+        try {
+          vSrc.start(now);
+        } catch (_e) {
+          markDone();
+        }
+      }
+
+      if (fireBuf) {
+        const fSrc = this.audioCtx.createBufferSource();
+        const fGain = this.audioCtx.createGain();
+        const fPeak = Math.max(0.005, this.baseFireVolume);
+        const fadeIn = Math.min(this.fireFadeInSec, totalBurnDur * 0.25);
+        const fadeOut = Math.min(this.fireFadeOutSec, totalBurnDur * 0.35);
+        const fadeOutStart = now + Math.max(fadeIn + 0.2, totalBurnDur - fadeOut);
+
+        fSrc.buffer = fireBuf;
+        fSrc.loop = fireBuf.duration < totalBurnDur + 0.5;
+        const maxOffset = Math.max(0, fireBuf.duration - totalBurnDur - 0.5);
+        const randomOffset = maxOffset > 0.2 ? Math.random() * maxOffset : 0;
+
+        fGain.gain.setValueAtTime(0.0001, now);
+        fGain.gain.linearRampToValueAtTime(fPeak, now + fadeIn);
+        fGain.gain.setValueAtTime(fPeak, fadeOutStart);
+        fGain.gain.linearRampToValueAtTime(0.0001, now + totalBurnDur);
+
+        fSrc.connect(fGain);
+        fGain.connect(attenGain);
+        inst.fireSource = fSrc;
+        inst.fireGain = fGain;
+        pendingNodes++;
+        fSrc.onended = () => {
+          try { fSrc.disconnect(); fGain.disconnect(); } catch (_e) {}
+          markDone();
+        };
+        try {
+          fSrc.start(now, randomOffset);
+          fSrc.stop(now + totalBurnDur + 0.05);
+        } catch (_e) {
+          markDone();
+        }
+      }
+
+      if (pendingNodes === 0) {
+        inst.stopped = true;
+        this._activeInstances.delete(inst);
+        try { attenGain.disconnect(); } catch (_e) {}
+        inst.attenGain = null;
+      }
+    }).catch(() => {
+      inst.stopped = true;
+      this._activeInstances.delete(inst);
+      if (inst.attenGain) {
+        try { inst.attenGain.disconnect(); } catch (_e) {}
+        inst.attenGain = null;
+      }
+    });
+  }
+
+  stopAll({ immediate = false } = {}) {
+    const fadeSec = immediate ? 0.02 : 0.22;
+    const snapshot = Array.from(this._activeInstances);
+    for (let i = 0; i < snapshot.length; i++) {
+      this._fadeOutInstance(snapshot[i], fadeSec);
+    }
+    this._activeInstances.clear();
   }
 }
 

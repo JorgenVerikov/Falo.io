@@ -376,7 +376,7 @@ export class CanvasManager {
     ctx.restore();
   }
 
-  drawCloudShadows(camera, timeSec) {
+  drawCloudShadows(camera, timeSec, overcast = 0) {
     if (!this.shadowsEnabled || !camera) return;
     const zoom = camera.zoom || 0.85;
     const halfW = (this.width / 2) / zoom + 160;
@@ -389,12 +389,14 @@ export class CanvasManager {
       camera.y - halfH,
       camera.x + halfW,
       camera.y + halfH,
-      timeSec
+      timeSec,
+      overcast
     );
     this.endCamera();
   }
 
-  applyBloomPostProcess(camera) {
+  applyBloomPostProcess(camera, overcast = 0) {
+    const oc = Math.max(0, Math.min(1, Number(overcast) || 0));
     const hasEntities = Boolean(this._hasEntityBufferThisFrame && this._entityCanvas);
     this._hasEntityBufferThisFrame = false;
     if (!this.bloomEnabled) return;
@@ -453,7 +455,7 @@ export class CanvasManager {
         sctx.scale(zoom * this.dpr * rx, zoom * this.dpr * ry);
         sctx.translate(-camera.x, -camera.y);
         sctx.globalCompositeOperation = 'lighten';
-        sctx.globalAlpha = isDark ? 0.26 : 0.60;
+        sctx.globalAlpha = (isDark ? 0.26 : 0.60) * (1 - oc * 0.78);
         drawWorldFlowerBloom(
           sctx,
           this.theme,
@@ -506,7 +508,7 @@ export class CanvasManager {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = isDark ? 0.30 : 0.48;
+      ctx.globalAlpha = (isDark ? 0.30 : 0.48) * (1 - oc * 0.55);
       ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
       ctx.restore();
       return;
@@ -536,9 +538,10 @@ export class CanvasManager {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = isDark ? 0.22 : 0.36;
+    const bloomWeatherScale = 1 - oc * 0.55;
+    ctx.globalAlpha = (isDark ? 0.22 : 0.36) * bloomWeatherScale;
     ctx.drawImage(this._bloomBlurCanvas, 0, 0, w, h);
-    ctx.globalAlpha = isDark ? 0.17 : 0.33;
+    ctx.globalAlpha = (isDark ? 0.17 : 0.33) * bloomWeatherScale;
     ctx.drawImage(this._bloomWideCanvas, 0, 0, w, h);
     ctx.restore();
   }
