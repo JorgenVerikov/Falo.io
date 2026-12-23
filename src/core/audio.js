@@ -2080,9 +2080,9 @@ export const COMBAT_MUSIC_TRACKS = {
     stemKeys: ['drums', 'bass', 'other', 'vocals'],
     loop: {
       introStartSec: 0.0,
-      loopStartSec: 16.0,
+      loopStartSec: 53.0,
       loopEndSec: 145.0,
-      loopCrossfadeSec: 0.08
+      loopCrossfadeSec: 1.5
     },
     keepFullDuringIntermission: true
   }

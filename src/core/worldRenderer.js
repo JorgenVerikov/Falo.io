@@ -1436,12 +1436,46 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
 
 let _waveGrainTile = null;
 let _rainSeeds = null;
+let _splashSeeds = null;
+let _stormState = {
+  nextStrikeAtSec: 0,
+  strikeStartSec: -999,
+  strikeAngleX: 0.5,
+  strikeAngleY: 0.12,
+  strikeStrength: 1.0,
+  hasSecondPulse: false
+};
 
 function getRainSeeds() {
   if (_rainSeeds) return _rainSeeds;
-  const count = 96;
+  const count = 240;
   const seeds = [];
   let s = 0x2c1b3c6d;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < count; i++) {
+    const isNear = i % 4 === 0;
+    seeds.push({
+      x: rand(),
+      y: rand(),
+      speed: isNear ? (1.15 + rand() * 0.45) : (0.76 + rand() * 0.48),
+      len: isNear ? (1.15 + rand() * 0.65) : (0.68 + rand() * 0.62),
+      isNear
+    });
+  }
+  _rainSeeds = seeds;
+  return seeds;
+}
+
+function getSplashSeeds() {
+  if (_splashSeeds) return _splashSeeds;
+  const count = 42;
+  const seeds = [];
+  let s = 0x9e3779b9;
   const rand = () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 4294967296;
@@ -1450,13 +1484,54 @@ function getRainSeeds() {
     seeds.push({
       x: rand(),
       y: rand(),
-      speed: 0.72 + rand() * 0.56,
-      len: 0.7 + rand() * 0.85,
-      alpha: 0.45 + rand() * 0.55
+      phase: rand(),
+      rate: 0.7 + rand() * 0.75,
+      scale: 0.75 + rand() * 0.65
     });
   }
-  _rainSeeds = seeds;
+  _splashSeeds = seeds;
   return seeds;
+}
+
+function evaluateThunderFlash(nowSec, stormP) {
+  if (stormP <= 0.01) {
+    _stormState.nextStrikeAtSec = nowSec + 4.0;
+    _stormState.strikeStartSec = -999;
+    return 0;
+  }
+
+  if (_stormState.nextStrikeAtSec <= 0 || _stormState.nextStrikeAtSec < nowSec - 30) {
+    _stormState.nextStrikeAtSec = nowSec + 2.5 + Math.random() * 3.5;
+  }
+
+  if (nowSec >= _stormState.nextStrikeAtSec) {
+    _stormState.strikeStartSec = nowSec;
+    _stormState.strikeAngleX = 0.12 + Math.random() * 0.76;
+    _stormState.strikeAngleY = 0.0 + Math.random() * 0.24;
+    _stormState.strikeStrength = 0.72 + Math.random() * 0.42;
+    _stormState.hasSecondPulse = Math.random() < 0.68;
+    const minGap = 7.2 - stormP * 3.0; // 7.2s -> 4.2s
+    const maxGap = 13.5 - stormP * 5.0; // 13.5s -> 8.5s
+    _stormState.nextStrikeAtSec = nowSec + minGap + Math.random() * (maxGap - minGap);
+  }
+
+  const elapsed = nowSec - _stormState.strikeStartSec;
+  if (elapsed < 0 || elapsed > 0.72) return 0;
+
+  let pulse = 0;
+  if (elapsed < 0.08) {
+    pulse = Math.sin((elapsed / 0.08) * Math.PI * 0.5);
+  } else if (elapsed < 0.24) {
+    pulse = Math.max(0, 1 - (elapsed - 0.08) / 0.16) * 0.92;
+  }
+  if (_stormState.hasSecondPulse && elapsed >= 0.16 && elapsed < 0.56) {
+    const t2 = elapsed - 0.16;
+    const p2 = t2 < 0.06
+      ? (t2 / 0.06) * 0.78
+      : Math.max(0, 1 - (t2 - 0.06) / 0.34) * 0.78;
+    pulse = Math.max(pulse, p2);
+  }
+  return Math.max(0, Math.min(1, pulse * _stormState.strikeStrength * (0.45 + stormP * 0.55)));
 }
 
 function getWaveGrainTile() {
@@ -1517,7 +1592,7 @@ export function buildWaveAtmosphereCssFilter(progress, blurPx = 0) {
   if (p > 0.004) {
     const saturate = 1.0 - p * 0.68;   // 1.00 -> 0.32 (drained, muted color)
     const contrast = 1.0 - p * 0.08;   // 1.00 -> 0.92 (flat overcast light)
-    const brightness = 1.0 - p * 0.14; // 1.00 -> 0.86 (heavy cloud gloom)
+    const brightness = 1.0 - p * 0.16; // 1.00 -> 0.84 (heavy storm gloom)
     parts.push(
       `saturate(${saturate.toFixed(3)})`,
       `contrast(${contrast.toFixed(3)})`,
@@ -1532,8 +1607,9 @@ export function buildWaveAtmosphereCssFilter(progress, blurPx = 0) {
 
 /**
  * Draws an overcast bad-weather atmosphere (cool slate haze, drifting mist,
- * subtle wind-blown drizzle, wide soft corner vignette, and light texture) in
- * raw backing-canvas coordinates so it always spans the full HiDPI viewport.
+ * heavy two-layer theme-aware rain with splashes, thunderstorm flashes in late
+ * waves, wide soft corner vignette, and light texture) in raw backing-canvas
+ * coordinates so it always spans the full HiDPI viewport.
  */
 export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
   const p = Math.max(0, Math.min(1, Number(progress) || 0));
@@ -1544,7 +1620,9 @@ export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
   const h = canvas.height || 0;
   if (w <= 0 || h <= 0) return;
 
-  const isLowMobile = Boolean(canvasMgr.isMobile && canvasMgr.mobileQualityTier >= 2);
+  const isLight = canvasMgr?.theme === 'light';
+  const isMobile = Boolean(canvasMgr?.isMobile);
+  const isLowMobile = Boolean(isMobile && canvasMgr.mobileQualityTier >= 2);
   const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   const dpr = Math.max(1, Number(canvasMgr.dpr) || 1);
 
@@ -1552,79 +1630,182 @@ export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   // 1. Cool flat overcast haze to lift warmth out of bright grass/dirt (no sepia)
-  const veilAlpha = p * 0.15;
+  const veilAlpha = p * (isLight ? 0.16 : 0.12);
   if (veilAlpha > 0.004) {
     ctx.fillStyle = `rgba(98, 110, 120, ${veilAlpha.toFixed(3)})`;
     ctx.fillRect(0, 0, w, h);
   }
   // Subtle storm-dimming slate wash so high waves feel heavier and weather-beaten
-  const gloomAlpha = p * 0.14;
+  const gloomAlpha = p * (isLight ? 0.16 : 0.18);
   if (gloomAlpha > 0.004) {
-    ctx.fillStyle = `rgba(22, 29, 36, ${gloomAlpha.toFixed(3)})`;
+    ctx.fillStyle = `rgba(20, 27, 35, ${gloomAlpha.toFixed(3)})`;
     ctx.fillRect(0, 0, w, h);
   }
 
   // 2. Slow drifting overcast mist patches
-  if (!isLowMobile && p > 0.18) {
-    const mistP = (p - 0.18) / 0.82;
-    const baseMistAlpha = mistP * 0.085;
+  if (!isLowMobile && p > 0.16) {
+    const mistP = (p - 0.16) / 0.84;
+    const baseMistAlpha = mistP * (isLight ? 0.095 : 0.085);
     const maxDim = Math.max(w, h);
     for (let i = 0; i < 3; i++) {
-      const driftX = ((nowSec * (0.018 + i * 0.007) + i * 0.37) % 1.6) - 0.3;
-      const driftY = 0.22 + i * 0.28 + Math.sin(nowSec * 0.14 + i * 2.1) * 0.06;
+      const driftX = ((nowSec * (0.02 + i * 0.008) + i * 0.37) % 1.6) - 0.3;
+      const driftY = 0.22 + i * 0.28 + Math.sin(nowSec * 0.16 + i * 2.1) * 0.06;
       const mx = driftX * w;
       const my = driftY * h;
       const mr = maxDim * (0.36 + i * 0.07);
       const mistGrad = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
-      mistGrad.addColorStop(0, `rgba(148, 160, 170, ${baseMistAlpha.toFixed(3)})`);
-      mistGrad.addColorStop(1, 'rgba(148, 160, 170, 0)');
+      mistGrad.addColorStop(0, `rgba(148, 160, 172, ${baseMistAlpha.toFixed(3)})`);
+      mistGrad.addColorStop(1, 'rgba(148, 160, 172, 0)');
       ctx.fillStyle = mistGrad;
       ctx.fillRect(0, 0, w, h);
     }
   }
 
-  // 3. Restrained wind-driven drizzle / light rain streaks in worsening weather
-  if (!isLowMobile && p > 0.24) {
-    const rainP = Math.min(1, (p - 0.24) / 0.76);
+  // 3. Heavy two-layer wind-driven rain + ground splash ripples (visible in both light and dark modes)
+  if (!isLowMobile && p > 0.14) {
+    const rainP = Math.min(1, (p - 0.14) / 0.86);
     const seeds = getRainSeeds();
-    const activeDrops = Math.max(12, Math.round(rainP * seeds.length));
-    const dxNorm = -0.055; // Gentle leftward wind slant
-    const streakBase = (16 + rainP * 14) * dpr;
-    const rainAlpha = 0.05 + rainP * 0.14;
-    ctx.strokeStyle = `rgba(196, 210, 222, ${rainAlpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1, dpr * 0.9);
+    const densityScale = isMobile ? 0.62 : 1.0;
+    const activeDrops = Math.max(24, Math.round((0.18 + rainP * 0.82) * seeds.length * densityScale));
+
+    // Gentle storm wind gusts shifting the diagonal slant
+    const windGust = Math.sin(nowSec * 0.35) * 0.05 + Math.sin(nowSec * 0.91) * 0.02;
+    const slantRatio = -0.24 - rainP * 0.12 + windGust; // Leftward diagonal storm slant
+    const dxTravel = slantRatio * 0.52;
+    const streakBaseFar = (17 + rainP * 18) * dpr;
+    const streakBaseNear = (28 + rainP * 26) * dpr;
+    const fallSpeed = 0.92 + rainP * 0.68;
+
+    // Far/mid rain sheet
+    const farAlpha = isLight
+      ? (0.12 + rainP * 0.24)
+      : (0.10 + rainP * 0.22);
+    ctx.strokeStyle = isLight
+      ? `rgba(54, 68, 84, ${farAlpha.toFixed(3)})`
+      : `rgba(182, 204, 226, ${farAlpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, dpr * 0.95);
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (let i = 0; i < activeDrops; i++) {
       const s = seeds[i];
-      const travel = nowSec * (0.78 * s.speed) + s.y;
-      const ny = travel % 1.16 - 0.08;
-      const nx = ((s.x + travel * (dxNorm * 3.1)) % 1.24 + 1.24) % 1.24 - 0.12;
+      if (s.isNear) continue;
+      const travel = nowSec * (fallSpeed * s.speed) + s.y;
+      const ny = (travel % 1.18) - 0.09;
+      const nx = (((s.x + travel * dxTravel) % 1.28) + 1.28) % 1.28 - 0.14;
       const px = nx * w;
       const py = ny * h;
-      const len = streakBase * s.len;
+      const len = streakBaseFar * s.len;
       ctx.moveTo(px, py);
-      ctx.lineTo(px + len * -0.22, py + len);
+      ctx.lineTo(px + len * slantRatio, py + len);
     }
     ctx.stroke();
+
+    // Near-camera heavy streaks (thicker, brighter contrast in both themes)
+    const nearAlpha = isLight
+      ? (0.16 + rainP * 0.28)
+      : (0.16 + rainP * 0.30);
+    ctx.strokeStyle = isLight
+      ? `rgba(218, 230, 240, ${(nearAlpha * 0.85).toFixed(3)})`
+      : `rgba(222, 236, 250, ${nearAlpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.2, dpr * 1.4);
+    ctx.beginPath();
+    for (let i = 0; i < activeDrops; i++) {
+      const s = seeds[i];
+      if (!s.isNear) continue;
+      const travel = nowSec * (fallSpeed * s.speed) + s.y;
+      const ny = (travel % 1.22) - 0.11;
+      const nx = (((s.x + travel * dxTravel * 1.12) % 1.30) + 1.30) % 1.30 - 0.15;
+      const px = nx * w;
+      const py = ny * h;
+      const len = streakBaseNear * s.len;
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + len * slantRatio, py + len);
+    }
+    ctx.stroke();
+
+    // Light-mode dark core pass on near streaks so drops pop sharply against bright ground too
+    if (isLight) {
+      ctx.strokeStyle = `rgba(48, 62, 78, ${(nearAlpha * 0.72).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.0, dpr * 1.1);
+      ctx.beginPath();
+      for (let i = 0; i < activeDrops; i++) {
+        const s = seeds[i];
+        if (!s.isNear) continue;
+        const travel = nowSec * (fallSpeed * s.speed) + s.y;
+        const ny = (travel % 1.22) - 0.11;
+        const nx = (((s.x + travel * dxTravel * 1.12) % 1.30) + 1.30) % 1.30 - 0.15;
+        const px = nx * w + dpr * 0.8;
+        const py = ny * h;
+        const len = streakBaseNear * s.len * 0.92;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + len * slantRatio, py + len);
+      }
+      ctx.stroke();
+    }
+
+    // Ground splash ripples (expanding faint rings in moderate-to-heavy rain)
+    if (!isMobile && p > 0.28) {
+      const splashP = Math.min(1, (p - 0.28) / 0.72);
+      const splashes = getSplashSeeds();
+      const activeSplashes = Math.max(8, Math.round(splashP * splashes.length));
+      ctx.lineWidth = Math.max(0.85, dpr * 0.85);
+      for (let i = 0; i < activeSplashes; i++) {
+        const sp = splashes[i];
+        const age = (nowSec * sp.rate * (0.9 + splashP * 0.45) + sp.phase) % 1;
+        if (age > 0.62) continue;
+        const norm = age / 0.62;
+        const alpha = (1 - norm) * (isLight ? 0.22 : 0.26) * (0.35 + splashP * 0.65);
+        if (alpha < 0.015) continue;
+        const rx = (2.5 + norm * 8.5 * sp.scale) * dpr;
+        const ry = rx * 0.48;
+        const cycle = Math.floor(nowSec * sp.rate * (0.9 + splashP * 0.45) + sp.phase);
+        const sx = (((sp.x + cycle * 0.317) % 1) + 1) % 1 * w;
+        const sy = (((sp.y + cycle * 0.541) % 1) + 1) % 1 * h;
+        ctx.strokeStyle = isLight
+          ? `rgba(62, 78, 94, ${alpha.toFixed(3)})`
+          : `rgba(196, 218, 238, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
   }
 
-  // 4. Wide, gentle overcast corner vignette (cool slate, never tight or boxy)
-  const vigAlpha = p * 0.24;
+  // 4. Thunderstorm sheet lightning flashes in later waves (wave ~45+, strongest at 80+)
+  const stormP = p > 0.52 ? Math.min(1, (p - 0.52) / 0.48) : 0;
+  const flash = evaluateThunderFlash(nowSec, stormP);
+  if (flash > 0.008) {
+    const baseFlashAlpha = flash * (isLight ? 0.24 : 0.34);
+    ctx.fillStyle = `rgba(216, 232, 248, ${baseFlashAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+
+    // Soft directional thunderhead glow from the strike origin edge
+    const gx = _stormState.strikeAngleX * w;
+    const gy = _stormState.strikeAngleY * h;
+    const gr = Math.hypot(w, h) * 0.68;
+    const flashGrad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+    flashGrad.addColorStop(0, `rgba(235, 245, 255, ${(flash * (isLight ? 0.30 : 0.42)).toFixed(3)})`);
+    flashGrad.addColorStop(1, 'rgba(210, 228, 248, 0)');
+    ctx.fillStyle = flashGrad;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 5. Wide, gentle overcast corner vignette (cool slate, never tight or boxy)
+  const vigAlpha = p * (isLight ? 0.26 : 0.28);
   if (vigAlpha > 0.008) {
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const innerR = Math.min(w, h) * 0.40;
+    const innerR = Math.min(w, h) * 0.38;
     const outerR = Math.hypot(cx, cy) * 1.06;
     const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
     grad.addColorStop(0, 'rgba(14, 18, 22, 0)');
-    grad.addColorStop(0.68, `rgba(14, 18, 22, ${(vigAlpha * 0.28).toFixed(3)})`);
+    grad.addColorStop(0.66, `rgba(14, 18, 22, ${(vigAlpha * 0.30).toFixed(3)})`);
     grad.addColorStop(1, `rgba(10, 14, 18, ${vigAlpha.toFixed(3)})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
 
-  // 5. Light worn atmosphere grain (subtle cool grit, skipped on lowest mobile tier)
+  // 6. Light worn atmosphere grain (subtle cool grit, skipped on lowest mobile tier)
   if (!isLowMobile && p > 0.12) {
     const grainTile = getWaveGrainTile();
     if (grainTile) {

@@ -2742,7 +2742,7 @@
   (function() {
     var BUNDLE_URL = '/assets/app.bundle.js';
     var FALLBACK_URL = '/src/core/main.js';
-    var BACKOFF_MS = [2500, 5000, 8000, 12000];
+    var BACKOFF_MS = [800, 2500, 5000, 9000];
     var retryIndex = 0;
     var usingFallback = false;
 
@@ -2769,15 +2769,6 @@
       });
     }
 
-    function checkBundleExists() {
-      return fetch(BUNDLE_URL, { method: 'HEAD', cache: 'no-store' }).then(function(res) {
-        if (res.status === 429) return 'rate-limited';
-        return res.ok ? 'exists' : 'missing';
-      }).catch(function() {
-        return 'error';
-      });
-    }
-
     function scheduleRetry(lastErr) {
       if (window.__faloBooted) return;
       if (retryIndex >= BACKOFF_MS.length) {
@@ -2787,6 +2778,7 @@
         return;
       }
 
+      var attempt = retryIndex;
       var baseDelay = BACKOFF_MS[retryIndex++];
       var pct = Math.min(86, 50 + retryIndex * 8);
       setLoadingStatus(pct, 'Reconnecting...');
@@ -2806,7 +2798,8 @@
             scheduleRetry(lastErr);
             return;
           }
-          if (!usingFallback) {
+          // First retry tries a cache-busted single bundle request; subsequent retries fall back to /src/core/main.js
+          if (attempt >= 1 && !usingFallback) {
             usingFallback = true;
           }
           loadMainModule(true);

@@ -4,6 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import zlib from 'zlib';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './server/roomManager.js';
 import { ensureClientBundle } from './build.js';
@@ -227,6 +228,63 @@ if (fs.existsSync(aistudioAssetsDir)) {
     maxAge: '1h'
   }));
 }
+
+// Serve large core static assets gzip-compressed with ETag revalidation (cuts app.bundle.js from ~3.1MB to ~735KB)
+const gzipAssetCache = new Map();
+function registerGzipStaticAsset(routePath, relFilePath, contentType) {
+  app.get(routePath, (req, res, next) => {
+    const absPath = path.join(__dirname, relFilePath);
+    fs.stat(absPath, (err, stat) => {
+      if (err || !stat.isFile()) return next();
+      const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+      res.setHeader('ETag', etag);
+      res.setHeader('Vary', 'Accept-Encoding');
+
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      const wantsGzip = /\bgzip\b/i.test(acceptEnc);
+      if (!wantsGzip) {
+        res.sendFile(absPath);
+        return;
+      }
+
+      const cacheKey = `${absPath}:${stat.size}:${stat.mtimeMs}`;
+      const cached = gzipAssetCache.get(cacheKey);
+      if (cached) {
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(cached.length));
+        res.status(200).end(req.method === 'HEAD' ? undefined : cached);
+        return;
+      }
+
+      fs.readFile(absPath, (readErr, rawBuf) => {
+        if (readErr) return next();
+        zlib.gzip(rawBuf, { level: 6 }, (gzErr, gzBuf) => {
+          if (gzErr) {
+            res.sendFile(absPath);
+            return;
+          }
+          // Keep only the latest compressed version per asset path
+          for (const k of gzipAssetCache.keys()) {
+            if (k.startsWith(absPath + ':')) gzipAssetCache.delete(k);
+          }
+          gzipAssetCache.set(cacheKey, gzBuf);
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Content-Length', String(gzBuf.length));
+          res.status(200).end(req.method === 'HEAD' ? undefined : gzBuf);
+        });
+      });
+    });
+  });
+}
+registerGzipStaticAsset('/assets/app.bundle.js', path.join('assets', 'app.bundle.js'), 'application/javascript; charset=UTF-8');
+registerGzipStaticAsset('/assets/style.css', path.join('assets', 'style.css'), 'text/css; charset=UTF-8');
 
 // Serve static assets from project root with ETag revalidation (avoids redundant 200 transfers while always serving updates)
 app.use(express.static(__dirname, {

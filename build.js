@@ -70,8 +70,22 @@ function copyStatic(targetDirName) {
     fs.mkdirSync(targetDir, { recursive: true });
   }
 
-  fs.cpSync(path.join(__dirname, 'index.html'), path.join(targetDir, 'index.html'));
-  fs.cpSync(path.join(__dirname, 'assets'), path.join(targetDir, 'assets'), { recursive: true });
+  copyFileAtomic(path.join(__dirname, 'index.html'), path.join(targetDir, 'index.html'));
+  const assetsSrc = path.join(__dirname, 'assets');
+  const assetsDest = path.join(targetDir, 'assets');
+  fs.cpSync(assetsSrc, assetsDest, {
+    recursive: true,
+    filter: (src) => {
+      const base = path.basename(src);
+      return base !== 'app.bundle.js' && base !== 'style.css' && !base.endsWith('.tmp');
+    }
+  });
+  for (const file of ['app.bundle.js', 'style.css']) {
+    const srcFile = path.join(assetsSrc, file);
+    if (fs.existsSync(srcFile)) {
+      copyFileAtomic(srcFile, path.join(assetsDest, file));
+    }
+  }
   fs.cpSync(SRC_DIR, path.join(targetDir, 'src'), { recursive: true });
 
   const aistudioSrcDir = path.join(__dirname, 'public', 'assets', 'aistudio');

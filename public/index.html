@@ -49,9 +49,9 @@
     } catch (e) {}
   })();
   </script>
-  <meta name="description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
+  <meta name="description" content="The last stand of a falling nation." />
   <meta property="og:title" content="Falo.io" />
-  <meta property="og:description" content="Top-down 2D tank survival and arena combat game with upgrades, waves, and vehicle customization" />
+  <meta property="og:description" content="The last stand of a falling nation." />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <link rel="stylesheet" href="/assets/style.css"/>
   <link rel="icon" type="image/png" href="/assets/Falo.png"/>
@@ -2742,7 +2742,7 @@
   (function() {
     var BUNDLE_URL = '/assets/app.bundle.js';
     var FALLBACK_URL = '/src/core/main.js';
-    var BACKOFF_MS = [2500, 5000, 8000, 12000];
+    var BACKOFF_MS = [800, 2500, 5000, 9000];
     var retryIndex = 0;
     var usingFallback = false;
 
@@ -2769,15 +2769,6 @@
       });
     }
 
-    function checkBundleExists() {
-      return fetch(BUNDLE_URL, { method: 'HEAD', cache: 'no-store' }).then(function(res) {
-        if (res.status === 429) return 'rate-limited';
-        return res.ok ? 'exists' : 'missing';
-      }).catch(function() {
-        return 'error';
-      });
-    }
-
     function scheduleRetry(lastErr) {
       if (window.__faloBooted) return;
       if (retryIndex >= BACKOFF_MS.length) {
@@ -2787,6 +2778,7 @@
         return;
       }
 
+      var attempt = retryIndex;
       var baseDelay = BACKOFF_MS[retryIndex++];
       var pct = Math.min(86, 50 + retryIndex * 8);
       setLoadingStatus(pct, 'Reconnecting...');
@@ -2806,16 +2798,11 @@
             scheduleRetry(lastErr);
             return;
           }
-          if (!usingFallback) {
-            checkBundleExists().then(function(state) {
-              if (state === 'missing') {
-                usingFallback = true;
-              }
-              loadMainModule(true);
-            });
-          } else {
-            loadMainModule(true);
+          // First retry tries a cache-busted single bundle request; subsequent retries fall back to /src/core/main.js
+          if (attempt >= 1 && !usingFallback) {
+            usingFallback = true;
           }
+          loadMainModule(true);
         });
       }, baseDelay);
     }
