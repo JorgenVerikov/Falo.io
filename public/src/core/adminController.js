@@ -9,7 +9,9 @@ function buildChassisOptgroups(select, prevValue = 'basic') {
   if (!select) return 'basic';
   select.innerHTML = '';
 
+  const customGroup = { tier: 0, label: 'CUSTOM TANKS (PERSONAL ARMORY)', keys: [] };
   const tierGroups = [
+    customGroup,
     { tier: 1, label: 'TIER 1 — STARTER (LVL 1)', keys: [] },
     { tier: 2, label: 'TIER 2 — EVOLUTION (LVL 15)', keys: [] },
     { tier: 3, label: 'TIER 3 — ADVANCED (LVL 30)', keys: [] },
@@ -20,10 +22,15 @@ function buildChassisOptgroups(select, prevValue = 'basic') {
 
   Object.keys(CONFIG.CHASSIS).forEach(key => {
     const chassis = CONFIG.CHASSIS[key];
+    if (!chassis) return;
+    if (chassis.isCustomTank) {
+      customGroup.keys.push(key);
+      return;
+    }
     const displayTier = typeof chassis.tier === 'number'
       ? Math.min(6, Math.max(1, chassis.tier + 1))
       : (chassis.reqLevel >= 75 ? 6 : chassis.reqLevel >= 60 ? 5 : chassis.reqLevel >= 45 ? 4 : chassis.reqLevel >= 30 ? 3 : chassis.reqLevel >= 15 ? 2 : 1);
-    const group = tierGroups.find(g => g.tier === displayTier) || tierGroups[2];
+    const group = tierGroups.find(g => g.tier === displayTier) || tierGroups[3];
     group.keys.push(key);
   });
 
@@ -38,7 +45,9 @@ function buildChassisOptgroups(select, prevValue = 'basic') {
       const chassis = CONFIG.CHASSIS[key];
       const opt = document.createElement('option');
       opt.value = key;
-      opt.textContent = chassis.name.toUpperCase();
+      opt.textContent = chassis.isCustomTank
+        ? `${(chassis.name || key).toUpperCase()} (TIER ${Math.min(6, Math.max(1, (chassis.tier ?? 0) + 1))})`
+        : chassis.name.toUpperCase();
       optgroup.appendChild(opt);
     });
 
@@ -515,7 +524,7 @@ export function renderAdminAllyUpgrades(waveMgr, uiMgr, state = null, coopClient
 
   const targets = getSelectedAdminAllies(waveMgr, state, coopClient);
   const statDefs = CONFIG.PLAYER.statDefinitions || [];
-  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
   const getAllySpent = (ally) => statDefs.reduce((sum, d) => sum + (ally.stats?.[d.key] || 0), 0);
 
   if (targets.length === 0) {
@@ -648,7 +657,7 @@ export function renderAdminPlayerUpgrades(deps) {
 
   const targets = getSelectedPlayerTargets(deps);
   const statDefs = CONFIG.PLAYER.statDefinitions || [];
-  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
   const getTargetSpent = (t) => statDefs.reduce((sum, d) => sum + (t.stats?.[d.key] || 0), 0);
 
   if (targets.length === 0) {
@@ -774,7 +783,7 @@ function setAllPlayerAdminStats(mode, deps) {
   const statDefs = CONFIG.PLAYER.statDefinitions || [];
   const statKeys = statDefs.map(d => d.key);
   const meta = getChassisStatMeta(state.activeChassis || 'basic');
-  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+  const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
 
   statKeys.forEach((statKey) => {
     if (meta.blockBullets && meta.blockedStats.includes(statKey)) {
@@ -1200,7 +1209,7 @@ export function setupAdminPanelListeners(deps) {
 
   document.getElementById('adm-player-upgrades-max')?.addEventListener('click', () => {
     if (setAllPlayerAdminStats('max', deps)) return;
-    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
     uiMgr.showToast(`ADMIN: PLAYER UPGRADES FILLED TO ${maxTotalPoints} PTS`);
   });
 
@@ -1276,7 +1285,7 @@ export function setupAdminPanelListeners(deps) {
       ally.setAllAdminStats('max', crew, Boolean(state.allyGodMode || ally.godMode));
     });
     renderAdminAllyUpgrades(waveMgr, uiMgr, state, coopClient);
-    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
     const label = targets.length > 1
       ? `ALL TEAMMATES FILLED TO ${maxTotalPoints} PTS`
       : `${String(targets[0].name || 'TEAMMATE').toUpperCase()} FILLED TO ${maxTotalPoints} PTS`;

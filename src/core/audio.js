@@ -3677,6 +3677,538 @@ export class TankBurningAudioManager {
   }
 }
 
+export const RAIN_AMBIENCE_AUDIO_URL = '/assets/aistudio/Rain_b31ead7a.mp3';
+
+export const THUNDER_SFX_URLS = [
+  '/assets/aistudio/Thunder_1_f9d69208.mp3',
+  '/assets/aistudio/Thunder_2_3f97c7ca.mp3',
+  '/assets/aistudio/Thunder_3_15450e79.mp3',
+  '/assets/aistudio/Thunder_4_e11c88a1.mp3',
+  '/assets/aistudio/Thunder_5_2b5e30ec.mp3',
+  '/assets/aistudio/Thunder_6_1b97b41d.mp3'
+];
+
+export class RainWeatherAudioManager {
+  constructor() {
+    this.rainAudio = null;
+    this.audioCtx = null;
+    this.thunderMasterGain = null;
+    this.sfxVolume = 0.75;
+    this.isBackgroundMuted = false;
+    this._audioUnlocked = false;
+    this._pendingUnlock = false;
+    this._rainPlayingWanted = false;
+    this._rainRetryAtMs = 0;
+    this._rainPreloadTriggered = false;
+    this._thunderPreloadStarted = false;
+    this._thunderPreloadPromise = null;
+    this._bufferCache = new Map();
+    this._bufferPromises = new Map();
+    this._activeThunderInstances = new Set();
+    this._pendingThunderTimers = new Set();
+    this._lastThunderIndex = -1;
+
+    this.baseRainVolume = 0.42;
+    this.baseThunderVolume = 0.72;
+    this.maxConcurrentThunder = 2;
+    this.rainThreshold = 0.14;
+    this.rainPreloadThreshold = 0.08;
+    this.thunderPreloadThreshold = 0.36;
+
+    this.isActive = false;
+    this.isPaused = false;
+    this.rainFactor = 0;
+    this.targetRainFactor = 0;
+    this.pauseDuckFactor = 1.0;
+    this.targetPauseDuck = 1.0;
+    this._rainFadeOutRate = 1 / 1.6;
+    this._rainFadeInRate = 1 / 2.2;
+    this._lastAppliedRainVolume = -1;
+
+    this._boundUnlockHandler = () => {
+      this._handleUserGestureUnlock();
+    };
+  }
+
+  _ensureContext() {
+    if (typeof window === 'undefined') return null;
+    if (!this.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.audioCtx = new AudioCtx();
+        this.thunderMasterGain = this.audioCtx.createGain();
+        this.thunderMasterGain.gain.value = this.isBackgroundMuted ? 0 : this.sfxVolume;
+        this.thunderMasterGain.connect(this.audioCtx.destination);
+      } catch (_err) {
+        return null;
+      }
+    }
+    return this.audioCtx;
+  }
+
+  _ensureRainAudio() {
+    if (this.rainAudio) return this.rainAudio;
+    if (typeof Audio === 'undefined') return null;
+    const audio = new Audio(RAIN_AMBIENCE_AUDIO_URL);
+    audio.loop = true;
+    audio.preload = 'none';
+    audio.volume = 0;
+    audio.muted = this.isBackgroundMuted;
+    audio.addEventListener('error', () => {
+      this._rainRetryAtMs = Date.now() + 8000;
+    });
+    this.rainAudio = audio;
+    return audio;
+  }
+
+  unlock() {
+    const ctx = this._ensureContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          this._audioUnlocked = true;
+        }).catch(() => {});
+      } else if (ctx.state === 'running') {
+        this._audioUnlocked = true;
+      }
+    }
+    if (this._rainPlayingWanted && !this.isBackgroundMuted && this.sfxVolume > 0.001) {
+      this._attemptRainPlay();
+    }
+  }
+
+  preloadThunder() {
+    if (this._thunderPreloadStarted || this._thunderPreloadPromise) return this._thunderPreloadPromise;
+    const ctx = this._ensureContext();
+    if (!ctx) return null;
+    this._thunderPreloadStarted = true;
+    this._thunderPreloadPromise = (async () => {
+      for (let i = 0; i < THUNDER_SFX_URLS.length; i++) {
+        await this._loadThunderBuffer(THUNDER_SFX_URLS[i]);
+      }
+    })().finally(() => {
+      this._thunderPreloadPromise = null;
+    });
+    return this._thunderPreloadPromise;
+  }
+
+  _loadThunderBuffer(url) {
+    if (!url) return Promise.resolve(null);
+    if (this._bufferCache.has(url)) {
+      return Promise.resolve(this._bufferCache.get(url));
+    }
+    if (this._bufferPromises.has(url)) {
+      return this._bufferPromises.get(url);
+    }
+    const ctx = this._ensureContext();
+    if (!ctx) return Promise.resolve(null);
+
+    const promise = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((decoded) => {
+        this._bufferCache.set(url, decoded);
+        this._bufferPromises.delete(url);
+        return decoded;
+      })
+      .catch(() => {
+        this._bufferPromises.delete(url);
+        return null;
+      });
+
+    this._bufferPromises.set(url, promise);
+    return promise;
+  }
+
+  setSfxVolume(vol) {
+    const num = Number(vol);
+    if (!Number.isFinite(num)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, num));
+    this._syncThunderMasterGain();
+    this._applyRainVolume(true);
+    if (this._rainPlayingWanted && !this.isBackgroundMuted && this.sfxVolume > 0.001 && this.rainAudio?.paused) {
+      this._attemptRainPlay();
+    }
+  }
+
+  setBackgroundMuted(muted) {
+    const next = Boolean(muted);
+    if (this.isBackgroundMuted === next) return;
+    this.isBackgroundMuted = next;
+    this._syncThunderMasterGain();
+
+    if (next) {
+      this._clearPendingThunderTimers();
+      this._removeUnlockListeners();
+      if (this.rainAudio) {
+        this.rainAudio.muted = true;
+        this.rainAudio.volume = 0;
+        this._lastAppliedRainVolume = 0;
+        if (!this.rainAudio.paused) {
+          try { this.rainAudio.pause(); } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    this._applyRainVolume(true);
+    if (this._rainPlayingWanted && this.sfxVolume > 0.001 && this.targetRainFactor > 0.005) {
+      this._attemptRainPlay();
+    }
+  }
+
+  _syncThunderMasterGain() {
+    if (!this.audioCtx || !this.thunderMasterGain) return;
+    const now = this.audioCtx.currentTime;
+    const target = this.isBackgroundMuted ? 0 : this.sfxVolume;
+    try {
+      this.thunderMasterGain.gain.cancelScheduledValues(now);
+      this.thunderMasterGain.gain.setValueAtTime(this.thunderMasterGain.gain.value, now);
+      this.thunderMasterGain.gain.linearRampToValueAtTime(target, now + 0.08);
+    } catch (_err) {
+      this.thunderMasterGain.gain.value = target;
+    }
+  }
+
+  _applyRainVolume(force = false) {
+    if (!this.rainAudio) return;
+    if (this.isBackgroundMuted) {
+      if (force || this._lastAppliedRainVolume !== 0 || !this.rainAudio.muted) {
+        this.rainAudio.muted = true;
+        this.rainAudio.volume = 0;
+        this._lastAppliedRainVolume = 0;
+      }
+      return;
+    }
+    const target = Math.max(
+      0,
+      Math.min(1, this.baseRainVolume * this.sfxVolume * this.rainFactor * this.pauseDuckFactor)
+    );
+    if (force || Math.abs(target - this._lastAppliedRainVolume) > 0.002) {
+      this.rainAudio.muted = false;
+      this.rainAudio.volume = target;
+      this._lastAppliedRainVolume = target;
+    }
+  }
+
+  _attemptRainPlay() {
+    if (
+      this.isBackgroundMuted ||
+      !this._rainPlayingWanted ||
+      this.sfxVolume <= 0.001 ||
+      this.targetRainFactor <= 0.005
+    ) {
+      return;
+    }
+    const nowMs = Date.now();
+    if (nowMs < this._rainRetryAtMs) return;
+
+    const audio = this._ensureRainAudio();
+    if (!audio || !audio.paused) return;
+
+    if (audio.error) {
+      try { audio.load(); } catch (_) {}
+    }
+    if (audio.preload === 'none') {
+      audio.preload = 'auto';
+    }
+    audio.muted = false;
+    this._applyRainVolume(true);
+
+    try {
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (this.isBackgroundMuted || !this._rainPlayingWanted || this.targetRainFactor <= 0.005) {
+            if (this.rainFactor <= 0.005 && !audio.paused) {
+              try { audio.pause(); } catch (_) {}
+            }
+            return;
+          }
+          this._removeUnlockListeners();
+        }).catch(() => {
+          this._rainRetryAtMs = Date.now() + 1200;
+          this._attachUnlockListeners();
+        });
+      }
+    } catch (_) {
+      this._rainRetryAtMs = Date.now() + 1200;
+      this._attachUnlockListeners();
+    }
+  }
+
+  _attachUnlockListeners() {
+    if (this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = true;
+    window.addEventListener('pointerdown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('keydown', this._boundUnlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._boundUnlockHandler, { passive: true });
+  }
+
+  _removeUnlockListeners() {
+    if (!this._pendingUnlock || typeof window === 'undefined') return;
+    this._pendingUnlock = false;
+    window.removeEventListener('pointerdown', this._boundUnlockHandler);
+    window.removeEventListener('keydown', this._boundUnlockHandler);
+    window.removeEventListener('touchstart', this._boundUnlockHandler);
+  }
+
+  _handleUserGestureUnlock() {
+    if (!this._rainPlayingWanted || this.isBackgroundMuted || this.sfxVolume <= 0.001) {
+      this._removeUnlockListeners();
+      return;
+    }
+    this._rainRetryAtMs = 0;
+    if (this.rainAudio && this.rainAudio.paused) {
+      this._attemptRainPlay();
+    } else {
+      this._removeUnlockListeners();
+    }
+  }
+
+  _clearPendingThunderTimers() {
+    for (const timerId of this._pendingThunderTimers) {
+      clearTimeout(timerId);
+    }
+    this._pendingThunderTimers.clear();
+  }
+
+  _fadeOutThunderInstance(inst, fadeSec = 0.35) {
+    if (!inst || inst.stopped) return;
+    inst.stopped = true;
+    this._activeThunderInstances.delete(inst);
+    const ctx = this.audioCtx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const safeFade = Math.max(0.03, fadeSec);
+    if (inst.gain) {
+      try {
+        inst.gain.gain.cancelScheduledValues(now);
+        inst.gain.gain.setValueAtTime(Math.max(0.0001, inst.gain.gain.value), now);
+        inst.gain.gain.linearRampToValueAtTime(0.0001, now + safeFade);
+      } catch (_e) {}
+    }
+    if (inst.source) {
+      try {
+        inst.source.stop(now + safeFade + 0.03);
+      } catch (_e) {}
+    }
+  }
+
+  _pickThunderIndex() {
+    const count = THUNDER_SFX_URLS.length;
+    if (count <= 1) return 0;
+    let idx = Math.floor(Math.random() * count);
+    if (idx === this._lastThunderIndex) {
+      idx = (idx + 1 + Math.floor(Math.random() * (count - 1))) % count;
+    }
+    this._lastThunderIndex = idx;
+    return idx;
+  }
+
+  update(dt, { atmosphere = 0, active = false, paused = false } = {}) {
+    const safeDt = Math.max(0.001, Math.min(0.1, Number(dt) || 0.016));
+    const p = Math.max(0, Math.min(1, Number(atmosphere) || 0));
+    const nextActive = Boolean(active);
+    const nextPaused = Boolean(paused);
+
+    if (nextPaused && !this.isPaused) {
+      this._clearPendingThunderTimers();
+    }
+    this.isActive = nextActive;
+    this.isPaused = nextPaused;
+
+    // Lazy pre-warm rain stream just before raindrops appear (no 16MB download in menu at wave 1)
+    if (nextActive && p >= this.rainPreloadThreshold && !this._rainPreloadTriggered) {
+      this._rainPreloadTriggered = true;
+      const audio = this._ensureRainAudio();
+      if (audio && audio.preload === 'none') {
+        audio.preload = 'auto';
+      }
+    }
+
+    // Lazy preload thunder buffers as waves approach storm threshold
+    if (nextActive && p >= this.thunderPreloadThreshold && !this._thunderPreloadStarted) {
+      this.preloadThunder();
+    }
+
+    if (nextActive && p > this.rainThreshold) {
+      const rainP = Math.min(1, (p - this.rainThreshold) / (1 - this.rainThreshold));
+      this.targetRainFactor = Math.min(1, 0.22 + Math.pow(rainP, 0.78) * 0.78);
+      this._rainPlayingWanted = true;
+    } else {
+      this.targetRainFactor = 0;
+      this._rainPlayingWanted = false;
+    }
+
+    this.targetPauseDuck = nextPaused ? 0.42 : 1.0;
+
+    if (this.rainFactor < this.targetRainFactor) {
+      this.rainFactor = Math.min(this.targetRainFactor, this.rainFactor + safeDt * this._rainFadeInRate);
+    } else if (this.rainFactor > this.targetRainFactor) {
+      this.rainFactor = Math.max(this.targetRainFactor, this.rainFactor - safeDt * this._rainFadeOutRate);
+    }
+
+    const duckStep = safeDt / 0.35;
+    if (this.pauseDuckFactor < this.targetPauseDuck) {
+      this.pauseDuckFactor = Math.min(this.targetPauseDuck, this.pauseDuckFactor + duckStep);
+    } else if (this.pauseDuckFactor > this.targetPauseDuck) {
+      this.pauseDuckFactor = Math.max(this.targetPauseDuck, this.pauseDuckFactor - duckStep);
+    }
+
+    if (this._rainPlayingWanted && this.targetRainFactor > 0.005) {
+      if (!this.isBackgroundMuted && this.sfxVolume > 0.001 && (!this.rainAudio || this.rainAudio.paused)) {
+        this._attemptRainPlay();
+      }
+    } else if (this.rainFactor <= 0.002) {
+      this.rainFactor = 0;
+      this._removeUnlockListeners();
+      if (this.rainAudio && !this.rainAudio.paused) {
+        try { this.rainAudio.pause(); } catch (_) {}
+      }
+    }
+
+    this._applyRainVolume(false);
+  }
+
+  playThunder({ strength = 1.0, stormProgress = 0.5, angleX = 0.5 } = {}) {
+    if (
+      this.isBackgroundMuted ||
+      !this.isActive ||
+      this.isPaused ||
+      this.sfxVolume <= 0.001
+    ) {
+      return;
+    }
+    const ctx = this._ensureContext();
+    if (!ctx || !this.thunderMasterGain) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const safeStrength = Math.max(0.55, Math.min(1.2, Number(strength) || 0.9));
+    const safeStorm = Math.max(0, Math.min(1, Number(stormProgress) || 0.5));
+    const safeAngleX = Math.max(0, Math.min(1, Number(angleX) || 0.5));
+    const clipIdx = this._pickThunderIndex();
+    const url = THUNDER_SFX_URLS[clipIdx];
+
+    // Stronger/closer lightning flashes produce thunder sooner after the flash
+    const closeness = Math.max(0, Math.min(1, (safeStrength - 0.55) / 0.65));
+    const delayMs = Math.round((0.52 - closeness * 0.40 + Math.random() * 0.14) * 1000);
+
+    const timerId = setTimeout(() => {
+      this._pendingThunderTimers.delete(timerId);
+      if (
+        this.isBackgroundMuted ||
+        !this.isActive ||
+        this.isPaused ||
+        this.sfxVolume <= 0.001
+      ) {
+        return;
+      }
+
+      this._loadThunderBuffer(url).then((buf) => {
+        if (
+          !buf ||
+          !this.audioCtx ||
+          !this.thunderMasterGain ||
+          this.isBackgroundMuted ||
+          !this.isActive ||
+          this.isPaused
+        ) {
+          return;
+        }
+        if (this.audioCtx.state === 'suspended') {
+          this.audioCtx.resume().catch(() => {});
+        }
+
+        // Trim oldest thunder voice if hitting concurrency cap
+        while (this._activeThunderInstances.size >= this.maxConcurrentThunder) {
+          const oldest = this._activeThunderInstances.values().next().value;
+          if (!oldest) break;
+          this._fadeOutThunderInstance(oldest, 0.45);
+        }
+
+        const now = this.audioCtx.currentTime;
+        const src = this.audioCtx.createBufferSource();
+        const gain = this.audioCtx.createGain();
+        const peak = Math.max(
+          0.08,
+          Math.min(1.0, this.baseThunderVolume * safeStrength * (0.62 + safeStorm * 0.38))
+        );
+
+        src.buffer = buf;
+        src.playbackRate.value = 0.94 + Math.random() * 0.10;
+        gain.gain.setValueAtTime(peak, now);
+
+        let panner = null;
+        if (typeof this.audioCtx.createStereoPanner === 'function') {
+          panner = this.audioCtx.createStereoPanner();
+          panner.pan.setValueAtTime((safeAngleX - 0.5) * 0.62, now);
+          src.connect(gain);
+          gain.connect(panner);
+          panner.connect(this.thunderMasterGain);
+        } else {
+          src.connect(gain);
+          gain.connect(this.thunderMasterGain);
+        }
+
+        const inst = { stopped: false, source: src, gain, panner };
+        this._activeThunderInstances.add(inst);
+
+        src.onended = () => {
+          inst.stopped = true;
+          this._activeThunderInstances.delete(inst);
+          try {
+            src.disconnect();
+            gain.disconnect();
+            if (panner) panner.disconnect();
+          } catch (_e) {}
+        };
+
+        try {
+          src.start(now);
+        } catch (_e) {
+          inst.stopped = true;
+          this._activeThunderInstances.delete(inst);
+        }
+      });
+    }, delayMs);
+
+    this._pendingThunderTimers.add(timerId);
+  }
+
+  stop({ immediate = false } = {}) {
+    this.isActive = false;
+    this.isPaused = false;
+    this._rainPlayingWanted = false;
+    this.targetRainFactor = 0;
+    this._removeUnlockListeners();
+    this._clearPendingThunderTimers();
+
+    const fadeSec = immediate ? 0.04 : 0.65;
+    const thunderSnapshot = Array.from(this._activeThunderInstances);
+    for (let i = 0; i < thunderSnapshot.length; i++) {
+      this._fadeOutThunderInstance(thunderSnapshot[i], fadeSec);
+    }
+    this._activeThunderInstances.clear();
+
+    if (immediate) {
+      this.rainFactor = 0;
+      this.pauseDuckFactor = 1.0;
+      this.targetPauseDuck = 1.0;
+      this._applyRainVolume(true);
+      if (this.rainAudio && !this.rainAudio.paused) {
+        try { this.rainAudio.pause(); } catch (_) {}
+      }
+    }
+  }
+}
+
 export function installAudioFocusMuteHandlers(managers = []) {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return () => {};

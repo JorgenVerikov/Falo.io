@@ -1066,7 +1066,8 @@ export const BOSS_ENEMIES_CONFIG = {
       nodeColor: '#5c5c64',
       nodeStroke: '#343444',
       spinSpeed: 0.3,
-      initialAngle: -Math.PI * 0.75
+      initialAngle: -Math.PI * 0.75,
+      parryChance: 1
     },
     dashAbility: {
       cooldown: 4.0,
@@ -1256,6 +1257,7 @@ export const BOSS_ENEMIES_CONFIG = {
       nodeStroke: '#343444',
       spinSpeed: 0.15,
       initialAngle: -Math.PI * 0.75,
+      parryChance: 1,
       turret: {
         width: 6.8,
         length: 14.5,

@@ -27,7 +27,10 @@ export function getAvailableEvolutions(playerLevel, activeChassis, unlockedChass
     if (key === 'basic' || key === activeChassis) return;
     const chassis = CONFIG.CHASSIS[key];
     if (!chassis || playerLevel < chassis.reqLevel) return;
-    if (chassis.upgradesFrom && !chassis.upgradesFrom.includes(activeChassis)) return;
+    const parents = Array.isArray(chassis.upgradesFrom) && chassis.upgradesFrom.length > 0
+      ? chassis.upgradesFrom
+      : (chassis.isCustomTank ? ['basic'] : chassis.upgradesFrom);
+    if (parents && !parents.includes(activeChassis)) return;
     if (unlockedSet && !unlockedSet.has(key)) return;
     matchingKeys.push(key);
   });

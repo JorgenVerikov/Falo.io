@@ -1,6 +1,6 @@
 import { CONFIG, computeStrokeColor, getThemeFill, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
-import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
+import { drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 import { pickHangarParkedFleet, renderMenuHangarBackground } from './uiMenuHangar.js';
 
@@ -200,9 +200,18 @@ export class MainMenuController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
-    if (chassis.orbitShield) {
-      const s = chassis.orbitShield;
+    const orbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < orbitShields.length; i++) {
+      const s = orbitShields[i];
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
+    if (Array.isArray(chassis.customParts)) {
+      for (let i = 0; i < chassis.customParts.length; i++) {
+        const p = chassis.customParts[i];
+        if (!p) continue;
+        const reachUnit = ((Math.hypot(p.offsetX || 0, p.offsetY || 0) + (p.radius || 15)) / playerR) * bodyMult;
+        maxUnitExtent = Math.max(maxUnitExtent, reachUnit);
+      }
     }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
@@ -520,8 +529,13 @@ export class MainMenuController {
       return;
     }
 
-    if (chassis.orbitShield) {
-      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    const effBodyFill = chassis.customBodyColor || fillColor;
+    const effBodyStroke = chassis.customBodyColor
+      ? (chassis.customBodyStroke || computeStrokeColor(chassis.customBodyColor))
+      : strokeColor;
+    const heroOrbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < heroOrbitShields.length; i++) {
+      drawPreviewOrbitShieldRing(ctx, radius, heroOrbitShields[i]);
     }
 
     const armorLayers = getOuterArmorLayers(chassis);
@@ -542,6 +556,13 @@ export class MainMenuController {
       );
     }
 
+    const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle });
+      }
+    }
+
     const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
@@ -557,8 +578,8 @@ export class MainMenuController {
       const tY = baseY * scale;
       const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const rawFill = turret.fillColor || '#999999';
-      const rawStroke = turret.strokeColor || '#666666';
+      const rawFill = turret.sameColorAsBody ? effBodyFill : (turret.fillColor || '#999999');
+      const rawStroke = turret.sameColorAsBody ? effBodyStroke : (turret.strokeColor || '#666666');
       const shaded = (rotaryDepth !== undefined)
         ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
         : { fill: rawFill, stroke: rawStroke };
@@ -570,37 +591,41 @@ export class MainMenuController {
       ctx.strokeStyle = tStroke;
       ctx.lineWidth = tStrokeW;
 
-      ctx.beginPath();
-      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
-        for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
-          if (i === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
+      if (!turret.isAutoTurret || ((turret.length || 0) > 0 && (turret.width || 0) > 0)) {
+        ctx.beginPath();
+        if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+          for (let i = 0; i < turret.vertices.length; i++) {
+            const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+            const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+            if (i === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+        } else {
+          ctx.moveTo(bX, bY - halfBack);
+          ctx.lineTo(bX + tLen, bY - halfFront);
+          ctx.lineTo(bX + tLen, bY + halfFront);
+          ctx.lineTo(bX, bY + halfBack);
         }
-      } else {
-        ctx.moveTo(bX, bY - halfBack);
-        ctx.lineTo(bX + tLen, bY - halfFront);
-        ctx.lineTo(bX + tLen, bY + halfFront);
-        ctx.lineTo(bX, bY + halfBack);
-      }
-      ctx.closePath();
+        ctx.closePath();
 
-      ctx.fill();
-      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
-        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        ctx.fill();
+        if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+          drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        }
+        ctx.lineJoin = turret.lineJoin || 'round';
+        ctx.stroke();
       }
-      ctx.lineJoin = turret.lineJoin || 'round';
-      ctx.stroke();
 
       if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
+        const mFill = turret.mountSameColorAsBody ? effBodyFill : (turret.mountFillColor || tFill);
+        const mStroke = turret.mountSameColorAsBody ? effBodyStroke : (turret.mountStrokeColor || tStroke);
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = tFill;
+        ctx.fillStyle = mFill;
         ctx.fill();
         ctx.lineWidth = tStrokeW * 0.94;
-        ctx.strokeStyle = tStroke;
+        ctx.strokeStyle = mStroke;
         ctx.stroke();
       }
 
@@ -612,13 +637,17 @@ export class MainMenuController {
       : getTankRenderParts(chassis);
     previewParts.forEach(part => {
       if (part.type === 'body') {
+        const bodySides = chassis.sides || 0;
+        const bodyStarRatio = (bodySides === 3) ? 0.28 : ((bodySides === 4) ? 0.36 : 0.45);
+        const bodyInnerR = (chassis.bodyIsStar && bodySides >= 3) ? radius * bodyStarRatio : 0;
         drawPreviewPolygon(
           ctx, 0, 0, radius,
-          chassis.sides || 0,
+          bodySides,
           this.tankAngle + (chassis.bodyAngleOffset || 0),
-          fillColor,
-          strokeColor,
-          strokeWidth
+          effBodyFill,
+          effBodyStroke,
+          strokeWidth,
+          bodyInnerR
         );
         if (chassis.bodyEmblem) {
           drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
@@ -628,9 +657,16 @@ export class MainMenuController {
       }
     });
 
-    if (chassis.orbitShield) {
-      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
-      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) > 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle });
+      }
+    }
+
+    for (let i = 0; i < heroOrbitShields.length; i++) {
+      const os = heroOrbitShields[i];
+      const orbitOffset = this.spinAngle * ((os.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, os, strokeWidth * 0.9);
     }
 
     ctx.restore();

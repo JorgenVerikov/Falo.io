@@ -59,6 +59,8 @@ export class WaveManager {
     this.onAllyKilledShape = null;
     this.onAllyKilledEnemy = null;
     this.onRareShapeDestroyed = null;
+    this.onPlayerAccountXp = null;
+    this.onEnemyBurningDeath = null;
     this._lastPlayer = null;
     this._lastChassisKey = 'basic';
     this._lastExtraCtx = {};
@@ -1828,6 +1830,9 @@ export class WaveManager {
     }
 
     const enemy = new EnemyUnit(x, y, archetype, this.waveNumber, opts);
+    enemy.onBurningDeath = (e, clipIndex, duration) => {
+      this.onEnemyBurningDeath?.(e, clipIndex, duration);
+    };
     if (enemy.isBoss && player) {
       enemy.angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
     }

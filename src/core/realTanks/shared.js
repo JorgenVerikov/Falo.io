@@ -26,6 +26,22 @@ export function lightenHex(hex, amount = 0.08) {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+export function applyBodyShade(fill, stroke, shade = 0) {
+  const amt = Number(shade) || 0;
+  if (fill && typeof fill === 'object' && fill.isGradient) {
+    let overlayTint = null;
+    if (amt <= -0.12) overlayTint = 'rgba(18, 22, 26, 0.20)';
+    else if (amt <= -0.04) overlayTint = 'rgba(18, 22, 26, 0.11)';
+    else if (amt >= 0.03) overlayTint = 'rgba(255, 255, 255, 0.08)';
+    return { fill, stroke, overlayTint };
+  }
+  if (Math.abs(amt) < 0.005 || typeof fill !== 'string' || !/^#[0-9a-f]{6}$/i.test(fill)) {
+    return { fill, stroke, overlayTint: null };
+  }
+  const shadedFill = amt < 0 ? darkenHex(fill, Math.min(0.45, -amt)) : lightenHex(fill, Math.min(0.45, amt));
+  return { fill: shadedFill, stroke, overlayTint: null };
+}
+
 export function resolveCustomSvgPaint(fillColor, strokeColor, extra = null) {
   const baseHex = typeof fillColor === 'string' ? fillColor : '#00b2e1';
   const fill = extra?.fillAttr || baseHex;
@@ -91,7 +107,8 @@ export const BLUEPRINT_PROPORTIONS = {
   herrscher: { hx: 1.24, hy: 0.80, ts: 0.88, svgViewBox: 76 },
   is2:       { hx: 1.25, hy: 0.76, ts: 0.85, svgViewBox: 76, svgShiftX: -7 },
   t28:       { hx: 1.22, hy: 0.79, ts: 1.00, svgViewBox: 76, svgShiftX: -10 },
-  gustav:    { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 66 }
+  gustav:    { hx: 1.00, hy: 1.00, ts: 1.00, svgViewBox: 66 },
+  otherworld_blank: { hx: 1.18, hy: 0.80, ts: 1.00, svgViewBox: 68 }
 };
 
 /**
@@ -420,6 +437,11 @@ export function getCustomChassisMaxExtent(chassis, radius) {
   if (model === 'herrscher') return radius * 2.86;
   if (model === 'is2') return radius * 2.92;
   if (model === 't28') return radius * 3.05;
+  if (model === 'otherworld_blank') {
+    const lScale = Math.max(0.65, Math.min(1.8, Number(chassis?.realTankPhysics?.hullLengthScale) || 1));
+    const wScale = Math.max(0.65, Math.min(1.8, Number(chassis?.realTankPhysics?.hullWidthScale) || 1));
+    return radius * 2.25 * Math.max(lScale, wScale);
+  }
   if (model) return getRealTankMaxExtent(radius);
   return radius * 1.5;
 }
@@ -446,7 +468,8 @@ const RAW_TRACK_PROFILES = {
   pershing:  { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.35, rearOffsetScale: 1.22, frontOffsetScale: 1.20 },
   herrscher: { useHullAngle: true, halfGaugeScale: 0.85,  trackWidthScale: 0.33, rearOffsetScale: 1.28, frontOffsetScale: 1.24 },
   is2:       { useHullAngle: true, halfGaugeScale: 0.76,  trackWidthScale: 0.35, rearOffsetScale: 1.24, frontOffsetScale: 1.24 },
-  t28:       { useHullAngle: true, halfGaugeScale: 0.92,  trackWidthScale: 0.50, rearOffsetScale: 1.28, frontOffsetScale: 1.28 }
+  t28:       { useHullAngle: true, halfGaugeScale: 0.92,  trackWidthScale: 0.50, rearOffsetScale: 1.28, frontOffsetScale: 1.28 },
+  otherworld_blank: { useHullAngle: true, halfGaugeScale: 0.78, trackWidthScale: 0.32, rearOffsetScale: 1.24, frontOffsetScale: 1.24 }
 };
 
 export function getTankTrackProfile(chassis) {
@@ -454,13 +477,17 @@ export function getTankTrackProfile(chassis) {
   const raw = RAW_TRACK_PROFILES[model];
   if (!raw) return null;
   const prop = BLUEPRINT_PROPORTIONS[model];
-  if (!prop || (prop.hx === 1 && prop.hy === 1)) return { ...raw };
+  const lScale = model === 'otherworld_blank' ? Math.max(0.65, Math.min(1.8, Number(chassis?.realTankPhysics?.hullLengthScale) || 1)) : 1;
+  const wScale = model === 'otherworld_blank' ? Math.max(0.65, Math.min(1.8, Number(chassis?.realTankPhysics?.hullWidthScale) || 1)) : 1;
+  const hx = (prop ? prop.hx : 1) * lScale;
+  const hy = (prop ? prop.hy : 1) * wScale;
+  if (hx === 1 && hy === 1) return { ...raw };
   return {
     useHullAngle: raw.useHullAngle,
-    halfGaugeScale: Number((raw.halfGaugeScale * prop.hy).toFixed(4)),
-    trackWidthScale: Number((raw.trackWidthScale * prop.hy).toFixed(4)),
-    rearOffsetScale: Number((raw.rearOffsetScale * prop.hx).toFixed(4)),
-    frontOffsetScale: Number((raw.frontOffsetScale * prop.hx).toFixed(4))
+    halfGaugeScale: Number((raw.halfGaugeScale * hy).toFixed(4)),
+    trackWidthScale: Number((raw.trackWidthScale * hy).toFixed(4)),
+    rearOffsetScale: Number((raw.rearOffsetScale * hx).toFixed(4)),
+    frontOffsetScale: Number((raw.frontOffsetScale * hx).toFixed(4))
   };
 }
 
@@ -486,7 +513,8 @@ const RAW_EXHAUST_PROFILES = {
   herrscher: { pipes: [{ x: -1.42, y: -0.26 }, { x: -1.42, y: 0.26 }], puffScale: 1.38 },
   is2:       { pipes: [{ x: -1.28, y: -0.24 }, { x: -1.28, y: 0.24 }], puffScale: 1.32 },
   t28:       { pipes: [{ x: -1.30, y: -0.34 }, { x: -1.30, y: 0.34 }], puffScale: 1.48 },
-  gustav:    { pipes: [{ x: -2.20, y: -0.42 }, { x: -2.20, y: 0.42 }], puffScale: 1.55 }
+  gustav:    { pipes: [{ x: -2.20, y: -0.42 }, { x: -2.20, y: 0.42 }], puffScale: 1.55 },
+  otherworld_blank: { pipes: [{ x: -1.20, y: -0.34 }, { x: -1.20, y: 0.34 }], puffScale: 1.00 }
 };
 
 /**

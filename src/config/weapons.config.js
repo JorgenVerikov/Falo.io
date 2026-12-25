@@ -104,6 +104,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
   const isNecroSpawner = Boolean(geom.isNecroSpawner ?? weaponExtra.isNecroSpawner ?? multipliers.isNecroSpawner);
   const rotaryIndex = geom.rotaryIndex ?? weaponExtra.rotaryIndex ?? multipliers.rotaryIndex;
   const rotaryDrum = Boolean(geom.rotaryDrum ?? weaponExtra.rotaryDrum ?? multipliers.rotaryDrum);
+  const muzzleFlash = geom.muzzleFlash ?? weaponExtra.muzzleFlash ?? multipliers.muzzleFlash;
   const autoGroup = geom.autoGroup ?? weaponExtra.autoGroup ?? multipliers.autoGroup;
   const manualAutoAim = Boolean(geom.manualAutoAim ?? weaponExtra.manualAutoAim ?? multipliers.manualAutoAim);
   const setTrapCursorAnchor = Boolean(weaponExtra.setTrapCursorAnchor ?? multipliers.setTrapCursorAnchor ?? geom.setTrapCursorAnchor);
@@ -253,6 +254,7 @@ export function createBarrelTurret(geom = {}, multipliers = {}, weaponExtra = {}
     ...(isNecroSpawner ? { isNecroSpawner } : {}),
     ...(rotaryIndex !== undefined ? { rotaryIndex } : {}),
     ...(rotaryDrum ? { rotaryDrum } : {}),
+    ...(muzzleFlash !== undefined ? { muzzleFlash } : {}),
     ...(autoGroup !== undefined ? { autoGroup } : {}),
     ...(manualAutoAim ? { manualAutoAim } : {}),
     ...(setTrapCursorAnchor ? { setTrapCursorAnchor } : {}),

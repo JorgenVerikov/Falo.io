@@ -21,6 +21,7 @@ import { AllyCommunicationSystem } from '../src/entities/allyComms.js';
 import { ARES_ENTRANCE_TOTAL_DURATION_SEC, MIRAGE_ENTRANCE_TOTAL_DURATION_SEC } from '../src/core/audio.js';
 import { getRiverSpeedMultiplier } from '../src/core/terrainRenderer.js';
 import { stepRealTankDrive, applyRealTankDrag, stepLimitedCasemateAim } from '../src/core/tankPhysics.js';
+import { computeAccountLevelState } from '../src/core/accountLevel.js';
 
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
@@ -94,11 +95,20 @@ export function sanitizeProfile(raw = {}) {
     raw.fillColor || null
   );
 
+  const normalizeChassisAlias = (rawKey) => {
+    if (typeof rawKey !== 'string') return '';
+    const k = rawKey.trim().slice(0, 48);
+    if (k === 'quadtank') return 'hexatank';
+    if (k === 'overclock' || k === 'dualclock') return 'foreman';
+    if (k === 'clockdriver') return 'foredriver';
+    return k;
+  };
+
   const validChassis = new Set(['basic']);
   if (Array.isArray(raw.unlockedChassis)) {
     for (let i = 0; i < raw.unlockedChassis.length; i++) {
-      const k = raw.unlockedChassis[i] === 'quadtank' ? 'hexatank' : raw.unlockedChassis[i];
-      if (typeof k === 'string' && CONFIG.CHASSIS?.[k]) {
+      const k = normalizeChassisAlias(raw.unlockedChassis[i]);
+      if (k && CONFIG.CHASSIS?.[k]) {
         validChassis.add(k);
       }
     }
@@ -114,8 +124,7 @@ export function sanitizeProfile(raw = {}) {
   };
 
   const sanitizeOrderKey = (rawKey) => {
-    if (typeof rawKey !== 'string') return null;
-    const k = rawKey.trim().slice(0, 48);
+    const k = normalizeChassisAlias(rawKey);
     if (!k || k === 'basic' || k === 'random') return null;
     return (CONFIG.CHASSIS?.[k] && validChassis.has(k)) ? k : null;
   };
@@ -175,16 +184,25 @@ export function sanitizeProfile(raw = {}) {
     }
   }
 
-  const rawShowcase = typeof raw.showcaseChassis === 'string' ? raw.showcaseChassis.trim().slice(0, 48) : '';
+  const rawActiveChassis = normalizeChassisAlias(raw.activeChassis);
+  const activeChassis = (rawActiveChassis && CONFIG.CHASSIS?.[rawActiveChassis] && validChassis.has(rawActiveChassis))
+    ? rawActiveChassis
+    : 'basic';
+
+  const rawShowcase = normalizeChassisAlias(raw.showcaseChassis);
   const showcaseChassis = (rawShowcase && CONFIG.CHASSIS?.[rawShowcase] && validChassis.has(rawShowcase))
     ? rawShowcase
-    : 'basic';
+    : activeChassis;
 
   const rawStats = (raw.stats && typeof raw.stats === 'object') ? raw.stats : {};
   const clampStat = (v, min = 0, max = 999999999) => Math.max(min, Math.min(max, Math.floor(Number(v) || 0)));
-  const accountLevel = clampStat(raw.accountLevel ?? rawStats.accountLevel ?? 1, 1, 999);
+  const accountXp = clampStat(raw.accountXp ?? rawStats.accountXp ?? 0, 0, 9999999999);
+  const derivedAccountLevel = computeAccountLevelState(accountXp).level;
+  const declaredAccountLevel = clampStat(raw.accountLevel ?? rawStats.accountLevel ?? 1, 1, 999);
+  const accountLevel = Math.max(derivedAccountLevel, declaredAccountLevel);
   const stats = {
     accountLevel,
+    accountXp,
     highScore: clampStat(rawStats.highScore, 0, 9999999999),
     maxWave: clampStat(rawStats.maxWave, 1, 99999),
     enemiesDestroyed: clampStat(rawStats.enemiesDestroyed, 0, 999999999),
@@ -202,8 +220,10 @@ export function sanitizeProfile(raw = {}) {
     playerBio: safeBio,
     accountId,
     accountLevel,
+    accountXp,
     avatarUrl,
     showcaseChassis,
+    activeChassis,
     stats,
     isGuest: raw.isGuest === undefined ? true : Boolean(raw.isGuest),
     activeColor: colors.activeColor,
@@ -938,6 +958,7 @@ export class CoopWorld {
       this._pendingEvents.push({
         kind: 'toast',
         targetId: null,
+        excludeId: player.id,
         text: `${player.name.toUpperCase()} IS DOWN!`
       });
     } else {
@@ -1131,7 +1152,7 @@ export class CoopWorld {
       const oldPoints = getSkillPointsEarnedUpToLevel(player.level);
       player.level++;
       const newPoints = getSkillPointsEarnedUpToLevel(player.level);
-      const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+      const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
       const spent = Object.values(player.stats).reduce((sum, v) => sum + (Number(v) || 0), 0);
       const earned = Math.max(0, newPoints - oldPoints);
       player.statPoints = Math.max(0, Math.min(maxTotalPoints - spent, player.statPoints + earned));
@@ -1412,7 +1433,7 @@ export class CoopWorld {
 
   _recomputePlayerStatPoints(p) {
     if (!p) return 0;
-    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
     const totalEarned = getSkillPointsEarnedUpToLevel(p.level);
     const spent = Object.values(p.stats || {}).reduce((sum, v) => sum + (Number(v) || 0), 0);
     p.statPoints = Math.max(0, Math.min(maxTotalPoints, totalEarned) - spent);
@@ -1720,7 +1741,7 @@ export class CoopWorld {
     const action = msg.action;
     if (typeof action !== 'string') return false;
 
-    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
     const statDefs = CONFIG.PLAYER.statDefinitions || [];
     const statKeys = statDefs.map(d => d.key);
     const unlocked = this.hostProfile?.unlockedChassis || ['basic'];
@@ -2603,7 +2624,8 @@ export class CoopWorld {
         detonatePressed,
         dashPressed,
         moveDirX: weaponMoveDirX,
-        moveDirY: weaponMoveDirY
+        moveDirY: weaponMoveDirY,
+        friendlyUnits: this.waveMgr.allies.length > 0 ? this.playersOrder.concat(this.waveMgr.allies) : this.playersOrder
       },
       this.waveMgr.enemies,
       this.waveMgr.shapes

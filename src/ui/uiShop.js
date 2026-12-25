@@ -1,12 +1,12 @@
 import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
-import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
+import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import {
   createColorGachaTriggerBanner,
   openColorGachaModal,
   closeColorGachaModal
 } from './uiGacha.js';
-import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
+import { drawRealTankChassis, drawOtherworldBlankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 import { getTankRequiredAccountLevel, getSkinRequiredAccountLevel } from '../core/accountLevel.js';
 
 function escapeHtml(value) {
@@ -337,6 +337,7 @@ export class ShopPreviewController {
     this.previewMeta = document.getElementById('shop-preview-meta');
     this.previewDesc = document.getElementById('shop-preview-desc');
     this.previewLineage = document.getElementById('shop-preview-lineage');
+    this.previewEditBtn = document.getElementById('shop-preview-edit-btn');
     this.previewBtn = document.getElementById('shop-preview-action-btn');
 
     this.ctx = this.previewCanvas ? this.previewCanvas.getContext('2d') : null;
@@ -395,6 +396,14 @@ export class ShopPreviewController {
       this.modal.addEventListener('mouseleave', () => {
         this.targetNx = 0;
         this.targetNy = 0;
+      });
+    }
+
+    if (this.previewEditBtn) {
+      this.previewEditBtn.addEventListener('click', () => {
+        if (this.currentItem && this.currentItem.kind === 'tank' && this.currentItem.isCustomTank && this.ui?.openTankEditor) {
+          this.ui.openTankEditor(this.currentItem.key);
+        }
       });
     }
 
@@ -894,7 +903,12 @@ export class ShopPreviewController {
           this.previewDesc.appendChild(block);
         });
       } else {
-        this.previewDesc.textContent = item.desc || '';
+        const plainDesc = typeof item.desc === 'string' ? item.desc.trim() : '';
+        this.previewDesc.textContent = plainDesc;
+        this.previewDesc.classList.toggle('hidden', !plainDesc);
+      }
+      if ((storyParagraphs && storyParagraphs.length > 0) || (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse))) {
+        this.previewDesc.classList.remove('hidden');
       }
     }
 
@@ -946,10 +960,21 @@ export class ShopPreviewController {
       }
     }
 
+    if (this.previewEditBtn) {
+      const showCustomEdit = item.kind === 'tank' && Boolean(item.key) && Boolean(item.isCustomTank);
+      const editorUnlocked = Boolean(this.ui?.storage?.isTankEditorUnlocked?.());
+      this.previewEditBtn.classList.toggle('hidden', !showCustomEdit);
+      this.previewEditBtn.classList.toggle('is-locked', showCustomEdit && !editorUnlocked);
+      if (showCustomEdit) {
+        this.previewEditBtn.textContent = editorUnlocked ? 'EDIT IN EDITOR' : 'EDITOR LOCKED · LVL 100';
+      }
+    }
+
     if (this.previewBtn) {
-      this.previewBtn.className = `falo-card-action-btn shop-preview-action-btn ${item.btnClass || ''}`.trim();
-      this.previewBtn.innerHTML = item.btnHtml || 'BUY';
-      this.previewBtn.disabled = Boolean(item.btnDisabled);
+      const hideBtn = Boolean(item.hideActionBtn);
+      this.previewBtn.className = `falo-card-action-btn shop-preview-action-btn ${item.btnClass || ''} ${hideBtn ? 'hidden' : ''}`.trim();
+      this.previewBtn.innerHTML = hideBtn ? '' : (item.btnHtml || 'BUY');
+      this.previewBtn.disabled = hideBtn || Boolean(item.btnDisabled);
     }
 
     if (item.kind === 'crew') {
@@ -987,9 +1012,18 @@ export class ShopPreviewController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
-    if (chassis.orbitShield) {
-      const s = chassis.orbitShield;
+    const orbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < orbitShields.length; i++) {
+      const s = orbitShields[i];
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
+    if (Array.isArray(chassis.customParts)) {
+      for (let i = 0; i < chassis.customParts.length; i++) {
+        const p = chassis.customParts[i];
+        if (!p) continue;
+        const reachUnit = ((Math.hypot(p.offsetX || 0, p.offsetY || 0) + (p.radius || 15)) / playerR) * bodyMult;
+        maxUnitExtent = Math.max(maxUnitExtent, reachUnit);
+      }
     }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
@@ -1293,7 +1327,7 @@ export class ShopPreviewController {
       return;
     }
 
-    if (chassis.realTankPhysics) {
+    if (chassis.realTankPhysics && customModel !== 'otherworld_blank') {
       const rtRadius = Math.min(w, h) * 0.215;
       const hullPreviewAngle = Math.PI * 0.84;
       drawRealTankChassis(ctx, 0, 0, rtRadius, hullPreviewAngle, this.tankAngle, fillColor, strokeColor, {
@@ -1305,8 +1339,13 @@ export class ShopPreviewController {
       return;
     }
 
-    if (chassis.orbitShield) {
-      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    const effBodyFill = chassis.customBodyColor || fillColor;
+    const effBodyStroke = chassis.customBodyColor
+      ? (chassis.customBodyStroke || computeStrokeColor(chassis.customBodyColor))
+      : strokeColor;
+    const shopOrbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < shopOrbitShields.length; i++) {
+      drawPreviewOrbitShieldRing(ctx, radius, shopOrbitShields[i]);
     }
 
     const armorLayers = getOuterArmorLayers(chassis);
@@ -1327,6 +1366,13 @@ export class ShopPreviewController {
       );
     }
 
+    const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle });
+      }
+    }
+
     const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
@@ -1342,8 +1388,8 @@ export class ShopPreviewController {
       const tY = baseY * scale;
       const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const rawFill = turret.fillColor || '#999999';
-      const rawStroke = turret.strokeColor || '#666666';
+      const rawFill = turret.sameColorAsBody ? effBodyFill : (turret.fillColor || '#999999');
+      const rawStroke = turret.sameColorAsBody ? effBodyStroke : (turret.strokeColor || '#666666');
       const shaded = (rotaryDepth !== undefined)
         ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
         : { fill: rawFill, stroke: rawStroke };
@@ -1355,67 +1401,109 @@ export class ShopPreviewController {
       ctx.strokeStyle = tStroke;
       ctx.lineWidth = tStrokeW;
 
-      ctx.beginPath();
-      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
-        for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
-          if (i === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
+      if (!turret.isAutoTurret || ((turret.length || 0) > 0 && (turret.width || 0) > 0)) {
+        ctx.beginPath();
+        if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+          for (let i = 0; i < turret.vertices.length; i++) {
+            const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+            const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+            if (i === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+        } else {
+          ctx.moveTo(bX, bY - halfBack);
+          ctx.lineTo(bX + tLen, bY - halfFront);
+          ctx.lineTo(bX + tLen, bY + halfFront);
+          ctx.lineTo(bX, bY + halfBack);
         }
-      } else {
-        ctx.moveTo(bX, bY - halfBack);
-        ctx.lineTo(bX + tLen, bY - halfFront);
-        ctx.lineTo(bX + tLen, bY + halfFront);
-        ctx.lineTo(bX, bY + halfBack);
-      }
-      ctx.closePath();
+        ctx.closePath();
 
-      ctx.fill();
-      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
-        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        ctx.fill();
+        if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+          drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        }
+        ctx.lineJoin = turret.lineJoin || 'round';
+        ctx.stroke();
       }
-      ctx.lineJoin = turret.lineJoin || 'round';
-      ctx.stroke();
 
       if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
+        const mFill = turret.mountSameColorAsBody ? effBodyFill : (turret.mountFillColor || tFill);
+        const mStroke = turret.mountSameColorAsBody ? effBodyStroke : (turret.mountStrokeColor || tStroke);
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = tFill;
+        ctx.fillStyle = mFill;
         ctx.fill();
         ctx.lineWidth = tStrokeW * 0.94;
-        ctx.strokeStyle = tStroke;
+        ctx.strokeStyle = mStroke;
         ctx.stroke();
       }
 
       ctx.restore();
     };
 
+    const isBlankOtherworld = customModel === 'otherworld_blank';
+    const previewHullAngle = isBlankOtherworld ? (Math.PI * 0.84) : this.tankAngle;
     const previewParts = chassis.rotaryBarrel
       ? getDynamicTankRenderParts(chassis, null, this.spinAngle * 3.5)
       : getTankRenderParts(chassis);
+    const overParts = [];
     previewParts.forEach(part => {
       if (part.type === 'body') {
-        drawPreviewPolygon(
-          ctx, 0, 0, radius,
-          chassis.sides || 0,
-          this.tankAngle + (chassis.bodyAngleOffset || 0),
-          fillColor,
-          strokeColor,
-          strokeWidth
-        );
-        if (chassis.bodyEmblem) {
-          drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
+        if (isBlankOtherworld) {
+          const rtp = chassis.realTankPhysics || {};
+          drawOtherworldBlankChassis(ctx, 0, 0, radius, previewHullAngle, effBodyFill, effBodyStroke, {
+            hullLengthScale: rtp.hullLengthScale ?? 1.0,
+            hullWidthScale: rtp.hullWidthScale ?? 1.0,
+            hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+            hideBlankTracks: Boolean(rtp.hideBlankTracks),
+            trackOffsetL: this.spinAngle * 24,
+            trackOffsetR: this.spinAngle * 24,
+            strokeWidth: Math.max(2.0, strokeWidth * 0.85)
+          });
+        } else {
+          const bodySides = chassis.sides || 0;
+          const bodyStarRatio = (bodySides === 3) ? 0.28 : ((bodySides === 4) ? 0.36 : 0.45);
+          const bodyInnerR = (chassis.bodyIsStar && bodySides >= 3) ? radius * bodyStarRatio : 0;
+          drawPreviewPolygon(
+            ctx, 0, 0, radius,
+            bodySides,
+            this.tankAngle + (chassis.bodyAngleOffset || 0),
+            effBodyFill,
+            effBodyStroke,
+            strokeWidth,
+            bodyInnerR
+          );
+          if (chassis.bodyEmblem) {
+            drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
+          }
         }
+      } else if ((part.turret?.layer ?? 0) > 0) {
+        overParts.push({ kind: 'turret', layer: part.turret.layer ?? 1, part });
       } else {
         drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
       }
     });
 
-    if (chassis.orbitShield) {
-      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
-      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) > 0) {
+        overParts.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
+      }
+    }
+    overParts.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+    for (let i = 0; i < overParts.length; i++) {
+      const item = overParts[i];
+      if (item.kind === 'turret') {
+        drawTurret(item.part.turret, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);
+      } else {
+        drawPreviewCustomPart(ctx, item.cp, scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle, hullAngle: previewHullAngle });
+      }
+    }
+
+    for (let i = 0; i < shopOrbitShields.length; i++) {
+      const os = shopOrbitShields[i];
+      const orbitOffset = this.spinAngle * ((os.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, os, strokeWidth * 0.9);
     }
 
     ctx.restore();
@@ -1935,6 +2023,14 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'medic', name: 'Medic', cost: CONFIG.CHASSIS.medic?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.medic?.reqLevel ?? 45, desc: CONFIG.CHASSIS.medic?.desc || 'Healer evolution extending the dual-stage healing cannon for high-velocity, pinpoint repair rounds and wide Sniper vision.' },
     { key: 'ambulance', name: 'Ambulance', cost: CONFIG.CHASSIS.ambulance?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.ambulance?.reqLevel ?? 45, desc: CONFIG.CHASSIS.ambulance?.desc || 'Healer evolution pairing a front dual-stage healing cannon with two rear propulsion thrusters for rapid battlefield triage.' },
     { key: 'paramedic', name: 'Paramedic', cost: CONFIG.CHASSIS.paramedic?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.paramedic?.reqLevel ?? 45, desc: CONFIG.CHASSIS.paramedic?.desc || 'Healer evolution adding two angled dual-stage healing cannons to mend wider friendly formations simultaneously.' },
+    { key: 'scientist', name: 'Scientist', cost: CONFIG.CHASSIS.scientist?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.scientist?.reqLevel ?? 45, desc: CONFIG.CHASSIS.scientist?.desc || 'Healer evolution using a Mech-style bisected trap launcher to deploy sturdy traps crowned with autonomous turrets firing healing rounds.' },
+    { key: 'nurse', name: 'Nurse', cost: CONFIG.CHASSIS.nurse?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.nurse?.reqLevel ?? 45, desc: CONFIG.CHASSIS.nurse?.desc || 'Healer evolution pairing two side-by-side dual-stage healing cannons in an alternating Twin layout for steady repair shots.' },
+    { key: 'trihealer', name: 'Tri-Healer', cost: CONFIG.CHASSIS.trihealer?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.trihealer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.trihealer?.desc || 'Healer evolution mounting three dual-stage healing cannons spaced 120 degrees apart to mend surrounding allies from every flank.' },
+    { key: 'analyzer', name: 'Analyzer', cost: CONFIG.CHASSIS.analyzer?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.analyzer?.reqLevel ?? 45, desc: CONFIG.CHASSIS.analyzer?.desc || 'Healer evolution pairing a wide Pounder barrel with the standard small healing nozzle for oversized, high-endurance healing rounds.' },
+    { key: 'psychiatrist', name: 'Psychiatrist', cost: CONFIG.CHASSIS.psychiatrist?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.psychiatrist?.reqLevel ?? 45, desc: CONFIG.CHASSIS.psychiatrist?.desc || 'Healer evolution pairing a flared Machine Gun sleeve with a fitted healing nozzle to spray rapid, wide-spread healing rounds.' },
+    { key: 'soother', name: 'Soother', cost: CONFIG.CHASSIS.soother?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.soother?.reqLevel ?? 45, desc: CONFIG.CHASSIS.soother?.desc || 'Healer evolution combining a Director spawner with Directordrive auto-turrets so its 6 drones fire healing rounds at injured allies.' },
+    { key: 'renovator', name: 'Renovator', cost: CONFIG.CHASSIS.renovator?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.renovator?.reqLevel ?? 45, desc: CONFIG.CHASSIS.renovator?.desc || 'Healer evolution fitting a Single-style overlapping trapezoid breech collar around the dual-stage healing cannon for quicker reloads.' },
+    { key: 'physician', name: 'Physician', cost: CONFIG.CHASSIS.physician?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.physician?.reqLevel ?? 45, desc: CONFIG.CHASSIS.physician?.desc || 'Healer evolution removing cannons in favor of a spinning jagged repair ring that mends injured allies on direct contact.' },
     { key: 'megasmasher', name: 'Mega-Smasher', cost: CONFIG.CHASSIS.megasmasher?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.megasmasher?.reqLevel ?? 45, desc: CONFIG.CHASSIS.megasmasher?.desc || 'Reinforced Smasher with a thickened hexagonal armor shell and modest gains across health regeneration, max health, body damage, and speed.' },
     { key: 'landmine', name: 'Landmine', cost: CONFIG.CHASSIS.landmine?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.landmine?.reqLevel ?? 45, desc: CONFIG.CHASSIS.landmine?.desc || 'Stealth rammer with two counter-rotating hexagonal shells that fades to invisibility after standing still without taking damage for 13 seconds.' },
     { key: 'autosmasher', name: 'Auto Smasher', cost: CONFIG.CHASSIS.autosmasher?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.autosmasher?.reqLevel ?? 45, desc: CONFIG.CHASSIS.autosmasher?.desc || 'Smasher mounted with a mouse-steerable Twin Auto Turret, Kinetic Surge Dash, and a 10-point upgrade cap across all 8 stats.' },
@@ -1989,6 +2085,72 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'chiha', name: 'Shishi', cost: CONFIG.CHASSIS.chiha?.shopCost ?? 11000, reqLvl: CONFIG.CHASSIS.chiha?.reqLevel ?? 45, desc: CONFIG.CHASSIS.chiha?.desc || 'A slender medium tank lengthened from the Itachi line to reach further across open valleys. It carries a long, quick-cycling main cannon with extended optics, backed by automatic machine guns in the front bow and rear turret bustle.' },
     { key: 'tesla', name: 'Tesla Surge', cost: CONFIG.CHASSIS.tesla?.shopCost ?? 75000, reqLvl: CONFIG.CHASSIS.tesla?.reqLevel ?? 75, desc: CONFIG.CHASSIS.tesla?.desc || 'High-energy arc capacitor chassis with pentagonal frame.' },
     { key: 'quadflank', name: 'Quad Flank', cost: CONFIG.CHASSIS.quadflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.quadflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quadflank?.desc || 'Four pairs of twin cannons spaced 90 degrees apart firing alternating left-right volleys in every cardinal direction with nullified recoil.' },
+    { key: 'hewntriple', name: 'Hewn Triple', cost: CONFIG.CHASSIS.hewntriple?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hewntriple?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hewntriple?.desc || 'Triple Flank and Hewn Double Tier 5 evolution adding four angled thruster cannons tucked at ±75 and ±165 degrees beneath three 120-degree Twin manifolds for forward-surging three-way firepower.' },
+    { key: 'triplegunner', name: 'Triple Gunner', cost: CONFIG.CHASSIS.triplegunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.triplegunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.triplegunner?.desc || 'Triple Flank and Double Gunner Tier 5 evolution mounting three radial four-barrel Gunner batteries spaced 120 degrees apart to pour rapid twelve-barrel high-velocity streams in three directions with nullified recoil.' },
+    { key: 'skewndouble', name: 'Skewn Double', cost: CONFIG.CHASSIS.skewndouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.skewndouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.skewndouble?.desc || 'Hewn Double Tier 5 evolution doubling the rear-angled thruster bank with a wider outer pair at ±125 degrees alongside the inner ±145 degree pair for intensified forward propulsion surge.' },
+    { key: 'autohewndouble', name: 'Auto-Hewn Twin Flank', cost: CONFIG.CHASSIS.autohewndouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autohewndouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autohewndouble?.desc || 'Hewn Double crowned with a free-rotating top Auto Turret that tracks nearby threats automatically or obeys Override (R), while keeping rear-angled thruster barrels for forward momentum.' },
+    { key: 'cleft', name: 'Cleft', cost: CONFIG.CHASSIS.cleft?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.cleft?.reqLevel ?? 60, desc: CONFIG.CHASSIS.cleft?.desc || 'Hewn Double Tier 5 evolution mirroring angled ±40 degree thruster barrels onto the front Twin face alongside the rear ±140 degree pair, neutralizing net recoil into balanced eight-barrel opposing wedges.' },
+    { key: 'hewnflankdouble', name: 'Hewn Flank Double', cost: CONFIG.CHASSIS.hewnflankdouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hewnflankdouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hewnflankdouble?.desc || 'Hewn Double and Double Flank Twin Tier 5 evolution adding opposing ±90 degree lateral flank cannons to guard both sides while rear-angled thrusters drive forward rushes.' },
+    { key: 'hewngunner', name: 'Hewn Gunner', cost: CONFIG.CHASSIS.hewngunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hewngunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hewngunner?.desc || 'Hewn Double and Double Gunner Tier 5 evolution pairing opposing fore-and-aft four-barrel Gunner batteries with mirrored two-barrel rear-angled Gunner thruster wings for rapid twelve-barrel bullet streams and forward rush momentum.' },
+    { key: 'hewntrapper', name: 'Hewn Trapper', cost: CONFIG.CHASSIS.hewntrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hewntrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hewntrapper?.desc || 'Hewn Double and Twin Trapper Flank Tier 5 evolution converting every barrel into flared Trap launchers—pairing splayed front and rear Twin Trappers with two angled rear chutes that push the hull ahead while laying thick six-lane trap barriers.' },
+    { key: 'striker', name: 'Striker', cost: CONFIG.CHASSIS.striker?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.striker?.reqLevel ?? 60, desc: CONFIG.CHASSIS.striker?.desc || 'Hewn Double and Bulwark Tier 5 evolution pairing forward Twin cannons with two angled rear thruster barrels and a rear Twin Trapper array to punch ahead while leaving fortified trap lanes behind.' },
+    { key: 'megaautotwinflank', name: 'Mega Auto-Twin Flank', cost: CONFIG.CHASSIS.megaautotwinflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.megaautotwinflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.megaautotwinflank?.desc || 'Auto Twin Flank Tier 5 evolution enlarging the free-rotating roof turret to heavy Basic-caliber ordnance for higher damage and penetration alongside opposing alternating Twin Flank barrels.' },
+    { key: 'tripleautotwinflank', name: 'Triple Auto-Twin Flank', cost: CONFIG.CHASSIS.tripleautotwinflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripleautotwinflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripleautotwinflank?.desc || 'Auto Twin Flank Tier 5 evolution replacing the single roof gun with a tight triangular cluster of three free-rotating Auto Turrets to track multiple flankers at once while paired fore-and-aft barrels maintain steady zero-recoil fire.' },
+    { key: 'autobenttwinflank', name: 'Auto-Bent Twin Flank', cost: CONFIG.CHASSIS.autobenttwinflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autobenttwinflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autobenttwinflank?.desc || 'Auto Twin Flank and Bent Double Tier 5 evolution pairing opposing front-and-rear Triple Shot fans with a free-rotating roof Auto Turret for simultaneous six-barrel spreads and automated flank defense.' },
+    { key: 'autoflanktwinflank', name: 'Auto-Flank Twin Flank', cost: CONFIG.CHASSIS.autoflanktwinflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autoflanktwinflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autoflanktwinflank?.desc || 'Auto Twin Flank and Double Flank Twin Tier 5 evolution mounting opposing ±90 degree side cannons alongside fore-and-aft twin pairs and a free-rotating top Auto Turret for complete zero-recoil perimeter coverage.' },
+    { key: 'autotwinflankgunner', name: 'Auto-Twin Flank Gunner', cost: CONFIG.CHASSIS.autotwinflankgunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autotwinflankgunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autotwinflankgunner?.desc || 'Auto Twin Flank and Double Gunner Tier 5 evolution topping opposing fore-and-aft four-barrel Gunner batteries with an independent top Auto Turret for dense zero-recoil streams and automatic flank harassment.' },
+    { key: 'autotwintrapperflank', name: 'Auto-Twin Trapper Flank', cost: CONFIG.CHASSIS.autotwintrapperflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autotwintrapperflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autotwintrapperflank?.desc || 'Auto Twin Flank and Twin Trapper Flank Tier 5 evolution pairing fore-and-aft splayed Twin Trapper launchers with a free-rotating roof Auto Turret to seal dual corridors with mines while returning automated fire.' },
+    { key: 'bentflankdouble', name: 'Bent Flank Double', cost: CONFIG.CHASSIS.bentflankdouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentflankdouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentflankdouble?.desc || 'Bent Double and Double Flank Twin Tier 5 evolution adding opposing ±90 degree side cannons to fore-and-aft Triple Shot fans for simultaneous eight-barrel crossfire with nullified recoil.' },
+    { key: 'bentdoublegunner', name: 'Bent Double Gunner', cost: CONFIG.CHASSIS.bentdoublegunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoublegunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoublegunner?.desc || 'Bent Double and Bent Gunner Tier 5 evolution mounting opposing six-barrel Bent Gunner fans fore and aft to pour twelve staggered high-velocity streams in both directions with nullified recoil.' },
+    { key: 'bentdoubletrapper', name: 'Bent Double Trapper', cost: CONFIG.CHASSIS.bentdoubletrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoubletrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoubletrapper?.desc || 'Bent Double and Triple Trapper Tier 5 evolution pairing opposing three-chute splayed trap fans fore and aft to deploy simultaneous six-lane crescent barriers with nullified recoil.' },
+    { key: 'pentadouble', name: 'Penta Double', cost: CONFIG.CHASSIS.pentadouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pentadouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pentadouble?.desc || 'Bent Double and Penta Shot Tier 5 evolution mounting opposing five-barrel tiered Penta fans front and back to sweep wide alternating curtains in both directions with nullified recoil.' },
+    { key: 'doublespreadshot', name: 'Double Spreadshot', cost: CONFIG.CHASSIS.doublespreadshot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublespreadshot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublespreadshot?.desc || 'Bent Double and Spread Shot Tier 5 evolution pairing opposing eleven-barrel staggered fans fore and aft to project twenty-two-barrel alternating waves across nearly every bearing with nullified recoil.' },
+    { key: 'splitdouble', name: 'Split Double', cost: CONFIG.CHASSIS.splitdouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.splitdouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.splitdouble?.desc || 'Bent Double and Split Shot Tier 5 evolution mirroring five-barrel Split Shot fans front and back, tucking rapid narrow inner tubes between every main spread barrel with nullified recoil.' },
+    { key: 'bentdoubleminigun', name: 'Bent Double Minigun', cost: CONFIG.CHASSIS.bentdoubleminigun?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoubleminigun?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoubleminigun?.desc || 'Bent Double and Bent Minigun Tier 5 evolution mounting opposing fore-and-aft stacked Minigun fans through Sniper optics to pour high-velocity sequential bursts in both directions with nullified recoil.' },
+    { key: 'doubleflankgunner', name: 'Double Flank Gunner', cost: CONFIG.CHASSIS.doubleflankgunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doubleflankgunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doubleflankgunner?.desc || 'Double Flank Twin and Double Gunner Tier 5 evolution pairing opposing fore-and-aft four-barrel Gunner batteries with Overgunner-style Half Gunner assemblies on both ±90 degree flanks for twelve-barrel alternating zero-recoil streams.' },
+    { key: 'doubleflanktrapper', name: 'Double Flank Trapper', cost: CONFIG.CHASSIS.doubleflanktrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doubleflanktrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doubleflanktrapper?.desc || 'Double Flank Twin and Twin Trapper Flank Tier 5 evolution pairing splayed fore-and-aft Twin Trapper chutes with opposing ±90 degree side trap launchers to weave alternating six-way barriers with nullified recoil.' },
+    { key: 'hipwatch', name: 'Hipwatch', cost: CONFIG.CHASSIS.hipwatch?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hipwatch?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hipwatch?.desc || 'Double Flank Twin Tier 5 evolution replacing both ±90 degree side cannons with rim-mounted Auto Turrets that independently track lateral flankers while opposing Twin pairs maintain steady zero-recoil fire.' },
+    { key: 'scuffler', name: 'Scuffler', cost: CONFIG.CHASSIS.scuffler?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.scuffler?.reqLevel ?? 60, desc: CONFIG.CHASSIS.scuffler?.desc || 'Double Flank Twin Tier 5 evolution replacing both ±90 degree side cannons with autonomous Hybrid-style Drone Spawners that deploy up to 4 self-guiding flank drones while fore-and-aft Twin pairs keep zero-recoil fire rolling.' },
+    { key: 'doubleequalizer', name: 'Double Equalizer', cost: CONFIG.CHASSIS.doubleequalizer?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doubleequalizer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doubleequalizer?.desc || 'Double Gunner and Equalizer Tier 5 evolution mounting opposing four-barrel miniature trapper batteries fore and aft to weave rapid eight-lane trap curtains in both directions with nullified recoil.' },
+    { key: 'satellite', name: 'Satellite', cost: CONFIG.CHASSIS.satellite?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.satellite?.reqLevel ?? 60, desc: CONFIG.CHASSIS.satellite?.desc || 'Double Gunner and Gunner Trapper Tier 5 evolution mounting opposing flared Trapper chutes front and back with twin Half Gunner cannons built straight through each chute, firing alternating bullets and heavy traps simultaneously with nullified recoil.' },
+    { key: 'doublenailgun', name: 'Double Nailgun', cost: CONFIG.CHASSIS.doublenailgun?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublenailgun?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublenailgun?.desc || 'Double Gunner and Nailgun Tier 5 evolution mounting opposing four-barrel rotary Nailgun assemblies fore and aft; hold fire to spin up both drums and launch ultra-fast nail streams in both directions with nullified recoil.' },
+    { key: 'doublemachinegunner', name: 'Double Machine Gunner', cost: CONFIG.CHASSIS.doublemachinegunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublemachinegunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublemachinegunner?.desc || 'Double Gunner and Machine Gunner Tier 5 evolution mirroring five-barrel flared rapid-spray batteries front and back to blanket wide dual corridors in dense bullet storms with nullified recoil.' },
+    { key: 'overdoublegunner', name: 'Overdouble Gunner', cost: CONFIG.CHASSIS.overdoublegunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.overdoublegunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overdoublegunner?.desc || 'Double Gunner and Overgunner Tier 5 evolution mounting opposing fore-and-aft Half Gunner assemblies alongside two ±90 degree side Drone Spawners maintaining up to 8 controllable drones with nullified gun recoil.' },
+    { key: 'doublebattery', name: 'Double Battery', cost: CONFIG.CHASSIS.doublebattery?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublebattery?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublebattery?.desc || 'Double Gunner and Battery Tier 5 evolution mirroring five-barrel chevron Gunner arrays front and back to cycle cascading ten-barrel high-velocity streams in both directions with nullified recoil.' },
+    { key: 'doublerimfire', name: 'Double Rimfire', cost: CONFIG.CHASSIS.doublerimfire?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublerimfire?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublerimfire?.desc || 'Double Gunner and Rimfire Tier 5 evolution mirroring extended-base Half Gunner mounts and outer Gunner barrels front and back for dense eight-barrel bidirectional suppression with nullified recoil.' },
+    { key: 'doublevolley', name: 'Double Volley', cost: CONFIG.CHASSIS.doublevolley?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublevolley?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublevolley?.desc || 'Double Gunner and Volley Tier 5 evolution mirroring widened four-barrel heavy Gunner batteries front and back to deliver steadier, larger-caliber alternating barrages in both directions with nullified recoil.' },
+    { key: 'doublecorvette', name: 'Double Corvette', cost: CONFIG.CHASSIS.doublecorvette?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublecorvette?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublecorvette?.desc || 'Double Gunner and Corvette Tier 5 evolution mirroring four-barrel Gunner arrays and paired diagonal Swarm Spawners fore and aft to launch bidirectional gunfire and four-way Swarm Drone clouds with nullified recoil.' },
+    { key: 'guardrail', name: 'Guardrail', cost: CONFIG.CHASSIS.guardrail?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.guardrail?.reqLevel ?? 60, desc: CONFIG.CHASSIS.guardrail?.desc || 'Twin Trapper Flank and Hutch Tier 5 evolution mirroring dual parallel cannons seated inside twin trapper launchers fore and aft, firing alternating bullets and traps in both directions with nullified recoil.' },
+    { key: 'sealer', name: 'Sealer', cost: CONFIG.CHASSIS.sealer?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.sealer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.sealer?.desc || 'Twin Trapper Flank and Cog Tier 5 evolution mirroring splayed Mech-Trapper launchers fore and aft, deploying alternating 3-pointed traps crowned with autonomous Auto Turrets in both directions with nullified recoil.' },
+    { key: 'setup', name: 'Setup', cost: CONFIG.CHASSIS.setup?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.setup?.reqLevel ?? 60, desc: CONFIG.CHASSIS.setup?.desc || 'Twin Trapper Flank and Expeller Tier 5 evolution mirroring splayed Machine-Trapper flared launchers fore and aft to pour rapid, wide-scatter trap curtains in both directions with nullified recoil.' },
+    { key: 'heptashot', name: 'Hepta Shot', cost: CONFIG.CHASSIS.heptashot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.heptashot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.heptashot?.desc || 'Penta Shot Tier 5 evolution expanding the tiered forward fan to seven cascading cannons across a 90-degree arc for dense alternating bullet curtains.' },
+    { key: 'flexedhybrid', name: 'Flexed Hybrid', cost: CONFIG.CHASSIS.flexedhybrid?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.flexedhybrid?.reqLevel ?? 60, desc: CONFIG.CHASSIS.flexedhybrid?.desc || 'Penta Shot and Bent Hybrid Tier 5 evolution keeping Penta Shot\'s five tiered forward cannons while mounting a rear autonomous spawner that maintains 2 self-guiding drones.' },
+    { key: 'quintuplet', name: 'Quintuplet', cost: CONFIG.CHASSIS.quintuplet?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.quintuplet?.reqLevel ?? 60, desc: CONFIG.CHASSIS.quintuplet?.desc || 'Penta Shot and Triplet Tier 5 evolution aligning all five stepped barrels straight forward in a Triplet-style manifold for concentrated alternating five-lane fire.' },
+    { key: 'crackshot', name: 'Crackshot', cost: CONFIG.CHASSIS.crackshot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.crackshot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.crackshot?.desc || 'Penta Shot and Split Shot Tier 5 evolution tucking four fast narrow Split Shot tubes between Penta Shot\'s five main tiered barrels to seal every gap across the 90-degree spread.' },
+    { key: 'autopentashot', name: 'Auto-Penta Shot', cost: CONFIG.CHASSIS.autopentashot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autopentashot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autopentashot?.desc || 'Penta Shot and Auto Triple Shot Tier 5 evolution crowning Penta Shot\'s five tiered cannons with an uncontrolled, free-rotating top Auto Turret for automated flank pressure.' },
+    { key: 'flexedgunner', name: 'Flexed Gunner', cost: CONFIG.CHASSIS.flexedgunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.flexedgunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.flexedgunner?.desc || 'Penta Shot and Bent Gunner Tier 5 evolution adding one outer angled Gunner barrel to each side of Bent Gunner\'s six-barrel fan for eight staggered high-velocity streams.' },
+    { key: 'flexedminigun', name: 'Flexed Minigun', cost: CONFIG.CHASSIS.flexedminigun?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.flexedminigun?.reqLevel ?? 60, desc: CONFIG.CHASSIS.flexedminigun?.desc || 'Penta Shot and Bent Minigun Tier 5 evolution pairing a triple-stacked center Minigun with dual-stacked ±22.5 and ±45 degree cannons for sweeping sequential bursts and Sniper optics.' },
+    { key: 'deficiency', name: 'Deficiency', cost: CONFIG.CHASSIS.deficiency?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.deficiency?.reqLevel ?? 60, desc: CONFIG.CHASSIS.deficiency?.desc || 'Penta Shot and Defect Tier 5 evolution pairing Penta Shot\'s five front cannons fired with right-click against three high-recoil rear Triple-Shot thrusters driven by left-click or Autofire (E).' },
+    { key: 'pentatrapper', name: 'Penta Trapper', cost: CONFIG.CHASSIS.pentatrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pentatrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pentatrapper?.desc || 'Penta Shot and Triple Trapper Tier 5 evolution mounting five tiered splayed trapper chutes across a 90-degree arc to project sweeping five-lane crescent trap curtains.' },
+    { key: 'pentuplex', name: 'Pentuplex', cost: CONFIG.CHASSIS.pentuplex?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pentuplex?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pentuplex?.desc || 'Penta Shot and Triplet Tier 5 evolution pairing Triplet\'s three parallel forward cannons with two unstraightened outer wing barrels angled outward to blend focused forward punch with wide flank coverage.' },
+    { key: 'dauber', name: 'Dauber', cost: CONFIG.CHASSIS.dauber?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.dauber?.reqLevel ?? 60, desc: CONFIG.CHASSIS.dauber?.desc || 'Spread Shot Tier 5 evolution expanding the staggered forward fan to fifteen alternating barrels—seven small wing pairs flanking a large central cannon—for near-continuous wide-arc saturation.' },
+    { key: 'smearer', name: 'Smearer', cost: CONFIG.CHASSIS.smearer?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.smearer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.smearer?.desc || 'Spread Shot and Bent Hybrid Tier 5 evolution keeping Spread Shot\'s eleven-barrel staggered fan in front while bolting an autonomous Hybrid Drone Spawner onto the stern to maintain 2 self-guiding drones.' },
+    { key: 'autospreadshot', name: 'Auto-Spreadshot', cost: CONFIG.CHASSIS.autospreadshot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autospreadshot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autospreadshot?.desc || 'Spread Shot and Auto Triple Shot Tier 5 evolution crowning Spread Shot\'s eleven-barrel staggered fan with an uncontrolled, free-rotating top Auto Turret for independent rear and flank pressure.' },
+    { key: 'shredder', name: 'Shredder', cost: CONFIG.CHASSIS.shredder?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.shredder?.reqLevel ?? 60, desc: CONFIG.CHASSIS.shredder?.desc || 'Spread Shot and Bent Minigun Tier 5 evolution stacking Spread Shot\'s eleven-barrel fan into sequential Minigun bursts—triple-stacked in the center and dual-stacked along every wing—backed by Sniper optics.' },
+    { key: 'bozo', name: 'Bozo', cost: CONFIG.CHASSIS.bozo?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bozo?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bozo?.desc || 'Spread Shot and Defect Tier 5 evolution pairing Spread Shot\'s eleven front cannons fired with right-click against three high-recoil rear Triple-Shot thrusters driven by left-click or Autofire (E).' },
+    { key: 'fungus', name: 'Fungus', cost: CONFIG.CHASSIS.fungus?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.fungus?.reqLevel ?? 60, desc: CONFIG.CHASSIS.fungus?.desc || 'Spread Shot and Triple Trapper Tier 5 evolution rebuilding all eleven Spread Shot barrels into flared Trapper chutes—ten staggered mini-trap wings flanking a full-size central trap launcher.' },
+    { key: 'ballista', name: 'Ballista', cost: CONFIG.CHASSIS.ballista?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.ballista?.reqLevel ?? 60, desc: CONFIG.CHASSIS.ballista?.desc || 'Spread Shot and Crossbow Tier 5 evolution pairing Rifle\'s three fore-pointing precision barrels with Spread Shot\'s full ten-barrel spreading fan, firing high-velocity waves from center outward with Sniper optics.' },
+    { key: 'overshot', name: 'Overshot', cost: CONFIG.CHASSIS.overshot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.overshot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overshot?.desc || 'Bent Hybrid Tier 5 evolution pairing Triple Shot\'s three front cannons with two rear-flank autonomous Drone Spawners maintaining up to 4 self-guiding drones.' },
+    { key: 'bentsynthesis', name: 'Bent Synthesis', cost: CONFIG.CHASSIS.bentsynthesis?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentsynthesis?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentsynthesis?.desc || 'Bent Hybrid Tier 5 evolution replacing the rear drone bay with dual inverted Swarm Spawners that continuously release autonomous Swarm Drones behind Triple Shot\'s three front cannons.' },
+    { key: 'hatcher', name: 'Hatcher', cost: CONFIG.CHASSIS.hatcher?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.hatcher?.reqLevel ?? 60, desc: CONFIG.CHASSIS.hatcher?.desc || 'Bent Hybrid Tier 5 evolution replacing the rear drone bay with a grooved Minion Tank Spawner that maintains up to 2 autonomous armed Minion tanks behind Triple Shot\'s three front cannons.' },
+    { key: 'benthybriddrive', name: 'Bent Hybriddrive', cost: CONFIG.CHASSIS.benthybriddrive?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.benthybriddrive?.reqLevel ?? 60, desc: CONFIG.CHASSIS.benthybriddrive?.desc || 'Bent Hybrid Tier 5 evolution bearing a centered Drive square emblem so its 2 autonomous rear drones each mount an independent Sentry Auto Turret while retaining full Triple Shot cannons.' },
+    { key: 'bentcrossbreed', name: 'Bent Crossbreed', cost: CONFIG.CHASSIS.bentcrossbreed?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentcrossbreed?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentcrossbreed?.desc || 'Bent Hybrid Tier 5 evolution replacing the rear drone chute with a massively enlarged Honcho spawner that maintains up to 2 giant, high-durability autonomous super-drones.' },
+    { key: 'triprid', name: 'Triprid', cost: CONFIG.CHASSIS.triprid?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.triprid?.reqLevel ?? 60, desc: CONFIG.CHASSIS.triprid?.desc || 'Bent Hybrid and Triplet Tier 5 evolution pairing Triplet\'s three parallel forward cannons with a rear autonomous spawner maintaining 2 self-guiding drones.' },
+    { key: 'splithybrid', name: 'Split Hybrid', cost: CONFIG.CHASSIS.splithybrid?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.splithybrid?.reqLevel ?? 60, desc: CONFIG.CHASSIS.splithybrid?.desc || 'Bent Hybrid and Split Shot Tier 5 evolution pairing Split Shot\'s five layered front barrels with a rear autonomous spawner maintaining 2 self-guiding drones.' },
+    { key: 'autobenthybrid', name: 'Auto-Bent Hybrid', cost: CONFIG.CHASSIS.autobenthybrid?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autobenthybrid?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autobenthybrid?.desc || 'Bent Hybrid and Auto Triple Shot Tier 5 evolution topping Triple Shot\'s front cannons and rear autonomous Drone Spawner with an uncontrolled, free-rotating roof Auto Turret.' },
+    { key: 'spambrid', name: 'Spambrid', cost: CONFIG.CHASSIS.spambrid?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.spambrid?.reqLevel ?? 60, desc: CONFIG.CHASSIS.spambrid?.desc || 'Bent Hybrid and Bent Gunner Tier 5 evolution mounting Bent Gunner\'s six staggered front barrels ahead of a rear autonomous spawner maintaining 2 self-guiding drones.' },
+    { key: 'junker', name: 'Junker', cost: CONFIG.CHASSIS.junker?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.junker?.reqLevel ?? 60, desc: CONFIG.CHASSIS.junker?.desc || 'Bent Hybrid and Bent Minigun Tier 5 evolution pairing Bent Minigun\'s stacked sequential burst barrels and Sniper optics with a rear autonomous spawner maintaining 2 self-guiding drones.' },
+    { key: 'bentcatcher', name: 'Bent Catcher', cost: CONFIG.CHASSIS.bentcatcher?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentcatcher?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentcatcher?.desc || 'Bent Hybrid and Triple Trapper Tier 5 evolution combining Triple Trapper\'s three splayed front chutes with a rear autonomous spawner maintaining 2 self-guiding drones.' },
     { key: 'tripleflanktwin', name: 'Triple Flank Twin', cost: CONFIG.CHASSIS.tripleflanktwin?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripleflanktwin?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripleflanktwin?.desc || 'Hexa Tank and Triple Flank Tier 5 evolution adding three single cannons tucked between three twin pairs, cycling alternating three-way volleys with nullified recoil.' },
     { key: 'canvasser', name: 'Canvasser', cost: CONFIG.CHASSIS.canvasser?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.canvasser?.reqLevel ?? 60, desc: CONFIG.CHASSIS.canvasser?.desc || 'Hexa Tank Tier 5 evolution mounting six equidistant cannon-in-a-cannon assemblies that fire in alternating three-way volleys, launching the smaller inner shot slightly before the heavier outer shot.' },
     { key: 'autobooster', name: 'Auto Booster', cost: CONFIG.CHASSIS.autobooster?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autobooster?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autobooster?.desc || 'Booster crowned with an uncontrolled, free-rotating top Auto Turret that farms shapes and pressures nearby targets while retaining full quad-thruster propulsion.' },
@@ -2041,7 +2203,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'overtrapguard', name: 'Overtrap Guard', cost: CONFIG.CHASSIS.overtrapguard?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.overtrapguard?.reqLevel ?? 60, desc: CONFIG.CHASSIS.overtrapguard?.desc || 'Trap Guard and Overseer Tier 5 evolution pairing a forward Basic cannon and rear Trap launcher with two side-mounted Overseer Drone Spawners maintaining up to 8 controllable drones.' },
     { key: 'custodian', name: 'Custodian', cost: CONFIG.CHASSIS.custodian?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.custodian?.reqLevel ?? 60, desc: CONFIG.CHASSIS.custodian?.desc || 'Trap Guard and Single Tier 5 evolution upgrading the forward barrel into a collared rapid-cycling Single cannon while keeping a reinforced rear Trap launcher.' },
     { key: 'trimegatrapper', name: 'Tri-Mega Trapper', cost: CONFIG.CHASSIS.trimegatrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.trimegatrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.trimegatrapper?.desc || 'Tri-Trapper and Mega Trapper Tier 5 evolution mounting three oversized Mega Trapper launchers spaced 120 degrees apart to project heavy, high-durability Mega Trap walls in every direction with nullified recoil.' },
-    { key: 'tripletwintrapper', name: 'Triple Twin Trapper', cost: CONFIG.CHASSIS.tripletwintrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripletwintrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripletwintrapper?.desc || 'Tri-Trapper and Twin Trapper Tier 5 evolution mounting three splayed Twin Trapper pairs spaced 120 degrees apart to weave alternating six-lane trap barriers with nullified recoil.' },
+    { key: 'tripletwintrapper', name: 'Triple Twin Trapper', cost: CONFIG.CHASSIS.tripletwintrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tripletwintrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tripletwintrapper?.desc || 'Triple Flank, Tri-Trapper, and Twin Trapper Tier 5 evolution mounting three splayed Twin Trapper pairs spaced 120 degrees apart to weave alternating six-lane trap barriers with nullified recoil.' },
     { key: 'tension', name: 'Tension', cost: CONFIG.CHASSIS.tension?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.tension?.reqLevel ?? 60, desc: CONFIG.CHASSIS.tension?.desc || 'Flank Guard and Single Tier 5 evolution mounting three collared, rapid-cycling Single cannons spaced 120 degrees apart for balanced omnidirectional firepower with nullified recoil.' },
     { key: 'leader', name: 'Leader', cost: CONFIG.CHASSIS.leader?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.leader?.reqLevel ?? 60, desc: CONFIG.CHASSIS.leader?.desc || 'Manager Tier 5 evolution with an extended front spawner, faster single-bay reload, and up to 12 controllable drones; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.' },
     { key: 'inspector', name: 'Inspector', cost: CONFIG.CHASSIS.inspector?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.inspector?.reqLevel ?? 60, desc: CONFIG.CHASSIS.inspector?.desc || 'Manager and Overseer Tier 5 evolution pairing two opposing compact stealth spawners with up to 10 controllable drones and faster replenishment; fades to invisibility after staying still for 2 seconds without breaking cloak when summoning.' },
@@ -2075,7 +2237,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'assistant', name: 'Assistant', cost: CONFIG.CHASSIS.assistant?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.assistant?.reqLevel ?? 60, desc: CONFIG.CHASSIS.assistant?.desc || 'Single Tier 5 evolution pairing a collared rapid-cycling Single cannon in front with a Hybrid-style rear drone spawner that maintains 2 autonomous, uncontrollable escort drones.' },
     { key: 'autosingle', name: 'Auto-Single', cost: CONFIG.CHASSIS.autosingle?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autosingle?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autosingle?.desc || 'Single Tier 5 evolution crowned with an uncontrolled, free-rotating top Auto Turret that clears nearby threats and farms shapes while keeping a collared rapid-cycling Single cannon.' },
     { key: 'conjurer', name: 'Conjurer', cost: CONFIG.CHASSIS.conjurer?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.conjurer?.reqLevel ?? 60, desc: CONFIG.CHASSIS.conjurer?.desc || 'Necromancer and Cruiser Tier 5 evolution uniting a hexagonal hull with three Square-converting bays and three interleaved Cruiser chutes that stream rapid Swarm Drones.' },
-    { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that have a 1-in-5 chance to parry incoming bullets, a mouse-steerable top Auto Cannon, Kinetic Surge Dash, and a 12-point stat cap.' },
+    { key: 'revolutioner', name: 'Revolutioner', cost: CONFIG.CHASSIS.revolutioner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.revolutioner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.revolutioner?.desc || 'Pion Tier 5 evolution with four faster clockwise-spinning hexagonal shields that have a 1-in-5 chance to parry incoming bullets, a mouse-steerable Twin Auto Turret, Kinetic Surge Dash, and a 12-point stat cap.' },
     { key: 'tripleshot', name: 'Triple Shot', cost: CONFIG.CHASSIS.tripleshot?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.tripleshot?.desc || 'Three front-spread cannons covering a focused arc with strong recoil.' },
     { key: 'hexatank', name: 'Hexa Tank', cost: CONFIG.CHASSIS.hexatank?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.hexatank?.desc || 'Six equidistant cannons firing alternating 3-way volleys with nullified recoil.' },
     { key: 'twinflank', name: 'Twin Flank', cost: CONFIG.CHASSIS.twinflank?.shopCost ?? 4500, reqLvl: 30, desc: CONFIG.CHASSIS.twinflank?.desc || 'Dual front and rear cannons providing balanced coverage with nullified recoil.' },
@@ -2136,11 +2298,32 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'basic', name: 'Basic Tank', cost: CONFIG.CHASSIS.basic?.shopCost ?? 0, reqLvl: 1, desc: CONFIG.CHASSIS.basic?.desc || 'Reliable all-around starter chassis with standard cannon.' }
   ];
 
+  // Append player's Personal Armory custom tanks
+  const customTankDocs = ui.storage?.getCustomTanks ? ui.storage.getCustomTanks() : [];
+  for (let i = customTankDocs.length - 1; i >= 0; i--) {
+    const doc = customTankDocs[i];
+    const customKey = CONFIG.CHASSIS[doc.id]?.isCustomTank
+      ? doc.id
+      : (CONFIG.CHASSIS[`custom_${doc.id}`]?.isCustomTank ? `custom_${doc.id}` : doc.id);
+    const cfg = CONFIG.CHASSIS[customKey];
+    if (!cfg) continue;
+    rawTanks.unshift({
+      key: customKey,
+      name: cfg.name || doc.name || 'Custom Tank',
+      cost: 0,
+      reqLvl: cfg.reqLevel || 1,
+      desc: typeof cfg.desc === 'string' ? cfg.desc.trim() : (typeof doc.description === 'string' ? doc.description.trim() : ''),
+      isCustom: true
+    });
+  }
+
   const tanks = rawTanks.map(t => {
     const cfgTier = CONFIG.CHASSIS[t.key]?.tier;
     return {
       ...t,
-      tier: typeof cfgTier === 'number' ? cfgTier + 1 : getTankTierByPrice(t.cost)
+      tier: t.isCustom
+        ? Math.max(1, Math.min(6, (typeof cfgTier === 'number' ? cfgTier + 1 : 1)))
+        : (typeof cfgTier === 'number' ? cfgTier + 1 : getTankTierByPrice(t.cost))
     };
   });
 
@@ -2415,8 +2598,9 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       ? `Requires Account Lv ${reqAccountLevel}`
       : '';
 
+    const isCustomTank = Boolean(tank.isCustom || CONFIG.CHASSIS[tank.key]?.isCustomTank || CONFIG.CHASSIS[tank.key]?.isCustom);
     const handleTankAction = () => {
-      if (isUnlocked) return;
+      if (isCustomTank || isUnlocked) return;
       if (isLevelLocked) {
         ui.showToast(`REACH ACCOUNT LEVEL ${reqAccountLevel} TO UNLOCK ${tank.name.toUpperCase()}`);
         return;
@@ -2437,11 +2621,19 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       kind: 'tank',
       key: tank.key,
       name: tank.name,
-      metaText: [tierLabel, parentSummary, `Evolves at Level ${tank.reqLvl || 1}`, levelReqMeta].filter(Boolean).join(' · '),
+      metaText: [
+        isCustomTank ? 'Personal Armory' : null,
+        tierLabel,
+        parentSummary,
+        `Evolves at Level ${tank.reqLvl || 1}`,
+        levelReqMeta
+      ].filter(Boolean).join(' · '),
       desc: tank.desc,
-      dossier: CONFIG.CHASSIS[tank.key]?.dossier || null,
+      dossier: isCustomTank ? null : (CONFIG.CHASSIS[tank.key]?.dossier || null),
       color: playerPaintColor,
       stroke: playerPaintStroke,
+      isCustomTank,
+      hideActionBtn: isCustomTank,
       btnClass: isUnlocked ? 'unlocked' : ((isLevelLocked || !canAfford) ? 'disabled' : ''),
       btnHtml: isUnlocked
         ? 'UNLOCKED'
@@ -2451,7 +2643,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
       btnDisabled: isUnlocked,
       lineage,
       onSelectLineage: (targetKey, relation) => handleLineageSelect(targetKey, relation, tank.key),
-      onAction: handleTankAction
+      onAction: isCustomTank ? null : handleTankAction
     };
   };
 

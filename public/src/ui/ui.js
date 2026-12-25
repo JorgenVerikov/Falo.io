@@ -3,6 +3,7 @@
  */
 import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
+import { getAccountLevelUnlockSummary } from '../core/accountLevel.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -47,6 +48,7 @@ import { DailyRewardsController } from './uiDailyRewards.js';
 import { PlayerProfileController, renderMainMenuProfileMiniTank } from './uiProfile.js';
 import { FriendsController } from './uiFriends.js';
 import { LegalController } from './uiLegal.js';
+import { TankEditorController } from './uiTankEditor.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -85,6 +87,7 @@ export class UIManager {
     this.initAuthUI();
     this.setupEdgeHoverTriggers();
     this.setupDebugLogTerminal();
+    this.tankEditor = new TankEditorController(this);
     this.applySettings();
 
     window.addEventListener('resize', () => this.applyResponsiveUiScale());
@@ -149,6 +152,9 @@ export class UIManager {
     this.coinsEarnedEl = document.getElementById('coins-earned');
 
     this.armoryModal = document.getElementById('armory-modal');
+    this.tankEditorModal = document.getElementById('tank-editor-modal');
+    this.armoryTankEditorBtn = document.getElementById('armory-tank-editor-btn');
+    this.armoryTankEditorLockBadge = document.getElementById('armory-tank-editor-lock-badge');
     this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
     this.achievementsModal = document.getElementById('achievements-modal');
     this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
@@ -163,6 +169,17 @@ export class UIManager {
     this.adminUserDataModal = document.getElementById('admin-user-data-modal');
 
     this.playerNameInput = document.getElementById('player-name-input');
+    this.mainMenuLevelBarBtn = document.getElementById('main-menu-level-bar');
+    this.mainMenuLevelNumEl = document.getElementById('main-menu-level-num');
+    this.mainMenuLevelXpEl = document.getElementById('main-menu-level-xp');
+    this.mainMenuLevelFillEl = document.getElementById('main-menu-level-fill');
+    this.armoryLevelDisplayEl = document.getElementById('armory-level-display');
+    this.accountLevelUpPopupEl = document.getElementById('account-levelup-popup');
+    this.accountLevelUpPrevEl = document.getElementById('account-levelup-prev');
+    this.accountLevelUpNextEl = document.getElementById('account-levelup-next');
+    this.accountLevelUpUnlockEl = document.getElementById('account-levelup-unlock');
+    this._accountLevelUpTimeout = null;
+    this._accountLevelUpStartLevel = null;
     this.mainMenuActionsEl = document.getElementById('main-menu-actions');
     this.primaryActionsLayer = document.getElementById('main-menu-primary-actions');
     this.deployActionsLayer = document.getElementById('main-menu-deploy-actions');
@@ -440,9 +457,47 @@ export class UIManager {
     }
     const userEmail = this.storage?.currentUser?.email || null;
     this.updateAuthStatusDisplay(userEmail);
+    this.syncAccountLevelUI();
     syncSettingsView(this);
     this.profile?.refreshIfOpen?.();
     this.coopLobbyUI?.refreshPilotHeader?.();
+  }
+
+  syncAccountLevelUI() {
+    const state = this.storage?.getAccountLevelState?.();
+    if (!state) return;
+    if (this.mainMenuLevelNumEl) {
+      this.mainMenuLevelNumEl.textContent = String(state.level);
+    }
+    if (this.mainMenuLevelFillEl) {
+      this.mainMenuLevelFillEl.style.width = `${Math.max(0, Math.min(100, state.progress * 100)).toFixed(1)}%`;
+    }
+    if (this.mainMenuLevelXpEl) {
+      this.mainMenuLevelXpEl.textContent = state.isMaxLevel
+        ? 'MAX LEVEL'
+        : `${state.currentXp.toLocaleString()} / ${state.nextLevelXp.toLocaleString()} XP`;
+    }
+    if (this.armoryLevelDisplayEl) {
+      this.armoryLevelDisplayEl.textContent = String(state.level);
+    }
+    this.syncTankEditorUnlockUI();
+  }
+
+  syncTankEditorUnlockUI() {
+    const btn = this.armoryTankEditorBtn || document.getElementById('armory-tank-editor-btn');
+    if (!btn) return;
+    const reqLevel = this.storage?.getTankEditorRequiredLevel?.() || 100;
+    const accountLevel = this.storage?.getAccountLevel?.() || 1;
+    const unlocked = Boolean(this.storage?.isTankEditorUnlocked?.());
+    btn.classList.toggle('is-locked', !unlocked);
+    btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+    btn.title = unlocked
+      ? 'Open Tank Editor'
+      : `Reach Account Level ${reqLevel} to unlock Tank Editor (Current: Lv ${accountLevel})`;
+    const badge = this.armoryTankEditorLockBadge || document.getElementById('armory-tank-editor-lock-badge');
+    if (badge) {
+      badge.textContent = `LVL ${reqLevel}`;
+    }
   }
 
   updateAuthStatusDisplay(userEmail) {
@@ -490,6 +545,7 @@ export class UIManager {
     if (coinsEl) {
       coinsEl.textContent = (this.storage.data.coins || 0).toLocaleString();
     }
+    this.syncAccountLevelUI();
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.renderShopContent();
     }
@@ -676,6 +732,10 @@ export class UIManager {
       this.showArmory();
     });
 
+    document.getElementById('adm-open-tank-editor-btn')?.addEventListener('click', () => {
+      this.openTankEditor(null, { bypassLock: true });
+    });
+
     document.getElementById('main-menu-settings-btn').addEventListener('click', () => this.showSettings());
     document.getElementById('main-menu-glossary-btn')?.addEventListener('click', () => this.showEnemyGlossary());
     document.getElementById('close-enemy-glossary-btn')?.addEventListener('click', () => this.hideEnemyGlossary());
@@ -723,6 +783,10 @@ export class UIManager {
       switchShopTab(this, 'colors');
     });
 
+    this.armoryTankEditorBtn?.addEventListener('click', () => {
+      this.openTankEditor(null, { bypassLock: false });
+    });
+
     document.getElementById('close-settings-btn').addEventListener('click', () => this.hideSettings());
     initSettingsUI(this);
 
@@ -743,6 +807,10 @@ export class UIManager {
         }
       });
     }
+
+    this.mainMenuLevelBarBtn?.addEventListener('click', () => {
+      this.showProfile?.();
+    });
 
     document.getElementById('theme-select')?.addEventListener('change', (e) => {
       this.storage.saveSettings(e.target.value, parseFloat(document.getElementById('ui-scale-select')?.value || 1.0));
@@ -1050,9 +1118,11 @@ export class UIManager {
   hideInGameHUD() {
     if (this.uiContainer) {
       this.uiContainer.classList.add('hidden');
-      this.uiContainer.classList.remove('has-active-boss');
+      this.uiContainer.classList.remove('has-active-boss', 'has-downed-banner');
       this.uiContainer.style.removeProperty('--boss-hud-count');
     }
+    document.body?.classList.remove('has-active-boss', 'has-downed-banner');
+    document.body?.style.removeProperty('--boss-hud-count');
     if (this.faloPanel) this.faloPanel.classList.add('hidden');
     if (this.statPanel) this.statPanel.classList.add('hidden');
     if (this.statCornerTab) this.statCornerTab.classList.add('hidden');
@@ -1072,10 +1142,17 @@ export class UIManager {
     if (spectatorBanner) spectatorBanner.classList.add('hidden');
     const bossHud = document.getElementById('boss-hud-banner');
     if (bossHud) bossHud.classList.add('hidden');
+    if (this.uiContainer) {
+      this.uiContainer.classList.remove('has-downed-banner', 'has-active-boss');
+      this.uiContainer.style.removeProperty('--boss-hud-count');
+    }
+    document.body?.classList.remove('has-downed-banner', 'has-active-boss');
+    document.body?.style.removeProperty('--boss-hud-count');
     const pingRow = document.getElementById('ping-hud-row');
     if (pingRow) pingRow.classList.add('hidden');
     if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
     clearTimeout(this.bossAlertTimeout);
+    this.hideAccountLevelUpPopup();
     this._bossFightDarkness = false;
     this._aresVignetteMode = 'none';
     this._syncScreenVignette();
@@ -1099,6 +1176,7 @@ export class UIManager {
   showMainMenu({ animateEntrance = false } = {}) {
     this.hideInGameHUD();
     this.hideGameOver();
+    this.syncAccountLevelUI();
     this.setDeploySubmenuOpen(false);
     if (this.adminModal) {
       this.adminModal.classList.remove('active');
@@ -1330,6 +1408,78 @@ export class UIManager {
     this.bossAlertTimeout = setTimeout(() => {
       this.bossAlertEl.classList.add('hidden');
     }, 4200);
+  }
+
+  showAccountLevelUpPopup(oldLevel, newLevel) {
+    if (!this.accountLevelUpPopupEl) return;
+    const prevNum = Math.max(1, Math.floor(Number(oldLevel) || 1));
+    const nextNum = Math.max(prevNum + 1, Math.floor(Number(newLevel) || prevNum + 1));
+
+    const popup = this.accountLevelUpPopupEl;
+    const isCurrentlyVisible = !popup.classList.contains('hidden');
+    const isExiting = popup.classList.contains('is-exiting');
+    const displayFrom = (isCurrentlyVisible && this._accountLevelUpStartLevel != null)
+      ? Math.min(this._accountLevelUpStartLevel, prevNum)
+      : prevNum;
+    this._accountLevelUpStartLevel = displayFrom;
+
+    if (this.accountLevelUpPrevEl) {
+      this.accountLevelUpPrevEl.textContent = `LVL ${displayFrom}`;
+    }
+    if (this.accountLevelUpNextEl) {
+      this.accountLevelUpNextEl.textContent = `LVL ${nextNum}`;
+    }
+    if (this.accountLevelUpUnlockEl) {
+      const unlockSummary = getAccountLevelUnlockSummary(displayFrom, nextNum);
+      if (unlockSummary) {
+        this.accountLevelUpUnlockEl.textContent = unlockSummary;
+        this.accountLevelUpUnlockEl.classList.remove('hidden');
+      } else {
+        this.accountLevelUpUnlockEl.textContent = '';
+        this.accountLevelUpUnlockEl.classList.add('hidden');
+      }
+    }
+
+    const bossHud = document.getElementById('boss-hud-banner');
+    const hasBoss = Boolean(
+      this.uiContainer?.classList.contains('has-active-boss') ||
+      (bossHud && !bossHud.classList.contains('hidden'))
+    );
+    popup.classList.toggle('has-boss-offset', hasBoss);
+
+    if (isCurrentlyVisible && !isExiting) {
+      popup.classList.remove('is-popping', 'is-updating');
+      popup.classList.add('is-visible');
+      void popup.offsetWidth;
+      popup.classList.add('is-updating');
+    } else {
+      popup.classList.remove('hidden', 'is-exiting', 'is-updating', 'is-popping');
+      popup.classList.add('is-visible');
+      void popup.offsetWidth;
+      popup.classList.add('is-popping');
+    }
+
+    clearTimeout(this._accountLevelUpTimeout);
+    this._accountLevelUpTimeout = setTimeout(() => {
+      if (!this.accountLevelUpPopupEl) return;
+      this.accountLevelUpPopupEl.classList.remove('is-popping', 'is-updating');
+      this.accountLevelUpPopupEl.classList.add('is-visible');
+      void this.accountLevelUpPopupEl.offsetWidth;
+      this.accountLevelUpPopupEl.classList.add('is-exiting');
+      this._accountLevelUpTimeout = setTimeout(() => {
+        this.hideAccountLevelUpPopup();
+      }, 570);
+    }, 3400);
+  }
+
+  hideAccountLevelUpPopup() {
+    clearTimeout(this._accountLevelUpTimeout);
+    this._accountLevelUpTimeout = null;
+    this._accountLevelUpStartLevel = null;
+    if (this.accountLevelUpPopupEl) {
+      this.accountLevelUpPopupEl.classList.add('hidden');
+      this.accountLevelUpPopupEl.classList.remove('is-visible', 'is-popping', 'is-updating', 'is-exiting', 'has-boss-offset');
+    }
   }
 
   setAresSpeechVignette(mode = 'none') {
@@ -1589,13 +1739,20 @@ export class UIManager {
     const maxCap = statRules?.maxStatLevel
       ? statRules.maxStatLevel
       : ((activeChassis === 'smasher') ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel);
+    const maxStatCaps = statRules?.maxStatCaps || null;
     const labelOverrides = chassisCfg.statLabelOverrides || {};
     let statDefs = CONFIG.PLAYER.statDefinitions;
     if (blockBullets) {
       statDefs = statDefs.filter(s => smasherCfg.allowedStats.includes(s.key));
     }
+    if (maxStatCaps) {
+      statDefs = statDefs.filter(s => {
+        const cap = maxStatCaps[s.key];
+        return cap === undefined ? true : cap > 0;
+      });
+    }
 
-    const defSignature = statDefs.map(s => s.key).join('|');
+    const defSignature = statDefs.map(s => `${s.key}:${maxStatCaps?.[s.key] ?? maxCap}`).join('|');
     if (this._renderedStatSignature !== defSignature || !this._statRowViews) {
       this.statList.innerHTML = '';
       this._statRowViews = new Map();
@@ -1663,9 +1820,12 @@ export class UIManager {
     statDefs.forEach(s => {
       const view = this._statRowViews.get(s.key);
       if (!view) return;
+      const statCap = (maxStatCaps && typeof maxStatCaps[s.key] === 'number')
+        ? maxStatCaps[s.key]
+        : maxCap;
       const level = stats[s.key] || 0;
-      const fillWidthPct = Math.min(100, (level / maxCap) * 100);
-      const canUpgrade = statPoints > 0 && level < maxCap;
+      const fillWidthPct = statCap > 0 ? Math.min(100, (level / statCap) * 100) : 0;
+      const canUpgrade = statPoints > 0 && level < statCap;
       const label = labelOverrides[s.key] || s.label || s.name.replace(/\[\d+\]\s*/, '');
       const hotkey = s.keyNum || '1';
       const fillBg = s.gradient || s.color;
@@ -1701,6 +1861,7 @@ export class UIManager {
   }
 
   showArmory(initialTab = null) {
+    this.syncTankEditorUnlockUI();
     this.openModal(this.armoryModal);
     const controller = ensureShopController(this);
     if (initialTab) {
@@ -1714,6 +1875,98 @@ export class UIManager {
 
   openArmoryToTab(tab) {
     this.showArmory(tab);
+  }
+
+  getActiveColorTheme() {
+    const activeColorKey = this.storage?.data?.activeColor || 'default';
+    const customColorInput = getCustomColorInput(this.storage?.data || {});
+    const { fillColor, strokeColor } = resolveThemeFillAndStroke(
+      activeColorKey,
+      activeColorKey === 'custom' ? customColorInput : '#00b2e1',
+      '#00b2e1',
+      '#0083a8'
+    );
+    const bodyHex = typeof fillColor === 'string'
+      ? fillColor
+      : (Array.isArray(fillColor?.colors) && fillColor.colors[0] ? fillColor.colors[0] : '#00b2e1');
+    const bodyCss = (fillColor && typeof fillColor === 'object' && fillColor.isGradient && Array.isArray(fillColor.colors) && fillColor.colors.length >= 2)
+      ? `linear-gradient(135deg, ${fillColor.colors.join(', ')})`
+      : bodyHex;
+    const strokeHex = typeof strokeColor === 'string' ? strokeColor : computeStrokeColor(bodyHex);
+    return {
+      body: fillColor,
+      fillColor,
+      stroke: strokeHex,
+      strokeColor: strokeHex,
+      bodyHex,
+      bodyCss
+    };
+  }
+
+  openTankEditor(target = null, { bypassLock = false } = {}) {
+    if (!this.tankEditor) return;
+    if (!bypassLock && !this.storage?.isTankEditorUnlocked?.()) {
+      const reqLevel = this.storage?.getTankEditorRequiredLevel?.() || 100;
+      const accountLevel = this.storage?.getAccountLevel?.() || 1;
+      const btn = this.armoryTankEditorBtn || document.getElementById('armory-tank-editor-btn');
+      if (btn) {
+        btn.classList.remove('is-lock-shake');
+        void btn.offsetWidth;
+        btn.classList.add('is-lock-shake');
+      }
+      this.showToast(`REACH ACCOUNT LEVEL ${reqLevel} TO UNLOCK TANK EDITOR (CURRENT: LVL ${accountLevel})`);
+      return;
+    }
+    if (this.adminModal && !this.adminModal.classList.contains('hidden')) {
+      this.hideAdminPanel();
+    }
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
+      this.hideArmory();
+    }
+    this.tankEditor.open(target);
+  }
+
+  onCustomTanksUpdated() {
+    this.storage?.syncCustomTanksRegistry?.();
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden') && this.activeShopTab === 'tanks') {
+      this.renderShopContent();
+    }
+    if (this.mainMenuCtrl && typeof this.mainMenuCtrl.syncActiveTank === 'function') {
+      this.mainMenuCtrl.syncActiveTank();
+    }
+    if (typeof this.onCustomTanksChanged === 'function') {
+      this.onCustomTanksChanged();
+    }
+  }
+
+  deployWithCustomTank(chassisKey) {
+    this.storage?.syncCustomTanksRegistry?.();
+    if (!chassisKey || !CONFIG.CHASSIS[chassisKey]) return;
+    this.storage.data.activeChassis = chassisKey;
+    this.storage.save();
+    if (this.tankEditor?.isOpen) {
+      this.tankEditor.close({ immediate: true });
+    }
+    if (this.adminModal && !this.adminModal.classList.contains('hidden')) {
+      this.hideAdminPanel();
+    }
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
+      this.hideArmory();
+    }
+    if (this.gameOverModal && !this.gameOverModal.classList.contains('hidden')) {
+      this.hideGameOver();
+    }
+    if (!this.isGameActive()) {
+      this.hideMainMenu();
+    }
+    if (typeof this.onDeployCustomTank === 'function') {
+      this.onDeployCustomTank(chassisKey);
+      return;
+    }
+    if (typeof this.onStartRun === 'function') {
+      this.hideMainMenu();
+      this.onStartRun();
+    }
   }
 
   hideArmory() {

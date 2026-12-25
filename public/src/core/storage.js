@@ -1,4 +1,5 @@
 import { getSupabase, getUser, syncRealtimeAuth } from './auth.js';
+import { isUserAdmin } from './adminWhitelist.js';
 import {
   ACHIEVEMENTS_CONFIG,
   ACHIEVEMENT_BY_ID,
@@ -17,6 +18,12 @@ import {
   pickDailyRewardSkin
 } from '../config/dailyRewards.config.js';
 import { GACHA_SPIN_COST, rollColorGachaReward } from '../config/gacha.config.js';
+import { computeAccountLevelState } from './accountLevel.js';
+import {
+  normalizeCustomTankDoc,
+  syncCustomTanksIntoRegistry,
+  estimateCustomTanksBytes
+} from './customTanks.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -144,6 +151,8 @@ const DEFAULT_DATA = {
   playerBio: '',
   profileShowcaseChassis: null,
   coins: 0,
+  accountXp: 0,
+  accountLevel: 1,
   highScore: 0,
   maxWave: 1,
   enemyKills: {},
@@ -210,8 +219,39 @@ const DEFAULT_DATA = {
     totalClaims: 0,
     lastReward: null
   },
+  customTanks: [],
   legalConsent: null
 };
+
+const MAX_CUSTOM_TANKS = 48;
+const MAX_CUSTOM_TANKS_BYTES = 900 * 1024;
+
+function normalizeCustomTanksList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const byId = new Map();
+  for (let i = 0; i < rawList.length && byId.size < MAX_CUSTOM_TANKS; i++) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object') continue;
+    try {
+      const normalized = normalizeCustomTankDoc(item, i + 1);
+      const existing = byId.get(normalized.id);
+      if (!existing || (normalized.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        byId.set(normalized.id, normalized);
+      }
+    } catch (_) {
+      // Ignore malformed custom tank entry
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function mergeCustomTanksLists(primaryList, secondaryList) {
+  const combined = [
+    ...(Array.isArray(secondaryList) ? secondaryList : []),
+    ...(Array.isArray(primaryList) ? primaryList : [])
+  ];
+  return normalizeCustomTanksList(combined);
+}
 
 const MAX_SQUAD_EVO_SLOTS = 3;
 const MAX_SQUAD_EVO_PRESETS = 12;
@@ -288,6 +328,166 @@ const FOREGROUND_CLOUD_SYNC_DEBOUNCE_MS = 120;
 const REALTIME_FALLBACK_POLL_MS = 4000;
 const REALTIME_RETRY_BASE_MS = 1500;
 const REALTIME_RETRY_MAX_MS = 15000;
+
+export function getSaveProgressionScore(raw = {}) {
+  const safe = raw && typeof raw === 'object' ? raw : {};
+  const coins = Math.max(0, Math.floor(Number(safe.coins) || 0));
+  const accountXp = Math.max(0, Math.floor(Number(safe.accountXp) || 0));
+  const derivedLevel = computeAccountLevelState(accountXp).level;
+  const declaredLevel = Math.max(1, Math.floor(Number(safe.accountLevel) || 1));
+  const level = Math.max(derivedLevel, declaredLevel);
+  const highScore = Math.max(0, Math.floor(Number(safe.highScore) || 0));
+  const maxWave = Math.max(1, Math.floor(Number(safe.maxWave) || 1));
+  const unlockedChassisCount = Array.isArray(safe.unlockedChassis) ? safe.unlockedChassis.length : 1;
+  return {
+    coins,
+    accountXp,
+    level,
+    highScore,
+    maxWave,
+    unlockedChassisCount,
+    composite: level * 10000 + coins
+  };
+}
+
+export function hasMeaningfulProgress(raw = {}) {
+  if (!raw || typeof raw !== 'object') return false;
+  const score = getSaveProgressionScore(raw);
+  if (score.coins > 0 || score.accountXp > 0 || score.level > 1 || score.highScore > 0 || score.maxWave > 1) {
+    return true;
+  }
+  if (score.unlockedChassisCount > 1) return true;
+  if (Array.isArray(raw.unlockedColors) && raw.unlockedColors.some(c => c && c !== 'default' && c !== 'cyan' && c !== 'classic')) {
+    return true;
+  }
+  if (Array.isArray(raw.unlockedAchievements) && raw.unlockedAchievements.length > 0) return true;
+  if (Array.isArray(raw.hiredAllies) && raw.hiredAllies.length > 0) return true;
+  if (raw.crewLevels && typeof raw.crewLevels === 'object' && Object.values(raw.crewLevels).some(v => (Number(v) || 0) > 0)) {
+    return true;
+  }
+  return false;
+}
+
+function _isPrimaryBetter(a, b) {
+  const sa = getSaveProgressionScore(a);
+  const sb = getSaveProgressionScore(b);
+  if (sa.composite !== sb.composite) return sa.composite > sb.composite;
+  if (sa.level !== sb.level) return sa.level > sb.level;
+  if (sa.coins !== sb.coins) return sa.coins > sb.coins;
+  if (sa.accountXp !== sb.accountXp) return sa.accountXp > sb.accountXp;
+  if (sa.unlockedChassisCount !== sb.unlockedChassisCount) return sa.unlockedChassisCount > sb.unlockedChassisCount;
+  if (sa.highScore !== sb.highScore) return sa.highScore > sb.highScore;
+  if (sa.maxWave !== sb.maxWave) return sa.maxWave > sb.maxWave;
+  return true;
+}
+
+function _mergeNumericRecordMax(baseObj, otherObj, integerMode = 'floor') {
+  const out = {};
+  const addFrom = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    for (const [k, v] of Object.entries(src)) {
+      if (typeof k !== 'string') continue;
+      const num = Number(v);
+      if (!Number.isFinite(num) || num < 0) continue;
+      const clean = integerMode === 'floor' ? Math.floor(num) : num;
+      out[k] = Math.max(out[k] ?? 0, clean);
+    }
+  };
+  addFrom(baseObj);
+  addFrom(otherObj);
+  return out;
+}
+
+export function mergeSaveData(saveA = {}, saveB = {}) {
+  const aValid = saveA && typeof saveA === 'object';
+  const bValid = saveB && typeof saveB === 'object';
+  if (!aValid && !bValid) return { ...DEFAULT_DATA };
+  if (!aValid) return { ...DEFAULT_DATA, ...saveB };
+  if (!bValid) return { ...DEFAULT_DATA, ...saveA };
+
+  const primary = _isPrimaryBetter(saveA, saveB) ? saveA : saveB;
+  const secondary = primary === saveA ? saveB : saveA;
+
+  const primaryName = typeof primary.playerName === 'string' ? primary.playerName.trim() : '';
+  const secondaryName = typeof secondary.playerName === 'string' ? secondary.playerName.trim() : '';
+  const playerName = (primaryName && primaryName !== 'Player')
+    ? primaryName
+    : (secondaryName && secondaryName !== 'Player' ? secondaryName : (primaryName || 'Player'));
+
+  const primaryUser = typeof primary.profileUsername === 'string' ? primary.profileUsername.trim() : '';
+  const secondaryUser = typeof secondary.profileUsername === 'string' ? secondary.profileUsername.trim() : '';
+  const useSecondaryUsername = !primaryUser && Boolean(secondaryUser);
+
+  const primaryBio = typeof primary.playerBio === 'string' ? primary.playerBio.trim() : '';
+  const secondaryBio = typeof secondary.playerBio === 'string' ? secondary.playerBio.trim() : '';
+
+  const pClaims = Math.max(0, Math.floor(Number(primary.dailyRewards?.totalClaims) || 0));
+  const sClaims = Math.max(0, Math.floor(Number(secondary.dailyRewards?.totalClaims) || 0));
+  const dailyRewards = sClaims > pClaims ? secondary.dailyRewards : (primary.dailyRewards || secondary.dailyRewards);
+
+  const hiredAllies = (Array.isArray(primary.hiredAllies) && primary.hiredAllies.length > 0)
+    ? primary.hiredAllies
+    : (Array.isArray(secondary.hiredAllies) ? secondary.hiredAllies : []);
+
+  const primaryXp = Math.max(0, Math.floor(Number(primary.accountXp) || 0));
+  const secondaryXp = Math.max(0, Math.floor(Number(secondary.accountXp) || 0));
+  const mergedXp = Math.max(primaryXp, secondaryXp);
+  const derivedState = computeAccountLevelState(mergedXp);
+
+  return {
+    ...DEFAULT_DATA,
+    ...secondary,
+    ...primary,
+    playerName,
+    profileUsername: useSecondaryUsername ? secondaryUser : primaryUser,
+    profileUsernameChangedAt: useSecondaryUsername
+      ? (secondary.profileUsernameChangedAt ?? null)
+      : (primary.profileUsernameChangedAt ?? secondary.profileUsernameChangedAt ?? null),
+    playerBio: primaryBio || secondaryBio || '',
+    profileAvatarUrl: primary.profileAvatarUrl || secondary.profileAvatarUrl || null,
+    coins: Math.max(
+      Math.max(0, Math.floor(Number(primary.coins) || 0)),
+      Math.max(0, Math.floor(Number(secondary.coins) || 0))
+    ),
+    accountXp: derivedState.totalXp,
+    accountLevel: derivedState.level,
+    highScore: Math.max(
+      Math.max(0, Math.floor(Number(primary.highScore) || 0)),
+      Math.max(0, Math.floor(Number(secondary.highScore) || 0))
+    ),
+    maxWave: Math.max(
+      Math.max(1, Math.floor(Number(primary.maxWave) || 1)),
+      Math.max(1, Math.floor(Number(secondary.maxWave) || 1))
+    ),
+    unlockedChassis: Array.from(new Set([
+      'basic',
+      ...(Array.isArray(primary.unlockedChassis) ? primary.unlockedChassis : []),
+      ...(Array.isArray(secondary.unlockedChassis) ? secondary.unlockedChassis : [])
+    ])),
+    unlockedColors: Array.from(new Set([
+      'default',
+      ...(Array.isArray(primary.unlockedColors) ? primary.unlockedColors : []),
+      ...(Array.isArray(secondary.unlockedColors) ? secondary.unlockedColors : [])
+    ])),
+    unlockedColorWheel: Boolean(primary.unlockedColorWheel || secondary.unlockedColorWheel),
+    unlockedAchievements: Array.from(new Set([
+      ...(Array.isArray(primary.unlockedAchievements) ? primary.unlockedAchievements : []),
+      ...(Array.isArray(secondary.unlockedAchievements) ? secondary.unlockedAchievements : [])
+    ])),
+    crewLevels: {
+      ...DEFAULT_DATA.crewLevels,
+      ..._mergeNumericRecordMax(primary.crewLevels, secondary.crewLevels)
+    },
+    enemyKills: _mergeNumericRecordMax(primary.enemyKills, secondary.enemyKills),
+    achievementStats: {
+      ...DEFAULT_DATA.achievementStats,
+      ..._mergeNumericRecordMax(primary.achievementStats, secondary.achievementStats)
+    },
+    hiredAllies,
+    dailyRewards,
+    customTanks: mergeCustomTanksLists(primary.customTanks, secondary.customTanks)
+  };
+}
 
 export class StorageManager {
   constructor() {
@@ -464,9 +664,14 @@ export class StorageManager {
       }
     }
 
+    const safeAccountXp = Math.max(0, Math.floor(Number(data.accountXp) || 0));
+    const derivedAccountState = computeAccountLevelState(safeAccountXp);
+
     return {
       ...DEFAULT_DATA,
       ...data,
+      accountXp: derivedAccountState.totalXp,
+      accountLevel: derivedAccountState.level,
       settings: {
         ...DEFAULT_DATA.settings,
         ...rawSettings,
@@ -547,6 +752,7 @@ export class StorageManager {
         };
       })(),
       dailyRewards: normalizeDailyRewardsState(data.dailyRewards),
+      customTanks: normalizeCustomTanksList(data.customTanks),
       legalConsent: (
         data.legalConsent &&
         typeof data.legalConsent === 'object' &&
@@ -692,11 +898,24 @@ export class StorageManager {
               console.error('[STORAGE] Error fetching cloud save:', error);
             }
           } else if (cloudRow && cloudRow.save_data) {
-            userSave = cloudRow.save_data;
-            this._applyAccountMetaFromRow(cloudRow);
-            this._lastCloudPayloadJson = canonicalizeJson(cloudRow.save_data);
-            this.lastCloudSyncAt = Date.now();
-            console.log('[STORAGE] Cloud save loaded for authenticated user.');
+            const cachedSave = userSave;
+            const cloudHasProgress = hasMeaningfulProgress(cloudRow.save_data);
+            const cacheHasProgress = hasMeaningfulProgress(cachedSave);
+            if (!cloudHasProgress && cacheHasProgress) {
+              userSave = mergeSaveData(cloudRow.save_data, cachedSave);
+              this._applyAccountMetaFromRow(cloudRow);
+              this.localRevision++;
+              this.syncToCloud(userSave, { force: true }).catch((syncErr) => {
+                console.warn('[STORAGE] Recovery cloud sync failed:', syncErr);
+              });
+              console.log('[STORAGE] Preserved progressed local save over empty cloud save.');
+            } else {
+              userSave = cloudRow.save_data;
+              this._applyAccountMetaFromRow(cloudRow);
+              this._lastCloudPayloadJson = canonicalizeJson(cloudRow.save_data);
+              this.lastCloudSyncAt = Date.now();
+              console.log('[STORAGE] Cloud save loaded for authenticated user.');
+            }
           } else {
             // Brand new user in cloud: create initial cloud save profile without blocking boot
             console.log('[STORAGE] First-time cloud login: Creating initial cloud profile...');
@@ -723,7 +942,9 @@ export class StorageManager {
     if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
       writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
     }
-    this.lastSyncedRevision = this.localRevision;
+    if (!this.isSyncing && !this.pendingCloudSync) {
+      this.lastSyncedRevision = this.localRevision;
+    }
     try {
       localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
     } catch (e) {
@@ -1411,7 +1632,10 @@ export class StorageManager {
     const unlockedChassis = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis : ['basic'];
     const unlockedColors = Array.isArray(this.data.unlockedColors) ? this.data.unlockedColors : ['default'];
     const unlockedAchievements = Array.isArray(this.data.unlockedAchievements) ? this.data.unlockedAchievements : [];
+    const levelState = this.getAccountLevelState();
     return {
+      accountLevel: levelState.level,
+      accountXp: levelState.totalXp,
       highScore: Math.max(0, Math.floor(Number(this.data.highScore) || 0)),
       maxWave: Math.max(1, Math.floor(Number(this.data.maxWave) || 1)),
       enemiesDestroyed: Math.max(0, Math.floor(Number(ach.enemiesDestroyed) || 0)),
@@ -1422,6 +1646,49 @@ export class StorageManager {
       unlockedColorsCount: unlockedColors.length + (this.data.unlockedColorWheel ? 1 : 0),
       unlockedAchievementsCount: unlockedAchievements.length,
       totalAchievementsCount: ACHIEVEMENTS_CONFIG.length
+    };
+  }
+
+  getAccountLevelState() {
+    const state = computeAccountLevelState(this.data?.accountXp || 0);
+    if (this.data && this.data.accountLevel !== state.level) {
+      this.data.accountLevel = state.level;
+    }
+    return state;
+  }
+
+  getAccountLevel() {
+    return this.getAccountLevelState().level;
+  }
+
+  addAccountXp(amount) {
+    const cleanAdd = Math.max(0, Math.round(Number(amount) || 0));
+    const before = this.getAccountLevelState();
+    if (cleanAdd <= 0) {
+      return {
+        addedXp: 0,
+        oldLevel: before.level,
+        newLevel: before.level,
+        leveledUp: false,
+        state: before
+      };
+    }
+    const nextTotalXp = Math.max(0, Math.floor(Number(this.data.accountXp) || 0)) + cleanAdd;
+    const after = computeAccountLevelState(nextTotalXp);
+    this.data.accountXp = after.totalXp;
+    this.data.accountLevel = after.level;
+    const leveledUp = after.level > before.level;
+    if (leveledUp) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return {
+      addedXp: cleanAdd,
+      oldLevel: before.level,
+      newLevel: after.level,
+      leveledUp,
+      state: after
     };
   }
 
@@ -1620,6 +1887,14 @@ export class StorageManager {
     return newlyUnlocked;
   }
 
+  getTankEditorRequiredLevel() {
+    return 100;
+  }
+
+  isTankEditorUnlocked() {
+    return this.getAccountLevel() >= this.getTankEditorRequiredLevel();
+  }
+
   recordAchievementScore(score) {
     const floored = Math.max(0, Math.floor(Number(score) || 0));
     this._ensureAchievementData();
@@ -1773,7 +2048,9 @@ export class StorageManager {
     };
   }
 
-  unlockChassis(chassisKey, cost) {
+  unlockChassis(chassisKey, cost, reqAccountLevel = 1) {
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedChassis.includes(chassisKey)) {
       this.data.coins -= cost;
       this.data.unlockedChassis.push(chassisKey);
@@ -1793,7 +2070,10 @@ export class StorageManager {
     return false;
   }
 
-  unlockColorWheel(cost = 25000) {
+  unlockColorWheel(cost = 25000, reqAccountLevel = 1) {
+    if (!isUserAdmin(this.currentUser)) return false;
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
       this.data.coins -= cost;
       this.data.unlockedColorWheel = true;
@@ -1805,6 +2085,7 @@ export class StorageManager {
   }
 
   setCustomColor(hexOrConfig) {
+    if (!isUserAdmin(this.currentUser)) return false;
     const normalizedCfg = normalizeCustomColorConfig(hexOrConfig, this.data.customColor || '#00b2e1');
     this.data.customColorConfig = normalizedCfg;
     this.data.customColor = normalizedCfg.mode === 'gradient'
@@ -1813,12 +2094,15 @@ export class StorageManager {
     this.data.unlockedColorWheel = true;
     this.data.activeColor = 'custom';
     this.save();
+    return true;
   }
 
-  unlockColor(colorKey, cost) {
+  unlockColor(colorKey, cost, reqAccountLevel = 1) {
     if (COLOR_THEMES[colorKey]?.rarity === 'Mythical') {
       return false;
     }
+    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
+    if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColors.includes(colorKey)) {
       this.data.coins -= cost;
       this.data.unlockedColors.push(colorKey);
@@ -1875,6 +2159,7 @@ export class StorageManager {
 
   setActiveColor(colorKey) {
     if (colorKey === 'custom') {
+      if (!isUserAdmin(this.currentUser)) return false;
       this.data.unlockedColorWheel = true;
       this.data.activeColor = 'custom';
       this.save();
@@ -2145,6 +2430,191 @@ export class StorageManager {
     if (this.data.activeSquadEvoPresetId === presetId) {
       this.data.activeSquadEvoPresetId = null;
     }
+    this.save();
+    return true;
+  }
+
+  getCustomTanks() {
+    if (!Array.isArray(this.data.customTanks)) {
+      this.data.customTanks = [];
+    }
+    return this.data.customTanks;
+  }
+
+  getCustomTankPacks() {
+    if (!Array.isArray(this.data.customTankPacks) || this.data.customTankPacks.length === 0) {
+      this.data.customTankPacks = [{ id: 'default', name: 'My Custom Tanks', createdAt: Date.now() }];
+    }
+    if (!this.data.customTankPacks.some(p => p && p.id === 'default')) {
+      this.data.customTankPacks.unshift({ id: 'default', name: 'My Custom Tanks', createdAt: Date.now() });
+    }
+    return this.data.customTankPacks;
+  }
+
+  getActiveCustomPackId() {
+    const packs = this.getCustomTankPacks();
+    const cur = this.data.activeCustomPackId;
+    if (cur && packs.some(p => p.id === cur)) return cur;
+    this.data.activeCustomPackId = 'default';
+    return 'default';
+  }
+
+  setActiveCustomPackId(packId) {
+    const packs = this.getCustomTankPacks();
+    if (!packs.some(p => p.id === packId)) return false;
+    this.data.activeCustomPackId = packId;
+    this.save();
+    return true;
+  }
+
+  createCustomTankPack(rawName = '') {
+    const packs = this.getCustomTankPacks();
+    const cleanName = String(rawName || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32)
+      || `Pack ${packs.length + 1}`;
+    const pack = {
+      id: `pack_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name: cleanName,
+      createdAt: Date.now()
+    };
+    packs.push(pack);
+    this.data.activeCustomPackId = pack.id;
+    this.save();
+    return pack;
+  }
+
+  renameCustomTankPack(packId, rawName) {
+    const packs = this.getCustomTankPacks();
+    const pack = packs.find(p => p.id === packId);
+    if (!pack) return false;
+    const clean = String(rawName || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32);
+    if (!clean) return false;
+    pack.name = clean;
+    this.save();
+    return true;
+  }
+
+  deleteCustomTankPack(packId) {
+    if (!packId || packId === 'default') return false;
+    const packs = this.getCustomTankPacks();
+    const idx = packs.findIndex(p => p.id === packId);
+    if (idx === -1) return false;
+    packs.splice(idx, 1);
+    const tanks = this.getCustomTanks();
+    for (let i = 0; i < tanks.length; i++) {
+      if (tanks[i] && tanks[i].packId === packId) {
+        tanks[i].packId = 'default';
+      }
+    }
+    if (this.data.activeCustomPackId === packId) {
+      this.data.activeCustomPackId = 'default';
+    }
+    this.save();
+    return true;
+  }
+
+  getCustomTanksInPack(packId = 'default') {
+    const target = packId || 'default';
+    return this.getCustomTanks().filter(t => t && (t.packId || 'default') === target);
+  }
+
+  moveCustomTankToPack(docId, targetPackId = 'default') {
+    const packs = this.getCustomTankPacks();
+    if (!packs.some(p => p.id === targetPackId)) return false;
+    const tank = this.getCustomTanks().find(t => t && t.id === docId);
+    if (!tank) return false;
+    tank.packId = targetPackId;
+    tank.updatedAt = Date.now();
+    this.save();
+    return true;
+  }
+
+  getCustomTanksByteSize() {
+    return estimateCustomTanksBytes(this.getCustomTanks());
+  }
+
+  syncCustomTanksRegistry() {
+    return syncCustomTanksIntoRegistry(this.getCustomTanks());
+  }
+
+  saveCustomTank(rawDoc) {
+    const list = this.getCustomTanks();
+    const normalized = normalizeCustomTankDoc(rawDoc, list.length + 1);
+    normalized.updatedAt = Date.now();
+    const nextList = [...list];
+    const idx = nextList.findIndex(t => t && t.id === normalized.id);
+    if (idx !== -1) {
+      nextList[idx] = normalized;
+    } else {
+      if (nextList.length >= MAX_CUSTOM_TANKS) {
+        return { ok: false, error: `Maximum of ${MAX_CUSTOM_TANKS} custom tanks reached.` };
+      }
+      nextList.push(normalized);
+    }
+    const bytes = estimateCustomTanksBytes(nextList);
+    if (bytes > MAX_CUSTOM_TANKS_BYTES) {
+      return { ok: false, error: 'Personal armory storage limit (900 KB) exceeded.' };
+    }
+    this.data.customTanks = nextList;
+    const registry = syncCustomTanksIntoRegistry(nextList);
+    const chassisKey = registry?.keyByDocId?.get(normalized.id) || normalized.id;
+    if (!Array.isArray(this.data.unlockedChassis)) {
+      this.data.unlockedChassis = ['basic'];
+    }
+    if (!this.data.unlockedChassis.includes(chassisKey)) {
+      this.data.unlockedChassis.push(chassisKey);
+    }
+    this.save();
+    return { ok: true, doc: normalized, chassisKey, bytes };
+  }
+
+  saveCustomTanksBulk(docs = []) {
+    const list = [...this.getCustomTanks()];
+    const addedKeys = [];
+    for (let i = 0; i < docs.length; i++) {
+      const normalized = normalizeCustomTankDoc(docs[i], list.length + 1);
+      normalized.updatedAt = Date.now();
+      const idx = list.findIndex(t => t && t.id === normalized.id);
+      if (idx !== -1) {
+        list[idx] = normalized;
+      } else {
+        if (list.length >= MAX_CUSTOM_TANKS) break;
+        list.push(normalized);
+      }
+    }
+    const bytes = estimateCustomTanksBytes(list);
+    if (bytes > MAX_CUSTOM_TANKS_BYTES) {
+      return { ok: false, error: 'Personal armory storage limit (900 KB) exceeded.' };
+    }
+    this.data.customTanks = list;
+    const registry = syncCustomTanksIntoRegistry(list);
+    if (!Array.isArray(this.data.unlockedChassis)) {
+      this.data.unlockedChassis = ['basic'];
+    }
+    for (const d of list) {
+      const key = registry?.keyByDocId?.get(d.id) || d.id;
+      if (key && !this.data.unlockedChassis.includes(key)) {
+        this.data.unlockedChassis.push(key);
+        addedKeys.push(key);
+      }
+    }
+    this.save();
+    return { ok: true, count: docs.length, addedKeys, bytes };
+  }
+
+  deleteCustomTank(docId) {
+    const list = this.getCustomTanks();
+    const idx = list.findIndex(t => t && t.id === docId);
+    if (idx === -1) return false;
+    const removed = list[idx];
+    list.splice(idx, 1);
+    const removedKeys = new Set([removed.id, `custom_${removed.id}`]);
+    if (removedKeys.has(this.data.activeChassis)) {
+      this.data.activeChassis = 'basic';
+    }
+    if (Array.isArray(this.data.unlockedChassis)) {
+      this.data.unlockedChassis = this.data.unlockedChassis.filter(k => !removedKeys.has(k));
+    }
+    syncCustomTanksIntoRegistry(list);
     this.save();
     return true;
   }

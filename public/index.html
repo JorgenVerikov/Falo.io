@@ -1353,6 +1353,9 @@
             <span class="chip-coin-icon"></span>
             <span id="admin-active-profile-badge" style="font-size: 11px; font-weight: 900; color: #0284c7; letter-spacing: 0.5px;">ACTIVE PROFILE: GUEST</span>
           </div>
+          <button id="adm-open-tank-editor-btn" class="falo-shop-tab falo-shop-tab-editor" type="button" title="Open Tank Editor">
+            Tank Editor
+          </button>
           <button id="close-admin-btn" class="falo-shop-close-btn" title="Exit Admin Console">✕</button>
         </div>
       </div>
@@ -1641,7 +1644,7 @@
             </div>
             <div class="admin-ally-upgrades-section" id="adm-player-upgrades-section">
               <div class="admin-ally-upgrades-header">
-                <span class="admin-ally-upgrades-title">PLAYER UPGRADES <span id="adm-player-upgrades-points" class="admin-ally-upgrades-points">0 / 33 PTS</span></span>
+                <span class="admin-ally-upgrades-title">PLAYER UPGRADES <span id="adm-player-upgrades-points" class="admin-ally-upgrades-points">0 / 45 PTS</span></span>
                 <div class="admin-ally-upgrades-actions">
                   <button id="adm-player-upgrades-max" class="admin-btn" type="button">MAX ALL</button>
                   <button id="adm-player-upgrades-reset" class="admin-btn btn-grey" type="button">ZERO ALL</button>
@@ -1685,7 +1688,7 @@
 
             <div class="admin-ally-upgrades-section" id="adm-ally-upgrades-section">
               <div class="admin-ally-upgrades-header">
-                <span class="admin-ally-upgrades-title">TEAMMATE UPGRADES <span id="adm-ally-upgrades-points" class="admin-ally-upgrades-points">0 / 33 PTS</span></span>
+                <span class="admin-ally-upgrades-title">TEAMMATE UPGRADES <span id="adm-ally-upgrades-points" class="admin-ally-upgrades-points">0 / 45 PTS</span></span>
                 <div class="admin-ally-upgrades-actions">
                   <button id="adm-ally-upgrades-max" class="admin-btn" type="button">MAX ALL</button>
                   <button id="adm-ally-upgrades-reset" class="admin-btn btn-grey" type="button">ZERO ALL</button>
@@ -2023,6 +2026,16 @@
             <button id="tab-colors-btn" class="falo-shop-tab" data-tab="colors">
               Color Themes
             </button>
+            <button id="armory-tank-editor-btn" class="falo-shop-tab falo-shop-tab-armory-editor is-locked" type="button" title="Reach Account Level 100 to unlock Tank Editor">
+              <span class="te-armory-lock-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none">
+                  <rect x="3" y="7" width="10" height="7" rx="1.6" stroke="currentColor" stroke-width="1.7" />
+                  <path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="te-armory-tab-label">Tank Editor</span>
+              <span id="armory-tank-editor-lock-badge" class="te-armory-lock-badge">LVL 100</span>
+            </button>
           </div>
         </div>
 
@@ -2064,7 +2077,10 @@
               <p id="shop-preview-desc" class="shop-preview-desc"><span class="tank-dossier-block">When the Gestaldian Central Foundry needed a single hull that any recruit could drive and any depot mechanic could patch with scrap steel, they settled on the Basic Tank. Nothing about the blueprint was fancy, which was the entire point: every bolt, turret ring, and breech assembly matched standard workshop stock.</span><span class="tank-dossier-block">In action, the chassis carries one steady forward cannon backed by a three-round Ready-Rack, balancing moderate recoil with dependable reload speed for both open patrols and close skirmishes.</span><span class="tank-dossier-block">The design earned permanent service during the three-day defense of North Ridge, where Garrison Platoon 14 held the crest with twelve battered hulls and no reserve armor. Between waves, depot crews pulled intact plates and breech springs off disabled frames to keep the rest firing until relief columns arrived. Afterward, command standardized every bolt and turret ring in the corps around the Basic Tank blueprint.</span></p>
               <div id="shop-preview-lineage" class="shop-preview-lineage hidden" aria-label="Tank evolution links"></div>
             </div>
-            <button id="shop-preview-action-btn" class="falo-card-action-btn shop-preview-action-btn" type="button">UNLOCKED</button>
+            <div class="shop-preview-btn-stack">
+              <button id="shop-preview-edit-btn" class="falo-card-action-btn shop-preview-edit-btn hidden" type="button">EDIT IN EDITOR</button>
+              <button id="shop-preview-action-btn" class="falo-card-action-btn shop-preview-action-btn" type="button">UNLOCKED</button>
+            </div>
           </div>
         </aside>
       </div>
@@ -2737,6 +2753,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Diep-Style Tank Editor Workshop Overlay -->
+  <div id="tank-editor-modal" class="te-overlay hidden" role="dialog" aria-modal="true" aria-label="Tank Editor"></div>
 
   <script>
   (function() {

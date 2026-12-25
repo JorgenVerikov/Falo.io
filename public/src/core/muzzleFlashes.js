@@ -28,7 +28,9 @@ const MOBILE_T1_CAPS = { flashes: 36, sparks: 0, smoke: 32 };
 const MOBILE_T2_CAPS = { flashes: 24, sparks: 0, smoke: 0 };
 
 export function isOtherworldChassis(chassisKey) {
-  return typeof chassisKey === 'string' && OTHERWORLD_CHASSIS_SET.has(chassisKey);
+  if (typeof chassisKey !== 'string') return false;
+  if (OTHERWORLD_CHASSIS_SET.has(chassisKey)) return true;
+  return Boolean(CONFIG.CHASSIS?.[chassisKey]?.realTankPhysics);
 }
 
 function classifyOtherworldTurret(turretIndex, turret) {
@@ -200,7 +202,11 @@ export class MuzzleFlashSystem {
   }
 
   recordTank(key, unit, chassisKey, turretStates) {
-    if (!key || !unit || !isOtherworldChassis(chassisKey)) {
+    const chassisCfg = key ? CONFIG.CHASSIS?.[chassisKey] : null;
+    const turrets = chassisCfg?.turrets;
+    const hasCustomFlash = Array.isArray(turrets) && turrets.some(t => t?.muzzleFlash?.enabled);
+    const isOwChassis = isOtherworldChassis(chassisKey);
+    if (!key || !unit || (!isOwChassis && !hasCustomFlash)) {
       if (key && this.trackers.has(key)) this.trackers.delete(key);
       return;
     }
@@ -212,8 +218,6 @@ export class MuzzleFlashSystem {
     if (cloakAlpha < 0.2) return;
     if (!Number.isFinite(unit.x) || !Number.isFinite(unit.y)) return;
 
-    const chassisCfg = CONFIG.CHASSIS[chassisKey];
-    const turrets = chassisCfg?.turrets;
     if (!Array.isArray(turrets) || turrets.length === 0) return;
     if (!Array.isArray(turretStates) || turretStates.length === 0) return;
 
@@ -289,7 +293,20 @@ export class MuzzleFlashSystem {
 
       if (!fired) continue;
 
-      const kind = classifyOtherworldTurret(i, turret);
+      const customMf = turret.muzzleFlash;
+      if (customMf && typeof customMf === 'object') {
+        if (customMf.enabled === false) continue;
+      } else if (!isOwChassis) {
+        continue;
+      }
+
+      const defaultKind = classifyOtherworldTurret(i, turret);
+      const kind = (customMf && typeof customMf === 'object' && ['cannon', 'bowCannon', 'mg'].includes(customMf.kind))
+        ? customMf.kind
+        : defaultKind;
+      const allowBrake = (customMf && typeof customMf === 'object' && customMf.muzzleBrake !== undefined)
+        ? Boolean(customMf.muzzleBrake)
+        : (kind === 'cannon' && hasMuzzleBrake);
       const allowSmoke = (kind !== 'mg') || (now - slot.lastSmokeSec >= 0.19);
       if (allowSmoke) slot.lastSmokeSec = now;
 
@@ -300,7 +317,7 @@ export class MuzzleFlashSystem {
         unitVx: vx,
         unitVy: vy,
         kind,
-        hasMuzzleBrake: kind === 'cannon' && hasMuzzleBrake,
+        hasMuzzleBrake: allowBrake,
         bulletSize: turret.bulletSize || (kind === 'cannon' ? 0.72 : 0.52),
         radius: r,
         alpha: Math.min(1, Math.max(0.25, cloakAlpha)),

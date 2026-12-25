@@ -1,6 +1,6 @@
-import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
-import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams } from './uiPreviews.js';
+import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
 
 const CARD_WIDTH_STD = 204;
@@ -104,21 +104,75 @@ export const TREE_ASSIGNMENTS = [
   ['triplet', 'twin', 'tripleshot'],
   ['doubletriplet', 'twin', 'triplet'],
   ['pentashot', 'twin', 'tripleshot'],
+  ['heptashot', 'twin', 'pentashot'],
+  ['flexedhybrid', 'twin', 'pentashot'],
+  ['quintuplet', 'twin', 'pentashot'],
+  ['crackshot', 'twin', 'pentashot'],
+  ['autopentashot', 'twin', 'pentashot'],
+  ['flexedgunner', 'twin', 'pentashot'],
+  ['flexedminigun', 'twin', 'pentashot'],
+  ['deficiency', 'twin', 'pentashot'],
+  ['pentatrapper', 'twin', 'pentashot'],
+  ['pentuplex', 'twin', 'pentashot'],
   ['spreadshot', 'twin', 'tripleshot'],
+  ['dauber', 'twin', 'spreadshot'],
+  ['smearer', 'twin', 'spreadshot'],
+  ['autospreadshot', 'twin', 'spreadshot'],
+  ['shredder', 'twin', 'spreadshot'],
+  ['bozo', 'twin', 'spreadshot'],
+  ['fungus', 'twin', 'spreadshot'],
+  ['ballista', 'twin', 'spreadshot'],
   ['benthybrid', 'twin', 'tripleshot'],
+  ['overshot', 'twin', 'benthybrid'],
+  ['bentsynthesis', 'twin', 'benthybrid'],
+  ['hatcher', 'twin', 'benthybrid'],
+  ['benthybriddrive', 'twin', 'benthybrid'],
+  ['bentcrossbreed', 'twin', 'benthybrid'],
+  ['triprid', 'twin', 'benthybrid'],
+  ['splithybrid', 'twin', 'benthybrid'],
+  ['autobenthybrid', 'twin', 'benthybrid'],
+  ['spambrid', 'twin', 'benthybrid'],
+  ['junker', 'twin', 'benthybrid'],
+  ['bentcatcher', 'twin', 'benthybrid'],
   ['autotripleshot', 'twin', 'tripleshot'],
   ['splitshot', 'twin', 'tripleshot'],
   ['bentdouble', 'twin', 'tripleshot'],
   ['benttriple', 'twin', 'bentdouble'],
+  ['bentflankdouble', 'twin', 'bentdouble'],
+  ['bentdoublegunner', 'twin', 'bentdouble'],
+  ['bentdoubletrapper', 'twin', 'bentdouble'],
+  ['pentadouble', 'twin', 'bentdouble'],
+  ['doublespreadshot', 'twin', 'bentdouble'],
+  ['splitdouble', 'twin', 'bentdouble'],
+  ['bentdoubleminigun', 'twin', 'bentdouble'],
   ['threefold', 'twin', 'tripleshot'],
   ['flintlock', 'twin', 'tripleshot'],
   ['twinflank', 'twin', 'twin'],
   ['tripletwin', 'twin', 'twinflank'],
   ['quadflank', 'twin', 'tripletwin'],
+  ['hewntriple', 'twin', 'tripletwin'],
   ['autotripleflank', 'twin', 'tripletwin'],
+  ['triplegunner', 'twin', 'tripletwin'],
   ['doubleflanktwin', 'twin', 'twinflank'],
+  ['doubleflankgunner', 'twin', 'doubleflanktwin'],
+  ['doubleflanktrapper', 'twin', 'doubleflanktwin'],
+  ['hipwatch', 'twin', 'doubleflanktwin'],
+  ['scuffler', 'twin', 'doubleflanktwin'],
   ['hewndouble', 'twin', 'twinflank'],
+  ['skewndouble', 'twin', 'hewndouble'],
+  ['autohewndouble', 'twin', 'hewndouble'],
+  ['cleft', 'twin', 'hewndouble'],
+  ['hewnflankdouble', 'twin', 'hewndouble'],
+  ['hewngunner', 'twin', 'hewndouble'],
+  ['hewntrapper', 'twin', 'hewndouble'],
+  ['striker', 'twin', 'hewndouble'],
   ['autotwinflank', 'twin', 'twinflank'],
+  ['megaautotwinflank', 'twin', 'autotwinflank'],
+  ['tripleautotwinflank', 'twin', 'autotwinflank'],
+  ['autobenttwinflank', 'twin', 'autotwinflank'],
+  ['autoflanktwinflank', 'twin', 'autotwinflank'],
+  ['autotwinflankgunner', 'twin', 'autotwinflank'],
+  ['autotwintrapperflank', 'twin', 'autotwinflank'],
   ['doubledual', 'twin', 'twinflank'],
   ['doublemusket', 'twin', 'twinflank'],
   ['overdoubletwin', 'twin', 'twinflank'],
@@ -261,6 +315,9 @@ export const TREE_ASSIGNMENTS = [
   ['tripletwintrapper', 'trapper', 'tritrapper'],
   ['twintrapper', 'trapper', 'trapper'],
   ['twintrapperflank', 'trapper', 'twintrapper'],
+  ['guardrail', 'trapper', 'twintrapperflank'],
+  ['sealer', 'trapper', 'twintrapperflank'],
+  ['setup', 'trapper', 'twintrapperflank'],
   ['waarrk', 'trapper', 'twintrapper'],
   ['pen', 'trapper', 'trapper'],
   ['hutch', 'trapper', 'pen'],
@@ -418,6 +475,15 @@ export const TREE_ASSIGNMENTS = [
   ['autodiesel', 'machinegun', 'diesel'],
   ['gunner', 'machinegun', 'machinegun'],
   ['doublegunner', 'machinegun', 'gunner'],
+  ['doubleequalizer', 'machinegun', 'doublegunner'],
+  ['satellite', 'machinegun', 'doublegunner'],
+  ['doublenailgun', 'machinegun', 'doublegunner'],
+  ['doublemachinegunner', 'machinegun', 'doublegunner'],
+  ['overdoublegunner', 'machinegun', 'doublegunner'],
+  ['doublebattery', 'machinegun', 'doublegunner'],
+  ['doublerimfire', 'machinegun', 'doublegunner'],
+  ['doublevolley', 'machinegun', 'doublegunner'],
+  ['doublecorvette', 'machinegun', 'doublegunner'],
   ['bentgunner', 'machinegun', 'gunner'],
   ['autogunner', 'machinegun', 'gunner'],
   ['machinegunner', 'machinegun', 'gunner'],
@@ -512,6 +578,14 @@ export const TREE_ASSIGNMENTS = [
   ['medic', 'origin', 'healer'],
   ['ambulance', 'origin', 'healer'],
   ['paramedic', 'origin', 'healer'],
+  ['scientist', 'origin', 'healer'],
+  ['nurse', 'origin', 'healer'],
+  ['trihealer', 'origin', 'healer'],
+  ['analyzer', 'origin', 'healer'],
+  ['psychiatrist', 'origin', 'healer'],
+  ['soother', 'origin', 'healer'],
+  ['renovator', 'origin', 'healer'],
+  ['physician', 'origin', 'healer'],
   ['autotank', 'origin', 'basic'],
   ['tesla', 'origin', 'basic']
 ];
@@ -2421,8 +2495,13 @@ export class EvolutionTreeController {
     const scale = radius / playerR;
     const strokeWidth = Math.max(3.2, radius * 0.084);
 
-    if (chassis.orbitShield) {
-      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    const effBodyFill = chassis.customBodyColor || bodyFill;
+    const effBodyStroke = chassis.customBodyColor
+      ? (chassis.customBodyStroke || computeStrokeColor(chassis.customBodyColor))
+      : strokeColor;
+    const showcaseOrbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < showcaseOrbitShields.length; i++) {
+      drawPreviewOrbitShieldRing(ctx, radius, showcaseOrbitShields[i]);
     }
 
     const armorLayers = getOuterArmorLayers(chassis);
@@ -2442,6 +2521,13 @@ export class EvolutionTreeController {
       );
     }
 
+    const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, 0, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: 0 });
+      }
+    }
+
     const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(turret.angleOffset || 0);
@@ -2457,8 +2543,8 @@ export class EvolutionTreeController {
       const tY = baseY * scale;
       const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const rawFill = turret.fillColor || '#999999';
-      const rawStroke = turret.strokeColor || '#555555';
+      const rawFill = turret.sameColorAsBody ? effBodyFill : (turret.fillColor || '#999999');
+      const rawStroke = turret.sameColorAsBody ? effBodyStroke : (turret.strokeColor || '#555555');
       const shaded = (rotaryDepth !== undefined)
         ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
         : { fill: rawFill, stroke: rawStroke };
@@ -2472,37 +2558,41 @@ export class EvolutionTreeController {
       ctx.strokeStyle = tStroke;
       ctx.lineWidth = tStrokeW;
 
-      ctx.beginPath();
-      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
-        for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
-          if (i === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
+      if (!turret.isAutoTurret || ((turret.length || 0) > 0 && (turret.width || 0) > 0)) {
+        ctx.beginPath();
+        if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+          for (let i = 0; i < turret.vertices.length; i++) {
+            const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+            const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+            if (i === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+        } else {
+          ctx.moveTo(bX, bY - halfBack);
+          ctx.lineTo(bX + tLen, bY - halfFront);
+          ctx.lineTo(bX + tLen, bY + halfFront);
+          ctx.lineTo(bX, bY + halfBack);
         }
-      } else {
-        ctx.moveTo(bX, bY - halfBack);
-        ctx.lineTo(bX + tLen, bY - halfFront);
-        ctx.lineTo(bX + tLen, bY + halfFront);
-        ctx.lineTo(bX, bY + halfBack);
-      }
-      ctx.closePath();
+        ctx.closePath();
 
-      ctx.fill();
-      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
-        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, 0, tStroke, tStrokeW);
+        ctx.fill();
+        if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+          drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, 0, tStroke, tStrokeW);
+        }
+        ctx.lineJoin = turret.lineJoin || 'round';
+        ctx.stroke();
       }
-      ctx.lineJoin = turret.lineJoin || 'round';
-      ctx.stroke();
 
       if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
+        const mFill = turret.mountSameColorAsBody ? effBodyFill : (turret.mountFillColor || tFill);
+        const mStroke = turret.mountSameColorAsBody ? effBodyStroke : (turret.mountStrokeColor || tStroke);
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = tFill;
+        ctx.fillStyle = mFill;
         ctx.fill();
         ctx.lineWidth = tStrokeW * 0.94;
-        ctx.strokeStyle = tStroke;
+        ctx.strokeStyle = mStroke;
         ctx.stroke();
       }
 
@@ -2514,13 +2604,17 @@ export class EvolutionTreeController {
       : getTankRenderParts(chassis);
     parts.forEach(part => {
       if (part.type === 'body') {
+        const bodySides = chassis.sides || 0;
+        const bodyStarRatio = (bodySides === 3) ? 0.28 : ((bodySides === 4) ? 0.36 : 0.45);
+        const bodyInnerR = (chassis.bodyIsStar && bodySides >= 3) ? radius * bodyStarRatio : 0;
         drawPreviewPolygon(
           ctx, 0, 0, radius,
-          chassis.sides || 0,
+          bodySides,
           chassis.bodyAngleOffset || 0,
-          bodyFill,
-          strokeColor,
-          strokeWidth
+          effBodyFill,
+          effBodyStroke,
+          strokeWidth,
+          bodyInnerR
         );
         if (chassis.bodyEmblem) {
           drawPreviewBodyEmblem(ctx, 0, 0, radius, 0, chassis.bodyEmblem, strokeWidth * 0.9, 0);
@@ -2530,8 +2624,14 @@ export class EvolutionTreeController {
       }
     });
 
-    if (chassis.orbitShield) {
-      drawPreviewOrbitShieldNodes(ctx, radius, 0, chassis.orbitShield, strokeWidth * 0.9);
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) > 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, 0, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: 0 });
+      }
+    }
+
+    for (let i = 0; i < showcaseOrbitShields.length; i++) {
+      drawPreviewOrbitShieldNodes(ctx, radius, 0, showcaseOrbitShields[i], strokeWidth * 0.9);
     }
 
     ctx.restore();
@@ -4212,9 +4312,18 @@ export class EvolutionTreeController {
     for (let i = 0; i < armorLayers.length; i++) {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
-    if (chassis.orbitShield) {
-      const s = chassis.orbitShield;
+    const orbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < orbitShields.length; i++) {
+      const s = orbitShields[i];
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+    }
+    if (Array.isArray(chassis.customParts)) {
+      for (let i = 0; i < chassis.customParts.length; i++) {
+        const p = chassis.customParts[i];
+        if (!p) continue;
+        const reachUnit = ((Math.hypot(p.offsetX || 0, p.offsetY || 0) + (p.radius || 15)) / playerR) * bodyMult;
+        maxUnitExtent = Math.max(maxUnitExtent, reachUnit);
+      }
     }
 
     if (chassis.turrets && chassis.turrets.length > 0) {
@@ -4529,8 +4638,13 @@ export class EvolutionTreeController {
       return;
     }
 
-    if (chassis.orbitShield) {
-      drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+    const effBodyFill = chassis.customBodyColor || fillColor;
+    const effBodyStroke = chassis.customBodyColor
+      ? (chassis.customBodyStroke || computeStrokeColor(chassis.customBodyColor))
+      : strokeColor;
+    const evoOrbitShields = getAllOrbitShields(chassis);
+    for (let i = 0; i < evoOrbitShields.length; i++) {
+      drawPreviewOrbitShieldRing(ctx, radius, evoOrbitShields[i]);
     }
 
     const armorLayers = getOuterArmorLayers(chassis);
@@ -4551,6 +4665,13 @@ export class EvolutionTreeController {
       );
     }
 
+    const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle });
+      }
+    }
+
     const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
       ctx.save();
       ctx.rotate(this.tankAngle + (turret.angleOffset || 0));
@@ -4566,8 +4687,8 @@ export class EvolutionTreeController {
       const tY = baseY * scale;
       const bY = (baseY + (turret.barrelYOffset || 0)) * scale;
 
-      const rawFill = turret.fillColor || '#999999';
-      const rawStroke = turret.strokeColor || '#666666';
+      const rawFill = turret.sameColorAsBody ? effBodyFill : (turret.fillColor || '#999999');
+      const rawStroke = turret.sameColorAsBody ? effBodyStroke : (turret.strokeColor || '#666666');
       const shaded = (rotaryDepth !== undefined)
         ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
         : { fill: rawFill, stroke: rawStroke };
@@ -4579,37 +4700,41 @@ export class EvolutionTreeController {
       ctx.strokeStyle = tStroke;
       ctx.lineWidth = tStrokeW;
 
-      ctx.beginPath();
-      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
-        for (let i = 0; i < turret.vertices.length; i++) {
-          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
-          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
-          if (i === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
+      if (!turret.isAutoTurret || ((turret.length || 0) > 0 && (turret.width || 0) > 0)) {
+        ctx.beginPath();
+        if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+          for (let i = 0; i < turret.vertices.length; i++) {
+            const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * scale;
+            const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * scale;
+            if (i === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+        } else {
+          ctx.moveTo(bX, bY - halfBack);
+          ctx.lineTo(bX + tLen, bY - halfFront);
+          ctx.lineTo(bX + tLen, bY + halfFront);
+          ctx.lineTo(bX, bY + halfBack);
         }
-      } else {
-        ctx.moveTo(bX, bY - halfBack);
-        ctx.lineTo(bX + tLen, bY - halfFront);
-        ctx.lineTo(bX + tLen, bY + halfFront);
-        ctx.lineTo(bX, bY + halfBack);
-      }
-      ctx.closePath();
+        ctx.closePath();
 
-      ctx.fill();
-      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
-        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        ctx.fill();
+        if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+          drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, this.spinAngle * 3.5, tStroke, tStrokeW);
+        }
+        ctx.lineJoin = turret.lineJoin || 'round';
+        ctx.stroke();
       }
-      ctx.lineJoin = turret.lineJoin || 'round';
-      ctx.stroke();
 
       if (turret.isAutoTurret && !turret.hideMount) {
         const mountR = (turret.mountRadius || 11) * scale;
+        const mFill = turret.mountSameColorAsBody ? effBodyFill : (turret.mountFillColor || tFill);
+        const mStroke = turret.mountSameColorAsBody ? effBodyStroke : (turret.mountStrokeColor || tStroke);
         ctx.beginPath();
         ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = tFill;
+        ctx.fillStyle = mFill;
         ctx.fill();
         ctx.lineWidth = tStrokeW * 0.94;
-        ctx.strokeStyle = tStroke;
+        ctx.strokeStyle = mStroke;
         ctx.stroke();
       }
 
@@ -4621,13 +4746,17 @@ export class EvolutionTreeController {
       : getTankRenderParts(chassis);
     previewParts.forEach(part => {
       if (part.type === 'body') {
+        const bodySides = chassis.sides || 0;
+        const bodyStarRatio = (bodySides === 3) ? 0.28 : ((bodySides === 4) ? 0.36 : 0.45);
+        const bodyInnerR = (chassis.bodyIsStar && bodySides >= 3) ? radius * bodyStarRatio : 0;
         drawPreviewPolygon(
           ctx, 0, 0, radius,
-          chassis.sides || 0,
+          bodySides,
           this.tankAngle + (chassis.bodyAngleOffset || 0),
-          fillColor,
-          strokeColor,
-          strokeWidth
+          effBodyFill,
+          effBodyStroke,
+          strokeWidth,
+          bodyInnerR
         );
         if (chassis.bodyEmblem) {
           drawPreviewBodyEmblem(ctx, 0, 0, radius, this.tankAngle, chassis.bodyEmblem, strokeWidth * 0.9, this.spinAngle);
@@ -4637,9 +4766,16 @@ export class EvolutionTreeController {
       }
     });
 
-    if (chassis.orbitShield) {
-      const orbitOffset = this.spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
-      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, chassis.orbitShield, strokeWidth * 0.9);
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) > 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], scale, this.tankAngle, effBodyFill, effBodyStroke, strokeWidth * 0.85, { spinTime: this.spinAngle });
+      }
+    }
+
+    for (let i = 0; i < evoOrbitShields.length; i++) {
+      const os = evoOrbitShields[i];
+      const orbitOffset = this.spinAngle * ((os.spinSpeed ?? 0.65) / 2.2);
+      drawPreviewOrbitShieldNodes(ctx, radius, orbitOffset, os, strokeWidth * 0.9);
     }
 
     ctx.restore();

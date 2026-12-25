@@ -118,8 +118,8 @@ export const TIER2_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.75,
           bulletSize: 0.9,
           reload: 1.533,
           spread: 0,

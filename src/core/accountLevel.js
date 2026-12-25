@@ -180,7 +180,8 @@ export function getAccountLevelUnlockSummary(oldLevel, newLevel) {
     { level: 60, label: 'Tier 5 Tanks' },
     { level: 65, label: 'Mythical Skins' },
     { level: 70, label: 'Apex Mythical Skins' },
-    { level: 75, label: 'Tier 6 Tanks' }
+    { level: 75, label: 'Tier 6 Tanks' },
+    { level: 100, label: 'Tank Editor' }
   ];
 
   for (let i = 0; i < milestones.length; i++) {

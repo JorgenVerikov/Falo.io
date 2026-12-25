@@ -48,6 +48,7 @@ import { DailyRewardsController } from './uiDailyRewards.js';
 import { PlayerProfileController, renderMainMenuProfileMiniTank } from './uiProfile.js';
 import { FriendsController } from './uiFriends.js';
 import { LegalController } from './uiLegal.js';
+import { TankEditorController } from './uiTankEditor.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -86,6 +87,7 @@ export class UIManager {
     this.initAuthUI();
     this.setupEdgeHoverTriggers();
     this.setupDebugLogTerminal();
+    this.tankEditor = new TankEditorController(this);
     this.applySettings();
 
     window.addEventListener('resize', () => this.applyResponsiveUiScale());
@@ -150,6 +152,9 @@ export class UIManager {
     this.coinsEarnedEl = document.getElementById('coins-earned');
 
     this.armoryModal = document.getElementById('armory-modal');
+    this.tankEditorModal = document.getElementById('tank-editor-modal');
+    this.armoryTankEditorBtn = document.getElementById('armory-tank-editor-btn');
+    this.armoryTankEditorLockBadge = document.getElementById('armory-tank-editor-lock-badge');
     this.enemyGlossaryModal = document.getElementById('enemy-glossary-modal');
     this.achievementsModal = document.getElementById('achievements-modal');
     this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
@@ -475,6 +480,24 @@ export class UIManager {
     if (this.armoryLevelDisplayEl) {
       this.armoryLevelDisplayEl.textContent = String(state.level);
     }
+    this.syncTankEditorUnlockUI();
+  }
+
+  syncTankEditorUnlockUI() {
+    const btn = this.armoryTankEditorBtn || document.getElementById('armory-tank-editor-btn');
+    if (!btn) return;
+    const reqLevel = this.storage?.getTankEditorRequiredLevel?.() || 100;
+    const accountLevel = this.storage?.getAccountLevel?.() || 1;
+    const unlocked = Boolean(this.storage?.isTankEditorUnlocked?.());
+    btn.classList.toggle('is-locked', !unlocked);
+    btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+    btn.title = unlocked
+      ? 'Open Tank Editor'
+      : `Reach Account Level ${reqLevel} to unlock Tank Editor (Current: Lv ${accountLevel})`;
+    const badge = this.armoryTankEditorLockBadge || document.getElementById('armory-tank-editor-lock-badge');
+    if (badge) {
+      badge.textContent = `LVL ${reqLevel}`;
+    }
   }
 
   updateAuthStatusDisplay(userEmail) {
@@ -709,6 +732,10 @@ export class UIManager {
       this.showArmory();
     });
 
+    document.getElementById('adm-open-tank-editor-btn')?.addEventListener('click', () => {
+      this.openTankEditor(null, { bypassLock: true });
+    });
+
     document.getElementById('main-menu-settings-btn').addEventListener('click', () => this.showSettings());
     document.getElementById('main-menu-glossary-btn')?.addEventListener('click', () => this.showEnemyGlossary());
     document.getElementById('close-enemy-glossary-btn')?.addEventListener('click', () => this.hideEnemyGlossary());
@@ -754,6 +781,10 @@ export class UIManager {
 
     document.getElementById('tab-colors-btn').addEventListener('click', () => {
       switchShopTab(this, 'colors');
+    });
+
+    this.armoryTankEditorBtn?.addEventListener('click', () => {
+      this.openTankEditor(null, { bypassLock: false });
     });
 
     document.getElementById('close-settings-btn').addEventListener('click', () => this.hideSettings());
@@ -1087,9 +1118,11 @@ export class UIManager {
   hideInGameHUD() {
     if (this.uiContainer) {
       this.uiContainer.classList.add('hidden');
-      this.uiContainer.classList.remove('has-active-boss');
+      this.uiContainer.classList.remove('has-active-boss', 'has-downed-banner');
       this.uiContainer.style.removeProperty('--boss-hud-count');
     }
+    document.body?.classList.remove('has-active-boss', 'has-downed-banner');
+    document.body?.style.removeProperty('--boss-hud-count');
     if (this.faloPanel) this.faloPanel.classList.add('hidden');
     if (this.statPanel) this.statPanel.classList.add('hidden');
     if (this.statCornerTab) this.statCornerTab.classList.add('hidden');
@@ -1109,6 +1142,12 @@ export class UIManager {
     if (spectatorBanner) spectatorBanner.classList.add('hidden');
     const bossHud = document.getElementById('boss-hud-banner');
     if (bossHud) bossHud.classList.add('hidden');
+    if (this.uiContainer) {
+      this.uiContainer.classList.remove('has-downed-banner', 'has-active-boss');
+      this.uiContainer.style.removeProperty('--boss-hud-count');
+    }
+    document.body?.classList.remove('has-downed-banner', 'has-active-boss');
+    document.body?.style.removeProperty('--boss-hud-count');
     const pingRow = document.getElementById('ping-hud-row');
     if (pingRow) pingRow.classList.add('hidden');
     if (this.bossAlertEl) this.bossAlertEl.classList.add('hidden');
@@ -1700,13 +1739,20 @@ export class UIManager {
     const maxCap = statRules?.maxStatLevel
       ? statRules.maxStatLevel
       : ((activeChassis === 'smasher') ? smasherCfg.maxStatLevel : CONFIG.PLAYER.maxStatLevel);
+    const maxStatCaps = statRules?.maxStatCaps || null;
     const labelOverrides = chassisCfg.statLabelOverrides || {};
     let statDefs = CONFIG.PLAYER.statDefinitions;
     if (blockBullets) {
       statDefs = statDefs.filter(s => smasherCfg.allowedStats.includes(s.key));
     }
+    if (maxStatCaps) {
+      statDefs = statDefs.filter(s => {
+        const cap = maxStatCaps[s.key];
+        return cap === undefined ? true : cap > 0;
+      });
+    }
 
-    const defSignature = statDefs.map(s => s.key).join('|');
+    const defSignature = statDefs.map(s => `${s.key}:${maxStatCaps?.[s.key] ?? maxCap}`).join('|');
     if (this._renderedStatSignature !== defSignature || !this._statRowViews) {
       this.statList.innerHTML = '';
       this._statRowViews = new Map();
@@ -1774,9 +1820,12 @@ export class UIManager {
     statDefs.forEach(s => {
       const view = this._statRowViews.get(s.key);
       if (!view) return;
+      const statCap = (maxStatCaps && typeof maxStatCaps[s.key] === 'number')
+        ? maxStatCaps[s.key]
+        : maxCap;
       const level = stats[s.key] || 0;
-      const fillWidthPct = Math.min(100, (level / maxCap) * 100);
-      const canUpgrade = statPoints > 0 && level < maxCap;
+      const fillWidthPct = statCap > 0 ? Math.min(100, (level / statCap) * 100) : 0;
+      const canUpgrade = statPoints > 0 && level < statCap;
       const label = labelOverrides[s.key] || s.label || s.name.replace(/\[\d+\]\s*/, '');
       const hotkey = s.keyNum || '1';
       const fillBg = s.gradient || s.color;
@@ -1812,6 +1861,7 @@ export class UIManager {
   }
 
   showArmory(initialTab = null) {
+    this.syncTankEditorUnlockUI();
     this.openModal(this.armoryModal);
     const controller = ensureShopController(this);
     if (initialTab) {
@@ -1825,6 +1875,98 @@ export class UIManager {
 
   openArmoryToTab(tab) {
     this.showArmory(tab);
+  }
+
+  getActiveColorTheme() {
+    const activeColorKey = this.storage?.data?.activeColor || 'default';
+    const customColorInput = getCustomColorInput(this.storage?.data || {});
+    const { fillColor, strokeColor } = resolveThemeFillAndStroke(
+      activeColorKey,
+      activeColorKey === 'custom' ? customColorInput : '#00b2e1',
+      '#00b2e1',
+      '#0083a8'
+    );
+    const bodyHex = typeof fillColor === 'string'
+      ? fillColor
+      : (Array.isArray(fillColor?.colors) && fillColor.colors[0] ? fillColor.colors[0] : '#00b2e1');
+    const bodyCss = (fillColor && typeof fillColor === 'object' && fillColor.isGradient && Array.isArray(fillColor.colors) && fillColor.colors.length >= 2)
+      ? `linear-gradient(135deg, ${fillColor.colors.join(', ')})`
+      : bodyHex;
+    const strokeHex = typeof strokeColor === 'string' ? strokeColor : computeStrokeColor(bodyHex);
+    return {
+      body: fillColor,
+      fillColor,
+      stroke: strokeHex,
+      strokeColor: strokeHex,
+      bodyHex,
+      bodyCss
+    };
+  }
+
+  openTankEditor(target = null, { bypassLock = false } = {}) {
+    if (!this.tankEditor) return;
+    if (!bypassLock && !this.storage?.isTankEditorUnlocked?.()) {
+      const reqLevel = this.storage?.getTankEditorRequiredLevel?.() || 100;
+      const accountLevel = this.storage?.getAccountLevel?.() || 1;
+      const btn = this.armoryTankEditorBtn || document.getElementById('armory-tank-editor-btn');
+      if (btn) {
+        btn.classList.remove('is-lock-shake');
+        void btn.offsetWidth;
+        btn.classList.add('is-lock-shake');
+      }
+      this.showToast(`REACH ACCOUNT LEVEL ${reqLevel} TO UNLOCK TANK EDITOR (CURRENT: LVL ${accountLevel})`);
+      return;
+    }
+    if (this.adminModal && !this.adminModal.classList.contains('hidden')) {
+      this.hideAdminPanel();
+    }
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
+      this.hideArmory();
+    }
+    this.tankEditor.open(target);
+  }
+
+  onCustomTanksUpdated() {
+    this.storage?.syncCustomTanksRegistry?.();
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden') && this.activeShopTab === 'tanks') {
+      this.renderShopContent();
+    }
+    if (this.mainMenuCtrl && typeof this.mainMenuCtrl.syncActiveTank === 'function') {
+      this.mainMenuCtrl.syncActiveTank();
+    }
+    if (typeof this.onCustomTanksChanged === 'function') {
+      this.onCustomTanksChanged();
+    }
+  }
+
+  deployWithCustomTank(chassisKey) {
+    this.storage?.syncCustomTanksRegistry?.();
+    if (!chassisKey || !CONFIG.CHASSIS[chassisKey]) return;
+    this.storage.data.activeChassis = chassisKey;
+    this.storage.save();
+    if (this.tankEditor?.isOpen) {
+      this.tankEditor.close({ immediate: true });
+    }
+    if (this.adminModal && !this.adminModal.classList.contains('hidden')) {
+      this.hideAdminPanel();
+    }
+    if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
+      this.hideArmory();
+    }
+    if (this.gameOverModal && !this.gameOverModal.classList.contains('hidden')) {
+      this.hideGameOver();
+    }
+    if (!this.isGameActive()) {
+      this.hideMainMenu();
+    }
+    if (typeof this.onDeployCustomTank === 'function') {
+      this.onDeployCustomTank(chassisKey);
+      return;
+    }
+    if (typeof this.onStartRun === 'function') {
+      this.hideMainMenu();
+      this.onStartRun();
+    }
   }
 
   hideArmory() {

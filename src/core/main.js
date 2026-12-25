@@ -19,6 +19,7 @@ import {
   AresSpeechManager,
   OverwatchSpeechManager,
   TankBurningAudioManager,
+  RainWeatherAudioManager,
   getBossMusicTrackForConfig,
   getBossMusicTrackForEntity,
   isAresBossConfig,
@@ -247,9 +248,17 @@ const player = {
       this.lastAttackerTimer = 8.0;
     }
     if (chassisConfig && chassisConfig.stealth) {
-      const bump = chassisConfig.stealth.damageRevealBump !== undefined ? chassisConfig.stealth.damageRevealBump : 0.55;
+      const sCfg = chassisConfig.stealth;
+      const hitsToReveal = Math.max(1, Number(sCfg.hitsToReveal) || 1);
+      this.stealthHitCount = (this.stealthHitCount || 0) + 1;
+      const bump = sCfg.hitsToReveal
+        ? (this.stealthHitCount >= hitsToReveal ? 1.0 : Math.min(0.65, 1.0 / hitsToReveal))
+        : (sCfg.damageRevealBump !== undefined ? sCfg.damageRevealBump : 0.55);
+      if (this.stealthHitCount >= hitsToReveal) {
+        this.stealthHitCount = 0;
+      }
       this.sonarTimer = 0;
-      this.cloakAlpha = Math.min(1.0, Math.max(this.cloakAlpha ?? 1.0, 0.25) + bump);
+      this.cloakAlpha = Math.min(1.0, Math.max(this.cloakAlpha ?? 1.0, 0.2) + bump);
     }
 
     if (this.hp <= 0) {
@@ -290,6 +299,7 @@ const menuMusicMgr = new MenuMusicManager();
 const aresSpeechMgr = new AresSpeechManager();
 const overwatchSpeechMgr = new OverwatchSpeechManager();
 const tankBurningAudioMgr = new TankBurningAudioManager();
+const rainWeatherAudioMgr = new RainWeatherAudioManager();
 const coopClient = new CoopClient();
 const tankTracks = new TankTrackSystem();
 const exhaustSmoke = new ExhaustSmokeSystem();
@@ -616,6 +626,7 @@ async function initGame() {
     });
     window.__faloLoadingScreen?.setProgress(86, 'Preparing interface...');
 
+    storageMgr.syncCustomTanksRegistry();
     unloadGame();
 
   uiMgr = new UIManager(
@@ -685,6 +696,7 @@ async function initGame() {
   aresSpeechMgr.setSfxVolume(initialSfxVolume);
   overwatchSpeechMgr.setSfxVolume(initialSfxVolume);
   tankBurningAudioMgr.setSfxVolume(initialSfxVolume);
+  rainWeatherAudioMgr.setSfxVolume(initialSfxVolume);
   if (!audioFocusMuteBound && typeof window !== 'undefined') {
     audioFocusMuteBound = true;
     installAudioFocusMuteHandlers([
@@ -693,7 +705,8 @@ async function initGame() {
       menuMusicMgr,
       aresSpeechMgr,
       overwatchSpeechMgr,
-      tankBurningAudioMgr
+      tankBurningAudioMgr,
+      rainWeatherAudioMgr
     ]);
   }
   if (!audioUnlockBound && typeof window !== 'undefined') {
@@ -702,6 +715,7 @@ async function initGame() {
       aresSpeechMgr.unlock();
       overwatchSpeechMgr.unlock();
       tankBurningAudioMgr.unlock();
+      rainWeatherAudioMgr.unlock();
       bossMusicMgr.unlock();
       combatMusicMgr.unlock();
       menuMusicMgr.unlock();
@@ -709,6 +723,7 @@ async function initGame() {
         aresSpeechMgr._audioUnlocked &&
         overwatchSpeechMgr._audioUnlocked &&
         tankBurningAudioMgr._audioUnlocked &&
+        rainWeatherAudioMgr._audioUnlocked &&
         bossMusicMgr._audioUnlocked &&
         combatMusicMgr._audioUnlocked &&
         menuMusicMgr._audioUnlocked
@@ -831,6 +846,7 @@ async function initGame() {
     aresSpeechMgr.setSfxVolume(sfxVol);
     overwatchSpeechMgr.setSfxVolume(sfxVol);
     tankBurningAudioMgr.setSfxVolume(sfxVol);
+    rainWeatherAudioMgr.setSfxVolume(sfxVol);
   };
 
   setupInputs();
@@ -867,6 +883,16 @@ async function initGame() {
   };
   uiMgr.onAdminPanelOpened = () => {
     coopLastAdminSyncSig = '';
+    storageMgr.syncCustomTanksRegistry();
+    populateAdminChassisSelect(uiMgr);
+    populateAdminAllyChassisSelect(uiMgr);
+  };
+  uiMgr.onCustomTanksChanged = () => {
+    populateAdminChassisSelect(uiMgr);
+    populateAdminAllyChassisSelect(uiMgr);
+    if (state.isPlaying && !state.inMenu && !state.isGameOver) {
+      checkEvolutionProgression();
+    }
   };
 
   coopClient.onOpen = () => {
@@ -975,9 +1001,30 @@ async function initGame() {
       mobileControls.requestFullscreenSafe();
     }
   };
+  uiMgr.onDeployCustomTank = (chassisKey) => {
+    storageMgr.syncCustomTanksRegistry();
+    if (!chassisKey || !CONFIG.CHASSIS[chassisKey]) return;
+    populateAdminChassisSelect(uiMgr);
+    populateAdminAllyChassisSelect(uiMgr);
+    if (state.isPlaying && !state.inMenu && !state.isGameOver && !state.isCoopMode) {
+      setActiveChassis(chassisKey);
+      const cname = CONFIG.CHASSIS[chassisKey]?.name || chassisKey;
+      uiMgr.showToast(`DEPLOYED CUSTOM TANK: ${cname.toUpperCase()}`);
+      return;
+    }
+    if (state.isCoopMode || coopClient.room) {
+      coopClient.leaveRoom();
+      coopLobbyUI?.setCurrentRoom(null);
+    }
+    state.isCoopMode = false;
+    loadAndStartGame(chassisKey);
+  };
 
     let lastRealtimeToastAt = 0;
     storageMgr.onDataChanged = (newData, _isCloud, meta) => {
+      storageMgr.syncCustomTanksRegistry();
+      populateAdminChassisSelect(uiMgr);
+      populateAdminAllyChassisSelect(uiMgr);
       applyCrewAndStatModifiers();
       if (waveMgr) {
         waveMgr.autoSkipWave = Boolean(newData?.settings?.autoSkipWave);
@@ -991,6 +1038,7 @@ async function initGame() {
       aresSpeechMgr.setSfxVolume(sfxVol);
       overwatchSpeechMgr.setSfxVolume(sfxVol);
       tankBurningAudioMgr.setSfxVolume(sfxVol);
+      rainWeatherAudioMgr.setSfxVolume(sfxVol);
       if (state.inMenu && newData && newData.activeChassis) {
         setActiveChassis(newData.activeChassis);
       }
@@ -1070,6 +1118,7 @@ function unloadGame() {
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
   tankBurningAudioMgr.stopAll();
+  rainWeatherAudioMgr.stop({ immediate: true });
   waveMgr.clearAll();
   tankTracks.clear();
   exhaustSmoke.clear();
@@ -1172,6 +1221,7 @@ function returnToMenu(destination = 'menu') {
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
   tankBurningAudioMgr.stopAll();
+  rainWeatherAudioMgr.stop();
   menuMusicMgr.startMenuMusic();
 
   clearTimeout(exitTransitionTimeout);
@@ -1216,7 +1266,7 @@ function restartRun() {
   loadAndStartGame();
 }
 
-function loadAndStartGame() {
+function loadAndStartGame(initialChassis = 'basic') {
   clearTimeout(exitTransitionTimeout);
   exitTransitionTimeout = null;
   camera.exitZoomTimer = 0;
@@ -1235,11 +1285,18 @@ function loadAndStartGame() {
   state.autoSpin = false;
   state.overrideAuto = false;
   state.dashRequested = false;
-  state.level = 1;
+
+  const resolvedStartChassis = (initialChassis && CONFIG.CHASSIS[initialChassis]) ? initialChassis : 'basic';
+  const startCfg = CONFIG.CHASSIS[resolvedStartChassis] || CONFIG.CHASSIS.basic;
+  const startLevel = (resolvedStartChassis !== 'basic' && startCfg?.isCustomTank)
+    ? Math.max(1, Math.min(60, Number(startCfg.reqLevel) || 1))
+    : 1;
+
+  state.level = startLevel;
   state.xp = 0;
-  state.xpToNext = getXPRequiredForLevel(1);
-  state.statPoints = 0;
-  state.lastEvolvedMilestone = 0;
+  state.xpToNext = getXPRequiredForLevel(startLevel);
+  state.statPoints = startLevel > 1 ? getSkillPointsEarnedUpToLevel(startLevel) : 0;
+  state.lastEvolvedMilestone = startLevel > 1 ? getCurrentMilestone(startLevel) : 0;
   state.ignoredMilestone = 0;
 
   Object.keys(state.stats).forEach(k => state.stats[k] = 0);
@@ -1267,6 +1324,8 @@ function loadAndStartGame() {
   player.spawnAlpha = 1.0;
   player.cloakAlpha = 1.0;
   player.sonarTimer = 0;
+  player.stealthHitCount = 0;
+  player.customPartStates = {};
   player.lastAttacker = null;
   player.lastAttackerTimer = 0;
   player.isDowned = false;
@@ -1282,7 +1341,7 @@ function loadAndStartGame() {
   camera.scopeX = 0;
   camera.scopeY = 0;
 
-  setActiveChassis('basic');
+  setActiveChassis(resolvedStartChassis);
   applyCrewAndStatModifiers();
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
@@ -1758,6 +1817,7 @@ function handleCoopGameOver(msg) {
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
   tankBurningAudioMgr.stopAll();
+  rainWeatherAudioMgr.stop();
   state.isGameOver = true;
   state.isPlaying = false;
   closeCoopChatBox(true);
@@ -1780,8 +1840,14 @@ function handleCoopGameOver(msg) {
   const finalWave = msg?.summary?.finalWave || 1;
   const coinsEarned = Math.max(0, Math.floor(msg?.summary?.coinsEarned || 0));
 
+  storageMgr?.flushPlayTime?.();
   storageMgr.addCoins(coinsEarned);
   storageMgr.recordRun(finalScore, finalWave);
+  uiMgr?.syncAccountLevelUI?.();
+  coopLobbyUI?.refreshPilotHeader?.();
+  if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
+    coopClient.updateProfile(coopLobbyUI.getLocalProfile());
+  }
 
   const restartBtn = document.getElementById('restart-btn');
   if (restartBtn) restartBtn.textContent = 'RETURN TO STAGING';
@@ -2035,9 +2101,7 @@ function updateCoopFrame(dt) {
   let camTargetX = player.x;
   let camTargetY = player.y;
   const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
-  const hasSecondaryFireCoop = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
-  const scopeShiftOnlyCoop = Boolean(chassisConfig?.scopeShiftOnly);
-  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : ((hasSecondaryFireCoop || scopeShiftOnlyCoop) ? shiftDown : (isRightDown || shiftDown)));
+  const isScopeHeld = hasCameraScope && (isMobileMode ? mobileScopeActive : shiftDown);
 
   if (hasCameraScope && isScopeHeld && !player.isDowned) {
     if (isMobileMode) {
@@ -2160,6 +2224,7 @@ function triggerGameOver() {
   bossMusicMgr.stopBossMusic();
   combatMusicMgr.stop();
   tankBurningAudioMgr.stopAll();
+  rainWeatherAudioMgr.stop();
   state.isGameOver = true;
   state.isPlaying = false;
   state.autoFire = false;
@@ -2213,7 +2278,7 @@ function addXP(amount, isDirect = false) {
     const oldPoints = getSkillPointsEarnedUpToLevel(state.level);
     state.level++;
     const newPoints = getSkillPointsEarnedUpToLevel(state.level);
-    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 33;
+    const maxTotalPoints = CONFIG.PLAYER.skillPointSchedule?.maxPoints ?? 45;
     const spent = Object.values(state.stats).reduce((sum, v) => sum + (Number(v) || 0), 0);
     const earned = Math.max(0, newPoints - oldPoints);
     state.statPoints = Math.max(0, Math.min(maxTotalPoints - spent, state.statPoints + earned));
@@ -2250,11 +2315,20 @@ function handleStatUpgrade(statKey) {
     return;
   }
 
-  const maxStatCap = statRules?.maxStatLevel
-    ? statRules.maxStatLevel
-    : ((state.activeChassis === 'smasher' && smasherCfg.allowedStats.includes(statKey))
-        ? smasherCfg.maxStatLevel
-        : CONFIG.PLAYER.maxStatLevel);
+  const perStatCap = statRules?.maxStatCaps && statRules.maxStatCaps[statKey] !== undefined
+    ? Number(statRules.maxStatCaps[statKey])
+    : null;
+  if (perStatCap !== null && perStatCap <= 0) {
+    return;
+  }
+
+  const maxStatCap = perStatCap !== null
+    ? perStatCap
+    : (statRules?.maxStatLevel
+        ? statRules.maxStatLevel
+        : ((state.activeChassis === 'smasher' && smasherCfg.allowedStats.includes(statKey))
+            ? smasherCfg.maxStatLevel
+            : CONFIG.PLAYER.maxStatLevel));
 
   if (state.statPoints > 0 && state.stats[statKey] < maxStatCap) {
     state.statPoints--;
@@ -2496,6 +2570,8 @@ function selfDestructPlayer() {
 
 function hasBlockingGameplayModalOpen() {
   return Boolean(
+    (uiMgr?.tankEditor?.isOpen) ||
+    (uiMgr?.tankEditorModal && !uiMgr.tankEditorModal.classList.contains('hidden')) ||
     (uiMgr?.legalModal && !uiMgr.legalModal.classList.contains('hidden')) ||
     (uiMgr?.profileModal && !uiMgr.profileModal.classList.contains('hidden')) ||
     (mobileControls && mobileControls.isSelfDestructPromptOpen()) ||
@@ -2800,6 +2876,9 @@ function setupInputs() {
     }
 
     if (e.key === 'Escape') {
+      if (uiMgr?.tankEditor?.isOpen) {
+        return;
+      }
       if (uiMgr.legalModal && !uiMgr.legalModal.classList.contains('hidden')) {
         if (uiMgr.legal?.gateMode) {
           uiMgr.legal.decline();
@@ -3013,7 +3092,8 @@ function handleEvolutionIgnore() {
     coopClient.ignoreEvolution();
     return;
   }
-  state.ignoredMilestone = getCurrentMilestone(state.level);
+  const currentMilestone = getCurrentMilestone(state.level);
+  state.ignoredMilestone = currentMilestone > 0 ? currentMilestone : 1;
   checkEvolutionProgression();
 }
 
@@ -3021,7 +3101,15 @@ function checkEvolutionProgression() {
   if (!uiMgr) return;
   const currentMilestone = getCurrentMilestone(state.level);
 
-  if (currentMilestone === 0 || state.lastEvolvedMilestone >= currentMilestone || state.ignoredMilestone >= currentMilestone) {
+  if (currentMilestone === 0) {
+    const tier1CustomKeys = state.ignoredMilestone < 1 && state.lastEvolvedMilestone === 0
+      ? getAvailableEvolutions(state.level, state.activeChassis).filter(k => Boolean(CONFIG.CHASSIS[k]?.isCustomTank))
+      : [];
+    uiMgr.renderFaloUpgradeUI(tier1CustomKeys, handleEvolutionSelect, handleEvolutionIgnore);
+    return;
+  }
+
+  if (state.lastEvolvedMilestone >= currentMilestone || state.ignoredMilestone >= currentMilestone) {
     uiMgr.renderFaloUpgradeUI([], handleEvolutionSelect, handleEvolutionIgnore);
     return;
   }
@@ -3124,11 +3212,49 @@ function updatePlayer(dt) {
   }
 
   const armorLayers = getOuterArmorLayers(chassisConfig);
-  if (armorLayers.length > 0 || chassisConfig.orbitShield || chassisConfig.bodyEmblem?.spinSpeed) {
+  const hasSpinningCustomParts = Array.isArray(chassisConfig.customParts) && chassisConfig.customParts.some(p => p.rotationMode === 'spin');
+  if (armorLayers.length > 0 || chassisConfig.orbitShield || chassisConfig.extraOrbitShields?.length || chassisConfig.bodyEmblem?.spinSpeed || hasSpinningCustomParts) {
     state.outerArmorTime += dt;
     player.outerArmorTime = state.outerArmorTime;
     if (armorLayers.length > 0 && armorLayers[0].spinSpeed) {
       state.outerArmorAngle += armorLayers[0].spinSpeed * dt;
+    }
+  }
+
+  if (Array.isArray(chassisConfig.customParts) && chassisConfig.customParts.length > 0) {
+    if (!player.customPartStates || typeof player.customPartStates !== 'object') {
+      player.customPartStates = {};
+    }
+    const statMultFor = (statName) => {
+      if (!statName || statName === 'none') return 1.0;
+      const pts = Number(state.stats[statName]) || 0;
+      return 1 + pts * 0.14;
+    };
+    for (let i = 0; i < chassisConfig.customParts.length; i++) {
+      const cp = chassisConfig.customParts[i];
+      if (cp.partType !== 'hitbox' || cp.hitbox?.hitsGoTo !== 'part') continue;
+      const baseHp = Math.max(1, Number(cp.hitbox?.health) || 100);
+      const maxHp = baseHp * statMultFor(cp.hitbox?.healthStat);
+      let pState = player.customPartStates[cp.id];
+      if (!pState) {
+        pState = { hp: maxHp, maxHp, broken: false, regenTimer: 0 };
+        player.customPartStates[cp.id] = pState;
+      } else if (Math.abs(pState.maxHp - maxHp) > 0.5) {
+        const ratio = pState.maxHp > 0 ? pState.hp / pState.maxHp : 1;
+        pState.maxHp = maxHp;
+        if (!pState.broken) pState.hp = Math.min(maxHp, maxHp * ratio);
+      }
+      if (pState.regenTimer > 0) {
+        pState.regenTimer = Math.max(0, pState.regenTimer - dt);
+      } else if (pState.broken) {
+        pState.broken = false;
+        pState.hp = Math.max(1, pState.maxHp * 0.25);
+      } else if (pState.hp < pState.maxHp) {
+        const regenPerSec = Math.max(0, Number(cp.hitbox?.regenPerSec) || 0) * statMultFor(cp.hitbox?.regenStat);
+        if (regenPerSec > 0) {
+          pState.hp = Math.min(pState.maxHp, pState.hp + regenPerSec * dt);
+        }
+      }
     }
   }
 
@@ -3206,16 +3332,19 @@ function updatePlayer(dt) {
   const rightDown = isMobileMode ? mobileAltFiring : Boolean(input.mouse.isRightDown);
   const hasCameraScope = Boolean(chassisConfig && chassisConfig.cameraScope);
   const hasRightClickAimLock = Boolean(chassisConfig && chassisConfig.rightClickAimLock);
-  const hasRightClickDetonate = Boolean(chassisConfig?.turrets?.some(t => t.missileProfile?.detonation?.onRightClick));
+  const hasRightClickDetonate = Boolean(chassisConfig?.turrets?.some(t =>
+    t.missileProfile?.detonation?.onRightClick ||
+    t.detonationProfile?.onRightClick ||
+    t.weapon?.detonationProfile?.onRightClick ||
+    t.weapon?.customProjectile?.burst?.onRightClick ||
+    t.weapon?.droneOptions?.customProjectile?.burst?.onRightClick
+  ));
   const hasSecondaryFire = Boolean(chassisConfig?.turrets?.some(t => t.fireTrigger === 'secondary'));
   const hasManualDroneSpawn = Boolean(chassisConfig?.manualDroneSpawn || chassisConfig?.turrets?.some(t => t.manualDroneSpawn || t.weapon?.manualDroneSpawn));
   const hasSatelliteControl = Boolean(chassisConfig?.satelliteConfig);
-  const scopeShiftOnly = Boolean(chassisConfig?.scopeShiftOnly);
   const isScopeHeld = hasCameraScope && (isMobileMode
     ? mobileScopeActive
-    : ((hasSecondaryFire || scopeShiftOnly)
-      ? Boolean(input.keys && input.keys['shift'])
-      : (input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']))));
+    : Boolean(input.keys && input.keys['shift']));
   const isAimLocked = hasRightClickAimLock && rightDown;
   const detonatePressed = hasRightClickDetonate && rightDown && !input.mouse.wasRightDown;
   input.mouse.wasRightDown = rightDown;
@@ -3259,7 +3388,7 @@ function updatePlayer(dt) {
     }
   } else {
     const attractPressed = input.mouse.isDown || Boolean(input.keys && input.keys[' ']);
-    const repelPressed = input.mouse.isRightDown || Boolean(input.keys && input.keys['shift']);
+    const repelPressed = input.mouse.isRightDown || (!isScopeHeld && Boolean(input.keys && input.keys['shift']));
     if (attractPressed) {
       droneMode = 'ATTRACT';
     } else if (repelPressed) {
@@ -3300,7 +3429,8 @@ function updatePlayer(dt) {
       detonatePressed,
       dashPressed,
       moveDirX: weaponMoveDirX,
-      moveDirY: weaponMoveDirY
+      moveDirY: weaponMoveDirY,
+      friendlyUnits: waveMgr.allies
     },
     waveMgr.enemies,
     waveMgr.shapes
@@ -3331,8 +3461,23 @@ function updatePlayer(dt) {
     const hasMoveInput = Math.abs(dirX) > 0.01 || Math.abs(dirY) > 0.01;
     const isMoving = Boolean(sCfg.requireStationary) && (hasMoveInput || Math.hypot(player.vx, player.vy) > 35);
     const autoFireBreaks = state.autoFire && !weaponSys.isDroneClass;
+    let enemyNearReveal = false;
+    const revealDist = Number(sCfg.revealDistance) || 0;
+    if (revealDist > 0 && waveMgr?.enemies?.length) {
+      const revealSq = revealDist * revealDist;
+      for (let i = 0; i < waveMgr.enemies.length; i++) {
+        const e = waveMgr.enemies[i];
+        if (!e || e.dead || e.destroyed) continue;
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
+        if (dx * dx + dy * dy <= revealSq) {
+          enemyNearReveal = true;
+          break;
+        }
+      }
+    }
 
-    if (autoFireBreaks || isMoving) {
+    if (autoFireBreaks || isMoving || enemyNearReveal) {
       player.sonarTimer = 0;
       player.cloakAlpha = Math.min(1.0, (player.cloakAlpha ?? 1.0) + ((1.0 - minAlpha) / fadeOutTime) * dt);
     } else if (weaponSys.firedThisFrame) {
@@ -3349,10 +3494,14 @@ function updatePlayer(dt) {
       player.cloakAlpha = Math.max(minAlpha, (player.cloakAlpha ?? 1.0) - ((1.0 - minAlpha) / summonFadeTime) * dt);
     } else {
       player.cloakAlpha = Math.max(minAlpha, (player.cloakAlpha ?? 1.0) - ((1.0 - minAlpha) / fadeInTime) * dt);
+      if (player.cloakAlpha <= minAlpha + 0.02) {
+        player.stealthHitCount = 0;
+      }
     }
   } else {
     player.cloakAlpha = 1.0;
     player.sonarTimer = 0;
+    player.stealthHitCount = 0;
   }
 
   let camTargetX = player.x;
@@ -3452,8 +3601,11 @@ function updatePlayer(dt) {
     player.angle += spinRate * dt;
     if (player.angle > Math.PI) player.angle -= Math.PI * 2;
     else if (player.angle < -Math.PI) player.angle += Math.PI * 2;
-  } else if (chassisConfig.alwaysAutoSpin) {
-    player.angle += (chassisConfig.autoSpinSpeed || 0.55) * dt;
+  } else if (chassisConfig.alwaysAutoSpin || Math.abs(Number(chassisConfig.autoRotateSpeed) || 0) > 0.01) {
+    const radSpeed = Math.abs(Number(chassisConfig.autoRotateSpeed) || 0) > 0.01
+      ? ((Number(chassisConfig.autoRotateSpeed) * Math.PI) / 180)
+      : (chassisConfig.autoSpinSpeed || 0.55);
+    player.angle += radSpeed * dt;
     if (player.angle > Math.PI) player.angle -= Math.PI * 2;
     else if (player.angle < -Math.PI) player.angle += Math.PI * 2;
   } else if (isAimLocked) {
@@ -3875,6 +4027,11 @@ function gameLoop(timestamp) {
     }
   }
   syncArenaCanvasFilter();
+  rainWeatherAudioMgr.update(dt, {
+    atmosphere: state.waveAtmosphere,
+    active: Boolean(state.isPlaying && !state.isGameOver && !state.inMenu && !state.isExitingToMenu),
+    paused: Boolean(state.isCoopMode ? coopClient.latestWorld?.isPaused : waveMgr?.isPaused)
+  });
 
   const shouldRenderArena =
     (state.isPlaying || state.isGameOver || camera.exitZoomTimer > 0) &&
@@ -4042,6 +4199,9 @@ function gameLoop(timestamp) {
 
       renderArenaScene(canvasMgr, camera, {
         waveAtmosphere: state.waveAtmosphere,
+        onThunderStrike: (strike) => {
+          rainWeatherAudioMgr.playThunder(strike);
+        },
         drawGroundDecals: (cm) => {
           tankTracks.draw(cm.ctx, cm.theme, cm._camBounds);
         },
@@ -4200,6 +4360,9 @@ function gameLoop(timestamp) {
 
       renderArenaScene(canvasMgr, camera, {
         waveAtmosphere: state.waveAtmosphere,
+        onThunderStrike: (strike) => {
+          rainWeatherAudioMgr.playThunder(strike);
+        },
         drawGroundDecals: (cm) => {
           tankTracks.draw(cm.ctx, cm.theme, cm._camBounds);
         },

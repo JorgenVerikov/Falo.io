@@ -1,5 +1,8 @@
 import {
   CONFIG,
+  computeStrokeColor,
+  applyCanvasFill,
+  applyCanvasStroke,
   getTankRenderParts,
   getDynamicTankRenderParts,
   getRotaryBarrelColors,
@@ -8,10 +11,13 @@ import {
   getOrbitShieldNodes,
   resolveThemeFillAndStroke
 } from './config.js';
+import { getCustomPartWorldPose } from './customTanks.js';
 import { tintHexColor } from '../entities/shapes.js';
 import { AllyTank } from '../entities/allyTank.js';
 import {
   drawRealTankChassis,
+  applyBodyShade,
+  drawOtherworldBlankChassis,
   drawGustavChassis,
   drawVickersChassis,
   drawPanzer3Chassis,
@@ -88,10 +94,33 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     const shieldReach = radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
     if (shieldReach > maxReach) maxReach = shieldReach;
   }
+  if (Array.isArray(chassis.extraOrbitShields)) {
+    for (let i = 0; i < chassis.extraOrbitShields.length; i++) {
+      const s = chassis.extraOrbitShields[i];
+      if (!s) continue;
+      const shieldReach = radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
+      if (shieldReach > maxReach) maxReach = shieldReach;
+    }
+  }
+  if (Array.isArray(chassis.customParts) && chassis.customParts.length > 0) {
+    for (let i = 0; i < chassis.customParts.length; i++) {
+      const p = chassis.customParts[i];
+      let pRad = p.radius || 15;
+      if (Array.isArray(p.vertices) && p.vertices.length >= 3) {
+        for (let vi = 0; vi < p.vertices.length; vi++) {
+          const d = Math.hypot(Number(p.vertices[vi][0]) || 0, Number(p.vertices[vi][1]) || 0);
+          if (d > pRad) pRad = d;
+        }
+      }
+      const partReach = (Math.hypot(p.offsetX || 0, p.offsetY || 0) + pRad) * sizeScale;
+      if (partReach > maxReach) maxReach = partReach;
+    }
+  }
   for (let i = 0; i < turrets.length; i++) {
     const t = turrets[i];
     const autoMountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
     const reach = (
+      Math.hypot(t.pivotX || 0, t.pivotY || 0) +
       Math.abs(t.xOffset || 0) +
       Math.max((t.barrelXOffset || 0) + (t.length || 48), autoMountR) +
       Math.abs(t.yOffset || 0) +
@@ -117,6 +146,10 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     if (resolved?.fillColor) fillColor = resolved.fillColor;
     if (resolved?.strokeColor) strokeColor = resolved.strokeColor;
   }
+  if (chassis.customBodyColor) {
+    fillColor = chassis.customBodyColor;
+    strokeColor = chassis.customBodyStroke || computeStrokeColor(chassis.customBodyColor);
+  }
 
   let ctx = canvasMgr.ctx;
   const useOffscreen = unitAlpha < 0.995 && typeof canvasMgr.beginOffscreenLayer === 'function';
@@ -127,6 +160,365 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
   } else {
     ctx.save();
     ctx.globalAlpha = unitAlpha;
+  }
+
+  const isBlankOtherworld = customModel === 'otherworld_blank';
+  const isHistoricalModel = Boolean((customModel && !isBlankOtherworld) || (!customModel && chassis.realTankPhysics));
+
+  const allOrbitShields = chassis.orbitShield || chassis.extraOrbitShields?.length
+    ? [
+        ...(chassis.orbitShield ? [chassis.orbitShield] : []),
+        ...(Array.isArray(chassis.extraOrbitShields) ? chassis.extraOrbitShields : [])
+      ]
+    : null;
+  const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+  const customPartStates = unit.customPartStates || null;
+  const turretStates = unit.turretStates || null;
+
+  const drawCustomPartWorld = (cp) => {
+    const pState = customPartStates ? customPartStates[cp.id] : null;
+    if (pState && pState.broken) return;
+    const pose = getCustomPartWorldPose(unit, cp, outerArmorTime);
+    const drawR = pose.radius * activeScale;
+    const shadedBody = cp.sameColorAsBody ? applyBodyShade(fillColor, strokeColor, cp.bodyShade) : null;
+    const rawFill = cp.sameColorAsBody ? shadedBody.fill : (cp.color || '#555555');
+    const rawStroke = cp.sameColorAsBody ? shadedBody.stroke : (cp.stroke || computeStrokeColor(rawFill));
+    const pFill = detailFlashTint > 0.005 && typeof rawFill === 'string' ? tintHexColor(rawFill, detailFlashTint) : rawFill;
+    const pStroke = detailFlashTint > 0.005 && typeof rawStroke === 'string' ? tintHexColor(rawStroke, detailFlashTint * 0.85) : rawStroke;
+
+    const hasVerts = Array.isArray(cp.vertices) && cp.vertices.length >= 3;
+    const hasDetails = Array.isArray(cp.detailLines) && cp.detailLines.length > 0;
+    const isBodyStrokePart = Boolean(!cp.sameColorAsBody && cp.useBodyStroke);
+    const isSharedGrad = Boolean(
+      (cp.sameColorAsBody && pFill && typeof pFill === 'object' && pFill.isGradient)
+      || (isBodyStrokePart && ((fillColor && typeof fillColor === 'object' && fillColor.isGradient) || (strokeColor && typeof strokeColor === 'object' && strokeColor.isGradient)))
+    );
+    const partScale = radius / ((CONFIG.PLAYER.radius || CONFIG.PLAYER.baseRadius || 25) * (chassis.radiusMultiplier || 1));
+    const hasExplicitSW = cp.strokeWidth !== undefined && cp.strokeWidth !== null && Number.isFinite(Number(cp.strokeWidth)) && Number(cp.strokeWidth) >= 0;
+    const partStrokeW = hasExplicitSW
+      ? (Number(cp.strokeWidth) > 0 ? Math.max(0.5, Number(cp.strokeWidth) * partScale) : 0)
+      : CONFIG.PLAYER.strokeWidth;
+
+    if (hasVerts || hasDetails || shadedBody?.overlayTint || isSharedGrad || hasExplicitSW || isBodyStrokePart) {
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.angle);
+      let maxD = drawR;
+      if (hasVerts) {
+        maxD = 0.8;
+        for (let vi = 0; vi < cp.vertices.length; vi++) {
+          const d = Math.hypot((Number(cp.vertices[vi][0]) || 0) * partScale, (Number(cp.vertices[vi][1]) || 0) * partScale);
+          if (d > maxD) maxD = d;
+        }
+      }
+      const tracePartPath = () => {
+        ctx.beginPath();
+        if (hasVerts) {
+          for (let vi = 0; vi < cp.vertices.length; vi++) {
+            const vx = (Number(cp.vertices[vi][0]) || 0) * partScale;
+            const vy = (Number(cp.vertices[vi][1]) || 0) * partScale;
+            if (vi === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+        } else {
+          const sides = cp.sides || 0;
+          if (sides === 0) {
+            ctx.arc(0, 0, drawR, 0, Math.PI * 2);
+          } else {
+            const cpStarRatio = (sides === 3) ? 0.28 : ((sides === 4) ? 0.36 : 0.45);
+            const innerR = cp.isStar ? drawR * cpStarRatio : 0;
+            const step = (Math.PI * 2) / sides;
+            for (let si = 0; si < sides; si++) {
+              const a = si * step;
+              const px = Math.cos(a) * drawR;
+              const py = Math.sin(a) * drawR;
+              if (si === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+              if (innerR > 0) {
+                const am = a + step * 0.5;
+                ctx.lineTo(Math.cos(am) * innerR, Math.sin(am) * innerR);
+              }
+            }
+            ctx.closePath();
+          }
+        }
+      };
+      tracePartPath();
+      let gcx = 0;
+      let gcy = 0;
+      let gSpan = maxD;
+      if (isSharedGrad) {
+        const dx = x - pose.x;
+        const dy = y - pose.y;
+        const cInv = Math.cos(-pose.angle);
+        const sInv = Math.sin(-pose.angle);
+        gcx = dx * cInv - dy * sInv;
+        gcy = dx * sInv + dy * cInv;
+        gSpan = radius * 1.2;
+      }
+      if (cp.partType === 'aura') {
+        ctx.globalAlpha *= Math.max(0.05, Math.min(0.85, Number(cp.aura?.opacity ?? 0.24)));
+        ctx.fillStyle = applyCanvasFill(ctx, pFill, gcx, gcy, gSpan);
+        ctx.fill();
+        if (partStrokeW > 0) {
+          ctx.strokeStyle = applyCanvasStroke(ctx, pFill, pStroke, gcx, gcy, gSpan);
+          ctx.lineWidth = partStrokeW * 0.75;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        }
+        ctx.restore();
+        return;
+      }
+      const bodyStrokeResolved = (isBodyStrokePart || hasDetails)
+        ? applyCanvasStroke(ctx, fillColor, strokeColor, gcx, gcy, isSharedGrad ? gSpan : radius * 1.2)
+        : null;
+      const resolvedFillStyle = isBodyStrokePart
+        ? (detailFlashTint > 0.005 && typeof strokeColor === 'string' ? tintHexColor(strokeColor, detailFlashTint * 0.85) : bodyStrokeResolved)
+        : applyCanvasFill(ctx, pFill, gcx, gcy, gSpan);
+      ctx.fillStyle = resolvedFillStyle;
+      ctx.fill();
+      if (shadedBody?.overlayTint) {
+        ctx.fillStyle = shadedBody.overlayTint;
+        ctx.fill();
+      }
+      if (hasDetails) {
+        ctx.save();
+        ctx.clip();
+        ctx.lineCap = 'round';
+        for (let di = 0; di < cp.detailLines.length; di++) {
+          const dl = cp.detailLines[di];
+          if (!dl || dl.length < 5) continue;
+          ctx.strokeStyle = dl[4] === '__BODY_STROKE__' ? bodyStrokeResolved : dl[4];
+          ctx.lineWidth = Math.max(0.5, (Number(dl[5]) || 1) * partScale);
+          ctx.beginPath();
+          ctx.moveTo((Number(dl[0]) || 0) * partScale, (Number(dl[1]) || 0) * partScale);
+          ctx.lineTo((Number(dl[2]) || 0) * partScale, (Number(dl[3]) || 0) * partScale);
+          ctx.stroke();
+        }
+        ctx.restore();
+        tracePartPath();
+      }
+      if (partStrokeW > 0) {
+        ctx.strokeStyle = applyCanvasStroke(ctx, pFill, pStroke, gcx, gcy, gSpan);
+        ctx.lineWidth = partStrokeW;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      const cpStarRatio = (cp.sides === 3) ? 0.28 : ((cp.sides === 4) ? 0.36 : 0.45);
+      if (cp.partType === 'aura') {
+        ctx.save();
+        ctx.globalAlpha *= Math.max(0.05, Math.min(0.85, Number(cp.aura?.opacity ?? 0.24)));
+        canvasMgr.drawPolygon(
+          pose.x,
+          pose.y,
+          drawR,
+          cp.sides || 0,
+          pose.angle,
+          pFill,
+          pStroke,
+          partStrokeW * 0.75,
+          cp.isStar ? drawR * cpStarRatio : 0,
+          cp.isStar ? 'concaveStar' : null
+        );
+        ctx.restore();
+        return;
+      }
+
+      canvasMgr.drawPolygon(
+        pose.x,
+        pose.y,
+        drawR,
+        cp.sides || 0,
+        pose.angle,
+        pFill,
+        pStroke,
+        partStrokeW,
+        cp.isStar ? drawR * cpStarRatio : 0,
+        cp.isStar ? 'concaveStar' : null
+      );
+    }
+
+    if (
+      cp.partType === 'hitbox' &&
+      cp.hitbox?.hitsGoTo === 'part' &&
+      cp.hitbox?.showHealthBar !== false &&
+      pState &&
+      pState.maxHp > 0 &&
+      pState.hp < pState.maxHp
+    ) {
+      const ratio = Math.max(0, Math.min(1, pState.hp / pState.maxHp));
+      const barW = Math.max(20, drawR * 1.6);
+      const barH = 4;
+      const bx = pose.x - barW * 0.5;
+      const by = pose.y + drawR + 6;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+      ctx.fillStyle = '#55e066';
+      ctx.fillRect(bx, by, barW * ratio, barH);
+      ctx.restore();
+    }
+  };
+
+  const drawSingleTurret = (turret, index, rotaryYOffset = null, rotaryDepth = undefined) => {
+    const tState = turretStates ? turretStates[index] : null;
+    const recoil = tState ? (tState.recoilOffset || 0) : 0;
+    const baseAimAngle = (turret.mountOnHull && Number.isFinite(unit.hullAngle)) ? unit.hullAngle : angle;
+
+    const rawFill = turret.sameColorAsBody ? fillColor : (turret.fillColor || '#999999');
+    const rawStroke = turret.sameColorAsBody ? strokeColor : (turret.strokeColor || '#727272');
+    const shaded = (rotaryDepth !== undefined)
+      ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
+      : { fill: rawFill, stroke: rawStroke };
+    const baseFill = shaded.fill;
+    const baseStroke = shaded.stroke;
+    const barrelFill = detailFlashTint > 0.005 && typeof baseFill === 'string' ? tintHexColor(baseFill, detailFlashTint) : baseFill;
+    const barrelStroke = detailFlashTint > 0.005 && typeof baseStroke === 'string' ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
+    const barrelStrokeW = turret.strokeWidth ?? 3.5;
+
+    if (turret.isAutoTurret) {
+      const mountAngle = baseAimAngle + turret.angleOffset;
+      const xOff = (turret.xOffset || 0) * sizeScale;
+      const yOff = (turret.yOffset || 0) * sizeScale;
+      const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
+      const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
+      const aimAngle = (tState && tState.worldAngle !== null && tState.worldAngle !== undefined)
+        ? tState.worldAngle
+        : mountAngle;
+      const mountR = (turret.mountRadius || 11) * sizeScale;
+
+      if ((turret.length || 0) > 0 && (turret.width || 0) > 0) {
+        const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
+        const barrelLen = hasBarrelXOff
+          ? Math.max(4, turret.length * sizeScale)
+          : Math.max(4, (turret.length - recoil) * sizeScale);
+        const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
+        const barrelWidth = turret.width * sizeScale;
+        const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
+        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+        const barrelOptions = (turret.vertices || turret.lineJoin)
+          ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
+          : null;
+
+        canvasMgr.drawTurretBarrel(
+          mx, my, barrelWidth, barrelLen, aimAngle,
+          barrelXOff, barrelYOff, frontWidth,
+          barrelFill, barrelStroke, barrelStrokeW, barrelOptions
+        );
+      }
+      if (!turret.hideMount) {
+        const rawMountFill = turret.mountSameColorAsBody ? fillColor : (turret.mountFillColor || baseFill);
+        const rawMountStroke = turret.mountSameColorAsBody ? strokeColor : (turret.mountStrokeColor || baseStroke);
+        const mountFill = detailFlashTint > 0.005 && typeof rawMountFill === 'string' ? tintHexColor(rawMountFill, detailFlashTint) : rawMountFill;
+        const mountStroke = detailFlashTint > 0.005 && typeof rawMountStroke === 'string' ? tintHexColor(rawMountStroke, detailFlashTint * 0.85) : rawMountStroke;
+        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, mountFill, mountStroke, CONFIG.PLAYER.strokeWidth);
+      }
+      return;
+    }
+
+    const hasXOffset = (turret.xOffset || 0) > 0;
+    const barrelLen = hasXOffset
+      ? Math.max(4, turret.length * sizeScale)
+      : Math.max(4, (turret.length - recoil) * sizeScale);
+    const barrelWidth = turret.width * sizeScale;
+    const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
+    const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
+    const yOff = (rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0)) * sizeScale;
+
+    let originX = x;
+    let originY = y;
+    if (turret.pivotX || turret.pivotY) {
+      const px = (turret.pivotX || 0) * sizeScale;
+      const py = (turret.pivotY || 0) * sizeScale;
+      const cosA = Math.cos(baseAimAngle);
+      const sinA = Math.sin(baseAimAngle);
+      originX = x + px * cosA - py * sinA;
+      originY = y + px * sinA + py * cosA;
+    }
+
+    const rotarySeams = (turret.rotaryDrum && chassis.rotaryBarrel)
+      ? getRotaryDrumSeamFractions(chassis.rotaryBarrel, Number.isFinite(unit.rotaryPhase) ? unit.rotaryPhase : 0)
+      : null;
+    const barrelOptions = (turret.vertices || turret.lineJoin || rotarySeams)
+      ? {
+          ...(turret.vertices ? { vertices: turret.vertices, scale: sizeScale } : {}),
+          ...(turret.lineJoin ? { lineJoin: turret.lineJoin } : {}),
+          ...(rotarySeams ? { rotarySeams } : {})
+        }
+      : null;
+
+    canvasMgr.drawTurretBarrel(
+      originX, originY, barrelWidth, barrelLen, baseAimAngle + turret.angleOffset,
+      xOff, yOff, frontWidth,
+      barrelFill, barrelStroke, barrelStrokeW, barrelOptions
+    );
+  };
+
+  const finishHistoricalModel = () => {
+    if (chassis.isCustomTank) {
+      const overItems = [];
+      for (let i = 0; i < turrets.length; i++) {
+        const t = turrets[i];
+        if (!t || t.hidden || t.isModelNativeBarrel) continue;
+        overItems.push({ kind: 'turret', layer: t.layer ?? 1, turret: t, index: i });
+      }
+      for (let i = 0; i < customPartsList.length; i++) {
+        if ((customPartsList[i].layer ?? 1) > 0) {
+          overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
+        }
+      }
+      overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+      for (let i = 0; i < overItems.length; i++) {
+        if (overItems[i].kind === 'turret') drawSingleTurret(overItems[i].turret, overItems[i].index);
+        else drawCustomPartWorld(overItems[i].cp);
+      }
+      if (allOrbitShields) {
+        for (let i = 0; i < allOrbitShields.length; i++) {
+          const os = allOrbitShields[i];
+          if (!os) continue;
+          const shieldNodes = getOrbitShieldNodes({ orbitShield: os }, x, y, radius, outerArmorTime);
+          const drawNodes = detailFlashTint > 0.005
+            ? shieldNodes.map(n => ({
+                ...n,
+                color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+                stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+              }))
+            : shieldNodes;
+          canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+        }
+      }
+    }
+    if (useOffscreen) {
+      canvasMgr.endOffscreenLayer(unitAlpha);
+    } else {
+      ctx.restore();
+    }
+    if (opts.showOverlays) {
+      drawTankOverlays(canvasMgr, unit, opts);
+    }
+  };
+
+  if (isHistoricalModel && chassis.isCustomTank) {
+    if (allOrbitShields) {
+      for (let i = 0; i < allOrbitShields.length; i++) {
+        const os = allOrbitShields[i];
+        if (!os) continue;
+        const shieldCfg = detailFlashTint > 0.005
+          ? {
+              ...os,
+              ringColor: tintHexColor(os.ringColor || '#343444', detailFlashTint),
+              ringStroke: tintHexColor(os.ringStroke || '#20202c', detailFlashTint * 0.8)
+            }
+          : os;
+        canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
+      }
+    }
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartWorld(customPartsList[i]);
+    }
   }
 
   if (customModel === 'gustav') {
@@ -163,14 +555,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       rearRightRecoil1: rearRight1 ? (rearRight1.recoilOffset || 0) : 0,
       strokeWidth: Math.max(2.2, Math.min(3.8, radius * 0.056))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -190,14 +575,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -220,14 +598,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -250,14 +621,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -280,14 +644,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -310,14 +667,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -340,14 +690,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -370,14 +713,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -397,14 +733,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -427,14 +756,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -457,14 +779,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -487,14 +802,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -516,14 +824,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.074))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -545,14 +846,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       rearRecoil: rearState ? (rearState.recoilOffset || 0) : 0,
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -574,14 +868,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -603,14 +890,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       cupolaRecoil: cupolaState ? (cupolaState.recoilOffset || 0) : 0,
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -636,14 +916,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -669,14 +942,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -702,14 +968,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -735,14 +994,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.8, radius * 0.068))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
@@ -768,18 +1020,11 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.6, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
-  if (chassis.realTankPhysics) {
+  if (chassis.realTankPhysics && !isBlankOtherworld) {
     const tStates = unit.turretStates || null;
     const mainRecoil = tStates && tStates[0] ? (tStates[0].recoilOffset || 0) : 0;
     const secondaryRecoil = tStates && tStates[1] ? (tStates[1].recoilOffset || 0) : 0;
@@ -801,26 +1046,23 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       coaxOverheated: Boolean(unit.isOverheated),
       strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.072))
     });
-    if (useOffscreen) {
-      canvasMgr.endOffscreenLayer(unitAlpha);
-    } else {
-      ctx.restore();
-    }
-    if (opts.showOverlays) {
-      drawTankOverlays(canvasMgr, unit, opts);
-    }
+    finishHistoricalModel();
     return;
   }
 
-  if (chassis.orbitShield) {
-    const shieldCfg = detailFlashTint > 0.005
-      ? {
-          ...chassis.orbitShield,
-          ringColor: tintHexColor(chassis.orbitShield.ringColor || '#343444', detailFlashTint),
-          ringStroke: tintHexColor(chassis.orbitShield.ringStroke || '#20202c', detailFlashTint * 0.8)
-        }
-      : chassis.orbitShield;
-    canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
+  if (allOrbitShields) {
+    for (let i = 0; i < allOrbitShields.length; i++) {
+      const os = allOrbitShields[i];
+      if (!os) continue;
+      const shieldCfg = detailFlashTint > 0.005
+        ? {
+            ...os,
+            ringColor: tintHexColor(os.ringColor || '#343444', detailFlashTint),
+            ringStroke: tintHexColor(os.ringStroke || '#20202c', detailFlashTint * 0.8)
+          }
+        : os;
+      canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
+    }
   }
 
   for (let i = 0; i < armorLayers.length; i++) {
@@ -844,81 +1086,9 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
     );
   }
 
-  const turretStates = unit.turretStates || null;
-  const drawSingleTurret = (turret, index, rotaryYOffset = null, rotaryDepth = undefined) => {
-    const tState = turretStates ? turretStates[index] : null;
-    const recoil = tState ? (tState.recoilOffset || 0) : 0;
-
-    const rawFill = turret.fillColor || '#999999';
-    const rawStroke = turret.strokeColor || '#727272';
-    const shaded = (rotaryDepth !== undefined)
-      ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
-      : { fill: rawFill, stroke: rawStroke };
-    const baseFill = shaded.fill;
-    const baseStroke = shaded.stroke;
-    const barrelFill = detailFlashTint > 0.005 ? tintHexColor(baseFill, detailFlashTint) : baseFill;
-    const barrelStroke = detailFlashTint > 0.005 ? tintHexColor(baseStroke, detailFlashTint * 0.85) : baseStroke;
-    const barrelStrokeW = turret.strokeWidth ?? 3.5;
-
-    if (turret.isAutoTurret) {
-      const mountAngle = angle + turret.angleOffset;
-      const xOff = (turret.xOffset || 0) * sizeScale;
-      const yOff = (turret.yOffset || 0) * sizeScale;
-      const mx = x + Math.cos(mountAngle) * xOff - Math.sin(mountAngle) * yOff;
-      const my = y + Math.sin(mountAngle) * xOff + Math.cos(mountAngle) * yOff;
-      const aimAngle = (tState && tState.worldAngle !== null && tState.worldAngle !== undefined)
-        ? tState.worldAngle
-        : mountAngle;
-      const hasBarrelXOff = (turret.barrelXOffset || 0) > 0;
-      const barrelLen = hasBarrelXOff
-        ? Math.max(4, turret.length * sizeScale)
-        : Math.max(4, (turret.length - recoil) * sizeScale);
-      const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
-      const barrelWidth = turret.width * sizeScale;
-      const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-      const mountR = (turret.mountRadius || 11) * sizeScale;
-      const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
-      const barrelOptions = (turret.vertices || turret.lineJoin)
-        ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
-        : null;
-
-      canvasMgr.drawTurretBarrel(
-        mx, my, barrelWidth, barrelLen, aimAngle,
-        barrelXOff, barrelYOff, frontWidth,
-        barrelFill, barrelStroke, barrelStrokeW, barrelOptions
-      );
-      if (!turret.hideMount) {
-        canvasMgr.drawPolygon(mx, my, mountR, 0, 0, barrelFill, barrelStroke, CONFIG.PLAYER.strokeWidth);
-      }
-      return;
-    }
-
-    const hasXOffset = (turret.xOffset || 0) > 0;
-    const barrelLen = hasXOffset
-      ? Math.max(4, turret.length * sizeScale)
-      : Math.max(4, (turret.length - recoil) * sizeScale);
-    const barrelWidth = turret.width * sizeScale;
-    const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-    const xOff = (hasXOffset ? Math.max(0, (turret.xOffset || 0) - recoil) : (turret.xOffset || 0)) * sizeScale;
-    const yOff = (rotaryYOffset !== null ? rotaryYOffset : (turret.yOffset || 0)) * sizeScale;
-
-    const rotarySeams = (turret.rotaryDrum && chassis.rotaryBarrel)
-      ? getRotaryDrumSeamFractions(chassis.rotaryBarrel, Number.isFinite(unit.rotaryPhase) ? unit.rotaryPhase : 0)
-      : null;
-    const barrelOptions = (turret.vertices || turret.lineJoin || rotarySeams)
-      ? {
-          ...(turret.vertices ? { vertices: turret.vertices, scale: sizeScale } : {}),
-          ...(turret.lineJoin ? { lineJoin: turret.lineJoin } : {}),
-          ...(rotarySeams ? { rotarySeams } : {})
-        }
-      : null;
-
-    canvasMgr.drawTurretBarrel(
-      x, y, barrelWidth, barrelLen, angle + turret.angleOffset,
-      xOff, yOff, frontWidth,
-      barrelFill, barrelStroke, barrelStrokeW, barrelOptions
-    );
-  };
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartWorld(customPartsList[i]);
+  }
 
   const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(fillColor, bodyFlashTint) : fillColor;
   const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(strokeColor, bodyFlashTint * 0.85) : strokeColor;
@@ -926,42 +1096,83 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
   const renderParts = chassis.rotaryBarrel
     ? getDynamicTankRenderParts(chassis, turrets, rotaryPhase)
     : getTankRenderParts(chassis, turrets);
+  const overItems = [];
   for (let i = 0; i < renderParts.length; i++) {
     const part = renderParts[i];
     if (part.type === 'body') {
-      canvasMgr.drawPolygon(
-        x, y, radius,
-        chassis.sides,
-        angle + (chassis.bodyAngleOffset || 0),
-        bodyFill,
-        bodyStroke,
-        CONFIG.PLAYER.strokeWidth
-      );
-      if (chassis.bodyEmblem) {
-        const emblemCfg = detailFlashTint > 0.005
-          ? {
-              ...chassis.bodyEmblem,
-              color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
-              stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
-            }
-          : chassis.bodyEmblem;
-        canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, outerArmorTime);
+      if (isBlankOtherworld) {
+        const hullAngle = Number.isFinite(unit.hullAngle) ? unit.hullAngle : angle;
+        const rtp = chassis.realTankPhysics || {};
+        drawOtherworldBlankChassis(ctx, x, y, radius, hullAngle, fillColor, strokeColor, {
+          bodyFlashTint,
+          detailFlashTint,
+          trackOffsetL: unit.trackOffsetL || 0,
+          trackOffsetR: unit.trackOffsetR || 0,
+          hullLengthScale: rtp.hullLengthScale ?? 1.0,
+          hullWidthScale: rtp.hullWidthScale ?? 1.0,
+          hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+          hideBlankTracks: Boolean(rtp.hideBlankTracks),
+          strokeWidth: Math.max(2.0, Math.min(3.5, radius * 0.072))
+        });
+      } else {
+        const bodyStarRatio = (chassis.sides === 3) ? 0.28 : ((chassis.sides === 4) ? 0.36 : 0.45);
+        const bodyInnerR = (chassis.bodyIsStar && (chassis.sides || 0) >= 3) ? radius * bodyStarRatio : 0;
+        canvasMgr.drawPolygon(
+          x, y, radius,
+          chassis.sides,
+          angle + (chassis.bodyAngleOffset || 0),
+          bodyFill,
+          bodyStroke,
+          CONFIG.PLAYER.strokeWidth,
+          bodyInnerR
+        );
+        if (chassis.bodyEmblem) {
+          const emblemCfg = detailFlashTint > 0.005
+            ? {
+                ...chassis.bodyEmblem,
+                color: tintHexColor(chassis.bodyEmblem.color || '#ffffff', detailFlashTint),
+                stroke: tintHexColor(chassis.bodyEmblem.stroke || '#727272', detailFlashTint * 0.85)
+              }
+            : chassis.bodyEmblem;
+          canvasMgr.drawBodyEmblem(x, y, radius, angle, emblemCfg, CONFIG.PLAYER.strokeWidth * 0.9, outerArmorTime);
+        }
       }
+    } else if ((part.turret?.layer ?? 0) > 0) {
+      overItems.push({ kind: 'turret', layer: part.turret.layer ?? 1, part });
     } else {
       drawSingleTurret(part.turret, part.index, part.rotaryYOffset ?? null, part.rotaryDepth);
     }
   }
 
-  if (chassis.orbitShield) {
-    const shieldNodes = getOrbitShieldNodes(chassis, x, y, radius, outerArmorTime);
-    const drawNodes = detailFlashTint > 0.005
-      ? shieldNodes.map(n => ({
-          ...n,
-          color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
-          stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
-        }))
-      : shieldNodes;
-    canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) > 0) {
+      overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
+    }
+  }
+  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  for (let i = 0; i < overItems.length; i++) {
+    const item = overItems[i];
+    if (item.kind === 'turret') {
+      drawSingleTurret(item.part.turret, item.part.index, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);
+    } else {
+      drawCustomPartWorld(item.cp);
+    }
+  }
+
+  if (allOrbitShields) {
+    for (let i = 0; i < allOrbitShields.length; i++) {
+      const os = allOrbitShields[i];
+      if (!os) continue;
+      const shieldNodes = getOrbitShieldNodes({ orbitShield: os }, x, y, radius, outerArmorTime);
+      const drawNodes = detailFlashTint > 0.005
+        ? shieldNodes.map(n => ({
+            ...n,
+            color: tintHexColor(n.color || '#5c5c64', detailFlashTint),
+            stroke: tintHexColor(n.stroke || '#343444', detailFlashTint * 0.85)
+          }))
+        : shieldNodes;
+      canvasMgr.drawOrbitShieldNodes(drawNodes, CONFIG.PLAYER.strokeWidth * 0.9);
+    }
   }
 
   if (useOffscreen) {
@@ -1426,7 +1637,9 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
   }
 
   if (callbacks.waveAtmosphere > 0.005) {
-    drawWaveAtmosphereOverlay(canvasMgr, callbacks.waveAtmosphere);
+    drawWaveAtmosphereOverlay(canvasMgr, callbacks.waveAtmosphere, {
+      onThunderStrike: callbacks.onThunderStrike
+    });
   }
 
   if (typeof callbacks.drawScreenSpace === 'function') {
@@ -1493,7 +1706,7 @@ function getSplashSeeds() {
   return seeds;
 }
 
-function evaluateThunderFlash(nowSec, stormP) {
+function evaluateThunderFlash(nowSec, stormP, onThunderStrike) {
   if (stormP <= 0.01) {
     _stormState.nextStrikeAtSec = nowSec + 4.0;
     _stormState.strikeStartSec = -999;
@@ -1513,6 +1726,15 @@ function evaluateThunderFlash(nowSec, stormP) {
     const minGap = 7.2 - stormP * 3.0; // 7.2s -> 4.2s
     const maxGap = 13.5 - stormP * 5.0; // 13.5s -> 8.5s
     _stormState.nextStrikeAtSec = nowSec + minGap + Math.random() * (maxGap - minGap);
+    if (typeof onThunderStrike === 'function') {
+      onThunderStrike({
+        strength: _stormState.strikeStrength,
+        stormProgress: stormP,
+        angleX: _stormState.strikeAngleX,
+        angleY: _stormState.strikeAngleY,
+        hasSecondPulse: _stormState.hasSecondPulse
+      });
+    }
   }
 
   const elapsed = nowSec - _stormState.strikeStartSec;
@@ -1611,7 +1833,8 @@ export function buildWaveAtmosphereCssFilter(progress, blurPx = 0) {
  * waves, wide soft corner vignette, and light texture) in raw backing-canvas
  * coordinates so it always spans the full HiDPI viewport.
  */
-export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
+export function drawWaveAtmosphereOverlay(canvasMgr, progress, options = null) {
+  const onThunderStrike = options?.onThunderStrike || null;
   const p = Math.max(0, Math.min(1, Number(progress) || 0));
   const ctx = canvasMgr?.ctx;
   const canvas = ctx?.canvas || canvasMgr?.canvas;
@@ -1773,7 +1996,7 @@ export function drawWaveAtmosphereOverlay(canvasMgr, progress) {
 
   // 4. Thunderstorm sheet lightning flashes in later waves (wave ~45+, strongest at 80+)
   const stormP = p > 0.52 ? Math.min(1, (p - 0.52) / 0.48) : 0;
-  const flash = evaluateThunderFlash(nowSec, stormP);
+  const flash = evaluateThunderFlash(nowSec, stormP, onThunderStrike);
   if (flash > 0.008) {
     const baseFlashAlpha = flash * (isLight ? 0.24 : 0.34);
     ctx.fillStyle = `rgba(216, 232, 248, ${baseFlashAlpha.toFixed(3)})`;

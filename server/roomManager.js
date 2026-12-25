@@ -235,24 +235,30 @@ export class RoomManager {
       state: room.state,
       wave,
       isBreak,
-      members: room.members.map(m => ({
-        id: m.playerId,
-        name: m.name,
-        username: m.profile?.profileUsername || '',
-        bio: m.profile?.playerBio || '',
-        accountId: m.profile?.accountId || null,
-        accountLevel: m.profile?.accountLevel || m.profile?.stats?.accountLevel || 1,
-        avatarUrl: m.profile?.avatarUrl || null,
-        showcaseChassis: m.profile?.showcaseChassis || 'basic',
-        stats: m.profile?.stats || null,
-        fillColor: m.fillColor,
-        strokeColor: m.strokeColor,
-        activeColor: m.activeColor,
-        customColorConfig: m.profile?.customColorConfig || null,
-        isGuest: m.profile?.isGuest === undefined ? true : Boolean(m.profile.isGuest),
-        ready: Boolean(m.ready),
-        isHost: Boolean(m.isHost)
-      }))
+      members: room.members.map(m => {
+        const memberLevel = Math.max(1, Math.min(999, Math.floor(Number(m.profile?.accountLevel ?? m.profile?.stats?.accountLevel ?? 1) || 1)));
+        const memberXp = Math.max(0, Math.floor(Number(m.profile?.accountXp ?? m.profile?.stats?.accountXp ?? 0) || 0));
+        return {
+          id: m.playerId,
+          name: m.name,
+          username: m.profile?.profileUsername || '',
+          bio: m.profile?.playerBio || '',
+          accountId: m.profile?.accountId || null,
+          accountLevel: memberLevel,
+          accountXp: memberXp,
+          avatarUrl: m.profile?.avatarUrl || null,
+          showcaseChassis: m.profile?.showcaseChassis || m.profile?.activeChassis || 'basic',
+          activeChassis: m.profile?.activeChassis || 'basic',
+          stats: m.profile?.stats ? { ...m.profile.stats, accountLevel: memberLevel, accountXp: memberXp } : null,
+          fillColor: m.fillColor,
+          strokeColor: m.strokeColor,
+          activeColor: m.activeColor,
+          customColorConfig: m.profile?.customColorConfig || null,
+          isGuest: m.profile?.isGuest === undefined ? true : Boolean(m.profile.isGuest),
+          ready: Boolean(m.ready),
+          isHost: Boolean(m.isHost)
+        };
+      })
     };
   }
 
@@ -688,6 +694,7 @@ export class RoomManager {
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (ev.targetId && ev.targetId !== playerId) continue;
+      if (ev.excludeId && ev.excludeId === playerId) continue;
       out.push(ev);
     }
     return out;
@@ -700,7 +707,7 @@ export class RoomManager {
     const worldJson = JSON.stringify(world.getSnapshot());
     let hasTargetedEvent = false;
     for (let i = 0; i < events.length; i++) {
-      if (events[i].targetId) {
+      if (events[i].targetId || events[i].excludeId) {
         hasTargetedEvent = true;
         break;
       }

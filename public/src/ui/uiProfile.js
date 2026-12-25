@@ -62,6 +62,7 @@ export class PlayerProfileController {
     this.ui = uiMgr;
     this.modal = document.getElementById('player-profile-modal');
     this.titleEl = document.getElementById('profile-modal-title');
+    this.headerLevelEl = document.getElementById('profile-header-level');
     this.idBadgeEl = document.getElementById('profile-header-id');
     this.copyIdBtn = document.getElementById('profile-copy-id-btn');
     this.closeBtn = document.getElementById('close-profile-modal-btn');
@@ -94,6 +95,12 @@ export class PlayerProfileController {
     this.inspectFriendActionsEl = document.getElementById('profile-inspect-friend-actions');
     this.inspectEditSelfBtn = document.getElementById('profile-inspect-edit-self-btn');
     this._inspectConfirmRemove = false;
+
+    this.levelCardEl = document.getElementById('profile-level-card');
+    this.levelTitleEl = document.getElementById('profile-level-title');
+    this.levelXpTextEl = document.getElementById('profile-level-xp-text');
+    this.levelTrackEl = document.getElementById('profile-level-track');
+    this.levelFillEl = document.getElementById('profile-level-fill');
 
     this.statHighScoreEl = document.getElementById('profile-stat-highscore');
     this.statMaxWaveEl = document.getElementById('profile-stat-maxwave');
@@ -241,7 +248,17 @@ export class PlayerProfileController {
       : (data.activeChassis || 'basic');
     const showcaseChassis = resolveChassisKey(preferredShowcase, 'basic');
     const accountId = storage?.getFormattedAccountId?.() || null;
+    const accountLevelState = storage?.getAccountLevelState?.() || {
+      level: 1,
+      currentXp: 0,
+      nextLevelXp: 120,
+      totalXp: 0,
+      progress: 0,
+      isMaxLevel: false
+    };
     const stats = storage?.getProfileStats?.() || {
+      accountLevel: accountLevelState.level,
+      accountXp: accountLevelState.totalXp,
       highScore: 0,
       maxWave: 1,
       enemiesDestroyed: 0,
@@ -260,6 +277,8 @@ export class PlayerProfileController {
       name: storage?.getProfileUsername?.() || '',
       bio: sanitizePlayerBio(data.playerBio || ''),
       accountId,
+      accountLevel: accountLevelState.level,
+      accountLevelState,
       avatarUrl: storage?.getAvatarUrl?.() || null,
       roleLabel: storage?.currentUser ? 'Signed-In Account' : 'Guest Profile',
       showcaseChassis,
@@ -281,6 +300,7 @@ export class PlayerProfileController {
     const accountId = formatAccountId(safeMember.accountId);
     const isGuest = safeMember.isGuest !== false && !accountId;
     const rawStats = (safeMember.stats && typeof safeMember.stats === 'object') ? safeMember.stats : {};
+    const accountLevel = Math.max(1, Math.min(999, Math.floor(Number(safeMember.accountLevel ?? rawStats.accountLevel ?? 1) || 1)));
     const safeUsername = (typeof safeMember.username === 'string' && safeMember.username.trim())
       ? safeMember.username.trim().slice(0, 20)
       : 'No Username Set';
@@ -298,6 +318,8 @@ export class PlayerProfileController {
       name: safeUsername,
       bio: sanitizePlayerBio(safeMember.bio || ''),
       accountId,
+      accountLevel,
+      accountLevelState: isSelf ? (this.ui?.storage?.getAccountLevelState?.() || null) : null,
       avatarUrl: sanitizeAvatarUrl(safeMember.avatarUrl),
       roleLabel: safeRoleLabel,
       showcaseChassis,
@@ -306,6 +328,7 @@ export class PlayerProfileController {
       fillColor,
       strokeColor,
       stats: {
+        accountLevel,
         highScore: Math.max(0, Math.floor(Number(rawStats.highScore) || 0)),
         maxWave: Math.max(1, Math.floor(Number(rawStats.maxWave) || 1)),
         enemiesDestroyed: Math.max(0, Math.floor(Number(rawStats.enemiesDestroyed) || 0)),
@@ -405,8 +428,29 @@ export class PlayerProfileController {
   }
 
   _renderStats() {
-    const stats = this.activeTarget?.stats;
+    const target = this.activeTarget;
+    const stats = target?.stats;
     if (!stats) return;
+    const level = Math.max(1, Math.floor(Number(target?.accountLevel ?? stats.accountLevel ?? 1) || 1));
+    const levelState = target?.accountLevelState || null;
+    if (this.levelTitleEl) {
+      this.levelTitleEl.textContent = `Account Level ${level}`;
+    }
+    if (this.levelXpTextEl) {
+      if (levelState) {
+        this.levelXpTextEl.textContent = levelState.isMaxLevel
+          ? 'MAX LEVEL'
+          : `${levelState.currentXp.toLocaleString()} / ${levelState.nextLevelXp.toLocaleString()} XP`;
+      } else {
+        this.levelXpTextEl.textContent = `LVL ${level}`;
+      }
+    }
+    if (this.levelTrackEl) {
+      this.levelTrackEl.classList.toggle('hidden', !levelState);
+    }
+    if (this.levelFillEl && levelState) {
+      this.levelFillEl.style.width = `${Math.max(0, Math.min(100, levelState.progress * 100)).toFixed(1)}%`;
+    }
     if (this.statHighScoreEl) this.statHighScoreEl.textContent = stats.highScore.toLocaleString();
     if (this.statMaxWaveEl) this.statMaxWaveEl.textContent = `Wave ${stats.maxWave}`;
     if (this.statEnemiesEl) this.statEnemiesEl.textContent = stats.enemiesDestroyed.toLocaleString();
@@ -426,9 +470,13 @@ export class PlayerProfileController {
     if (!target) return;
 
     const isSelfMode = this.mode === 'self';
+    const level = Math.max(1, Math.floor(Number(target.accountLevel ?? target.stats?.accountLevel ?? 1) || 1));
 
     if (this.titleEl) {
       this.titleEl.textContent = isSelfMode ? 'PLAYER PROFILE' : 'PILOT PROFILE';
+    }
+    if (this.headerLevelEl) {
+      this.headerLevelEl.textContent = `LVL ${level}`;
     }
     if (this.idBadgeEl) {
       if (target.accountId) {

@@ -1671,6 +1671,9 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
         squadId: unit.bossMinionSquadId
       };
       spawnedUnit = new unit.constructor(sx, sy, cfg.spawnArchetype, unit.waveNumber || 1, spawnOpts);
+      if (typeof unit.onBurningDeath === 'function') {
+        spawnedUnit.onBurningDeath = unit.onBurningDeath;
+      }
       spawnedUnit.angle = ejectAngle;
       spawnedUnit.vx = dvx;
       spawnedUnit.vy = dvy;

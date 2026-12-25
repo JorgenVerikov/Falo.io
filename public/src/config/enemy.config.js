@@ -80,7 +80,7 @@ export const ENEMY_UPGRADE_CONFIG = {
   maxStatLevel: PLAYER_CONFIG?.maxStatLevel ?? 7,
   startWave: 2,
   pointsPerWave: 1.0,
-  maxTotalPoints: PLAYER_CONFIG?.skillPointSchedule?.maxPoints ?? 33,
+  maxTotalPoints: PLAYER_CONFIG?.skillPointSchedule?.maxPoints ?? 45,
 
   increments: {
     maxHp: 0.18,

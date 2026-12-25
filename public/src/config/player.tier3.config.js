@@ -17,8 +17,10 @@ export const TIER3_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     bodyDamageMultiplier: 3.5,
     speedMultiplier: 1.25,
-    damageResistance: 0.24,
-    maxHpMultiplier: 1.22,
+    damageResistance: 0.42,
+    maxHpMultiplier: 1.14,
+    regenMultiplier: 0.45,
+    inCombatRegenDelay: 4.5,
     knockbackResistance: 0.38,
     statRules: {
       maxStatLevel: 10,
@@ -599,8 +601,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.2,
-          bulletSpeed: 1.5,
+          penetration: 1.85,
+          bulletSpeed: 2.0,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -745,8 +747,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -782,8 +784,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.78,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -1840,8 +1842,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.85,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.7,
+          bulletSpeed: 1.85,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.2,
@@ -1929,8 +1931,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.45,
-          penetration: 3.0,
-          bulletSpeed: 1.4,
+          penetration: 3.4,
+          bulletSpeed: 1.8,
           bulletSize: 0.9,
           reload: 1.45,
           spread: 0,
@@ -2595,8 +2597,8 @@ export const TIER3_CHASSIS_CONFIG = {
         },
 
         {
-          damage: 1.7,
-          penetration: 5.8,
+          damage: 2.15,
+          penetration: 8.5,
           bulletSpeed: 0.8,
           bulletSize: 1.25,
           reload: 1.15,
@@ -2605,7 +2607,7 @@ export const TIER3_CHASSIS_CONFIG = {
           knockback: 1.35,
           launchSpeed: 1,
           bulletsPerShot: 1,
-          lifetime: 24,
+          lifetime: 30,
           fireDelay: 0,
           bulletShape: 'trap',
           bulletSides: 4,
@@ -2722,7 +2724,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
   healer: {
     name: 'Healer',
-    desc: 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil.',
+    desc: 'Basic evolution with a dual-stage cannon firing non-lethal healing rounds that restore friendly tanks, bullets, drones, and traps with strong recoil, plus steady passive self-healing.',
     reqLevel: 30,
     tier: 2,
     upgradesFrom: ['basic'],
@@ -2731,6 +2733,7 @@ export const TIER3_CHASSIS_CONFIG = {
     sides: 0,
     radiusMultiplier: 1.0,
     isHealing: true,
+    selfHealPercentPerSec: 0.025,
     statLabelOverrides: {
       shellDamage: 'Heal Power',
       shellPenetration: 'Heal Endurance'

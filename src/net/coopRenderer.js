@@ -124,7 +124,7 @@ function _hydrateProjectileAdapter(p) {
   _projAdapter.renderAngle = p.ra || 0;
   _projAdapter.shape = p.sh || (p.it ? 'trap' : (p.sd > 0 ? 'polygon' : 'circle'));
   _projAdapter.sides = p.sd ?? (p.it ? 3 : 0);
-  _projAdapter.innerRadiusRatio = p.ir ?? (p.it ? 0.40 : 0.45);
+  _projAdapter.innerRadiusRatio = p.ir ?? (_projAdapter.sides === 3 ? 0.28 : (_projAdapter.sides === 4 ? 0.36 : 0.45));
   _projAdapter.vertices = p.v || null;
   _projAdapter.isTrap = Boolean(p.it);
   _projAdapter.lineJoin = p.lj || 'round';
@@ -220,7 +220,7 @@ function _hydrateDroneAdapter(d) {
   _droneAdapter.strokeWidth = d.sw ?? 3;
   _droneAdapter.shape = d.sh || (d.sd === 0 ? 'circle' : 'polygon');
   _droneAdapter.sides = d.sd ?? 3;
-  _droneAdapter.innerRadiusRatio = d.ir ?? 0.45;
+  _droneAdapter.innerRadiusRatio = d.ir ?? (_droneAdapter.sides === 3 ? 0.28 : (_droneAdapter.sides === 4 ? 0.36 : 0.45));
   _droneAdapter.vertices = d.v || null;
   _droneAdapter.lineJoin = d.lj || 'round';
   _droneAdapter.cloakAlpha = d.ca ?? 1.0;

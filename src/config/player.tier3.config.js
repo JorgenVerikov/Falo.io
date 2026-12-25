@@ -601,8 +601,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.2,
-          bulletSpeed: 1.5,
+          penetration: 1.85,
+          bulletSpeed: 2.0,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -747,8 +747,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -784,8 +784,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.78,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -1842,8 +1842,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.85,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.7,
+          bulletSpeed: 1.85,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.2,
@@ -1931,8 +1931,8 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           damage: 0.45,
-          penetration: 3.0,
-          bulletSpeed: 1.4,
+          penetration: 3.4,
+          bulletSpeed: 1.8,
           bulletSize: 0.9,
           reload: 1.45,
           spread: 0,

@@ -808,9 +808,14 @@ export class HUDUpdater {
     }
 
     const hide = !visible;
-    if (hide !== this.prevDownedHidden) {
+    const domHidden = els.downedBanner.classList.contains('hidden');
+    if (hide !== this.prevDownedHidden || domHidden !== hide) {
       this.prevDownedHidden = hide;
       els.downedBanner.classList.toggle('hidden', hide);
+      if (els.uiContainer) {
+        els.uiContainer.classList.toggle('has-downed-banner', !hide);
+      }
+      document.body?.classList.toggle('has-downed-banner', !hide);
     }
     if (!visible) return;
 
@@ -844,6 +849,7 @@ export class HUDUpdater {
       if (els.uiContainer) {
         els.uiContainer.classList.toggle('has-active-boss', !shouldHide);
       }
+      document.body?.classList.toggle('has-active-boss', !shouldHide);
     }
 
     const countStr = String(bossCount);
@@ -851,8 +857,10 @@ export class HUDUpdater {
       this.prevBossCount = bossCount;
       if (bossCount > 0) {
         els.uiContainer.style.setProperty('--boss-hud-count', countStr);
+        document.body?.style.setProperty('--boss-hud-count', countStr);
       } else {
         els.uiContainer.style.removeProperty('--boss-hud-count');
+        document.body?.style.removeProperty('--boss-hud-count');
       }
     }
 

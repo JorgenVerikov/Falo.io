@@ -715,6 +715,7 @@ export class CoopClient {
   _upgradeRoom(room) {
     if (!room || !Array.isArray(room.members)) return;
     const selfId = this.selfId || this.clientId;
+    const lp = this._localProfile;
     for (let i = 0; i < room.members.length; i++) {
       const m = room.members[i];
       if (!m) continue;
@@ -725,8 +726,24 @@ export class CoopClient {
         m.strokeColor = res.strokeColor;
         if (res.activeColor) m.activeColor = res.activeColor;
         if (!this._isGradientFill(res.fillColor)) {
-          m.customColorConfig = isSelf ? (this._localProfile?.customColorConfig || null) : null;
+          m.customColorConfig = isSelf ? (lp?.customColorConfig || null) : null;
         }
+      }
+      if (isSelf && lp) {
+        if (lp.playerName) m.name = lp.playerName;
+        if (typeof lp.profileUsername === 'string') m.username = lp.profileUsername;
+        if (typeof lp.playerBio === 'string') m.bio = lp.playerBio;
+        if (lp.accountId) m.accountId = lp.accountId;
+        if (lp.avatarUrl) m.avatarUrl = lp.avatarUrl;
+        if (lp.showcaseChassis) m.showcaseChassis = lp.showcaseChassis;
+        if (lp.activeChassis) m.activeChassis = lp.activeChassis;
+        const localLevel = Math.max(1, Math.min(999, Math.floor(Number(lp.accountLevel ?? lp.stats?.accountLevel ?? 1) || 1)));
+        const serverLevel = Math.max(1, Math.min(999, Math.floor(Number(m.accountLevel ?? m.stats?.accountLevel ?? 1) || 1)));
+        m.accountLevel = Math.max(localLevel, serverLevel);
+        if (lp.stats && typeof lp.stats === 'object') {
+          m.stats = { ...(m.stats || {}), ...lp.stats, accountLevel: m.accountLevel };
+        }
+        if (typeof lp.isGuest === 'boolean') m.isGuest = lp.isGuest;
       }
     }
   }
@@ -1720,6 +1737,7 @@ export class CoopClient {
       }
       case 'welcome':
         this.clientId = msg.clientId || null;
+        if (!this.selfId && this.clientId) this.selfId = this.clientId;
         this.serverSupportsGradients = Boolean(msg.capabilities?.gradientProfiles);
         this._upgradePublicRooms(msg.rooms);
         this.onWelcome?.(msg);

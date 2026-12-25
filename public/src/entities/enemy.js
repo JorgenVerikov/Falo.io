@@ -16,6 +16,171 @@ export { Particle, ResourceShape, ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem 
 
 let nextEnemyUnitId = 1;
 let nextFallbackSquadId = 10000;
+let lastBurningClipIndex = -1;
+
+export const ENEMY_BURNING_DEATH_CHANCE = 0.1; // 1 in 10 chance
+export const ENEMY_BURNING_CLIP_DURATIONS = [8.16, 5.57, 5.35, 5.69, 5.26, 5.02, 6.65, 6.26];
+
+export function canEnemyBurnOnDeath(enemy) {
+  if (!enemy) return false;
+  if (enemy.isBoss || enemy.isBossDrone) return false;
+  const cfg = enemy.config || CONFIG.ENEMIES?.[enemy.archetypeKey];
+  if (!cfg) return false;
+  if (cfg.isBoss || cfg.isDrone) return false;
+  if (cfg.enemyClass === 'Infantry') return false;
+  if (enemy.archetypeKey === 'chaser' || enemy.archetypeKey === 'phantom' || enemy.archetypeKey === 'operative') {
+    return false;
+  }
+  return true;
+}
+
+function pickBurningClipIndex() {
+  const count = ENEMY_BURNING_CLIP_DURATIONS.length;
+  if (count <= 1) return 0;
+  let idx = Math.floor(Math.random() * count);
+  if (idx === lastBurningClipIndex) {
+    idx = (idx + 1 + Math.floor(Math.random() * (count - 1))) % count;
+  }
+  lastBurningClipIndex = idx;
+  return idx;
+}
+
+function blendHexColors(hexA, hexB, t) {
+  const ratio = Math.max(0, Math.min(1, Number(t) || 0));
+  if (ratio <= 0.001) return hexA;
+  const parse = (hex) => {
+    if (typeof hex !== 'string') return null;
+    const clean = hex.trim().replace(/^#/, '');
+    if (clean.length === 3) {
+      return [
+        parseInt(clean[0] + clean[0], 16),
+        parseInt(clean[1] + clean[1], 16),
+        parseInt(clean[2] + clean[2], 16)
+      ];
+    }
+    if (clean.length === 6) {
+      return [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16)
+      ];
+    }
+    return null;
+  };
+  const a = parse(hexA);
+  const b = parse(hexB);
+  if (!a || !b || a.some(Number.isNaN) || b.some(Number.isNaN)) return hexA;
+  const r = Math.round(a[0] + (b[0] - a[0]) * ratio);
+  const g = Math.round(a[1] + (b[1] - a[1]) * ratio);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * ratio);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+function drawEnemyBurningEffect(ctx, x, y, radius, elapsed, duration, seed = 0, unitAlpha = 1.0) {
+  if (!ctx || unitAlpha <= 0.01) return;
+  const safeDur = Math.max(1.0, duration || 10.0);
+  const t = Math.max(0, elapsed || 0);
+  const fadeIn = Math.min(1.0, t / 0.45);
+  const fadeOut = Math.max(0, Math.min(1.0, (safeDur - t) / 1.8));
+  const intensity = fadeIn * fadeOut * unitAlpha;
+  if (intensity <= 0.01) return;
+
+  const r = Math.max(16, radius || 26);
+  const phase = (seed || 0) * 0.73;
+
+  ctx.save();
+
+  // 1. Warm flickering firelight glow around the hull
+  const glowPulse = 0.88 + 0.12 * Math.sin(t * 14.5 + phase) * Math.cos(t * 9.2 + phase * 0.5);
+  const glowRadius = r * (1.75 + 0.18 * glowPulse);
+  const glowGrad = ctx.createRadialGradient(x, y, r * 0.15, x, y, glowRadius);
+  glowGrad.addColorStop(0, `rgba(255, 138, 36, ${(0.42 * intensity * glowPulse).toFixed(3)})`);
+  glowGrad.addColorStop(0.55, `rgba(234, 68, 22, ${(0.22 * intensity * glowPulse).toFixed(3)})`);
+  glowGrad.addColorStop(1, 'rgba(234, 68, 22, 0)');
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(x, y, glowRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Rising dark smoke puffs drifting upward
+  const smokeCount = 5;
+  for (let i = 0; i < smokeCount; i++) {
+    const cycle = ((t * 0.72 + i / smokeCount + (seed % 17) * 0.07) % 1 + 1) % 1;
+    const smokeAlpha = Math.sin(cycle * Math.PI) * 0.44 * intensity;
+    if (smokeAlpha <= 0.01) continue;
+    const driftX = Math.sin(cycle * 4.5 + i * 2.1 + phase) * (r * 0.34) + (i - 2) * (r * 0.09);
+    const sx = x + driftX;
+    const sy = y - r * (0.2 + cycle * 1.95);
+    const sr = r * (0.28 + cycle * 0.58);
+    ctx.fillStyle = `rgba(34, 30, 30, ${smokeAlpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Layered flickering flames emerging from the turret/hull
+  const flameCount = 5;
+  for (let i = 0; i < flameCount; i++) {
+    const angleSpread = ((i - 2) / 2.2) * (r * 0.58);
+    const baseX = x + angleSpread + Math.sin(t * 11 + i * 1.9 + phase) * (r * 0.08);
+    const baseY = y + Math.cos(i * 2.3 + phase) * (r * 0.24);
+    const flicker = 0.72 + 0.28 * Math.sin(t * (13.5 + i * 2.3) + phase + i * 1.7);
+    const flameH = r * (0.85 + (i === 2 ? 0.32 : 0) + (i % 2) * 0.14) * flicker;
+    const flameW = r * (0.34 + (i === 2 ? 0.1 : 0)) * (0.86 + 0.14 * flicker);
+    const leanX = Math.sin(t * 9.5 + i * 1.4 + phase) * (r * 0.16);
+
+    // Outer red-orange flame
+    ctx.fillStyle = `rgba(239, 68, 32, ${(0.88 * intensity).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(baseX - flameW, baseY);
+    ctx.quadraticCurveTo(baseX - flameW * 0.65, baseY - flameH * 0.58, baseX + leanX, baseY - flameH);
+    ctx.quadraticCurveTo(baseX + flameW * 0.65, baseY - flameH * 0.58, baseX + flameW, baseY);
+    ctx.arc(baseX, baseY, flameW * 0.62, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid amber flame
+    const midH = flameH * 0.72;
+    const midW = flameW * 0.64;
+    ctx.fillStyle = `rgba(251, 146, 36, ${(0.92 * intensity).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(baseX - midW, baseY);
+    ctx.quadraticCurveTo(baseX - midW * 0.55, baseY - midH * 0.55, baseX + leanX * 0.75, baseY - midH);
+    ctx.quadraticCurveTo(baseX + midW * 0.55, baseY - midH * 0.55, baseX + midW, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner hot yellow core
+    const coreH = flameH * 0.44;
+    const coreW = flameW * 0.34;
+    ctx.fillStyle = `rgba(254, 240, 138, ${(0.95 * intensity).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(baseX - coreW, baseY);
+    ctx.quadraticCurveTo(baseX - coreW * 0.4, baseY - coreH * 0.5, baseX + leanX * 0.45, baseY - coreH);
+    ctx.quadraticCurveTo(baseX + coreW * 0.4, baseY - coreH * 0.5, baseX + coreW, baseY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4. Rising glowing embers
+  const emberCount = 6;
+  for (let i = 0; i < emberCount; i++) {
+    const cycle = ((t * 1.15 + i * 0.17 + (seed % 13) * 0.09) % 1 + 1) % 1;
+    const emberAlpha = (1.0 - cycle) * intensity;
+    if (emberAlpha <= 0.05) continue;
+    const ex = x + Math.sin(cycle * 7.5 + i * 2.6 + phase) * (r * 0.62);
+    const ey = y - r * (0.25 + cycle * 2.15);
+    const er = Math.max(1.3, r * 0.065 * (1.0 - cycle * 0.5));
+    ctx.fillStyle = i % 2 === 0
+      ? `rgba(254, 215, 102, ${emberAlpha.toFixed(3)})`
+      : `rgba(251, 146, 60, ${emberAlpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
 
 // Shared preallocated scratch objects to eliminate per-enemy per-frame garbage allocations
 const _aiCtx = {
@@ -203,6 +368,10 @@ export class EnemyUnit {
     this.isDying = false;
     this.deathTimer = 0;
     this.deathDuration = 0.35;
+    this.isBurningDeath = false;
+    this.burnClipIndex = -1;
+    this.burnSeed = 0;
+    this.onBurningDeath = null;
     this.destroyed = false;
     this.flashTimer = 0;
     this.flashElapsed = 0;
@@ -523,6 +692,17 @@ export class EnemyUnit {
     this.isDying = true;
     this.deathTimer = 0;
     this.deathStartRadius = this.radius;
+
+    if (canEnemyBurnOnDeath(this) && Math.random() < ENEMY_BURNING_DEATH_CHANCE) {
+      const clipIndex = pickBurningClipIndex();
+      const clipDur = ENEMY_BURNING_CLIP_DURATIONS[clipIndex] || 5.6;
+      this.isBurningDeath = true;
+      this.burnClipIndex = clipIndex;
+      this.burnSeed = Math.floor(Math.random() * 10000);
+      this.deathDuration = Math.max(9.5, clipDur + 4.0);
+      this.onBurningDeath?.(this, clipIndex, this.deathDuration);
+    }
+
     if ((this.isBoss || this.hasSpawner) && this.ownedDrones) {
       for (let i = 0; i < this.ownedDrones.length; i++) {
         this.ownedDrones[i]?.kill();
@@ -567,17 +747,26 @@ export class EnemyUnit {
       this.deathTimer += dt;
       const progress = Math.min(1.0, this.deathTimer / this.deathDuration);
       const startRadius = this.deathStartRadius || (this.baseRadius * (this.growthScale || 1.0));
-      this.radius = startRadius * (1.0 + progress * 0.35);
-      if (this.config.outerArmor) {
-        this.outerArmorAngle += (this.config.outerArmor.spinSpeed || 1.0) * dt * 1.5;
+      if (this.isBurningDeath) {
+        this.radius = startRadius;
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        const damp = Math.pow(0.06, dt);
+        this.vx *= damp;
+        this.vy *= damp;
+      } else {
+        this.radius = startRadius * (1.0 + progress * 0.35);
+        if (this.config.outerArmor) {
+          this.outerArmorAngle += (this.config.outerArmor.spinSpeed || 1.0) * dt * 1.5;
+        }
+        if (this.config.orbitShield) {
+          this.outerArmorTime = (this.outerArmorTime || 0) + dt * 0.7;
+        }
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        this.vx *= 0.94;
+        this.vy *= 0.94;
       }
-      if (this.config.orbitShield) {
-        this.outerArmorTime = (this.outerArmorTime || 0) + dt * 0.7;
-      }
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
-      this.vx *= 0.94;
-      this.vy *= 0.94;
       if (this.deathTimer >= this.deathDuration) {
         this.destroyed = true;
       }
@@ -1691,7 +1880,12 @@ export class EnemyUnit {
   }
 
   draw(canvasMgr, showOverlays = true) {
-    const deathAlpha = this.isDying ? Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)) : 1.0;
+    const isBurning = Boolean(this.isDying && this.isBurningDeath);
+    const deathAlpha = this.isDying
+      ? (isBurning
+          ? Math.max(0, Math.min(1.0, ((this.deathDuration || 10.0) - (this.deathTimer || 0)) / 1.8))
+          : Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)))
+      : 1.0;
     const cloakAlpha = (this.cloakAlpha !== undefined) ? this.cloakAlpha : 1.0;
     const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha));
 
@@ -1699,6 +1893,7 @@ export class EnemyUnit {
       return;
     }
 
+    const burnCharRatio = isBurning ? Math.min(0.68, ((this.deathTimer || 0) / 1.45) * 0.68) : 0;
     const flashRatio = (!this.isDying && this.flashTimer > 0) ? Math.min(1, this.flashTimer / 0.09) : 0;
     const bodyFlashTint = flashRatio * 0.22;
     const detailFlashTint = flashRatio * 0.14;
@@ -1726,13 +1921,19 @@ export class EnemyUnit {
     }
 
     if (this.config.outerArmor) {
+      const armorFill = burnCharRatio > 0.005
+        ? blendHexColors(this.config.outerArmor.color, '#252120', burnCharRatio)
+        : (detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.color, detailFlashTint) : this.config.outerArmor.color);
+      const armorStroke = burnCharRatio > 0.005
+        ? blendHexColors(this.config.outerArmor.stroke, '#161313', burnCharRatio)
+        : (detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.stroke, detailFlashTint * 0.85) : this.config.outerArmor.stroke);
       canvasMgr.drawPolygon(
         this.x, this.y,
         this.radius * this.config.outerArmor.radiusMultiplier,
         this.config.outerArmor.sides,
         this.outerArmorAngle,
-        detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.color, detailFlashTint) : this.config.outerArmor.color,
-        detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.stroke, detailFlashTint * 0.85) : this.config.outerArmor.stroke,
+        armorFill,
+        armorStroke,
         3
       );
     }
@@ -1740,7 +1941,7 @@ export class EnemyUnit {
     let barrelFill = detailFlashTint > 0.005 ? tintHexColor('#999999', detailFlashTint) : '#999999';
     let barrelStroke = detailFlashTint > 0.005 ? tintHexColor('#727272', detailFlashTint * 0.85) : '#727272';
     const thermalCfg = this.config.weapon && this.config.weapon.thermal;
-    if (thermalCfg) {
+    if (thermalCfg && !isBurning) {
       const heatRatio = Math.max(0, Math.min(1.0, this.weaponHeat / (thermalCfg.maxHeat || 100)));
       if (this.isOverheated) {
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
@@ -1755,9 +1956,17 @@ export class EnemyUnit {
         barrelStroke = `rgb(${Math.round(r * 0.7)}, ${Math.round(g * 0.65)}, ${Math.round(b * 0.65)})`;
       }
     }
+    if (burnCharRatio > 0.005) {
+      barrelFill = blendHexColors('#999999', '#2b2625', burnCharRatio);
+      barrelStroke = blendHexColors('#727272', '#171414', burnCharRatio);
+    }
 
-    const bodyFill = bodyFlashTint > 0.005 ? tintHexColor(this.color, bodyFlashTint) : this.color;
-    const bodyStroke = bodyFlashTint > 0.005 ? tintHexColor(this.stroke, bodyFlashTint * 0.85) : this.stroke;
+    const bodyFill = burnCharRatio > 0.005
+      ? blendHexColors(this.color, '#2b2422', burnCharRatio)
+      : (bodyFlashTint > 0.005 ? tintHexColor(this.color, bodyFlashTint) : this.color);
+    const bodyStroke = burnCharRatio > 0.005
+      ? blendHexColors(this.stroke, '#181414', burnCharRatio)
+      : (bodyFlashTint > 0.005 ? tintHexColor(this.stroke, bodyFlashTint * 0.85) : this.stroke);
 
     if (this.config.enemyClass === 'Infantry') {
       const recoilPx = (this.barrelRecoilOffsets[0] || 0) * sizeScale;
@@ -1935,6 +2144,19 @@ export class EnemyUnit {
       canvasMgr.endOffscreenLayer(unitAlpha);
     } else {
       canvasMgr.ctx.restore();
+    }
+
+    if (isBurning) {
+      drawEnemyBurningEffect(
+        canvasMgr.ctx,
+        this.x,
+        this.y,
+        this.radius,
+        this.deathTimer,
+        this.deathDuration,
+        this.burnSeed || 0,
+        unitAlpha
+      );
     }
 
     if (showOverlays) {

@@ -10,7 +10,9 @@ import {
   drawPreviewBodyEmblem,
   drawPreviewOrbitShieldRing,
   drawPreviewOrbitShieldNodes,
-  drawRotaryDrumSeams
+  drawRotaryDrumSeams,
+  getAllOrbitShields,
+  drawPreviewCustomPart
 } from './uiPreviews.js';
 
 function createRng(seed) {
@@ -1120,8 +1122,9 @@ function drawFullScaleParkedTank(ctx, chassisKey, x, y, baseRadius, turretAngle,
   ctx.shadowOffsetX = -8;
   ctx.shadowOffsetY = 10;
 
-  if (chassis.orbitShield) {
-    drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+  const orbitShields = getAllOrbitShields(chassis);
+  for (let i = 0; i < orbitShields.length; i++) {
+    drawPreviewOrbitShieldRing(ctx, radius, orbitShields[i]);
   }
 
   const armorLayers = getOuterArmorLayers(chassis);
@@ -1139,6 +1142,13 @@ function drawFullScaleParkedTank(ctx, chassisKey, x, y, baseRadius, turretAngle,
       innerRadius,
       layer.shape || null
     );
+  }
+
+  const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) <= 0) {
+      drawPreviewCustomPart(ctx, customPartsList[i], scale, turretAngle, fillColor, strokeColor, strokeWidth * 0.85, { spinTime: 0 });
+    }
   }
 
   const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
@@ -1227,8 +1237,14 @@ function drawFullScaleParkedTank(ctx, chassisKey, x, y, baseRadius, turretAngle,
     }
   }
 
-  if (chassis.orbitShield) {
-    drawPreviewOrbitShieldNodes(ctx, radius, 0.5, chassis.orbitShield, strokeWidth * 0.9);
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) > 0) {
+      drawPreviewCustomPart(ctx, customPartsList[i], scale, turretAngle, fillColor, strokeColor, strokeWidth * 0.85, { spinTime: 0 });
+    }
+  }
+
+  for (let i = 0; i < orbitShields.length; i++) {
+    drawPreviewOrbitShieldNodes(ctx, radius, 0.5, orbitShields[i], strokeWidth * 0.9);
   }
 
   ctx.restore();

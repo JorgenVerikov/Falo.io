@@ -1,6 +1,6 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyResearchState, getTankRenderParts, getOrbitShieldNodes } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
-import { generateEnemySvg, drawPreviewPolygon, drawPreviewBodyEmblem } from './uiPreviews.js';
+import { generateEnemySvg, drawPreviewPolygon, drawPreviewBodyEmblem, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import { drawInfantryUnit } from '../core/infantryRenderer.js';
 import { enhanceCustomSelect } from './uiShop.js';
 
@@ -824,11 +824,20 @@ export class EnemyGlossaryController {
       maxUnitExtent = Math.max(maxUnitExtent, bodyMult * (armorLayers[i].radiusMultiplier || 1.4));
     }
 
-    if (cfg.orbitShield) {
-      const s = cfg.orbitShield;
+    const glossaryOrbitShields = getAllOrbitShields(cfg);
+    for (let i = 0; i < glossaryOrbitShields.length; i++) {
+      const s = glossaryOrbitShields[i];
       const turretExtra = s.turret ? ((s.turret.length || 12) * bodyMult) / baseUnitR : 0;
       const shieldExtent = bodyMult * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
       maxUnitExtent = Math.max(maxUnitExtent, shieldExtent, bodyMult * (s.ringRadiusMultiplier ?? 1.88) + turretExtra * 0.45);
+    }
+    if (Array.isArray(cfg.customParts)) {
+      for (let i = 0; i < cfg.customParts.length; i++) {
+        const p = cfg.customParts[i];
+        if (!p) continue;
+        const reachUnit = ((Math.hypot(p.offsetX || 0, p.offsetY || 0) + (p.radius || 15)) * bodyMult) / baseUnitR;
+        maxUnitExtent = Math.max(maxUnitExtent, reachUnit);
+      }
     }
 
     if (cfg.turrets && cfg.turrets.length > 0) {
@@ -929,8 +938,10 @@ export class EnemyGlossaryController {
       ? cfg.outerArmor
       : (cfg.outerArmor ? [cfg.outerArmor] : []);
 
-    if (cfg.orbitShield) {
-      const shield = cfg.orbitShield;
+    const previewOrbitShields = getAllOrbitShields(cfg);
+    for (let i = 0; i < previewOrbitShields.length; i++) {
+      const shield = previewOrbitShields[i];
+      if (!shield || shield.showRing === false) continue;
       const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
       const ringThickness = Math.max(2, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
       ctx.save();
@@ -960,6 +971,13 @@ export class EnemyGlossaryController {
         innerRadius,
         layer.shape || null
       );
+    }
+
+    const customPartsList = Array.isArray(cfg.customParts) ? cfg.customParts : [];
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) <= 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], sizeScale, this.enemyAngle, fillColor, strokeColor, strokeWidth * 0.85, { spinTime: this.swayTime });
+      }
     }
 
     const drawPreviewTurret = (turret) => {
@@ -1069,8 +1087,15 @@ export class EnemyGlossaryController {
       }
     });
 
-    if (cfg.orbitShield) {
-      const shield = cfg.orbitShield;
+    for (let i = 0; i < customPartsList.length; i++) {
+      if ((customPartsList[i].layer ?? 1) > 0) {
+        drawPreviewCustomPart(ctx, customPartsList[i], sizeScale, this.enemyAngle, fillColor, strokeColor, strokeWidth * 0.85, { spinTime: this.swayTime });
+      }
+    }
+
+    for (let sIdx = 0; sIdx < previewOrbitShields.length; sIdx++) {
+      const shield = previewOrbitShields[sIdx];
+      if (!shield) continue;
       const shieldTime = this.swayTime * 1.1;
       const shieldNodes = getOrbitShieldNodes({ orbitShield: shield }, 0, 0, bodyRadius, shieldTime);
       for (let i = 0; i < shieldNodes.length; i++) {

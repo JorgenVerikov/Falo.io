@@ -5,6 +5,7 @@
 
 export {
   BLUEPRINT_PROPORTIONS,
+  applyBodyShade,
   getCustomChassisModel,
   getRealTankMaxExtent,
   getCustomChassisMaxExtent,
@@ -34,3 +35,5 @@ export { drawCrusaderChassis, buildCrusaderSvg } from './realTanks/crusader.js';
 export { drawCromwellChassis, buildCromwellSvg } from './realTanks/cromwell.js';
 export { drawChurchillChassis, buildChurchillSvg } from './realTanks/churchill.js';
 export { drawBlackPrinceChassis, buildBlackPrinceSvg } from './realTanks/blackprince.js';
+export { drawOtherworldBlankChassis, buildOtherworldBlankHullSvgMarkup } from './realTanks/otherworldBlank.js';
+export { decomposeOtherworldModelToParts } from './realTanks/decomposeToParts.js';

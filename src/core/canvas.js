@@ -733,7 +733,7 @@ export class CanvasManager {
   }
 
   drawOrbitShieldRing(x, y, radius, shield = null) {
-    if (!shield) return;
+    if (!shield || shield.showRing === false) return;
     const ctx = this.ctx;
     const ringRadius = radius * (shield.ringRadiusMultiplier ?? 1.88);
     const ringThickness = Math.max(2, radius * (shield.ringThicknessMultiplier ?? 0.22));

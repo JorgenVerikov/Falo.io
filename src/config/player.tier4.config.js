@@ -3769,8 +3769,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.0,
-          bulletSpeed: 1.5,
+          penetration: 2.25,
+          bulletSpeed: 2.25,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -3854,8 +3854,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.90,
-          penetration: 1.0,
-          bulletSpeed: 1.5,
+          penetration: 2.1,
+          bulletSpeed: 2.15,
           bulletSize: 0.45,
           reload: 2.0,
           spread: 0,
@@ -3907,8 +3907,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.2,
-          bulletSpeed: 1.5,
+          penetration: 1.9,
+          bulletSpeed: 2.05,
           bulletSize: 0.9,
           reload: 1.8,
           spread: 0,
@@ -4104,8 +4104,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.2,
-          bulletSpeed: 1.5,
+          penetration: 1.85,
+          bulletSpeed: 2.0,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -4304,8 +4304,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.55,
-          penetration: 3.5,
-          bulletSpeed: 1.5,
+          penetration: 4.1,
+          bulletSpeed: 2.15,
           bulletSize: 0.9,
           reload: 1.9,
           spread: 0,
@@ -4373,8 +4373,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -4411,8 +4411,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -4481,8 +4481,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -4518,8 +4518,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -4688,8 +4688,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -4726,8 +4726,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -5141,8 +5141,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.80,
-          penetration: 1.0,
-          bulletSpeed: 1.45,
+          penetration: 1.7,
+          bulletSpeed: 1.98,
           bulletSize: 0.9,
           reload: 2.85,
           spread: 0.4,
@@ -5178,8 +5178,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.85,
-          penetration: 1.05,
-          bulletSpeed: 1.45,
+          penetration: 1.8,
+          bulletSpeed: 1.98,
           bulletSize: 0.95,
           reload: 2.85,
           spread: 0.2,
@@ -5215,8 +5215,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.90,
-          penetration: 1.10,
-          bulletSpeed: 1.45,
+          penetration: 1.9,
+          bulletSpeed: 1.98,
           bulletSize: 1,
           reload: 2.85,
           spread: 0,
@@ -5266,8 +5266,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.60,
-          penetration: 0.90,
-          bulletSpeed: 1.4,
+          penetration: 1.35,
+          bulletSpeed: 1.85,
           bulletSize: 1.0,
           reload: 2.533,
           spread: 0.5,
@@ -5303,8 +5303,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.70,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.85,
           bulletSize: 1.0,
           reload: 2.533,
           spread: 0,
@@ -5340,8 +5340,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.60,
-          penetration: 0.90,
-          bulletSpeed: 1.4,
+          penetration: 1.35,
+          bulletSpeed: 1.85,
           bulletSize: 1.0,
           reload: 2.533,
           spread: 0.5,
@@ -5377,8 +5377,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.70,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.5,
+          bulletSpeed: 1.85,
           bulletSize: 1.0,
           reload: 2.533,
           spread: 0,
@@ -5455,8 +5455,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.60,
-          penetration: 0.95,
-          bulletSpeed: 1.5,
+          penetration: 1.45,
+          bulletSpeed: 1.9,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.25,
@@ -5493,8 +5493,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.60,
-          penetration: 0.95,
-          bulletSpeed: 1.5,
+          penetration: 1.45,
+          bulletSpeed: 1.9,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.25,
@@ -5544,8 +5544,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.34,
-          penetration: 0.70,
-          bulletSpeed: 1.38,
+          penetration: 1.05,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 1.85,
           spread: 0.45,
@@ -5581,8 +5581,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.34,
-          penetration: 0.70,
-          bulletSpeed: 1.38,
+          penetration: 1.05,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 1.85,
           spread: 0.45,
@@ -5618,8 +5618,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.34,
-          penetration: 0.70,
-          bulletSpeed: 1.38,
+          penetration: 1.05,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 1.85,
           spread: 0.45,
@@ -5655,8 +5655,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.34,
-          penetration: 0.70,
-          bulletSpeed: 1.38,
+          penetration: 1.05,
+          bulletSpeed: 1.78,
           bulletSize: 0.9,
           reload: 1.85,
           spread: 0.45,
@@ -5692,8 +5692,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.48,
-          penetration: 0.85,
-          bulletSpeed: 1.45,
+          penetration: 1.3,
+          bulletSpeed: 1.86,
           bulletSize: 1.15,
           reload: 1.85,
           spread: 0.3,
@@ -5729,8 +5729,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.48,
-          penetration: 0.85,
-          bulletSpeed: 1.45,
+          penetration: 1.3,
+          bulletSpeed: 1.86,
           bulletSize: 1.15,
           reload: 1.85,
           spread: 0.3,
@@ -5766,8 +5766,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.85,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.75,
+          bulletSpeed: 1.95,
           bulletSize: 1,
           reload: 1.85,
           spread: 0.2,
@@ -5831,8 +5831,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.85,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.75,
+          bulletSpeed: 1.9,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.2,
@@ -5952,8 +5952,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.45,
-          penetration: 3.2,
-          bulletSpeed: 1.5,
+          penetration: 3.8,
+          bulletSpeed: 2.0,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.2,
@@ -6007,8 +6007,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.42,
-          penetration: 3.0,
-          bulletSpeed: 1.4,
+          penetration: 3.6,
+          bulletSpeed: 1.88,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -6070,8 +6070,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.42,
-          penetration: 3.0,
-          bulletSpeed: 1.4,
+          penetration: 3.6,
+          bulletSpeed: 1.88,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -6172,8 +6172,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 0.62,
-          penetration: 2.2,
-          bulletSpeed: 1.4,
+          penetration: 2.75,
+          bulletSpeed: 1.85,
           bulletSize: 0.9,
           reload: 1.45,
           spread: 0,
@@ -9224,8 +9224,8 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           damage: 1.0,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.7,
+          bulletSpeed: 1.88,
           bulletSize: 0.9,
           reload: 1.533,
           spread: 0,
@@ -18075,6 +18075,935 @@ export const TIER4_CHASSIS_CONFIG = {
     ]
   },
 
+  scientist: {
+    name: 'Scientist',
+    desc: 'Healer evolution using a Mech-style bisected trap launcher to deploy sturdy defensive traps crowned with autonomous turrets that fire healing rounds at injured allies, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 37,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.92,
+          spread: 1.4,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 30,
+          frontWidth: 28,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1,
+          penetration: 1,
+          bulletSpeed: 1,
+          bulletSize: 1,
+          reload: 0.92,
+          spread: 1.4,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 28,
+          length: 14,
+          frontWidth: 42,
+          angleOffset: 0,
+          xOffset: 35,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 5,
+          barrelRecoilDecay: 20
+        },
+        {
+          damage: 1.05,
+          penetration: 3.4,
+          bulletSpeed: 2.0,
+          bulletSize: 1.4,
+          reload: 0.96,
+          spread: 1.2,
+          recoil: 0.4,
+          knockback: 1.0,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 18,
+          fireDelay: 0,
+          bulletShape: 'trap',
+          bulletSides: 3,
+          bulletInnerRadius: 0.40,
+          bulletAngleOffset: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 5,
+          refillSpeed: 0.98,
+          isTrap: true,
+          isHealing: false,
+          trapAutoTurret: {
+            isAutoTurret: true,
+            uncontrolled: true,
+            isHealing: true,
+            hideMount: false,
+            layer: 1,
+            mountRadiusScale: 0.36,
+            widthScale: 0.42,
+            frontWidthScale: 0.42,
+            lengthScale: 0.88,
+            angleOffset: 0,
+            recoilDistance: 2.6,
+            maxRecoilRatio: 0.22,
+            shotKick: 0,
+            turnSpeed: 9.5,
+            autoRange: 440,
+            autoFov: 360,
+            strokeWidth: 2.2,
+            damage: 0.42,
+            penetration: 0.65,
+            bulletSpeed: 1.05,
+            bulletRadius: 5.2,
+            fireRateTicks: 76,
+            lifetime: 1.6,
+            bulletOptions: {
+              isHealing: true
+            }
+          }
+        }
+      )
+    ]
+  },
+
+  analyzer: {
+    name: 'Analyzer',
+    desc: 'Healer evolution pairing a wide Pounder barrel with the standard small healing nozzle to fire oversized, high-endurance healing rounds that restore heavy damage in a single pass, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.78,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 14,
+          length: 45,
+          frontWidth: 24,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 2.0,
+          penetration: 2.1,
+          bulletSpeed: 0.92,
+          bulletSize: 1.55,
+          reload: 1.75,
+          spread: 0.18,
+          recoil: 2.8,
+          knockback: 0.3,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.4,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 0.95,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 29,
+          length: 40,
+          frontWidth: 29,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 10,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.75
+        }
+      )
+    ]
+  },
+
+  nurse: {
+    name: 'Nurse',
+    desc: 'Healer evolution pairing two side-by-side dual-stage healing cannons in an alternating Twin layout to deliver steady back-to-back repair shots, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'alternating',
+    isHealing: true,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 11,
+          length: 53,
+          frontWidth: 18,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -13,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 0.78,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 1.05,
+          reload: 1.15,
+          spread: 0.25,
+          recoil: 1.4,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.25,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: -13,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.15
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 11,
+          length: 53,
+          frontWidth: 18,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 13,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 0.78,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 1.05,
+          reload: 1.15,
+          spread: 0.25,
+          recoil: 1.4,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0.5,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.25,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 13,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.15
+        }
+      )
+    ]
+  },
+
+  trihealer: {
+    name: 'Tri-Healer',
+    desc: 'Healer evolution mounting three dual-stage healing cannons spaced 120 degrees apart to mend surrounding allies simultaneously from every flank, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    firingMode: 'simultaneous',
+    isHealing: true,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 45,
+          frontWidth: 20,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 0.75,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 1.12,
+          reload: 1.45,
+          spread: 0.22,
+          recoil: 0.4,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 40,
+          frontWidth: 22,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.45
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 45,
+          frontWidth: 20,
+          angleOffset: 120,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 0.75,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 1.12,
+          reload: 1.45,
+          spread: 0.22,
+          recoil: 0.4,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 40,
+          frontWidth: 22,
+          angleOffset: 120,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.45
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 12,
+          length: 45,
+          frontWidth: 20,
+          angleOffset: -120,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          damage: 0.75,
+          penetration: 1.25,
+          bulletSpeed: 1.15,
+          bulletSize: 1.12,
+          reload: 1.45,
+          spread: 0.22,
+          recoil: 0.4,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.0,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 1,
+          refillSpeed: 1.0,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 22,
+          length: 40,
+          frontWidth: 22,
+          angleOffset: -120,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 9,
+          barrelRecoilDecay: 16
+        },
+        {
+          reload: 1.45
+        }
+      )
+    ]
+  },
+
+  psychiatrist: {
+    name: 'Psychiatrist',
+    desc: 'Healer evolution pairing a flared Machine Gun sleeve with a fitted healing nozzle to spray rapid, wide-spread healing rounds at high fire rate using a thermal barrel, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 16,
+          length: 53,
+          frontWidth: 30,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 18
+        },
+        {
+          damage: 0.62,
+          penetration: 1.05,
+          bulletSpeed: 1.05,
+          bulletSize: 0.9,
+          reload: 0.52,
+          spread: 4.5,
+          recoil: 0.65,
+          knockback: 0.2,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 2.8,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'THERMAL',
+          heatPerShot: 4.5,
+          coolRate: 15,
+          overheatLockoutTime: 2.5,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 48,
+          frontWidth: 36,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 18
+        },
+        {
+          reload: 0.52
+        }
+      )
+    ]
+  },
+
+  soother: {
+    name: 'Soother',
+    desc: 'Healer evolution combining a Director spawner with Directordrive auto-turrets so its 6 controllable drones track nearby injured allies and fire healing rounds, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.80,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    speedMultiplier: 0.94,
+    isHealing: true,
+    isDroneClass: true,
+    maxDrones: 6,
+    selfHealPercentPerSec: 0.035,
+    statLabelOverrides: {
+      shellSpeed: 'Drone Speed',
+      shellPenetration: 'Drone Health',
+      shellDamage: 'Heal Power'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    droneProfile: {
+      shape: 'polygon',
+      sides: 3,
+      angleOffset: 0,
+      sizeMultiplier: 1.0,
+      speedMultiplier: 1.0,
+      turret: {
+        isAutoTurret: true,
+        uncontrolled: true,
+        isHealing: true,
+        hideMount: false,
+        layer: 1,
+        mountRadiusScale: 0.42,
+        widthScale: 0.48,
+        frontWidthScale: 0.48,
+        lengthScale: 0.96,
+        angleOffset: 0,
+        recoilDistance: 3,
+        maxRecoilRatio: 0.22,
+        shotKick: 3,
+        turnSpeed: 9.5,
+        autoRange: 460,
+        autoFov: 360,
+        strokeWidth: 2.3
+      }
+    },
+    minionBulletProfile: {
+      shape: 'circle',
+      sides: 0,
+      angleOffset: 0,
+      spinSpeed: 0,
+      damage: 0.42,
+      penetration: 0.55,
+      bulletSpeed: 0.95,
+      fireRateTicks: 76,
+      radius: 5.0,
+      lifetime: 1.45,
+      isHealing: true
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 20,
+          length: 35,
+          frontWidth: 37,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0
+        },
+        {
+          damage: 0.65,
+          penetration: 1.75,
+          bulletSpeed: 0.75,
+          bulletSize: 1.2,
+          reload: 3.0,
+          spread: 0,
+          recoil: 0,
+          knockback: 1,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 9999,
+          fireDelay: 0
+        },
+        {
+          type: 'DRONE_SPAWNER',
+          maxDrones: 6,
+          isHealing: false
+        }
+      )
+    ]
+  },
+
+  renovator: {
+    name: 'Renovator',
+    desc: 'Healer evolution fitting a Single-style overlapping trapezoid breech collar around the dual-stage healing cannon for quicker reloads and brisk, steady repair shots, with passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    selfHealPercentPerSec: 0.038,
+    statLabelOverrides: {
+      shellDamage: 'Heal Power',
+      shellPenetration: 'Heal Endurance'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    turrets: [
+      createBarrelTurret(
+        {
+          width: 14,
+          length: 50,
+          frontWidth: 24,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -2,
+          shootsBullet: true,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 18
+        },
+        {
+          damage: 1.12,
+          penetration: 1.72,
+          bulletSpeed: 1.28,
+          bulletSize: 1.18,
+          reload: 1.05,
+          spread: 0.16,
+          recoil: 1.85,
+          knockback: 0.25,
+          launchSpeed: 1,
+          bulletsPerShot: 1,
+          lifetime: 3.2,
+          fireDelay: 0,
+          bulletShape: 'circle',
+          bulletSides: 0,
+          bulletInnerRadius: 0.45,
+          bulletAngleOffset: 0,
+          bulletSpinSpeed: 0
+        },
+        {
+          type: 'READY_RACK',
+          maxRack: 2,
+          refillSpeed: 1.35,
+          minRefillSec: 0.5,
+          isHealing: true
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 26,
+          length: 45,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: -1,
+          shootsBullet: false,
+          playsRecoil: true,
+          barrelRecoilAmount: 8,
+          barrelRecoilDecay: 18
+        },
+        {
+          reload: 1.05
+        }
+      ),
+      createBarrelTurret(
+        {
+          width: 48,
+          length: 30,
+          frontWidth: 26,
+          angleOffset: 0,
+          xOffset: 0,
+          yOffset: 0,
+          layer: 0,
+          shootsBullet: false,
+          playsRecoil: false
+        }
+      )
+    ]
+  },
+
+  physician: {
+    name: 'Physician',
+    desc: 'Healer evolution removing cannons in favor of a spinning jagged repair ring that continuously mends injured allies on direct contact, paired with Smasher durability, speed, Kinetic Surge Dash, and strong passive self-healing.',
+    reqLevel: 45,
+    tier: 3,
+    upgradesFrom: ['healer'],
+    shopCost: 11000,
+    cameraZoom: 0.82,
+    sides: 0,
+    radiusMultiplier: 1.0,
+    isHealing: true,
+    isContactHealer: true,
+    contactHealPerSec: 22,
+    contactHealPowerScale: 4.5,
+    contactHealPercentPerSec: 0.06,
+    selfHealPercentPerSec: 0.045,
+    bodyDamageMultiplier: 1.8,
+    speedMultiplier: 1.28,
+    damageResistance: 0.36,
+    maxHpMultiplier: 1.20,
+    regenMultiplier: 0.60,
+    inCombatRegenDelay: 4.5,
+    knockbackResistance: 0.38,
+    statRules: {
+      maxStatLevel: 10,
+      blockBulletStats: true
+    },
+    statLabelOverrides: {
+      bodyDamage: 'Contact Heal'
+    },
+    bodyEmblem: {
+      type: 'cross',
+      color: '#f14e54',
+      stroke: '#8f3134',
+      sizeRatio: 0.62,
+      armWidthRatio: 0.36,
+      angleOffset: 0
+    },
+    outerArmor: {
+      sides: 20,
+      radiusMultiplier: 1.36,
+      innerRadiusMultiplier: 1.14,
+      color: '#343444',
+      stroke: '#20202c',
+      spinSpeed: 2.4
+    },
+    turrets: [],
+    weapon: {
+      type: 'COOLDOWN',
+      baseReloadTicks: 50,
+      cooldownSec: 4
+    }
+  },
+
   hitman: {
     name: 'Hitman',
     desc: 'Assassin evolution retaining full Assassin cannon velocity and wide vision while mounting a Hybrid-style rear spawner that maintains 2 autonomous, uncontrollable drones.',
@@ -18100,8 +19029,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 1.0,
-          penetration: 1.2,
-          bulletSpeed: 1.5,
+          penetration: 1.85,
+          bulletSpeed: 2.0,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -18668,8 +19597,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 0.9,
           reload: 2.533,
           spread: 0.8,
@@ -18702,8 +19631,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.75,
-          penetration: 1.0,
-          bulletSpeed: 1.4,
+          penetration: 1.65,
+          bulletSpeed: 1.92,
           bulletSize: 1,
           reload: 2.533,
           spread: 0,
@@ -18802,8 +19731,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.85,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.75,
+          bulletSpeed: 1.9,
           bulletSize: 1,
           reload: 1.05,
           spread: 0.2,
@@ -21323,8 +22252,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 1.05,
-          penetration: 1.25,
-          bulletSpeed: 1.5,
+          penetration: 1.9,
+          bulletSpeed: 2.05,
           bulletSize: 0.9,
           reload: 2.0,
           spread: 0,
@@ -22945,8 +23874,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 1.35,
-          penetration: 1.55,
-          bulletSpeed: 1.48,
+          penetration: 2.2,
+          bulletSpeed: 2.05,
           bulletSize: 1.12,
           reload: 2.35,
           spread: 0,
@@ -23009,8 +23938,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.78,
-          penetration: 1.15,
-          bulletSpeed: 1.5,
+          penetration: 1.85,
+          bulletSpeed: 2.05,
           bulletSize: 0.90,
           reload: 2.35,
           spread: 0.4,
@@ -23045,8 +23974,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.88,
-          penetration: 1.20,
-          bulletSpeed: 1.5,
+          penetration: 1.95,
+          bulletSpeed: 2.05,
           bulletSize: 1.0,
           reload: 2.35,
           spread: 0,
@@ -23134,8 +24063,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.95,
-          penetration: 1.35,
-          bulletSpeed: 1.75,
+          penetration: 2.05,
+          bulletSpeed: 2.25,
           bulletSize: 0.72,
           reload: 1.75,
           spread: 0,
@@ -24003,8 +24932,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.65,
-          penetration: 1.15,
-          bulletSpeed: 1.5,
+          penetration: 1.8,
+          bulletSpeed: 2.0,
           bulletSize: 0.85,
           reload: 1.45,
           spread: 0.4,
@@ -24039,8 +24968,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 0.72,
-          penetration: 1.20,
-          bulletSpeed: 1.5,
+          penetration: 1.9,
+          bulletSpeed: 2.0,
           bulletSize: 0.95,
           reload: 1.45,
           spread: 0.1,
@@ -24119,8 +25048,8 @@ export const TIER4_CHASSIS_CONFIG = {
         },
         {
           damage: 1.35,
-          penetration: 1.35,
-          bulletSpeed: 1.55,
+          penetration: 2.2,
+          bulletSpeed: 2.18,
           bulletSize: 1.0,
           reload: 1.75,
           spread: 0,

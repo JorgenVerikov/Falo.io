@@ -241,6 +241,7 @@ export class CoopLobbyUI {
     this.launchBtn?.addEventListener('click', () => {
       if (!this._isSelfHost()) return;
       this.clearStatus();
+      this.client?.updateProfile(this.getLocalProfile());
       this.client?.startMatch();
     });
 
@@ -260,19 +261,26 @@ export class CoopLobbyUI {
     const customColorInput = getCustomColorInput(data);
     const { fillColor, strokeColor } = resolveThemeFillAndStroke(activeColor, customColorInput, '#00b2e1', '#0083a8');
     const unlocked = Array.isArray(data.unlockedChassis) ? [...data.unlockedChassis] : ['basic'];
+    const activeChassis = (data.activeChassis && CONFIG.CHASSIS?.[data.activeChassis]) ? data.activeChassis : 'basic';
     const preferredShowcase = data.profileShowcaseChassis && unlocked.includes(data.profileShowcaseChassis)
       ? data.profileShowcaseChassis
-      : (data.activeChassis || 'basic');
+      : activeChassis;
     const showcaseChassis = CONFIG.CHASSIS?.[preferredShowcase] ? preferredShowcase : 'basic';
+    const levelState = storage?.getAccountLevelState?.() || null;
+    const accountLevel = Math.max(1, Math.min(999, Math.floor(Number(levelState?.level ?? storage?.getAccountLevel?.() ?? 1) || 1)));
+    const accountXp = Math.max(0, Math.floor(Number(levelState?.totalXp ?? data.accountXp ?? 0) || 0));
+    const profileStats = storage?.getProfileStats?.() || null;
     return {
       playerName: data.playerName || 'Pilot',
       profileUsername: storage?.getProfileUsername?.() || '',
       playerBio: typeof data.playerBio === 'string' ? data.playerBio : '',
       accountId: storage?.getFormattedAccountId?.() || null,
-      accountLevel: storage?.getAccountLevel?.() || 1,
+      accountLevel,
+      accountXp,
       avatarUrl: storage?.getAvatarUrl?.() || null,
       showcaseChassis,
-      stats: storage?.getProfileStats?.() || null,
+      activeChassis,
+      stats: profileStats ? { ...profileStats, accountLevel, accountXp } : null,
       isGuest: !Boolean(storage?.currentUser),
       activeColor,
       customColor,
@@ -299,14 +307,17 @@ export class CoopLobbyUI {
   refreshPilotHeader() {
     const profile = this.getLocalProfile();
     this.client?.setLocalProfile?.(profile);
-    const displayName = profile.profileUsername || 'Set Username';
+    const displayName = profile.profileUsername || profile.playerName || 'Set Username';
     if (this.pilotNameEl) this.pilotNameEl.textContent = displayName;
     if (this.pilotSwatchEl) {
       this.pilotSwatchEl.style.background = resolveCssFill(profile.fillColor);
       this.pilotSwatchEl.style.borderColor = profile.strokeColor;
     }
     if (this.roomNameInput && !this.roomNameInput.value.trim()) {
-      this.roomNameInput.placeholder = `${profile.profileUsername || 'Pilot'}'s Squad`;
+      this.roomNameInput.placeholder = `${profile.profileUsername || profile.playerName || 'Pilot'}'s Squad`;
+    }
+    if (this.isOpen && this.currentRoom) {
+      this.renderStagingRoom();
     }
   }
 
@@ -483,6 +494,9 @@ export class CoopLobbyUI {
     this.startLoop();
 
     this.connectToServer();
+    if (this.client?.connected && (this.currentRoom || this.client?.room)) {
+      this.client.updateProfile(this.getLocalProfile());
+    }
     this.renderView();
     this.ui?.storage?.refreshCloudSaveIfClean?.();
   }
@@ -699,9 +713,38 @@ export class CoopLobbyUI {
 
     if (this.stagingMembersEl) {
       this.stagingMembersEl.innerHTML = '';
+      const localProfile = this.getLocalProfile();
       for (let i = 0; i < members.length; i++) {
-        const m = members[i];
-        const isSelfMember = m.id === this.selfId;
+        const rawMember = members[i];
+        const isSelfMember = rawMember.id === this.selfId || (Boolean(this.client?.clientId) && rawMember.id === this.client.clientId);
+        const m = isSelfMember
+          ? {
+              ...rawMember,
+              name: localProfile.playerName || rawMember.name,
+              username: localProfile.profileUsername || rawMember.username || '',
+              bio: localProfile.playerBio ?? rawMember.bio ?? '',
+              accountId: localProfile.accountId || rawMember.accountId || null,
+              accountLevel: Math.max(
+                Number(localProfile.accountLevel || 1),
+                Number(rawMember.accountLevel ?? rawMember.stats?.accountLevel ?? 1)
+              ),
+              accountXp: Math.max(
+                Number(localProfile.accountXp || 0),
+                Number(rawMember.accountXp ?? rawMember.stats?.accountXp ?? 0)
+              ),
+              avatarUrl: localProfile.avatarUrl || rawMember.avatarUrl || null,
+              showcaseChassis: localProfile.showcaseChassis || rawMember.showcaseChassis || 'basic',
+              activeChassis: localProfile.activeChassis || rawMember.activeChassis || 'basic',
+              activeColor: localProfile.activeColor || rawMember.activeColor || 'default',
+              customColorConfig: localProfile.customColorConfig ?? rawMember.customColorConfig ?? null,
+              fillColor: localProfile.fillColor || rawMember.fillColor || '#00b2e1',
+              strokeColor: localProfile.strokeColor || rawMember.strokeColor,
+              isGuest: localProfile.isGuest,
+              stats: localProfile.stats
+                ? { ...(rawMember.stats || {}), ...localProfile.stats }
+                : (rawMember.stats || null)
+            }
+          : rawMember;
         const row = document.createElement('div');
         row.className = `falo-card falo-shop-tilt-card coop-member-row is-inspectable${isSelfMember ? ' is-equipped' : ''}`;
         row.setAttribute('role', 'button');
@@ -729,7 +772,9 @@ export class CoopLobbyUI {
         visual.className = 'coop-member-visual';
         const fill = m.fillColor || '#00b2e1';
         const stroke = m.strokeColor || computeStrokeColor(fill);
-        const showcaseKey = (m.showcaseChassis && CONFIG.CHASSIS?.[m.showcaseChassis]) ? m.showcaseChassis : 'basic';
+        const showcaseKey = (m.showcaseChassis && CONFIG.CHASSIS?.[m.showcaseChassis])
+          ? m.showcaseChassis
+          : ((m.activeChassis && CONFIG.CHASSIS?.[m.activeChassis]) ? m.activeChassis : 'basic');
         visual.innerHTML = generateTankSvg(showcaseKey, fill, stroke, 52);
         left.appendChild(visual);
 

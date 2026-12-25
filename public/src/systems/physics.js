@@ -1,8 +1,18 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, fillOrbitShieldNodes } from '../core/config.js';
+import { getCustomPartWorldPose } from '../core/customTanks.js';
 import { EnemyCommunicationSystem } from '../entities/enemy.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { Projectile, WEAPON_TYPE } from '../entities/weapons.js';
 import { SpatialHashGrid } from './spatialGrid.js';
+
+function matchesInfectShape(shapeType, infectShapeType) {
+  if (!shapeType || !infectShapeType) return false;
+  const baseType = String(shapeType).replace(/^(?:beta|alpha|omega)_/, '');
+  if (Array.isArray(infectShapeType)) {
+    return infectShapeType.includes(shapeType) || infectShapeType.includes(baseType);
+  }
+  return shapeType === infectShapeType || baseType === infectShapeType;
+}
 
 const _overlapOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
 const _colOut = { collided: false, overlap: 0, nx: 0, ny: 0, contactX: 0, contactY: 0 };
@@ -524,6 +534,21 @@ export class PhysicsSystem {
     if (killerInfo?.isPlayer) {
       const unlocked = waveMgr.storage?.recordAchievementEnemyKill?.(enemyKey, Boolean(enemy.isBoss), Boolean(killerInfo.isRam));
       if (unlocked?.length) waveMgr.onAchievementsUnlocked?.(unlocked);
+      if (killerInfo.isAlive !== false) {
+        waveMgr.onPlayerAccountXp?.({
+          kind: enemy.isBoss ? 'boss' : 'enemy',
+          enemy,
+          enemyXp: enemy.xp || enemy.config?.xp || 0,
+          isBoss: Boolean(enemy.isBoss)
+        });
+      }
+    } else if (enemy.isBoss) {
+      waveMgr.onPlayerAccountXp?.({
+        kind: 'boss',
+        enemy,
+        enemyXp: enemy.xp || enemy.config?.xp || 0,
+        isBoss: true
+      });
     }
 
     if (enemy.isBoss) {
@@ -549,6 +574,19 @@ export class PhysicsSystem {
     const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam));
     if (unlocked?.length) {
       waveMgr.onAchievementsUnlocked?.(unlocked);
+    }
+    const killerUnit = killerEntry?.unit || killerEntry?.player || null;
+    const isAlive = killerUnit
+      ? (!killerUnit.dead && !killerUnit.destroyed && !killerUnit.isDying && !killerUnit.isDowned && !killerUnit.isSpectating && killerUnit.hp > 0)
+      : true;
+    if (isAlive) {
+      waveMgr?.onPlayerAccountXp?.({
+        kind: 'shape',
+        shape,
+        shapeType: shape.type || 'square',
+        shapeXp: shape.xp ?? shape.config?.xp ?? 0,
+        mutation: (shape.mutation && shape.mutation !== 'crasher') ? shape.mutation : null
+      });
     }
     this.notifyRareShapeDestroyed(waveMgr, shape, killerEntry, false);
   }
@@ -789,7 +827,7 @@ export class PhysicsSystem {
           applyDrag: false,
           shape: bullet.shape || (bullet.sides > 0 ? 'polygon' : 'circle'),
           sides: bullet.sides ?? 0,
-          innerRadiusRatio: bullet.innerRadiusRatio ?? 0.45,
+          innerRadiusRatio: bullet.innerRadiusRatio ?? (bullet.sides === 3 ? 0.28 : (bullet.sides === 4 ? 0.36 : 0.45)),
           vertices: Array.isArray(bullet.vertices) ? bullet.vertices : null,
           angleOffset: bullet.angleOffset ?? 0,
           spinSpeed: bullet.spinSpeed ?? 0,
@@ -872,7 +910,7 @@ export class PhysicsSystem {
         stopSpeed: bullet.stopSpeed ?? (CONFIG.WEAPONS.trapStopSpeed || 3.0),
         shape: bullet.shape || 'trap',
         sides: bullet.sides ?? 3,
-        innerRadiusRatio: bullet.innerRadiusRatio ?? 0.40,
+        innerRadiusRatio: bullet.innerRadiusRatio ?? ((bullet.sides ?? 3) === 3 ? 0.28 : ((bullet.sides ?? 3) === 4 ? 0.36 : 0.45)),
         vertices: Array.isArray(bullet.vertices) ? bullet.vertices : null,
         angleOffset: bullet.angleOffset ?? 0,
         trapAngle: bullet.trapAngle ?? bullet.renderAngle ?? 0,
@@ -899,55 +937,64 @@ export class PhysicsSystem {
   }
 
   static deflectProjectileWithOrbitShield(waveMgr, unit, unitCfg, bullet, targetProjectiles, options = {}) {
-    if (!unit || !unitCfg || !unitCfg.orbitShield || !bullet || bullet.dead) return false;
+    if (!unit || !unitCfg || (!unitCfg.orbitShield && !unitCfg.extraOrbitShields?.length) || !bullet || bullet.dead) return false;
     const isTrapProj = Boolean(bullet.isTrap || bullet.isSetTrap);
     if ((bullet.parryGraceTimer || 0) > 0 && bullet.lastParryOwner === unit) return false;
-    const shieldNodes = fillOrbitShieldNodes(unitCfg, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0, _shieldNodesScratch);
-    if (shieldNodes.length === 0) return false;
+    const shields = [
+      ...(unitCfg.orbitShield ? [unitCfg.orbitShield] : []),
+      ...(Array.isArray(unitCfg.extraOrbitShields) ? unitCfg.extraOrbitShields : [])
+    ];
+    for (let sIdx = 0; sIdx < shields.length; sIdx++) {
+      const shieldCfg = shields[sIdx];
+      if (!shieldCfg) continue;
+      const shieldNodes = fillOrbitShieldNodes({ orbitShield: shieldCfg }, unit.x, unit.y, unit.radius, unit.outerArmorTime || 0, _shieldNodesScratch);
+      if (shieldNodes.length === 0) continue;
 
-    for (let i = 0; i < shieldNodes.length; i++) {
-      const node = shieldNodes[i];
-      const dx = bullet.x - node.x;
-      const dy = bullet.y - node.y;
-      const minDist = node.radius + (bullet.radius || 0);
-      if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+      for (let i = 0; i < shieldNodes.length; i++) {
+        const node = shieldNodes[i];
+        const dx = bullet.x - node.x;
+        const dy = bullet.y - node.y;
+        const minDist = node.radius + (bullet.radius || 0);
+        if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
 
-      const distSq = dx * dx + dy * dy;
-      if (distSq >= minDist * minDist) continue;
+        const distSq = dx * dx + dy * dy;
+        if (distSq >= minDist * minDist) continue;
 
-      const dist = Math.sqrt(distSq) || 0.001;
-      const nx = dx / dist;
-      const ny = dy / dist;
+        const dist = Math.sqrt(distSq) || 0.001;
+        const nx = dx / dist;
+        const ny = dy / dist;
 
-      // Traps cannot be parried; push them away cleanly. Enemy traps pushed by friendly shields convert to that unit's trap.
-      if (isTrapProj) {
-        const convertToOwner = options.targetMode !== 'friendly' && Array.isArray(targetProjectiles);
-        return this.pushTrapWithUnitOrShield(waveMgr, unit, bullet, targetProjectiles, nx, ny, minDist, node.x, node.y, {
-          ...options,
-          pushSpeed: 165,
-          convertToOwner
-        });
-      }
-
-      // Orbit shields roll once per bullet per unit (default 1/5 chance) so bullets cannot re-roll every frame inside a node.
-      const parryChance = Math.max(0, Math.min(1, unitCfg.orbitShield.parryChance ?? 0.2));
-      if (parryChance < 1) {
-        if (bullet._failedOrbitShields && bullet._failedOrbitShields.has(unit)) {
-          return false;
+        // Traps cannot be parried; push them away cleanly. Enemy traps pushed by friendly shields convert to that unit's trap.
+        if (isTrapProj) {
+          const convertToOwner = options.targetMode !== 'friendly' && Array.isArray(targetProjectiles);
+          return this.pushTrapWithUnitOrShield(waveMgr, unit, bullet, targetProjectiles, nx, ny, minDist, node.x, node.y, {
+            ...options,
+            pushSpeed: 165,
+            convertToOwner
+          });
         }
-        if (Math.random() >= parryChance) {
-          if (!bullet._failedOrbitShields) {
-            bullet._failedOrbitShields = new WeakSet();
+
+        // Boss orbit shields parry 100% by default; player/ally shields (Pion/Revolutioner) default to 1/5 chance.
+        const defaultParryChance = unitCfg.isBoss ? 1 : 0.2;
+        const parryChance = Math.max(0, Math.min(1, shieldCfg.parryChance ?? defaultParryChance));
+        if (parryChance < 1) {
+          if (bullet._failedOrbitShields && bullet._failedOrbitShields.has(unit)) {
+            return false;
           }
-          bullet._failedOrbitShields.add(unit);
-          return false;
+          if (Math.random() >= parryChance) {
+            if (!bullet._failedOrbitShields) {
+              bullet._failedOrbitShields = new WeakSet();
+            }
+            bullet._failedOrbitShields.add(unit);
+            return false;
+          }
         }
+
+        const spawnX = node.x + nx * (minDist + 1.5);
+        const spawnY = node.y + ny * (minDist + 1.5);
+
+        return this.parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, nx, ny, options);
       }
-
-      const spawnX = node.x + nx * (minDist + 1.5);
-      const spawnY = node.y + ny * (minDist + 1.5);
-
-      return this.parryEnemyBullet(waveMgr, unit, bullet, targetProjectiles, spawnX, spawnY, nx, ny, options);
     }
 
     return false;
@@ -996,7 +1043,11 @@ export class PhysicsSystem {
       const ramDmgShape = CONFIG.PLAYER.baseBodyDamageShapes + (bodyDmgStat * CONFIG.PLAYER.bodyDmgPerPointShape);
       const ramDmgTank = CONFIG.PLAYER.baseBodyDamageTanks + (bodyDmgStat * CONFIG.PLAYER.bodyDmgPerPointTank);
       const ramDamage = ramDmgTank * (cCfg.bodyDamageMultiplier || 1.0);
-      const infectShapeType = cCfg ? (cCfg.infectShapeType || (cCfg.infectSquares ? 'square' : null)) : null;
+      const infectShapeType = cCfg
+        ? ((Array.isArray(cCfg.necromancerInfectShapes) && cCfg.necromancerInfectShapes.length > 0)
+            ? cCfg.necromancerInfectShapes
+            : (cCfg.infectShapeType || (cCfg.infectSquares ? 'square' : null)))
+        : null;
       const isStanding = Boolean(h.unit && !h.unit.isDowned && !h.unit.isDying && !h.unit.dead && !h.unit.destroyed);
       let hp = humanProps[i];
       if (!hp) {
@@ -1102,7 +1153,7 @@ export class PhysicsSystem {
         }
 
         const infectOnBody = hp.canNecromancerInfect &&
-          shape.type === hp.infectShapeType &&
+          matchesInfectShape(shape.type, hp.infectShapeType) &&
           hWeapon.getLivingNecromancerDroneCount() < (hWeapon.maxDrones || 22);
 
         if (infectOnBody) {
@@ -1205,6 +1256,7 @@ export class PhysicsSystem {
           this.recordEnemyKill(waveMgr, enemy, {
             isPlayer: true,
             isRam: true,
+            isAlive: Boolean(hUnit && !hUnit.dead && !hUnit.destroyed && !hUnit.isDying && !hUnit.isDowned && !hUnit.isSpectating && hUnit.hp > 0),
             playerId: hp.entry.id,
             name: hp.entry.name || hUnit.name || waveMgr.storage?.data?.playerName || 'Player'
           });
@@ -1217,13 +1269,27 @@ export class PhysicsSystem {
           AllyCommunicationSystem.onPlayerKilledEnemy(hUnit, enemy, allies);
         }
       }
+
+      // 2a. CUSTOM BODY PARTS (Hitbox & Aura mechanics from Tank Editor)
+      const customParts = hp.chassisConfig?.customParts;
+      if (Array.isArray(customParts) && customParts.length > 0) {
+        this._resolveHumanCustomParts(waveMgr, hp, enemyBullets, allies, dt);
+      }
     }
 
-    // 2b. STANDING HUMAN vs STANDING HUMAN SOFT SEPARATION (weight-aware)
+    // 2b. STANDING HUMAN vs STANDING HUMAN SOFT SEPARATION (weight-aware) & CONTACT HEALING
     for (let i = 0; i < standingHumans.length; i++) {
       for (let j = i + 1; j < standingHumans.length; j++) {
-        const { pushA, pushB } = getPushRatios(standingHumans[i].unit, standingHumans[j].unit);
-        this.resolveCircleOverlap(standingHumans[i].unit, standingHumans[j].unit, pushA, pushB);
+        const hA = standingHumans[i];
+        const hB = standingHumans[j];
+        const { pushA, pushB } = getPushRatios(hA.unit, hB.unit);
+        this.resolveCircleOverlap(hA.unit, hB.unit, pushA, pushB);
+        if (hA.chassisConfig?.contactHealPerSec > 0) {
+          this.applyContactHealing(waveMgr, hA.unit, hA.chassisConfig, hA.entry?.stats || hA.unit.stats, hB.unit, dt, hA.entry);
+        }
+        if (hB.chassisConfig?.contactHealPerSec > 0) {
+          this.applyContactHealing(waveMgr, hB.unit, hB.chassisConfig, hB.entry?.stats || hB.unit.stats, hA.unit, dt, hB.entry);
+        }
       }
     }
 
@@ -1717,19 +1783,33 @@ export class PhysicsSystem {
           }
         }
 
-        // 8c. Soft Separation with Standing Humans & Other Standing Allies (weight-aware)
+        // 8c. Soft Separation with Standing Humans & Other Standing Allies (weight-aware) & Contact Healing
         for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
+          const hp = standingHumans[hIdx];
           const humanMult = ally.activeChassis === 'gustav'
             ? (12.0 * Math.max(1.0, ally._bodyWeight || 1.0))
             : 3.0;
-          const { pushA, pushB } = getPushRatios(standingHumans[hIdx].unit, ally, humanMult, 1.0);
-          this.resolveCircleOverlap(standingHumans[hIdx].unit, ally, pushA, pushB);
+          const { pushA, pushB } = getPushRatios(hp.unit, ally, humanMult, 1.0);
+          this.resolveCircleOverlap(hp.unit, ally, pushA, pushB);
+          if (hp.chassisConfig?.contactHealPerSec > 0) {
+            this.applyContactHealing(waveMgr, hp.unit, hp.chassisConfig, hp.entry?.stats || hp.unit.stats, ally, dt, hp.entry);
+          }
+          if (allyCfg?.contactHealPerSec > 0) {
+            this.applyContactHealing(waveMgr, ally, allyCfg, ally.stats, hp.unit, dt, null);
+          }
         }
         for (let bIdx = aIdx + 1; bIdx < allies.length; bIdx++) {
           const allyB = allies[bIdx];
           if (allyB && !allyB.dead && !allyB.destroyed && !allyB.isDying && !allyB.isDowned) {
             const { pushA, pushB } = getPushRatios(ally, allyB);
             this.resolveCircleOverlap(ally, allyB, pushA, pushB);
+            if (allyCfg?.contactHealPerSec > 0) {
+              this.applyContactHealing(waveMgr, ally, allyCfg, ally.stats, allyB, dt, null);
+            }
+            const allyBCfg = CONFIG.CHASSIS[allyB.activeChassis] || CONFIG.CHASSIS.basic;
+            if (allyBCfg?.contactHealPerSec > 0) {
+              this.applyContactHealing(waveMgr, allyB, allyBCfg, allyB.stats, ally, dt, null);
+            }
           }
         }
       }
@@ -1776,7 +1856,7 @@ export class PhysicsSystem {
   }
 
   static _resolveEnemyBulletVsUnit(waveMgr, dt, bullet, unit, unitProjs, chassisKey, chassisCfg, ramTankDamage, enemies, allies, enemyPenDrain, bulletVsBodyDmgScale, repelStrength, isHuman) {
-    if (chassisCfg?.orbitShield && this.deflectProjectileWithOrbitShield(waveMgr, unit, chassisCfg, bullet, unitProjs)) {
+    if ((chassisCfg?.orbitShield || chassisCfg?.extraOrbitShields?.length) && this.deflectProjectileWithOrbitShield(waveMgr, unit, chassisCfg, bullet, unitProjs)) {
       return true;
     }
     const dx = unit.x - bullet.x;
@@ -1928,7 +2008,7 @@ export class PhysicsSystem {
             }
 
             const isSolidWall = Boolean(shape.isSolidWall || shape.config?.isSolidWall);
-            const isNecroInfectHit = !isSolidWall && canNecromancerInfect && (proj.isNecromancerDrone || proj.infectsShapes) && shape.type === infectShapeType;
+            const isNecroInfectHit = !isSolidWall && canNecromancerInfect && (proj.isNecromancerDrone || proj.infectsShapes) && matchesInfectShape(shape.type, infectShapeType);
             const canBulletInfectConvert = Boolean(
               isNecroInfectHit &&
               proj.infectsShapes &&
@@ -1948,8 +2028,9 @@ export class PhysicsSystem {
             if (!isSolidWall) {
               const shapeWeight = shape.config.weight || 1.0;
               const bSpeed = Math.hypot(proj.vx, proj.vy) || 1;
-              shape.vx += ((proj.vx / bSpeed) * 55) / shapeWeight;
-              shape.vy += ((proj.vy / bSpeed) * 55) / shapeWeight;
+              const kbScale = proj.knockbackMult !== undefined ? proj.knockbackMult : 1.0;
+              shape.vx += ((proj.vx / bSpeed) * 55 * kbScale) / shapeWeight;
+              shape.vy += ((proj.vy / bSpeed) * 55 * kbScale) / shapeWeight;
             }
 
             let wasInfected = false;
@@ -2062,6 +2143,7 @@ export class PhysicsSystem {
             if (isHuman) {
               this.recordEnemyKill(waveMgr, enemy, {
                 isPlayer: true,
+                isAlive: Boolean(ownerUnit && !ownerUnit.dead && !ownerUnit.destroyed && !ownerUnit.isDying && !ownerUnit.isDowned && !ownerUnit.isSpectating && ownerUnit.hp > 0),
                 playerId: humanEntry.id,
                 name: humanEntry.name || ownerUnit.name || waveMgr.storage?.data?.playerName || 'Player'
               });
@@ -2207,6 +2289,54 @@ export class PhysicsSystem {
     }
   }
 
+  static applyContactHealing(waveMgr, healerUnit, healerCfg, healerStats, targetUnit, dt, healerEntry = null) {
+    if (!healerUnit || !targetUnit || healerUnit === targetUnit || dt <= 0) return 0;
+    if (healerUnit.dead || healerUnit.destroyed || healerUnit.isDying || healerUnit.isDowned) return 0;
+    if (targetUnit.dead || targetUnit.destroyed || targetUnit.isDying || targetUnit.isDowned) return 0;
+    if (!Number.isFinite(targetUnit.maxHp) || targetUnit.hp >= targetUnit.maxHp - 0.01) return 0;
+
+    const baseR = healerUnit.radius || 25;
+    const armorMult = healerCfg?.outerArmor?.radiusMultiplier ? Math.max(1.0, healerCfg.outerArmor.radiusMultiplier * 0.92) : 1.0;
+    const contactR = baseR * armorMult + (targetUnit.radius || 25) + 8;
+    const dx = healerUnit.x - targetUnit.x;
+    const dy = healerUnit.y - targetUnit.y;
+    if (Math.abs(dx) > contactR || Math.abs(dy) > contactR) return 0;
+    if (dx * dx + dy * dy > contactR * contactR) return 0;
+
+    const baseRate = Number(healerCfg.contactHealPerSec) || 22;
+    const powerScale = Number(healerCfg.contactHealPowerScale) || 4.5;
+    const pctScale = Number(healerCfg.contactHealPercentPerSec) || 0.06;
+    const powerStat = Number(healerStats?.bodyDamage) || 0;
+    const healPerSec = baseRate + powerStat * powerScale + targetUnit.maxHp * pctScale;
+    const missingHp = targetUnit.maxHp - targetUnit.hp;
+    const actualHealed = Math.min(missingHp, Math.max(0, healPerSec * dt));
+    if (actualHealed <= 0) return 0;
+
+    targetUnit.hp = Math.min(targetUnit.maxHp, targetUnit.hp + actualHealed);
+
+    if (waveMgr) {
+      healerUnit._contactHealScoreAcc = (healerUnit._contactHealScoreAcc || 0) + actualHealed * 1.2;
+      if (healerUnit._contactHealScoreAcc >= 1) {
+        const pts = Math.floor(healerUnit._contactHealScoreAcc);
+        healerUnit._contactHealScoreAcc -= pts;
+        if (healerEntry && waveMgr.onHumanHealScore) {
+          waveMgr.onHumanHealScore(healerEntry, pts);
+        } else if (healerEntry || healerUnit.isPlayer) {
+          waveMgr.score += pts;
+        }
+      }
+
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if (!targetUnit._lastContactHealVfxMs || now - targetUnit._lastContactHealVfxMs >= 180) {
+        targetUnit._lastContactHealVfxMs = now;
+        if (typeof waveMgr.spawnShatterParticles === 'function') {
+          waveMgr.spawnShatterParticles(targetUnit.x, targetUnit.y, '#4ade80', 3);
+        }
+      }
+    }
+    return actualHealed;
+  }
+
   static findNextChainTarget(proj, originX, originY, enemies, shapes) {
     if (proj && typeof proj.findNextChainTarget === 'function') {
       return proj.findNextChainTarget(originX, originY, enemies, shapes);
@@ -2262,5 +2392,209 @@ export class PhysicsSystem {
     proj.chainTarget = null;
     proj.kill();
     return false;
+  }
+
+  static _resolveHumanCustomParts(waveMgr, hp, enemyBullets, allies, dt) {
+    const hUnit = hp.unit;
+    const hChassisKey = hp.chassisKey;
+    const customParts = hp.chassisConfig?.customParts;
+    if (!hUnit || !Array.isArray(customParts) || customParts.length === 0) return;
+
+    const unitStats = hp.entry?.stats || hUnit.stats || {};
+    const statMultFor = (statName) => {
+      if (!statName || statName === 'none') return 1.0;
+      return 1 + (Number(unitStats[statName]) || 0) * 0.14;
+    };
+    const partStates = hUnit.customPartStates || (hUnit.customPartStates = {});
+    const spinTime = hUnit.outerArmorTime || 0;
+
+    for (let pIdx = 0; pIdx < customParts.length; pIdx++) {
+      const cp = customParts[pIdx];
+      if (!cp || cp.partType === 'looks') continue;
+
+      const pState = partStates[cp.id] || null;
+      if (cp.partType === 'hitbox' && pState && pState.broken) continue;
+
+      const pose = getCustomPartWorldPose(hUnit, cp, spinTime);
+      const px = pose.x;
+      const py = pose.y;
+      const pr = pose.radius;
+
+      if (cp.partType === 'aura') {
+        const aura = cp.aura || {};
+        const strength = Math.max(0, Number(aura.strength) || 18);
+        const effect = aura.effect || 'damage';
+        if (effect === 'heal') {
+          const healAmt = strength * statMultFor(aura.stat || 'regenRate') * dt;
+          if (healAmt > 0) {
+            if (hUnit.hp > 0 && hUnit.hp < hUnit.maxHp) {
+              hUnit.hp = Math.min(hUnit.maxHp, hUnit.hp + healAmt);
+            }
+            if (Array.isArray(allies)) {
+              for (let aIdx = 0; aIdx < allies.length; aIdx++) {
+                const ally = allies[aIdx];
+                if (!ally || ally.dead || ally.destroyed || ally.isDying || ally.hp >= ally.maxHp) continue;
+                const d = Math.hypot(ally.x - px, ally.y - py);
+                if (d <= pr + (ally.radius || 25)) {
+                  ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+                }
+              }
+            }
+          }
+        } else {
+          const dmgAmt = strength * statMultFor(aura.stat || 'bodyDamage') * dt;
+          if (dmgAmt > 0) {
+            const nearEnemies = _enemyGrid.query(px, py, pr + 20, _queryBufEnemies);
+            for (let eIdx = 0; eIdx < nearEnemies.length; eIdx++) {
+              const enemy = nearEnemies[eIdx];
+              if (!enemy || enemy.dead) continue;
+              const minD = pr + (enemy.radius || 25);
+              const dx = enemy.x - px;
+              const dy = enemy.y - py;
+              if (dx * dx + dy * dy <= minD * minD) {
+                const masteryMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
+                enemy.takeDamage(dmgAmt * masteryMult);
+                if (enemy.dead) {
+                  this.recordEnemyKill(waveMgr, enemy, {
+                    isPlayer: true,
+                    isRam: false,
+                    isAlive: Boolean(hUnit && !hUnit.dead && !hUnit.isDying && !hUnit.isDowned && hUnit.hp > 0),
+                    playerId: hp.entry.id,
+                    name: hp.entry.name || hUnit.name || 'Player'
+                  });
+                  if (waveMgr.onHumanKilledEnemy) waveMgr.onHumanKilledEnemy(hp.entry, enemy, false);
+                  else waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
+                  waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
+                  AllyCommunicationSystem.onPlayerKilledEnemy(hUnit, enemy, allies);
+                }
+              }
+            }
+            const nearShapes = _shapeGrid.query(px, py, pr + 20, _queryBufShapes);
+            for (let sIdx = 0; sIdx < nearShapes.length; sIdx++) {
+              const shape = nearShapes[sIdx];
+              if (!shape || shape.dead || shape.isSolidWall || shape.config?.isSolidWall) continue;
+              const minD = pr + (shape.radius || 20);
+              const dx = shape.x - px;
+              const dy = shape.y - py;
+              if (dx * dx + dy * dy <= minD * minD) {
+                shape.takeDamage(dmgAmt);
+                if (shape.dead) {
+                  this.recordShapeKill(waveMgr, shape, hp.entry, false);
+                  if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(hp.entry, shape, false, false);
+                  else waveMgr.score += shape.xp;
+                  waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                }
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (cp.partType === 'hitbox') {
+        const hb = cp.hitbox || {};
+        const hitsGoTo = hb.hitsGoTo || 'tank';
+        const dmgTakenScale = Math.max(0, (Number(hb.damageTakenPct ?? 100) / 100));
+        const partDamageDps = Math.max(0, Number(hb.damage) || 20) * statMultFor(hb.damageStat) * 2.5;
+        const partKb = Math.max(0, Number(hb.knockback ?? 1)) * 260;
+        const applyIncomingToPart = (incomingDmg, attacker) => {
+          if (incomingDmg <= 0) return;
+          if (hitsGoTo === 'nowhere') return;
+          if (hitsGoTo === 'tank') {
+            hUnit.takeDamage(incomingDmg * dmgTakenScale, hChassisKey, attacker);
+          } else if (hitsGoTo === 'part' && pState) {
+            pState.hp = Math.max(0, pState.hp - incomingDmg * dmgTakenScale);
+            pState.regenTimer = Math.max(pState.regenTimer || 0, Number(hb.regenAfter) || 4);
+            if (pState.hp <= 0) {
+              pState.broken = true;
+              pState.regenTimer = Math.max(1, Number(hb.regenAfter) || 5);
+              waveMgr.spawnShatterParticles(px, py, cp.color || '#999999', 6);
+            }
+          }
+        };
+
+        // Hitbox vs Shapes
+        const nearShapes = _shapeGrid.query(px, py, pr + 20, _queryBufShapes);
+        for (let sIdx = 0; sIdx < nearShapes.length; sIdx++) {
+          const shape = nearShapes[sIdx];
+          if (!shape || shape.dead || shape.isSolidWall || shape.config?.isSolidWall) continue;
+          const minD = pr + (shape.radius || 20);
+          const dx = shape.x - px;
+          const dy = shape.y - py;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > minD * minD) continue;
+          const dist = Math.sqrt(distSq) || 1;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const shapeWeight = shape.config?.weight || 1.0;
+          shape.vx += (nx * partKb * dt) / shapeWeight;
+          shape.vy += (ny * partKb * dt) / shapeWeight;
+          if (partDamageDps > 0) shape.takeDamage(partDamageDps * dt);
+          if (shape.ramDamage > 0) applyIncomingToPart(shape.ramDamage * dt * 2.0, shape);
+          if (shape.dead) {
+            this.recordShapeKill(waveMgr, shape, hp.entry, true);
+            if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(hp.entry, shape, false, true);
+            else waveMgr.score += shape.xp;
+            waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+          }
+          if (pState && pState.broken) break;
+        }
+        if (pState && pState.broken) continue;
+
+        // Hitbox vs Enemies
+        const nearEnemies = _enemyGrid.query(px, py, pr + 20, _queryBufEnemies);
+        for (let eIdx = 0; eIdx < nearEnemies.length; eIdx++) {
+          const enemy = nearEnemies[eIdx];
+          if (!enemy || enemy.dead) continue;
+          const minD = pr + (enemy.radius || 25);
+          const dx = enemy.x - px;
+          const dy = enemy.y - py;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > minD * minD) continue;
+          const dist = Math.sqrt(distSq) || 1;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const enemyWeight = enemy.config?.weight || 1.5;
+          enemy.vx += (nx * partKb * dt) / enemyWeight;
+          enemy.vy += (ny * partKb * dt) / enemyWeight;
+          if (partDamageDps > 0) {
+            const masteryMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
+            enemy.takeDamage(partDamageDps * masteryMult * dt);
+          }
+          if (enemy.damage > 0) applyIncomingToPart(enemy.damage * dt * 2.0, enemy);
+          if (enemy.dead) {
+            this.recordEnemyKill(waveMgr, enemy, {
+              isPlayer: true,
+              isRam: true,
+              isAlive: Boolean(hUnit && !hUnit.dead && !hUnit.isDying && !hUnit.isDowned && hUnit.hp > 0),
+              playerId: hp.entry.id,
+              name: hp.entry.name || hUnit.name || 'Player'
+            });
+            if (waveMgr.onHumanKilledEnemy) waveMgr.onHumanKilledEnemy(hp.entry, enemy, true);
+            else waveMgr.score += this.getEnemyXpAward(waveMgr, enemy);
+            waveMgr.spawnShatterParticles(enemy.x, enemy.y, enemy.color, CONFIG.VFX.enemyShatterCount);
+            AllyCommunicationSystem.onPlayerKilledEnemy(hUnit, enemy, allies);
+          }
+          if (pState && pState.broken) break;
+        }
+        if (pState && pState.broken) continue;
+
+        // Hitbox vs Enemy Projectiles (shielding / intercepting incoming fire)
+        if (Array.isArray(enemyBullets) && enemyBullets.length > 0) {
+          for (let bIdx = 0; bIdx < enemyBullets.length; bIdx++) {
+            const b = enemyBullets[bIdx];
+            if (!b || b.dead || b.damage <= 0) continue;
+            const minD = pr + (b.radius || 8);
+            const dx = b.x - px;
+            const dy = b.y - py;
+            if (dx * dx + dy * dy > minD * minD) continue;
+            applyIncomingToPart(b.damage, b.owner || null);
+            b.kill();
+            waveMgr.spawnShatterParticles(b.x, b.y, b.fillColor || '#f14e54', 3);
+            if (pState && pState.broken) break;
+          }
+        }
+      }
+    }
   }
 }

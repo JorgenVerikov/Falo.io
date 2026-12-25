@@ -124,6 +124,38 @@ function findAutoTurretTarget(mx, my, mountAngle, isFullRot, fovHalf, range, ran
   return out;
 }
 
+function findHealingAutoTarget(mx, my, mountAngle, isFullRot, fovHalf, range, rangeSq, friendlyUnits, ownerUnit, out) {
+  out.bestRel = null;
+  out.bestWorld = null;
+  out.bestTargetX = null;
+  out.bestTargetY = null;
+  if (!friendlyUnits || friendlyUnits.length === 0) return out;
+
+  let bestScore = -Infinity;
+  for (let i = 0; i < friendlyUnits.length; i++) {
+    const unit = friendlyUnits[i];
+    if (!unit || unit === ownerUnit || unit.dead || unit.destroyed || unit.isDying || unit.isDowned) continue;
+    if (!Number.isFinite(unit.maxHp) || unit.hp >= unit.maxHp - 0.01) continue;
+    const dx = unit.x - mx;
+    const dy = unit.y - my;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > rangeSq) continue;
+    const worldA = Math.atan2(dy, dx);
+    const rel = normalizeAngRad(worldA - mountAngle);
+    if (!isFullRot && Math.abs(rel) > fovHalf) continue;
+    const missingRatio = (unit.maxHp - unit.hp) / Math.max(1, unit.maxHp);
+    const score = missingRatio * 600 - Math.sqrt(dSq) * 0.4;
+    if (score > bestScore) {
+      bestScore = score;
+      out.bestRel = rel;
+      out.bestWorld = worldA;
+      out.bestTargetX = unit.x;
+      out.bestTargetY = unit.y;
+    }
+  }
+  return out;
+}
+
 function scoreWeaponShapeTarget(shape, dist, estDps = 25, prioritizeShapeType = false) {
   const xp = shape.xp || 1;
   const hp = Math.max(1, shape.hp || 1);
@@ -183,7 +215,8 @@ export function traceShapePath(ctx, cx, cy, radius, angle = 0, opts = {}) {
   if (shape === 'trap' || shape === 'star') {
     const points = Math.max(3, Math.round(sides > 0 ? sides : 3));
     const totalVerts = points * 2;
-    const innerRatio = opts.innerRadiusRatio ?? (shape === 'trap' ? 0.40 : 0.45);
+    const defaultStarRatio = points === 3 ? 0.28 : (points === 4 ? 0.36 : 0.45);
+    const innerRatio = opts.innerRadiusRatio ?? defaultStarRatio;
     const innerR = radius * innerRatio;
     for (let i = 0; i < totalVerts; i++) {
       const r = (i % 2 === 0) ? radius : innerR;
@@ -267,11 +300,11 @@ function computeBulletOptionsUncached(source, extra = null) {
     pick('innerRadiusRatio', obj.bulletInnerRadius, isTurretObj ? undefined : obj.innerRadiusRatio);
     pick('angleOffset', obj.bulletAngleOffset, isTurretObj ? undefined : obj.angleOffset);
     pick('spinSpeed', obj.bulletSpinSpeed, obj.spinSpeed);
-    pick('strokeWidth', obj.bulletStrokeWidth, obj.strokeWidth);
-    pick('lineJoin', obj.bulletLineJoin, obj.lineJoin);
-    pick('vertices', obj.bulletVertices, obj.vertices);
-    pick('fillColor', obj.bulletColor, obj.fillColor);
-    pick('strokeColor', obj.bulletStrokeColor, obj.strokeColor);
+    pick('strokeWidth', obj.bulletStrokeWidth, isTurretObj ? undefined : obj.strokeWidth);
+    pick('lineJoin', obj.bulletLineJoin, isTurretObj ? undefined : obj.lineJoin);
+    pick('vertices', obj.bulletVertices, isTurretObj ? undefined : obj.vertices);
+    pick('fillColor', obj.bulletColor, isTurretObj ? undefined : obj.fillColor);
+    pick('strokeColor', obj.bulletStrokeColor, isTurretObj ? undefined : obj.strokeColor);
     pick('drag', obj.bulletDrag, obj.drag, obj.trapDrag);
     pick('stopSpeed', obj.bulletStopSpeed, obj.stopSpeed);
     pick('applyDrag', obj.bulletApplyDrag, obj.applyDrag);
@@ -288,6 +321,8 @@ function computeBulletOptionsUncached(source, extra = null) {
     pick('homingTurnSpeed', obj.homingTurnSpeed);
     pick('homingDelay', obj.homingDelay);
     pick('infectsShapes', obj.infectsShapes);
+    pick('isHealing', obj.isHealing);
+    pick('customProjectile', obj.customProjectile);
     applyShapeLayer(out, direct);
     return out;
   };
@@ -405,6 +440,11 @@ function normalizeDroneTurret(t = {}) {
     turnSpeed: t.turnSpeed ?? (isAutoTurret ? 9.5 : 10.5),
     fillColor: t.fillColor || '#999999',
     strokeColor: t.strokeColor || '#727272',
+    sameColorAsBody: Boolean(t.sameColorAsBody),
+    mountFillColor: t.mountFillColor || null,
+    mountStrokeColor: t.mountStrokeColor || null,
+    mountSameColorAsBody: Boolean(t.mountSameColorAsBody),
+    verticesScale: Array.isArray(t.verticesScale) && t.verticesScale.length >= 3 ? t.verticesScale : null,
     strokeWidth: t.strokeWidth ?? 2.5,
     lineJoin: t.lineJoin || 'round',
     shootsBullet: t.shootsBullet !== false,
@@ -426,6 +466,7 @@ function normalizeDroneTurret(t = {}) {
     fireIntervalSec: t.fireIntervalSec ?? null,
     fireDelay: t.fireDelay ?? 0,
     initialShootDelay: t.initialShootDelay ?? null,
+    isHealing: Boolean(t.isHealing || b?.isHealing || bOpts?.isHealing),
     bulletOptions: bOpts,
     autoGroup: t.autoGroup || null,
     aimAngle: null,
@@ -471,6 +512,189 @@ function normalizeMissileTurret(t = {}, missileRadius = 12.5) {
   };
 }
 
+function drawCustomSubParts(ctx, parts, radius, baseAngle, elapsedTime, bodyColor, bodyStrokeColor, layerPredicate) {
+  if (!Array.isArray(parts) || parts.length === 0) return;
+  const cosA = Math.cos(baseAngle);
+  const sinA = Math.sin(baseAngle);
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p || !layerPredicate(p.layer ?? 1)) continue;
+    const pr = Math.max(2, radius * (p.radiusScale || 0.5));
+    const ox = radius * (p.offsetXScale || 0);
+    const oy = radius * (p.offsetYScale || 0);
+    const px = ox * cosA - oy * sinA;
+    const py = ox * sinA + oy * cosA;
+    let rot = baseAngle + (p.angleOffset || 0);
+    if (p.rotationMode === 'spin' && p.spinSpeed) {
+      rot += ((p.spinSpeed * Math.PI) / 180) * elapsedTime;
+    }
+    const pFill = p.sameColorAsBody ? bodyColor : (p.color || '#555555');
+    const pStroke = p.sameColorAsBody ? bodyStrokeColor : (p.stroke || '#3a3a3a');
+
+    ctx.save();
+    ctx.translate(px, py);
+    const hasVerts = Array.isArray(p.verticesScale) && p.verticesScale.length >= 3;
+    let gradR = pr;
+    if (hasVerts) {
+      ctx.rotate(rot);
+      ctx.beginPath();
+      let maxD = 2;
+      for (let vi = 0; vi < p.verticesScale.length; vi++) {
+        const vx = (Number(p.verticesScale[vi][0]) || 0) * radius;
+        const vy = (Number(p.verticesScale[vi][1]) || 0) * radius;
+        const d = Math.hypot(vx, vy);
+        if (d > maxD) maxD = d;
+        if (vi === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      gradR = maxD;
+    } else {
+      traceShapePath(ctx, 0, 0, pr, rot, {
+        shape: p.isStar ? 'star' : ((p.sides || 0) > 0 ? 'polygon' : 'circle'),
+        sides: p.sides || 0,
+        innerRadiusRatio: p.isStar ? ((p.sides === 3) ? 0.28 : ((p.sides === 4) ? 0.36 : 0.45)) : undefined
+      });
+    }
+    if (p.partType === 'aura') {
+      ctx.globalAlpha *= Math.max(0.05, Math.min(0.85, p.auraOpacity ?? 0.25));
+      ctx.fillStyle = applyCanvasFill(ctx, pFill, 0, 0, gradR);
+      ctx.fill();
+      ctx.strokeStyle = applyCanvasStroke(ctx, pFill, pStroke, 0, 0, gradR);
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = applyCanvasFill(ctx, pFill, 0, 0, gradR);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = applyCanvasStroke(ctx, pFill, pStroke, 0, 0, gradR);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawCustomSubBarrelShape(ctx, sb, radius, originX, originY, worldAngle, bodyColor, bodyStrokeColor) {
+  const len = Math.max(2, radius * (sb.lengthScale || 1.2) - (sb.recoilOffset || 0));
+  const halfBack = (radius * (sb.widthBaseScale || 0.7)) * 0.5;
+  const halfFront = (radius * (sb.widthTipScale || sb.widthBaseScale || 0.7)) * 0.5;
+  const bFill = sb.sameColorAsBody ? bodyColor : (sb.fillColor || '#999999');
+  const bStroke = sb.sameColorAsBody ? bodyStrokeColor : (sb.strokeColor || '#727272');
+
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.rotate(worldAngle);
+  ctx.beginPath();
+  if (Array.isArray(sb.verticesScale) && sb.verticesScale.length >= 3) {
+    for (let v = 0; v < sb.verticesScale.length; v++) {
+      const vx = sb.verticesScale[v][0] * radius;
+      const vy = sb.verticesScale[v][1] * radius;
+      if (v === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+  } else {
+    ctx.moveTo(0, -halfBack);
+    ctx.lineTo(len, -halfFront);
+    ctx.lineTo(len, halfFront);
+    ctx.lineTo(0, halfBack);
+  }
+  ctx.closePath();
+  ctx.fillStyle = applyCanvasFill(ctx, bFill, len * 0.5, 0, Math.max(len * 0.5, halfBack));
+  ctx.fill();
+  ctx.lineWidth = 2.3;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = applyCanvasStroke(ctx, bFill, bStroke, len * 0.5, 0, Math.max(len * 0.5, halfBack));
+  ctx.stroke();
+  ctx.restore();
+}
+
+function spawnCustomSubBarrelShots(parentEntity, sb, worldBaseX, worldBaseY, barrelWorldAngle, projectilesOut) {
+  if (!projectilesOut || projectilesOut.length >= 460) return;
+  const depth = parentEntity.customProjDepth || 0;
+  if (depth >= 2) return;
+
+  const parentR = parentEntity.baseRadius || parentEntity.radius || 10;
+  const st = sb.stats || {};
+  const len = Math.max(2, parentR * (sb.lengthScale || 1.2));
+  const spawnX = worldBaseX + Math.cos(barrelWorldAngle) * len;
+  const spawnY = worldBaseY + Math.sin(barrelWorldAngle) * len;
+
+  const childR = Math.max(3, parentR * (sb.widthBaseScale || 0.7) * 0.45 * (st.bulletSize ?? 1));
+  const childDmg = Math.max(1.5, (parentEntity.damage || 7.0) * 0.55 * (st.damage ?? 1));
+  const childPen = Math.max(1.0, (parentEntity.maxPenetration || parentEntity.penetration || 2.0) * 0.55 * (st.penetration ?? 1));
+  const childSpd = Math.max(85, 290 * (st.bulletSpeed ?? 1));
+  const childLife = Math.max(0.25, st.lifetime ?? 2.0);
+  const count = Math.max(1, Math.min(8, Math.round(st.bulletsPerShot || 1)));
+  const spreadRad = ((st.spread || 0) * Math.PI) / 180;
+
+  const cs = sb.childSpec || null;
+  const childFill = (cs && !cs.sameColorAsBody && cs.fillColor) ? cs.fillColor : parentEntity.color;
+  const childStroke = (cs && !cs.sameColorAsBody && cs.strokeColor) ? cs.strokeColor : parentEntity.strokeColor;
+
+  for (let k = 0; k < count; k++) {
+    if (projectilesOut.length >= 460) break;
+    const jitter = spreadRad > 0 ? (Math.random() - 0.5) * spreadRad : 0;
+    const shotAngle = barrelWorldAngle + jitter;
+    const opts = {
+      customProjDepth: depth + 1
+    };
+    if (parentEntity.owner) opts.owner = parentEntity.owner;
+    if (cs) {
+      opts.shape = cs.shape;
+      opts.sides = cs.sides;
+      if (cs.innerRadiusRatio !== undefined) opts.innerRadiusRatio = cs.innerRadiusRatio;
+      if (cs.hasCustomSpin) opts.spinSpeed = cs.spinSpeed;
+      if (cs.isTrap) {
+        opts.isTrap = true;
+        opts.drag = cs.trapDrag ?? 4.5;
+        opts.trapAngle = shotAngle;
+      }
+      if (cs.burst) {
+        opts.detonation = { ...cs.burst, useCustomBurst: true };
+      }
+      if (cs.subParts?.length || cs.subBarrels?.length || cs.subTurrets?.length || cs.burst || cs.hasCustomSpin) {
+        opts.customProjectile = cs;
+      }
+    }
+    projectilesOut.push(
+      new Projectile(
+        spawnX,
+        spawnY,
+        Math.cos(shotAngle) * childSpd,
+        Math.sin(shotAngle) * childSpd,
+        childR,
+        childLife,
+        childDmg,
+        childPen,
+        childFill,
+        childStroke,
+        opts
+      )
+    );
+  }
+
+  // Apply thrust recoil if projectile/drone is still alive
+  const recoilStrength = Number(st.recoil) || 0;
+  if (recoilStrength > 0 && !parentEntity.dead) {
+    const kick = recoilStrength * 42;
+    parentEntity.vx -= Math.cos(barrelWorldAngle) * kick;
+    parentEntity.vy -= Math.sin(barrelWorldAngle) * kick;
+    const nextSpd = Math.hypot(parentEntity.vx, parentEntity.vy);
+    const maxCap = Math.max(parentEntity.initialSpeed || 280, 620);
+    if (nextSpd > maxCap) {
+      parentEntity.vx = (parentEntity.vx / nextSpd) * maxCap;
+      parentEntity.vy = (parentEntity.vy / nextSpd) * maxCap;
+    }
+    if (parentEntity.speed !== undefined) {
+      parentEntity.speed = Math.min(maxCap, Math.hypot(parentEntity.vx, parentEntity.vy));
+      parentEntity.currentAngle = Math.atan2(parentEntity.vy, parentEntity.vx);
+      parentEntity.targetAngle = parentEntity.currentAngle;
+    }
+  }
+}
+
 export class Projectile {
   constructor(x, y, vx, vy, radius, lifetime, damage, penetration, color, strokeColor, options = {}) {
     const defaults = (CONFIG.WEAPONS && CONFIG.WEAPONS.defaultBulletOptions) || {};
@@ -494,6 +718,7 @@ export class Projectile {
     this.color = options.fillColor || options.color || color;
     this.strokeColor = options.strokeColor || strokeColor;
     this.owner = options.owner || null;
+    this.knockbackMult = options.knockbackMult ?? 1.0;
     this.isTrap = Boolean(options.isTrap);
     this.isSetTrap = Boolean(options.isSetTrap);
     this.isBoomerang = Boolean(options.isBoomerang);
@@ -546,7 +771,8 @@ export class Projectile {
 
     this.sides = (options.sides !== undefined) ? options.sides : (this.isTrap ? 3 : (defaults.sides ?? 0));
     this.shape = options.shape || (this.isTrap ? 'trap' : (this.sides > 0 ? 'polygon' : (defaults.shape || 'circle')));
-    this.innerRadiusRatio = options.innerRadiusRatio ?? (this.isTrap ? 0.40 : (defaults.innerRadiusRatio ?? 0.45));
+    const defaultProjInnerRatio = this.sides === 3 ? 0.28 : (this.sides === 4 ? 0.36 : 0.45);
+    this.innerRadiusRatio = options.innerRadiusRatio ?? (this.isTrap ? defaultProjInnerRatio : (defaults.innerRadiusRatio ?? defaultProjInnerRatio));
     this.vertices = Array.isArray(options.vertices) ? options.vertices : null;
     this.angleOffset = options.angleOffset ?? (defaults.angleOffset ?? 0);
     this.strokeWidth = options.strokeWidth ?? (defaults.strokeWidth ?? 3);
@@ -579,6 +805,46 @@ export class Projectile {
     }
     this.trapAngle = options.trapAngle ?? (this.currentAngle + this.angleOffset);
     this.renderAngle = this.trapAngle;
+    this.customProjectile = options.customProjectile || null;
+    this.customProjDepth = options.customProjDepth || 0;
+    this.customElapsed = 0;
+    this.customSubParts = [];
+    this.customSubBarrels = [];
+    this.customSubTurrets = [];
+
+    if (this.customProjectile) {
+      if (this.customProjectile.burst && !this.detonateConfig) {
+        this.detonateConfig = { ...this.customProjectile.burst, useCustomBurst: true };
+      }
+      if (Array.isArray(this.customProjectile.subParts)) {
+        this.customSubParts = this.customProjectile.subParts;
+      }
+      if (Array.isArray(this.customProjectile.subBarrels)) {
+        this.customSubBarrels = this.customProjectile.subBarrels.map(sb => {
+          const interval = Math.max(0.12, 0.55 * (sb.stats?.reload || 1));
+          return {
+            ...sb,
+            timer: (sb.stats?.fireDelay || 0) * interval,
+            recoilOffset: 0
+          };
+        });
+      }
+      if (Array.isArray(this.customProjectile.subTurrets)) {
+        this.customSubTurrets = this.customProjectile.subTurrets.map(st => ({
+          ...st,
+          aimAngle: this.trapAngle + (st.angleOffset || 0),
+          barrels: (st.barrels || []).map(b => {
+            const interval = Math.max(0.12, 0.55 * (b.stats?.reload || 1));
+            return {
+              ...b,
+              timer: 0.14 + (b.stats?.fireDelay || 0) * interval,
+              recoilOffset: 0
+            };
+          })
+        }));
+      }
+    }
+
     if (this.autoTurret) {
       this.autoTurret.aimAngle = this.renderAngle + (this.autoTurret.angleOffset || 0);
       this.autoTurret.shootTimer = this.autoTurret.initialShootDelay ?? (0.18 + Math.random() * 0.25);
@@ -724,6 +990,44 @@ export class Projectile {
   detonate(projectilesOut = null, { allowDead = false } = {}) {
     if ((!allowDead && this.dead) || this.hasDetonated || !this.detonateConfig) return false;
     this.hasDetonated = true;
+
+    if (this.detonateConfig.useCustomBurst) {
+      if (projectilesOut) {
+        const baseR = this.baseRadius || this.radius || 10;
+        const cosA = Math.cos(this.renderAngle);
+        const sinA = Math.sin(this.renderAngle);
+        for (let i = 0; i < this.customSubBarrels.length; i++) {
+          const sb = this.customSubBarrels[i];
+          if (!sb.shootsBullet || sb.fireOnBurst === false) continue;
+          const ox = baseR * (sb.worldXScale || 0);
+          const oy = baseR * (sb.worldYScale || 0);
+          const bx = this.x + ox * cosA - oy * sinA;
+          const by = this.y + ox * sinA + oy * cosA;
+          const worldAng = this.renderAngle + (sb.angleOffset || 0);
+          spawnCustomSubBarrelShots(this, sb, bx, by, worldAng, projectilesOut);
+        }
+        for (let i = 0; i < this.customSubTurrets.length; i++) {
+          const st = this.customSubTurrets[i];
+          const mx = this.x + (baseR * (st.offsetXScale || 0)) * cosA - (baseR * (st.offsetYScale || 0)) * sinA;
+          const my = this.y + (baseR * (st.offsetXScale || 0)) * sinA + (baseR * (st.offsetYScale || 0)) * cosA;
+          const tAim = st.aimAngle ?? (this.renderAngle + (st.angleOffset || 0));
+          const tCos = Math.cos(tAim);
+          const tSin = Math.sin(tAim);
+          for (let j = 0; j < st.barrels.length; j++) {
+            const b = st.barrels[j];
+            if (!b.shootsBullet || b.fireOnBurst === false) continue;
+            const bAng = tAim + (b.angleOffset || 0);
+            const bx = mx + (baseR * (b.gapScale || 0)) * tCos - (baseR * (b.offsetScale || 0)) * tSin;
+            const by = my + (baseR * (b.gapScale || 0)) * tSin + (baseR * (b.offsetScale || 0)) * tCos;
+            spawnCustomSubBarrelShots(this, b, bx, by, bAng, projectilesOut);
+          }
+        }
+      }
+      if (!this.dead) {
+        this.kill();
+      }
+      return true;
+    }
 
     if (projectilesOut) {
       const cfg = this.detonateConfig;
@@ -966,8 +1270,13 @@ export class Projectile {
       if (currentSpeed < this.stopSpeed) {
         this.vx = 0;
         this.vy = 0;
+        if (this.customProjectile?.hasCustomSpin && this.spinSpeed) {
+          this.renderAngle += this.spinSpeed * dt;
+          this.trapAngle = this.renderAngle;
+        }
       } else if (this.initialSpeed > 0 && this.spinSpeed) {
-        this.renderAngle += this.spinSpeed * (currentSpeed / this.initialSpeed) * dt;
+        const spinFactor = this.customProjectile?.hasCustomSpin ? 1.0 : (currentSpeed / this.initialSpeed);
+        this.renderAngle += this.spinSpeed * spinFactor * dt;
         this.trapAngle = this.renderAngle;
       }
 
@@ -1196,6 +1505,9 @@ export class Projectile {
 
       const autoEnemies = autoTargetContext?.enemies || [];
       const autoShapes = autoTargetContext?.shapes || [];
+      const autoFriendlies = autoTargetContext?.friendlyUnits || null;
+      const autoOwner = autoTargetContext?.ownerUnit || this.owner || null;
+      const isHealingAuto = Boolean(t.isHealing || t.bulletOptions?.isHealing);
       const tStats = this.autoTurretStats;
       const reloadRate = tStats ? (tStats.reloadFireRateMult || 1.0) : 1.0;
       const loaderMult = tStats ? (tStats.loaderCrewMult || 1.0) : 1.0;
@@ -1213,23 +1525,36 @@ export class Projectile {
       const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
       const pxPerFrame = Math.max(2.5, tSpeed / 60);
       const rateFactor = (tDmg * Math.max(1, t.bulletsPerShot || 1)) / Math.max(0.18, tInterval);
-      const { bestRel, bestWorld } = findAutoTurretTarget(
-        this.x,
-        this.y,
-        mountAngle,
-        isFullRot,
-        fovHalf,
-        range,
-        rangeSq,
-        autoEnemies,
-        autoShapes,
-        penHits,
-        pxPerFrame,
-        rateFactor,
-        tRad * 2,
-        false,
-        _autoTargetOutScratch
-      );
+      const { bestRel, bestWorld } = isHealingAuto
+        ? findHealingAutoTarget(
+          this.x,
+          this.y,
+          mountAngle,
+          isFullRot,
+          fovHalf,
+          range,
+          rangeSq,
+          autoFriendlies,
+          autoOwner,
+          _autoTargetOutScratch
+        )
+        : findAutoTurretTarget(
+          this.x,
+          this.y,
+          mountAngle,
+          isFullRot,
+          fovHalf,
+          range,
+          rangeSq,
+          autoEnemies,
+          autoShapes,
+          penHits,
+          pxPerFrame,
+          rateFactor,
+          tRad * 2,
+          false,
+          _autoTargetOutScratch
+        );
 
       let desiredRel = 0;
       let desiredWorld = mountAngle;
@@ -1267,8 +1592,8 @@ export class Projectile {
         for (let b = 0; b < shotCount; b++) {
           const shotAngle = barrelAngle + (spread ? (Math.random() - 0.5) * spread : 0);
           const childAutoOpts = t.bulletOptions
-            ? { ...t.bulletOptions, ...(this.owner ? { owner: this.owner } : {}) }
-            : (this.owner ? { owner: this.owner } : undefined);
+            ? { ...t.bulletOptions, ...(autoOwner ? { owner: autoOwner } : {}), ...(isHealingAuto ? { isHealing: true } : {}) }
+            : ((autoOwner || isHealingAuto) ? { ...(autoOwner ? { owner: autoOwner } : {}), ...(isHealingAuto ? { isHealing: true } : {}) } : undefined);
           projectilesOut.push(
             new Projectile(
               bx,
@@ -1284,6 +1609,117 @@ export class Projectile {
               childAutoOpts
             )
           );
+        }
+      }
+    }
+
+    this.customElapsed += dt;
+
+    if (!this.dead && this.customSubBarrels.length > 0) {
+      const baseR = this.baseRadius || this.radius || 10;
+      const cosA = Math.cos(this.renderAngle);
+      const sinA = Math.sin(this.renderAngle);
+      for (let i = 0; i < this.customSubBarrels.length; i++) {
+        const sb = this.customSubBarrels[i];
+        sb.recoilOffset = Math.max(0, (sb.recoilOffset || 0) - dt * 26);
+        if (!sb.shootsBullet || !sb.alwaysFire || !projectilesOut) continue;
+        sb.timer -= dt;
+        if (sb.timer <= 0) {
+          sb.timer = Math.max(0.12, 0.55 * (sb.stats?.reload || 1));
+          sb.recoilOffset = Math.min(baseR * 0.25, 3.5);
+          const ox = baseR * (sb.worldXScale || 0);
+          const oy = baseR * (sb.worldYScale || 0);
+          const bx = this.x + ox * cosA - oy * sinA;
+          const by = this.y + ox * sinA + oy * cosA;
+          const worldAng = this.renderAngle + (sb.angleOffset || 0);
+          spawnCustomSubBarrelShots(this, sb, bx, by, worldAng, projectilesOut);
+        }
+      }
+    }
+
+    if (!this.dead && this.customSubTurrets.length > 0) {
+      const baseR = this.baseRadius || this.radius || 10;
+      const cosA = Math.cos(this.renderAngle);
+      const sinA = Math.sin(this.renderAngle);
+      const enemies = autoTargetContext?.enemies || [];
+      const shapes = autoTargetContext?.shapes || [];
+
+      for (let i = 0; i < this.customSubTurrets.length; i++) {
+        const st = this.customSubTurrets[i];
+        const mx = this.x + (baseR * (st.offsetXScale || 0)) * cosA - (baseR * (st.offsetYScale || 0)) * sinA;
+        const my = this.y + (baseR * (st.offsetXScale || 0)) * sinA + (baseR * (st.offsetYScale || 0)) * cosA;
+        const mountAngle = this.renderAngle + (st.angleOffset || 0);
+        const range = st.autoRange || 520;
+        const rangeSq = range * range;
+        const fovHalf = ((st.autoFov || 360) * Math.PI) / 360;
+        const isFullRot = (st.autoFov || 360) >= 359;
+
+        let target = null;
+        let bestDistSq = rangeSq;
+        const eList = (enemies._spatialGrid && enemies._spatialGridLen === enemies.length)
+          ? enemies._spatialGrid.query(mx, my, range, _wepEnemyQueryScratch, 30)
+          : enemies;
+        for (let j = 0; j < eList.length; j++) {
+          const e = eList[j];
+          if (!e || e.dead || e.isDying || e.destroyed) continue;
+          const dx = e.x - mx;
+          const dy = e.y - my;
+          const dSq = dx * dx + dy * dy;
+          if (dSq >= bestDistSq) continue;
+          if (!isFullRot) {
+            const rel = Math.atan2(Math.sin(Math.atan2(dy, dx) - mountAngle), Math.cos(Math.atan2(dy, dx) - mountAngle));
+            if (Math.abs(rel) > fovHalf) continue;
+          }
+          bestDistSq = dSq;
+          target = e;
+        }
+        if (!target && shapes.length > 0) {
+          const sList = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+            ? shapes._spatialGrid.query(mx, my, range, _wepShapeQueryScratch, 30)
+            : shapes;
+          for (let j = 0; j < sList.length; j++) {
+            const s = sList[j];
+            if (!s || s.dead || s.destroyed || s.isSolidWall || s.config?.ignoreAutoTarget) continue;
+            const dx = s.x - mx;
+            const dy = s.y - my;
+            const dSq = dx * dx + dy * dy;
+            if (dSq >= bestDistSq) continue;
+            if (!isFullRot) {
+              const rel = Math.atan2(Math.sin(Math.atan2(dy, dx) - mountAngle), Math.cos(Math.atan2(dy, dx) - mountAngle));
+              if (Math.abs(rel) > fovHalf) continue;
+            }
+            bestDistSq = dSq;
+            target = s;
+          }
+        }
+
+        let autoFire = false;
+        if (target) {
+          const desired = Math.atan2(target.y - my, target.x - mx);
+          const diff = Math.atan2(Math.sin(desired - st.aimAngle), Math.cos(desired - st.aimAngle));
+          const step = 9.5 * dt;
+          st.aimAngle = Math.abs(diff) <= step ? desired : (st.aimAngle + Math.sign(diff) * step);
+          autoFire = Math.abs(diff) < 0.42;
+        } else if (st.uncontrolled) {
+          st.aimAngle += 1.2 * dt;
+        } else {
+          st.aimAngle = mountAngle;
+        }
+
+        const tCos = Math.cos(st.aimAngle);
+        const tSin = Math.sin(st.aimAngle);
+        for (let j = 0; j < st.barrels.length; j++) {
+          const b = st.barrels[j];
+          b.recoilOffset = Math.max(0, (b.recoilOffset || 0) - dt * 26);
+          if (b.timer > 0) b.timer -= dt;
+          if ((autoFire || b.alwaysFire) && b.shootsBullet && projectilesOut && b.timer <= 0) {
+            b.timer = Math.max(0.14, 0.55 * (b.stats?.reload || 1));
+            b.recoilOffset = Math.min(baseR * 0.22, 3.0);
+            const bAng = st.aimAngle + (b.angleOffset || 0);
+            const bx = mx + (baseR * (b.gapScale || 0)) * tCos - (baseR * (b.offsetScale || 0)) * tSin;
+            const by = my + (baseR * (b.gapScale || 0)) * tSin + (baseR * (b.offsetScale || 0)) * tCos;
+            spawnCustomSubBarrelShots(this, b, bx, by, bAng, projectilesOut);
+          }
         }
       }
     }
@@ -1364,6 +1800,60 @@ export class Projectile {
       }
     }
 
+    const drawCustomLayers = (layerPred) => {
+      if (!this.customSubParts.length && !this.customSubBarrels.length && !this.customSubTurrets.length) return;
+      const cosA = Math.cos(this.renderAngle);
+      const sinA = Math.sin(this.renderAngle);
+      if (this.customSubBarrels.length > 0) {
+        for (let i = 0; i < this.customSubBarrels.length; i++) {
+          const sb = this.customSubBarrels[i];
+          if (!layerPred(sb.layer ?? -1)) continue;
+          const ox = this.radius * (sb.worldXScale || 0);
+          const oy = this.radius * (sb.worldYScale || 0);
+          const bx = this.x + ox * cosA - oy * sinA;
+          const by = this.y + ox * sinA + oy * cosA;
+          drawCustomSubBarrelShape(ctx, sb, this.radius, bx, by, this.renderAngle + (sb.angleOffset || 0), this.color, this.strokeColor);
+        }
+      }
+      if (this.customSubParts.length > 0) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        drawCustomSubParts(ctx, this.customSubParts, this.radius, this.renderAngle, this.customElapsed, this.color, this.strokeColor, layerPred);
+        ctx.restore();
+      }
+      if (this.customSubTurrets.length > 0) {
+        for (let i = 0; i < this.customSubTurrets.length; i++) {
+          const st = this.customSubTurrets[i];
+          if (!layerPred(st.layer ?? 1)) continue;
+          const mx = this.x + (this.radius * (st.offsetXScale || 0)) * cosA - (this.radius * (st.offsetYScale || 0)) * sinA;
+          const my = this.y + (this.radius * (st.offsetXScale || 0)) * sinA + (this.radius * (st.offsetYScale || 0)) * cosA;
+          const tAim = st.aimAngle ?? (this.renderAngle + (st.angleOffset || 0));
+          const tCos = Math.cos(tAim);
+          const tSin = Math.sin(tAim);
+          for (let j = 0; j < st.barrels.length; j++) {
+            const b = st.barrels[j];
+            const bx = mx + (this.radius * (b.gapScale || 0)) * tCos - (this.radius * (b.offsetScale || 0)) * tSin;
+            const by = my + (this.radius * (b.gapScale || 0)) * tSin + (this.radius * (b.offsetScale || 0)) * tCos;
+            drawCustomSubBarrelShape(ctx, b, this.radius, bx, by, tAim + (b.angleOffset || 0), this.color, this.strokeColor);
+          }
+          const mountR = Math.max(3, this.radius * (st.mountRadiusScale || 0.45));
+          const mFill = st.sameColorAsBody ? this.color : (st.fillColor || '#999999');
+          const mStroke = st.sameColorAsBody ? this.strokeColor : (st.strokeColor || '#727272');
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(mx, my, mountR, 0, Math.PI * 2);
+          ctx.fillStyle = applyCanvasFill(ctx, mFill, mx, my, mountR);
+          ctx.fill();
+          ctx.lineWidth = 2.3;
+          ctx.strokeStyle = applyCanvasStroke(ctx, mFill, mStroke, mx, my, mountR);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    };
+
+    drawCustomLayers(layer => layer <= 0);
+
     ctx.save();
     ctx.translate(this.x, this.y);
     traceShapePath(ctx, 0, 0, this.radius, this.renderAngle, {
@@ -1399,6 +1889,8 @@ export class Projectile {
       ctx.stroke();
     }
     ctx.restore();
+
+    drawCustomLayers(layer => layer > 0);
 
     if (this.autoTurret) {
       const t = this.autoTurret;
@@ -1483,7 +1975,8 @@ export class Drone {
       ? options.sides
       : (this.isMinion ? 0 : (defaults.sides ?? 3));
     this.shape = options.shape || (this.sides === 0 ? 'circle' : 'polygon');
-    this.innerRadiusRatio = options.innerRadiusRatio ?? (this.shape === 'trap' ? 0.40 : (defaults.innerRadiusRatio ?? 0.45));
+    const defaultDroneInnerRatio = this.sides === 3 ? 0.28 : (this.sides === 4 ? 0.36 : 0.45);
+    this.innerRadiusRatio = options.innerRadiusRatio ?? (this.shape === 'trap' ? defaultDroneInnerRatio : (defaults.innerRadiusRatio ?? defaultDroneInnerRatio));
     this.vertices = Array.isArray(options.vertices) ? options.vertices : null;
     this.angleOffset = options.angleOffset ?? (defaults.angleOffset ?? 0);
     this.spinSpeed = options.spinSpeed ?? (defaults.spinSpeed ?? 0);
@@ -1527,6 +2020,15 @@ export class Drone {
       });
     this._autoGroupStates = this.turrets.some(t => t.autoGroup) ? new Map() : null;
 
+    this.followsCursor = options.followsCursor !== false;
+    this.rightClickRepels = options.rightClickRepels !== false;
+    this.customParts = Array.isArray(options.customParts) ? options.customParts : [];
+    this.customProjectile = options.customProjectile || null;
+    this.customBurst = this.customProjectile?.burst || null;
+    this.hasDetonated = false;
+    this.customElapsed = 0;
+    this.owner = options.owner || null;
+
     this.dead = false;
     this.isDying = false;
     this.deathTimer = 0;
@@ -1534,6 +2036,31 @@ export class Drone {
     this.deathExpandScale = options.deathExpandScale ?? 0.85;
     this.destroyed = false;
     this.spawnEjectTimer = (options.spawnEjectTimer !== undefined) ? options.spawnEjectTimer : 0.16;
+  }
+
+  detonateBurst(projectilesOut = null, { allowDead = false } = {}) {
+    if ((!allowDead && this.dead) || this.hasDetonated || !this.customBurst) return false;
+    this.hasDetonated = true;
+    if (projectilesOut && this.customProjectile) {
+      const baseR = this.baseRadius || this.radius || 10;
+      const baseAng = this.aimAngle ?? this.angle ?? 0;
+      const cosA = Math.cos(baseAng);
+      const sinA = Math.sin(baseAng);
+      const subBarrels = this.customProjectile.subBarrels || [];
+      for (let i = 0; i < subBarrels.length; i++) {
+        const sb = subBarrels[i];
+        if (!sb.shootsBullet || sb.fireOnBurst === false) continue;
+        const ox = baseR * (sb.worldXScale || 0);
+        const oy = baseR * (sb.worldYScale || 0);
+        const bx = this.x + ox * cosA - oy * sinA;
+        const by = this.y + ox * sinA + oy * cosA;
+        spawnCustomSubBarrelShots(this, sb, bx, by, baseAng + (sb.angleOffset || 0), projectilesOut);
+      }
+    }
+    if (!this.dead) {
+      this.kill();
+    }
+    return true;
   }
 
   kill() {
@@ -1573,6 +2100,9 @@ export class Drone {
 
   updateBehavior(dt, player, controlState, targetEntity, droneIndex, totalDrones, livingDrones, idleOrbitTime, projectilesOut = null, autoTargetContext = null) {
     if (this.isDying) {
+      if (this.customBurst?.onDestroy && !this.hasDetonated && projectilesOut) {
+        this.detonateBurst(projectilesOut, { allowDead: true });
+      }
       this.deathTimer += dt;
       const progress = Math.min(1.0, this.deathTimer / this.deathDuration);
       this.radius = this.baseRadius * (1.0 + progress * this.deathExpandScale);
@@ -1584,10 +2114,16 @@ export class Drone {
       return;
     }
 
+    this.customElapsed += dt;
+
     if (this.lifetime !== null) {
       this.lifetime -= dt;
       if (this.lifetime <= 0) {
-        this.kill();
+        if (this.customBurst?.onExpire && !this.hasDetonated && projectilesOut) {
+          this.detonateBurst(projectilesOut);
+        } else {
+          this.kill();
+        }
         return;
       }
     }
@@ -1670,7 +2206,8 @@ export class Drone {
 
     const riverMult = this.isMinion ? getRiverSpeedMultiplier(this.x, this.y, player?.terrainSeed) : 1.0;
     const maxSpd = this.speed * riverMult;
-    const mode = this.isAutoDrone ? 'IDLE' : (controlState ? controlState.mode : 'IDLE');
+    const rawMode = (this.isAutoDrone || !this.followsCursor) ? 'IDLE' : (controlState ? controlState.mode : 'IDLE');
+    const mode = (rawMode === 'REPEL' && !this.rightClickRepels) ? 'IDLE' : rawMode;
     let desiredVx = 0;
     let desiredVy = 0;
     let activeDrag = baseDrag;
@@ -1998,6 +2535,8 @@ export class Drone {
 
       const autoEnemies = autoTargetContext?.enemies || [];
       const autoShapes = autoTargetContext?.shapes || [];
+      const autoFriendlies = autoTargetContext?.friendlyUnits || null;
+      const autoOwner = autoTargetContext?.ownerUnit || this.owner || null;
       const isAutoOverride = Boolean(autoTargetContext?.isAutoOverride);
       const bStats = this.minionBulletStats;
       const baseInterval = bStats?.fireIntervalSec || 1.33;
@@ -2076,27 +2615,41 @@ export class Drone {
               const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
               const pxPerFrame = Math.max(2.5, tSpeed / 60);
               const rateFactor = (tDmg * Math.max(1, t.bulletsPerShot || 1)) / Math.max(0.18, tIntervalEst);
+              const isHealingDroneTurret = Boolean(t.isHealing || t.bulletOptions?.isHealing || bStats?.bulletOptions?.isHealing);
               const turretPrioritizeShape = (bStats?.bulletOptions?.infectsShapes && autoTargetContext?.prioritizeShapeType)
                 ? autoTargetContext.prioritizeShapeType
                 : false;
-              const { bestRel, bestWorld } = findAutoTurretTarget(
-                mx,
-                my,
-                mountAngle,
-                isFullRot,
-                fovHalf,
-                range,
-                rangeSq,
-                autoEnemies,
-                autoShapes,
-                penHits,
-                pxPerFrame,
-                rateFactor,
-                tRad * 2,
-                false,
-                _autoTargetOutScratch,
-                turretPrioritizeShape
-              );
+              const { bestRel, bestWorld } = isHealingDroneTurret
+                ? findHealingAutoTarget(
+                  mx,
+                  my,
+                  mountAngle,
+                  isFullRot,
+                  fovHalf,
+                  range,
+                  rangeSq,
+                  autoFriendlies,
+                  autoOwner,
+                  _autoTargetOutScratch
+                )
+                : findAutoTurretTarget(
+                  mx,
+                  my,
+                  mountAngle,
+                  isFullRot,
+                  fovHalf,
+                  range,
+                  rangeSq,
+                  autoEnemies,
+                  autoShapes,
+                  penHits,
+                  pxPerFrame,
+                  rateFactor,
+                  tRad * 2,
+                  false,
+                  _autoTargetOutScratch,
+                  turretPrioritizeShape
+                );
 
               if (bestRel !== null) {
                 desiredRel = isFullRot ? bestRel : clampAngRad(bestRel, -fovHalf, fovHalf);
@@ -2176,6 +2729,12 @@ export class Drone {
           const bVx = Math.cos(shotAngle) * bSpeed;
           const bVy = Math.sin(shotAngle) * bSpeed;
           const projOpts = mergedBulletOpts ? { ...mergedBulletOpts } : {};
+          if (t.isHealing || t.bulletOptions?.isHealing || bStats?.bulletOptions?.isHealing) {
+            projOpts.isHealing = true;
+          }
+          if (autoOwner) {
+            projOpts.owner = autoOwner;
+          }
           if (projOpts.isTrap) {
             projOpts.trapAngle = shotAngle + (projOpts.angleOffset || 0);
           }
@@ -2207,7 +2766,11 @@ export class Drone {
     }
 
     if (this.penetration <= 0) {
-      this.kill();
+      if (this.customBurst?.onDestroy && !this.hasDetonated && projectilesOut) {
+        this.detonateBurst(projectilesOut);
+      } else {
+        this.kill();
+      }
     }
   }
 
@@ -2246,31 +2809,46 @@ export class Drone {
       const drawAngle = t.isAutoTurret
         ? (t.aimAngle ?? (this.angle + (t.angleOffset || 0)))
         : (this.aimAngle + (t.angleOffset || 0));
+      const bFill = t.sameColorAsBody ? this.color : (t.fillColor || '#999999');
+      const bStroke = t.sameColorAsBody ? this.strokeColor : (t.strokeColor || '#727272');
 
       ctx.save();
       ctx.translate(mx, my);
       ctx.rotate(drawAngle);
-      ctx.fillStyle = t.fillColor || '#999999';
-      ctx.strokeStyle = t.strokeColor || '#727272';
-      ctx.lineWidth = t.strokeWidth ?? 2.5;
-      ctx.lineJoin = t.lineJoin || 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx, by - halfBack);
-      ctx.lineTo(bx + barrelLen, by - halfFront);
-      ctx.lineTo(bx + barrelLen, by + halfFront);
-      ctx.lineTo(bx, by + halfBack);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      if (!t.isAutoTurret || (baseLen > 0.5 && backW > 0.5)) {
+        ctx.fillStyle = applyCanvasFill(ctx, bFill, bx + barrelLen * 0.5, by, Math.max(barrelLen * 0.5, halfBack));
+        ctx.strokeStyle = applyCanvasStroke(ctx, bFill, bStroke, bx + barrelLen * 0.5, by, Math.max(barrelLen * 0.5, halfBack));
+        ctx.lineWidth = t.strokeWidth ?? 2.5;
+        ctx.lineJoin = t.lineJoin || 'round';
+        ctx.beginPath();
+        if (Array.isArray(t.verticesScale) && t.verticesScale.length >= 3) {
+          for (let v = 0; v < t.verticesScale.length; v++) {
+            const vx = bx + t.verticesScale[v][0] * this.radius * sizeMult;
+            const vy = by + t.verticesScale[v][1] * this.radius * sizeMult;
+            if (v === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+        } else {
+          ctx.moveTo(bx, by - halfBack);
+          ctx.lineTo(bx + barrelLen, by - halfFront);
+          ctx.lineTo(bx + barrelLen, by + halfFront);
+          ctx.lineTo(bx, by + halfBack);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
 
       if (t.isAutoTurret && !t.hideMount) {
         const mountR = (t.mountRadius !== null ? t.mountRadius : this.radius * (t.mountRadiusScale ?? 0.42)) * sizeMult;
+        const mFill = t.mountSameColorAsBody ? this.color : (t.mountFillColor || bFill);
+        const mStroke = t.mountSameColorAsBody ? this.strokeColor : (t.mountStrokeColor || bStroke);
         ctx.beginPath();
         ctx.arc(0, 0, mountR, 0, Math.PI * 2);
-        ctx.fillStyle = t.fillColor || '#999999';
+        ctx.fillStyle = applyCanvasFill(ctx, mFill, 0, 0, mountR);
         ctx.fill();
         ctx.lineWidth = t.strokeWidth ?? 2.5;
-        ctx.strokeStyle = t.strokeColor || '#727272';
+        ctx.strokeStyle = applyCanvasStroke(ctx, mFill, mStroke, 0, 0, mountR);
         ctx.stroke();
       }
       ctx.restore();
@@ -2282,6 +2860,11 @@ export class Drone {
         const layer = t.layer ?? (t.isAutoTurret ? 1 : -1);
         if (layer < 0) drawDroneTurret(t);
       }
+    }
+
+    const partBaseAngle = this.angle + (this.spinAngle || 0);
+    if (this.customParts && this.customParts.length > 0) {
+      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed, this.color, this.strokeColor, layer => layer <= 0);
     }
 
     const bodyAngle = (this.shape === 'circle' || this.sides === 0)
@@ -2301,6 +2884,10 @@ export class Drone {
     ctx.strokeStyle = applyCanvasStroke(ctx, this.color, this.strokeColor, 0, 0, this.radius);
     ctx.lineJoin = this.lineJoin;
     ctx.stroke();
+
+    if (this.customParts && this.customParts.length > 0) {
+      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed, this.color, this.strokeColor, layer => layer > 0);
+    }
 
     if (this.turrets && this.turrets.length > 0) {
       for (let i = 0; i < this.turrets.length; i++) {
@@ -2339,8 +2926,8 @@ export class WeaponSystem {
     this._autoGroupMembers = new Map();
     this._droneGroupCounts = {};
     this._recoilScratch = { x: 0, y: 0 };
-    this._droneAutoCtxScratch = { enemies: null, shapes: null, isAutoOverride: false };
-    this._projAutoCtxScratch = { enemies: null, shapes: null };
+    this._droneAutoCtxScratch = { enemies: null, shapes: null, friendlyUnits: null, ownerUnit: null, isAutoOverride: false };
+    this._projAutoCtxScratch = { enemies: null, shapes: null, friendlyUnits: null, ownerUnit: null };
     this._bundledFlagsScratch = new Uint8Array(64);
     this.universalDashMaxCharges = CONFIG.WEAPONS.universalDashMaxCharges || 2;
     this.universalDashCharges = this.universalDashMaxCharges;
@@ -2381,8 +2968,11 @@ export class WeaponSystem {
     }
     this.unlimitedDrones = Boolean(chassis.unlimitedDrones);
     this.manualDroneSpawn = Boolean(chassis.manualDroneSpawn);
-    this.infectSquares = Boolean(chassis.infectSquares || chassis.infectShapeType);
-    this.infectShapeType = chassis.infectShapeType || (chassis.infectSquares ? 'square' : null);
+    this.necromancerInfectShapes = (Array.isArray(chassis.necromancerInfectShapes) && chassis.necromancerInfectShapes.length > 0)
+      ? chassis.necromancerInfectShapes
+      : null;
+    this.infectSquares = Boolean(chassis.infectSquares || chassis.infectShapeType || this.necromancerInfectShapes);
+    this.infectShapeType = chassis.infectShapeType || (this.necromancerInfectShapes ? this.necromancerInfectShapes[0] : (chassis.infectSquares ? 'square' : null));
     this.sequentialDroneSpawn = Boolean(chassis.sequentialDroneSpawn);
     this.passiveDroneRespawn = Boolean(chassis.passiveDroneRespawn);
     this.alwaysAutoSpin = Boolean(chassis.alwaysAutoSpin);
@@ -2569,10 +3159,18 @@ export class WeaponSystem {
         droneOptions: t.droneOptions || w.droneOptions,
         droneTurret: t.droneTurret || w.droneTurret,
         fireTrigger: w.fireTrigger || t.fireTrigger || 'primary',
+        alwaysFire: Boolean(t.alwaysFire || w.alwaysFire),
+        pivotX: t.pivotX || 0,
+        pivotY: t.pivotY || 0,
+        sameColorAsBody: Boolean(t.sameColorAsBody),
+        mountFillColor: t.mountFillColor || null,
+        mountStrokeColor: t.mountStrokeColor || null,
+        mountSameColorAsBody: Boolean(t.mountSameColorAsBody),
         pelletGroups: Array.isArray(w.pelletGroups || t.pelletGroups) ? (w.pelletGroups || t.pelletGroups) : null,
         bulletSpeedJitter: w.bulletSpeedJitter ?? t.bulletSpeedJitter ?? 0,
         waveProfile: t.waveProfile || w.waveProfile || null,
         detonationProfile: t.detonationProfile || w.detonationProfile || null,
+        customProjectile: t.customProjectile || w.customProjectile || null,
         missileProfile: t.missileProfile || w.missileProfile || null,
         missileStats: (t.missileProfile || w.missileProfile) ? {
           baseDamage: baseCfg.damage || 7.0,
@@ -2838,7 +3436,7 @@ export class WeaponSystem {
     const primaryFiring = (typeof isFiring === 'object' && isFiring !== null) ? Boolean(isFiring.primary) : Boolean(isFiring);
     const secondaryFiring = (typeof isFiring === 'object' && isFiring !== null) ? Boolean(isFiring.secondary) : Boolean(isFiring);
     const anyManualFiring = primaryFiring || secondaryFiring;
-    const isTurretManualFiring = (t) => (t.fireTrigger === 'secondary' ? secondaryFiring : primaryFiring);
+    const isTurretManualFiring = (t) => Boolean(t.alwaysFire) || (t.fireTrigger === 'secondary' ? secondaryFiring : primaryFiring);
 
     // 1. Decay barrel recoil offset for all turrets
     const allTurrets = this.turrets;
@@ -3793,6 +4391,8 @@ export class WeaponSystem {
       droneAutoContext = this._droneAutoCtxScratch;
       droneAutoContext.enemies = enemies;
       droneAutoContext.shapes = shapes;
+      droneAutoContext.friendlyUnits = controlState?.friendlyUnits || null;
+      droneAutoContext.ownerUnit = player || null;
       droneAutoContext.isAutoOverride = isAutoOverride;
       droneAutoContext.prioritizeShapeType = prioritizeSquares;
     }
@@ -3938,13 +4538,19 @@ export class WeaponSystem {
     }
     this.drones.length = dWrite;
 
-    // Trigger remote detonation for active missiles (e.g., Firework right-click)
+    // Trigger remote detonation for active missiles & custom burst projectiles/drones (right-click)
     if (controlState && controlState.detonatePressed) {
       const preDetonateCount = this.projectiles.length;
       for (let i = 0; i < preDetonateCount; i++) {
         const p = this.projectiles[i];
         if (!p.dead && !p.hasDetonated && p.detonateConfig && p.detonateConfig.onRightClick) {
           p.detonate(this.projectiles);
+        }
+      }
+      for (let i = 0; i < this.drones.length; i++) {
+        const d = this.drones[i];
+        if (!d.dead && !d.hasDetonated && d.customBurst && d.customBurst.onRightClick) {
+          d.detonateBurst(this.projectiles);
         }
       }
     }
@@ -3954,12 +4560,15 @@ export class WeaponSystem {
     const projAutoCtx = this._projAutoCtxScratch;
     projAutoCtx.enemies = enemies;
     projAutoCtx.shapes = shapes;
+    projAutoCtx.friendlyUnits = controlState?.friendlyUnits || null;
+    projAutoCtx.ownerUnit = player || null;
     const setTraps = this._setTraps;
     setTraps.length = 0;
     let pWrite = 0;
     for (let i = 0; i < initialProjCount; i++) {
       const p = this.projectiles[i];
-      p.update(dt, this.projectiles, (p.autoTurret || p.isHoming || p.isChainBounce) ? projAutoCtx : null);
+      const needsAutoCtx = Boolean(p.autoTurret || p.isHoming || p.isChainBounce || (p.customSubTurrets && p.customSubTurrets.length > 0));
+      p.update(dt, this.projectiles, needsAutoCtx ? projAutoCtx : null);
       if (!p.destroyed) {
         this.projectiles[pWrite++] = p;
         if (p.isSetTrap && !p.dead) {
@@ -4160,6 +4769,12 @@ export class WeaponSystem {
     const vx = Math.cos(barrelAngle) * ejectSpeed;
     const vy = Math.sin(barrelAngle) * ejectSpeed;
 
+    const resolvedDroneLife = (droneOpts.droneStyle === 'swarm')
+      ? (turret.lifetime || droneOpts.lifetime || 4.2)
+      : (droneOpts.customProjectile?.burst?.onExpire
+          ? (turret.lifetime || 4.5)
+          : (droneOpts.droneStyle === 'standard' ? null : (droneOpts.lifetime ?? turret.lifetime)));
+
     this.drones.push(
       new Drone(
         spawnX,
@@ -4174,7 +4789,8 @@ export class WeaponSystem {
         stroke,
         {
           ...droneOpts,
-          lifetime: droneOpts.lifetime ?? turret.lifetime,
+          owner: player,
+          lifetime: resolvedDroneLife,
           isAutoDrone: turret.isAutoDrone,
           isSatellite: isSatTurret,
           satelliteGroupIndex,
@@ -4377,10 +4993,20 @@ export class WeaponSystem {
           spawnX = pivotX + Math.cos(fireAngle) * frontFromPivot + Math.cos(perpAngle) * (rawYOff * sizeScale);
           spawnY = pivotY + Math.sin(fireAngle) * frontFromPivot + Math.sin(perpAngle) * (rawYOff * sizeScale);
         } else {
+          let originX = player.x;
+          let originY = player.y;
+          if (turret.pivotX || turret.pivotY) {
+            const px = (turret.pivotX || 0) * sizeScale;
+            const py = (turret.pivotY || 0) * sizeScale;
+            const cosB = Math.cos(baseMountAngle);
+            const sinB = Math.sin(baseMountAngle);
+            originX = player.x + px * cosB - py * sinB;
+            originY = player.y + px * sinB + py * cosB;
+          }
           const tipLen = ((turret.xOffset || 0) + (turret.length || 0)) * sizeScale;
           const frontLen = Math.max(0, tipLen - bulletRadius);
-          spawnX = player.x + Math.cos(fireAngle) * frontLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
-          spawnY = player.y + Math.sin(fireAngle) * frontLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
+          spawnX = originX + Math.cos(fireAngle) * frontLen + Math.cos(perpAngle) * (rawYOff * sizeScale);
+          spawnY = originY + Math.sin(fireAngle) * frontLen + Math.sin(perpAngle) * (rawYOff * sizeScale);
         }
       }
 
@@ -4395,6 +5021,9 @@ export class WeaponSystem {
         const baseProjOpts = turret.bulletOptions ? { ...turret.bulletOptions } : {};
         if (player) {
           baseProjOpts.owner = player;
+        }
+        if (turret.knockbackMult !== undefined && turret.knockbackMult !== 1.0) {
+          baseProjOpts.knockbackMult = turret.knockbackMult;
         }
         if (turret.chainBounce && turret.chainBounce.enabled !== false) {
           const cb = turret.chainBounce;
@@ -4489,6 +5118,9 @@ export class WeaponSystem {
         }
         if (turret.detonationProfile) {
           baseProjOpts.detonation = turret.detonationProfile;
+        }
+        if (turret.customProjectile) {
+          baseProjOpts.customProjectile = turret.customProjectile;
         }
         if (turret.missileProfile) {
           baseProjOpts.missile = {

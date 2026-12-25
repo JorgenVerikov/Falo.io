@@ -3,6 +3,9 @@ import { buildInfantrySvg } from '../core/infantryRenderer.js';
 import {
   drawRealTankChassis,
   buildRealTankSvg,
+  applyBodyShade,
+  drawOtherworldBlankChassis,
+  buildOtherworldBlankHullSvgMarkup,
   drawGustavChassis,
   buildGustavSvg,
   drawVickersChassis,
@@ -340,8 +343,262 @@ function buildBodyEmblemSvg(emb, center, bodyRadius, baseAngle, embStrokeW, pare
   return '';
 }
 
+export function getAllOrbitShields(chassis) {
+  if (!chassis) return [];
+  const list = [];
+  if (chassis.orbitShield) list.push(chassis.orbitShield);
+  if (Array.isArray(chassis.extraOrbitShields)) {
+    for (let i = 0; i < chassis.extraOrbitShields.length; i++) {
+      if (chassis.extraOrbitShields[i]) list.push(chassis.extraOrbitShields[i]);
+    }
+  }
+  return list;
+}
+
+export function drawPreviewCustomPart(ctx, cp, scale, spinAngle, effBodyFill, effBodyStroke, strokeWidth = 2.6, options = null) {
+  if (!cp) return;
+  const ox = (cp.offsetX || 0) * scale;
+  const oy = (cp.offsetY || 0) * scale;
+  const pr = Math.max(0.8, (cp.radius || 15) * scale);
+  const rotateWithTank = options?.rotateWithTank !== false;
+  const baseAng = rotateWithTank ? spinAngle : 0;
+  const spinTime = options?.spinTime !== undefined ? options.spinTime : spinAngle;
+  const rot = cp.rotationMode === 'fixed'
+    ? (cp.angleOffset || 0)
+    : (cp.rotationMode === 'spin'
+        ? (cp.angleOffset || 0) + spinTime * (((cp.spinSpeed ?? 90) * Math.PI) / 180)
+        : baseAng + (cp.angleOffset || 0));
+  const orbitAng = cp.rotationMode === 'fixed'
+    ? 0
+    : (cp.rotationMode === 'hull'
+        ? (options?.hullAngle ?? baseAng)
+        : (cp.rotationMode === 'spin' ? spinTime * (((cp.spinSpeed ?? 90) * Math.PI) / 180) : baseAng));
+  const cos = Math.cos(orbitAng);
+  const sin = Math.sin(orbitAng);
+  const px = ox * cos - oy * sin;
+  const py = ox * sin + oy * cos;
+  const shadedBody = cp.sameColorAsBody ? applyBodyShade(effBodyFill, effBodyStroke, cp.bodyShade) : null;
+  const pFill = cp.sameColorAsBody ? shadedBody.fill : (cp.color || '#555555');
+  const pStroke = cp.sameColorAsBody ? shadedBody.stroke : (cp.stroke || computeStrokeColor(pFill));
+  ctx.save();
+  if (cp.partType === 'aura') {
+    ctx.globalAlpha *= Math.max(0.05, Math.min(0.85, Number(cp.aura?.opacity ?? 0.24)));
+  }
+  const hasVerts = Array.isArray(cp.vertices) && cp.vertices.length >= 3;
+  const hasDetails = Array.isArray(cp.detailLines) && cp.detailLines.length > 0;
+  const isBodyStrokePart = Boolean(!cp.sameColorAsBody && cp.useBodyStroke);
+  const isSharedGrad = Boolean(
+    (cp.sameColorAsBody && pFill && typeof pFill === 'object' && pFill.isGradient)
+    || (isBodyStrokePart && ((effBodyFill && typeof effBodyFill === 'object' && effBodyFill.isGradient) || (effBodyStroke && typeof effBodyStroke === 'object' && effBodyStroke.isGradient)))
+  );
+  const hasExplicitSW = cp.strokeWidth !== undefined && cp.strokeWidth !== null && Number.isFinite(Number(cp.strokeWidth)) && Number(cp.strokeWidth) >= 0;
+  const partStrokeW = hasExplicitSW
+    ? (Number(cp.strokeWidth) > 0 ? Math.max(0.45, Number(cp.strokeWidth) * scale) : 0)
+    : strokeWidth;
+  const finalRot = cp.rotationMode === 'hull' ? ((options?.hullAngle ?? baseAng) + (cp.angleOffset || 0)) : rot;
+
+  if (hasVerts || hasDetails || shadedBody?.overlayTint || isSharedGrad || hasExplicitSW || isBodyStrokePart) {
+    ctx.translate(px, py);
+    ctx.rotate(finalRot);
+    let maxD = pr;
+    if (hasVerts) {
+      maxD = 0.8;
+      for (let i = 0; i < cp.vertices.length; i++) {
+        const d = Math.hypot((Number(cp.vertices[i][0]) || 0) * scale, (Number(cp.vertices[i][1]) || 0) * scale);
+        if (d > maxD) maxD = d;
+      }
+    }
+    const tracePartPath = () => {
+      ctx.beginPath();
+      if (hasVerts) {
+        for (let i = 0; i < cp.vertices.length; i++) {
+          const vx = (Number(cp.vertices[i][0]) || 0) * scale;
+          const vy = (Number(cp.vertices[i][1]) || 0) * scale;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+      } else {
+        const sides = cp.sides || 0;
+        if (sides === 0) {
+          ctx.arc(0, 0, pr, 0, Math.PI * 2);
+        } else {
+          const cpStarRatio = (sides === 3) ? 0.28 : ((sides === 4) ? 0.36 : 0.45);
+          const innerR = cp.isStar ? pr * cpStarRatio : 0;
+          const step = (Math.PI * 2) / sides;
+          for (let si = 0; si < sides; si++) {
+            const a = si * step;
+            const x = Math.cos(a) * pr;
+            const y = Math.sin(a) * pr;
+            if (si === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+            if (innerR > 0) {
+              const am = a + step * 0.5;
+              ctx.lineTo(Math.cos(am) * innerR, Math.sin(am) * innerR);
+            }
+          }
+          ctx.closePath();
+        }
+      }
+    };
+    tracePartPath();
+    let gcx = 0;
+    let gcy = 0;
+    let gSpan = maxD;
+    if (isSharedGrad) {
+      const cInv = Math.cos(-finalRot);
+      const sInv = Math.sin(-finalRot);
+      gcx = (-px) * cInv - (-py) * sInv;
+      gcy = (-px) * sInv + (-py) * cInv;
+      gSpan = Math.max(18, Number(options?.bodyRadius) || pr) * 1.2;
+    }
+    const bodyStrokeResolved = (isBodyStrokePart || hasDetails)
+      ? applyCanvasStroke(ctx, effBodyFill, effBodyStroke, gcx, gcy, isSharedGrad ? gSpan : Math.max(18, Number(options?.bodyRadius) || pr) * 1.2)
+      : null;
+    ctx.fillStyle = isBodyStrokePart ? bodyStrokeResolved : applyCanvasFill(ctx, pFill, gcx, gcy, gSpan);
+    ctx.fill();
+    if (shadedBody?.overlayTint) {
+      ctx.fillStyle = shadedBody.overlayTint;
+      ctx.fill();
+    }
+    if (hasDetails) {
+      ctx.save();
+      ctx.clip();
+      ctx.lineCap = 'round';
+      for (let di = 0; di < cp.detailLines.length; di++) {
+        const dl = cp.detailLines[di];
+        if (!dl || dl.length < 5) continue;
+        ctx.strokeStyle = dl[4] === '__BODY_STROKE__' ? bodyStrokeResolved : dl[4];
+        ctx.lineWidth = Math.max(0.45, (Number(dl[5]) || 1) * scale);
+        ctx.beginPath();
+        ctx.moveTo((Number(dl[0]) || 0) * scale, (Number(dl[1]) || 0) * scale);
+        ctx.lineTo((Number(dl[2]) || 0) * scale, (Number(dl[3]) || 0) * scale);
+        ctx.stroke();
+      }
+      ctx.restore();
+      tracePartPath();
+    }
+    if (partStrokeW > 0) {
+      ctx.lineWidth = partStrokeW;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = applyCanvasStroke(ctx, pFill, pStroke, gcx, gcy, gSpan);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  const cpStarRatio = (cp.sides === 3) ? 0.28 : ((cp.sides === 4) ? 0.36 : 0.45);
+  drawPreviewPolygon(
+    ctx,
+    px,
+    py,
+    pr,
+    cp.sides || 0,
+    finalRot,
+    pFill,
+    pStroke,
+    partStrokeW,
+    cp.isStar ? pr * cpStarRatio : 0,
+    cp.isStar ? 'concaveStar' : null
+  );
+  ctx.restore();
+}
+
+function buildCustomPartSvgMarkup(cp, center, scale, effFill, effStroke, strokeW, baseAngleRad = 0) {
+  if (!cp) return '';
+  const cosB = Math.cos(baseAngleRad);
+  const sinB = Math.sin(baseAngleRad);
+  const ox = (cp.offsetX || 0) * scale;
+  const oy = (cp.offsetY || 0) * scale;
+  const px = center + ox * cosB - oy * sinB;
+  const py = center + ox * sinB + oy * cosB;
+  const pr = Math.max(0.8, (cp.radius || 15) * scale);
+  const rot = baseAngleRad + (cp.angleOffset || 0);
+  const sides = cp.sides || 0;
+  const shadedBody = cp.sameColorAsBody ? applyBodyShade(effFill, effStroke, cp.bodyShade) : null;
+  const isBodyStrokePart = Boolean(!cp.sameColorAsBody && cp.useBodyStroke);
+  const pFill = isBodyStrokePart ? effStroke : (cp.sameColorAsBody ? shadedBody.fill : (cp.color || '#555555'));
+  const pStroke = cp.sameColorAsBody ? shadedBody.stroke : (cp.stroke || computeStrokeColor(pFill));
+  const hasExplicitSW = cp.strokeWidth !== undefined && cp.strokeWidth !== null && Number.isFinite(Number(cp.strokeWidth)) && Number(cp.strokeWidth) >= 0;
+  const partStrokeNum = hasExplicitSW ? (Number(cp.strokeWidth) > 0 ? Math.max(0.45, Number(cp.strokeWidth) * scale) : 0) : Number(strokeW);
+  const partStrokeW = partStrokeNum > 0 ? partStrokeNum.toFixed(2) : '0';
+  const opacityAttr = cp.partType === 'aura'
+    ? ` opacity="${Math.max(0.05, Math.min(0.85, Number(cp.aura?.opacity ?? 0.24))).toFixed(2)}"`
+    : '';
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+  const detailSvg = Array.isArray(cp.detailLines) && cp.detailLines.length > 0
+    ? cp.detailLines.map(dl => {
+        if (!dl || dl.length < 5) return '';
+        const x1l = (Number(dl[0]) || 0) * scale;
+        const y1l = (Number(dl[1]) || 0) * scale;
+        const x2l = (Number(dl[2]) || 0) * scale;
+        const y2l = (Number(dl[3]) || 0) * scale;
+        const x1 = (px + x1l * cosR - y1l * sinR).toFixed(2);
+        const y1 = (py + x1l * sinR + y1l * cosR).toFixed(2);
+        const x2 = (px + x2l * cosR - y2l * sinR).toFixed(2);
+        const y2 = (py + x2l * sinR + y2l * cosR).toFixed(2);
+        const col = dl[4] === '__BODY_STROKE__' ? effStroke : dl[4];
+        const lw = Math.max(0.45, (Number(dl[5]) || 1) * scale).toFixed(2);
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${lw}" stroke-linecap="round"/>`;
+      }).join('')
+    : '';
+
+  if (Array.isArray(cp.vertices) && cp.vertices.length >= 3) {
+    const pts = cp.vertices.map(([vx, vy]) => {
+      const lx = (Number(vx) || 0) * scale;
+      const ly = (Number(vy) || 0) * scale;
+      const rx = px + lx * cosR - ly * sinR;
+      const ry = py + lx * sinR + ly * cosR;
+      return `${rx.toFixed(2)},${ry.toFixed(2)}`;
+    });
+    const ptStr = pts.join(' ');
+    if (detailSvg) {
+      const outline = partStrokeNum > 0 ? `<polygon points="${ptStr}" fill="none" stroke="${pStroke}" stroke-width="${partStrokeW}" stroke-linejoin="round"/>` : '';
+      return `<g${opacityAttr}><polygon points="${ptStr}" fill="${pFill}" stroke="none"/>${detailSvg}${outline}</g>`;
+    }
+    if (partStrokeNum <= 0) {
+      return `<polygon points="${ptStr}" fill="${pFill}" stroke="none"${opacityAttr}/>`;
+    }
+    return `<polygon points="${ptStr}" fill="${pFill}" stroke="${pStroke}" stroke-width="${partStrokeW}" stroke-linejoin="round"${opacityAttr}/>`;
+  }
+
+  const cpStarRatio = (sides === 3) ? 0.28 : ((sides === 4) ? 0.36 : 0.45);
+  const innerR = (cp.isStar && sides >= 3) ? pr * cpStarRatio : 0;
+
+  if (sides === 0) {
+    if (detailSvg) {
+      const outline = partStrokeNum > 0 ? `<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${pr.toFixed(2)}" fill="none" stroke="${pStroke}" stroke-width="${partStrokeW}"/>` : '';
+      return `<g${opacityAttr}><circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${pr.toFixed(2)}" fill="${pFill}" stroke="none"/>${detailSvg}${outline}</g>`;
+    }
+    if (partStrokeNum <= 0) {
+      return `<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${pr.toFixed(2)}" fill="${pFill}" stroke="none"${opacityAttr}/>`;
+    }
+    return `<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="${pr.toFixed(2)}" fill="${pFill}" stroke="${pStroke}" stroke-width="${partStrokeW}"${opacityAttr}/>`;
+  }
+  if (cp.isStar && innerR > 0) {
+    const step = (2 * Math.PI) / sides;
+    const cRad = 2 * innerR - pr * Math.cos(step * 0.5);
+    const segs = [];
+    for (let i = 0; i < sides; i++) {
+      const a0 = rot + i * step;
+      const aMid = a0 + step * 0.5;
+      const a1 = rot + ((i + 1) % sides) * step;
+      if (i === 0) segs.push(`M ${(px + pr * Math.cos(a0)).toFixed(2)} ${(py + pr * Math.sin(a0)).toFixed(2)}`);
+      segs.push(`Q ${(px + cRad * Math.cos(aMid)).toFixed(2)} ${(py + cRad * Math.sin(aMid)).toFixed(2)} ${(px + pr * Math.cos(a1)).toFixed(2)} ${(py + pr * Math.sin(a1)).toFixed(2)}`);
+    }
+    return `<path d="${segs.join(' ')} Z" fill="${pFill}" stroke="${pStroke}" stroke-width="${strokeW}" stroke-linejoin="round"${opacityAttr}/>`;
+  }
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const a = rot + (i * 2 * Math.PI) / sides;
+    pts.push(`${(px + pr * Math.cos(a)).toFixed(2)},${(py + pr * Math.sin(a)).toFixed(2)}`);
+  }
+  return `<polygon points="${pts.join(' ')}" fill="${pFill}" stroke="${pStroke}" stroke-width="${strokeW}" stroke-linejoin="round"${opacityAttr}/>`;
+}
+
 export function drawPreviewOrbitShieldRing(ctx, bodyRadius, shield) {
-  if (!shield) return;
+  if (!shield || shield.showRing === false) return;
   const ringRadius = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
   const ringThickness = Math.max(2, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
   ctx.save();
@@ -373,6 +630,74 @@ export function drawPreviewOrbitShieldNodes(ctx, bodyRadius, orbitAngleOffset, s
       strokeWidth
     );
   }
+}
+
+export function drawCustomModelInCanvas(ctx, chassis, cx, cy, radius, hullAngle, turretAngle, fillColor = '#00b2e1', strokeColor = '#0083a8', opts = null) {
+  const customModel = getCustomChassisModel(chassis);
+  if (!customModel && !chassis?.realTankPhysics) return false;
+
+  const drawOpts = {
+    strokeWidth: Math.max(1.5, Math.min(4.2, (radius || 25) * 0.082)),
+    ...(opts || {})
+  };
+
+  ctx.save();
+  if (customModel === 'otherworld_blank') {
+    const rtp = chassis?.realTankPhysics || {};
+    drawOtherworldBlankChassis(ctx, cx, cy, radius, hullAngle, fillColor, strokeColor, {
+      hullLengthScale: rtp.hullLengthScale ?? 1.0,
+      hullWidthScale: rtp.hullWidthScale ?? 1.0,
+      hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+      hideBlankTracks: Boolean(rtp.hideBlankTracks),
+      ...drawOpts
+    });
+  } else if (customModel === 'gustav') {
+    drawGustavChassis(ctx, cx, cy, radius, hullAngle, fillColor, strokeColor, { centerVisual: true, ...drawOpts });
+  } else if (customModel === 'panzer3') {
+    drawPanzer3Chassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'sherman') {
+    drawShermanChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 't34') {
+    drawT34Chassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'kv1') {
+    drawKv1Chassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'pershing') {
+    drawPershingChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 't28') {
+    drawT28Chassis(ctx, cx, cy, radius, hullAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'is2') {
+    drawIs2Chassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'pz38t') {
+    drawPz38tChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'bt7') {
+    drawBt7Chassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'm3stuart') {
+    drawM3StuartChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'crusader') {
+    drawCrusaderChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'cromwell') {
+    drawCromwellChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'churchill') {
+    drawChurchillChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'blackprince') {
+    drawBlackPrinceChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'hago') {
+    drawHaGoChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'chiha') {
+    drawChiHaChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'chinu') {
+    drawChiNuChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'chiri') {
+    drawChiRiChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'vickers') {
+    drawVickersChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else if (customModel === 'herrscher') {
+    drawHerrscherChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  } else {
+    drawRealTankChassis(ctx, cx, cy, radius, hullAngle, turretAngle, fillColor, strokeColor, drawOpts);
+  }
+  ctx.restore();
+  return true;
 }
 
 export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#00b2e1', playerStrokeColor = '#0083a8', options = null) {
@@ -863,7 +1188,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     return;
   }
 
-  if (chassis.realTankPhysics) {
+  if (chassis.realTankPhysics && customModel !== 'otherworld_blank') {
     const halfBox = Math.min(width, height) * 0.5 - 3;
     const rtRadius = Math.max(8, halfBox / 2.25);
     const hullPreviewAngle = Math.PI * 0.65 + spinAngle * 0.45;
@@ -886,28 +1211,53 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     return;
   }
 
+  const isBlankOtherworld = customModel === 'otherworld_blank';
   const previewScale = 18 / (CONFIG.PLAYER.radius || 25);
   const bodyMult = chassis.radiusMultiplier || 1.0;
   const radius = 18 * bodyMult;
   const turretScale = previewScale * bodyMult;
   const armorLayers = getOuterArmorLayers(chassis);
   let maxUnitExtent = radius;
+  if (isBlankOtherworld) {
+    const rtp = chassis.realTankPhysics || {};
+    const hL = Math.max(0.65, Number(rtp.hullLengthScale) || 1);
+    const hW = Math.max(0.65, Number(rtp.hullWidthScale) || 1);
+    maxUnitExtent = Math.max(maxUnitExtent, radius * Math.hypot(1.18 * hL, 0.80 * hW));
+  }
   for (let i = 0; i < armorLayers.length; i++) {
     maxUnitExtent = Math.max(maxUnitExtent, radius * (armorLayers[i].radiusMultiplier || 1.55));
   }
-  if (chassis.orbitShield) {
-    const s = chassis.orbitShield;
+  const previewOrbitShields = getAllOrbitShields(chassis);
+  for (let i = 0; i < previewOrbitShields.length; i++) {
+    const s = previewOrbitShields[i];
     maxUnitExtent = Math.max(maxUnitExtent, radius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  if (Array.isArray(chassis.customParts) && chassis.customParts.length > 0) {
+    for (let i = 0; i < chassis.customParts.length; i++) {
+      const p = chassis.customParts[i];
+      const px = (p.offsetX || 0) * previewScale;
+      const py = (p.offsetY || 0) * previewScale;
+      let pr = (p.radius || 15) * previewScale;
+      if (Array.isArray(p.vertices) && p.vertices.length >= 3) {
+        for (let vi = 0; vi < p.vertices.length; vi++) {
+          const d = Math.hypot((Number(p.vertices[vi][0]) || 0) * previewScale, (Number(p.vertices[vi][1]) || 0) * previewScale);
+          if (d > pr) pr = d;
+        }
+      }
+      maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(px, py) + pr);
+    }
   }
   if (chassis.turrets && chassis.turrets.length > 0) {
     for (let i = 0; i < chassis.turrets.length; i++) {
       const t = chassis.turrets[i];
+      const pivX = (t.pivotX || 0) * turretScale;
+      const pivY = (t.pivotY || 0) * turretScale;
       const bx = (t.xOffset || 0) * turretScale;
       const mountR = t.isAutoTurret ? (t.mountRadius || 11) : 0;
       const tLen = Math.max((t.barrelXOffset || 0) + (t.length || 48), mountR) * turretScale;
       const tY = Math.abs((t.yOffset || 0) + (t.barrelYOffset || 0)) * turretScale;
       const halfW = Math.max(t.width || 20, t.frontWidth || t.width || 20, mountR * 2) * 0.5 * turretScale;
-      maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(bx + tLen, tY + halfW));
+      maxUnitExtent = Math.max(maxUnitExtent, Math.hypot(pivX, pivY) + Math.hypot(bx + tLen, tY + halfW));
     }
   }
   const halfBox = Math.min(width, height) * 0.5 - 4;
@@ -916,12 +1266,15 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     ? (halfBox * options.fillRatio) / Math.max(1, maxUnitExtent)
     : ((maxUnitExtent * 0.75 > halfBox) ? (halfBox / maxUnitExtent) : 0.75);
 
+  const effBodyFill = chassis.customBodyColor || playerFillColor;
+  const effBodyStroke = chassis.customBodyStroke || (chassis.customBodyColor ? computeStrokeColor(chassis.customBodyColor) : playerStrokeColor);
+
   ctx.save();
   ctx.translate(width / 2, height / 2);
   ctx.scale(fitScale, fitScale);
 
-  if (chassis.orbitShield) {
-    drawPreviewOrbitShieldRing(ctx, radius, chassis.orbitShield);
+  for (let i = 0; i < previewOrbitShields.length; i++) {
+    drawPreviewOrbitShieldRing(ctx, radius, previewOrbitShields[i]);
   }
 
   for (let i = 0; i < armorLayers.length; i++) {
@@ -941,10 +1294,28 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     );
   }
 
+  const blankHullAngle = isBlankOtherworld ? (Math.PI * 0.65 + spinAngle * 0.45) : spinAngle;
+  const drawCustomPartPreview = (cp) => {
+    drawPreviewCustomPart(ctx, cp, previewScale, spinAngle, effBodyFill, effBodyStroke, 2.6, {
+      spinTime: spinAngle,
+      hullAngle: blankHullAngle,
+      bodyRadius: radius
+    });
+  };
+
+  const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartPreview(customPartsList[i]);
+  }
+
   const sides = chassis.sides || 0;
   const drawTurret = (turret, rotaryYOffset = null, rotaryDepth = undefined) => {
     ctx.save();
-    ctx.rotate(spinAngle + (turret.angleOffset || 0));
+    ctx.rotate(spinAngle);
+    if (turret.pivotX || turret.pivotY) {
+      ctx.translate((turret.pivotX || 0) * turretScale, (turret.pivotY || 0) * turretScale);
+    }
+    ctx.rotate(turret.angleOffset || 0);
 
     const bx = (turret.xOffset || 0) * turretScale;
     const bX = ((turret.xOffset || 0) + (turret.barrelXOffset || 0)) * turretScale;
@@ -957,49 +1328,53 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
     const tY = baseY * turretScale;
     const bY = (baseY + (turret.barrelYOffset || 0)) * turretScale;
 
-    const rawFill = turret.fillColor || '#999999';
-    const rawStroke = turret.strokeColor || '#727272';
+    const rawFill = turret.sameColorAsBody ? effBodyFill : (turret.fillColor || '#999999');
+    const rawStroke = turret.sameColorAsBody ? effBodyStroke : (turret.strokeColor || '#727272');
     const shaded = (rotaryDepth !== undefined)
       ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
       : { fill: rawFill, stroke: rawStroke };
     const tFill = shaded.fill;
     const tStroke = shaded.stroke;
     const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.6, turret.strokeWidth * turretScale) : 2.5;
-    ctx.fillStyle = tFill;
-    ctx.strokeStyle = tStroke;
+    ctx.fillStyle = applyCanvasFill(ctx, tFill, bX + tLen * 0.5, bY, Math.max(tLen, backWidth) * 0.5);
+    ctx.strokeStyle = applyCanvasStroke(ctx, tFill, tStroke, bX + tLen * 0.5, bY, Math.max(tLen, backWidth) * 0.5);
     ctx.lineWidth = tStrokeW;
 
-    ctx.beginPath();
-    if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
-      for (let i = 0; i < turret.vertices.length; i++) {
-        const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
-        const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
-        if (i === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
+    if (!turret.isAutoTurret || ((turret.length || 0) > 0 && (turret.width || 0) > 0)) {
+      ctx.beginPath();
+      if (Array.isArray(turret.vertices) && turret.vertices.length >= 3) {
+        for (let i = 0; i < turret.vertices.length; i++) {
+          const vx = bX + (turret.vertices[i][0] ?? turret.vertices[i].x ?? 0) * turretScale;
+          const vy = bY + (turret.vertices[i][1] ?? turret.vertices[i].y ?? 0) * turretScale;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+      } else {
+        ctx.moveTo(bX, bY - halfBack);
+        ctx.lineTo(bX + tLen, bY - halfFront);
+        ctx.lineTo(bX + tLen, bY + halfFront);
+        ctx.lineTo(bX, bY + halfBack);
       }
-    } else {
-      ctx.moveTo(bX, bY - halfBack);
-      ctx.lineTo(bX + tLen, bY - halfFront);
-      ctx.lineTo(bX + tLen, bY + halfFront);
-      ctx.lineTo(bX, bY + halfBack);
-    }
-    ctx.closePath();
+      ctx.closePath();
 
-    ctx.fill();
-    if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
-      drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, spinAngle * 3.5, tStroke, tStrokeW);
+      ctx.fill();
+      if (turret.rotaryDrum && chassis.rotaryBarrel && !Array.isArray(turret.vertices)) {
+        drawRotaryDrumSeams(ctx, bX, bY, tLen, halfBack, halfFront, chassis.rotaryBarrel, spinAngle * 3.5, tStroke, tStrokeW);
+      }
+      ctx.lineJoin = turret.lineJoin || 'round';
+      ctx.stroke();
     }
-    ctx.lineJoin = turret.lineJoin || 'round';
-    ctx.stroke();
 
     if (turret.isAutoTurret && !turret.hideMount) {
       const mountR = (turret.mountRadius || 11) * turretScale;
+      const mFill = turret.mountSameColorAsBody ? effBodyFill : (turret.mountFillColor || tFill);
+      const mStroke = turret.mountSameColorAsBody ? effBodyStroke : (turret.mountStrokeColor || tStroke);
       ctx.beginPath();
       ctx.arc(bx, tY, mountR, 0, Math.PI * 2);
-      ctx.fillStyle = tFill;
+      ctx.fillStyle = applyCanvasFill(ctx, mFill, bx, tY, mountR);
       ctx.fill();
       ctx.lineWidth = tStrokeW;
-      ctx.strokeStyle = tStroke;
+      ctx.strokeStyle = applyCanvasStroke(ctx, mFill, mStroke, bx, tY, mountR);
       ctx.stroke();
     }
 
@@ -1009,23 +1384,68 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   const previewParts = chassis.rotaryBarrel
     ? getDynamicTankRenderParts(chassis, null, spinAngle * 3.5)
     : getTankRenderParts(chassis);
+  const overItems = [];
   previewParts.forEach(part => {
     if (part.type === 'body') {
-      drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), playerFillColor, playerStrokeColor, 3.5);
-      if (chassis.bodyEmblem) {
-        drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0, spinAngle);
+      if (isBlankOtherworld) {
+        const rtp = chassis.realTankPhysics || {};
+        drawOtherworldBlankChassis(ctx, 0, 0, radius, blankHullAngle, effBodyFill, effBodyStroke, {
+          hullLengthScale: rtp.hullLengthScale ?? 1.0,
+          hullWidthScale: rtp.hullWidthScale ?? 1.0,
+          hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+          hideBlankTracks: Boolean(rtp.hideBlankTracks),
+          strokeWidth: Math.max(1.5, Math.min(2.8, radius * 0.11))
+        });
+      } else {
+        const bodyStarRatio = (sides === 3) ? 0.28 : ((sides === 4) ? 0.36 : 0.45);
+        const bodyInnerR = (chassis.bodyIsStar && sides >= 3) ? radius * bodyStarRatio : 0;
+        drawPreviewPolygon(ctx, 0, 0, radius, sides, spinAngle + (chassis.bodyAngleOffset || 0), effBodyFill, effBodyStroke, 3.5, bodyInnerR);
+        if (chassis.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, radius, spinAngle, chassis.bodyEmblem, 3.0, spinAngle);
+        }
       }
+    } else if ((part.turret?.layer ?? 0) > 0) {
+      overItems.push({ kind: 'turret', layer: part.turret.layer ?? 1, part });
     } else {
       drawTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
     }
   });
 
-  if (chassis.orbitShield) {
-    const nodeOffset = spinAngle * ((chassis.orbitShield.spinSpeed ?? 0.65) / 2.2);
-    drawPreviewOrbitShieldNodes(ctx, radius, nodeOffset, chassis.orbitShield, 2.8);
+  for (let i = 0; i < customPartsList.length; i++) {
+    if ((customPartsList[i].layer ?? 1) > 0) {
+      overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
+    }
+  }
+  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  for (let i = 0; i < overItems.length; i++) {
+    const item = overItems[i];
+    if (item.kind === 'turret') drawTurret(item.part.turret, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);
+    else drawCustomPartPreview(item.cp);
+  }
+
+  for (let i = 0; i < previewOrbitShields.length; i++) {
+    const os = previewOrbitShields[i];
+    const nodeOffset = spinAngle * ((os.spinSpeed ?? 0.65) / 2.2);
+    drawPreviewOrbitShieldNodes(ctx, radius, nodeOffset, os, 2.8);
   }
 
   ctx.restore();
+}
+
+export function renderTankIconCanvas(chassisKey, theme = { body: '#00b2e1', stroke: '#0083a8' }, size = 64) {
+  const canvas = document.createElement('canvas');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const fill = theme?.body || theme?.fillColor || '#00b2e1';
+    const stroke = theme?.stroke || theme?.strokeColor || computeStrokeColor(fill);
+    drawTankPreview(ctx, chassisKey, -Math.PI / 6, fill, stroke, { fillRatio: 0.88 });
+  }
+  return canvas;
 }
 
 const tankPreviewUrlCache = new Map();
@@ -1047,7 +1467,8 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     }
   }
 
-  const cacheKey = `${chassisKey}|${serializeFillKey(color)}|${strokeColor}|${size}`;
+  const customVer = cfg.customTankDoc?.updatedAt || '';
+  const cacheKey = `${chassisKey}|${customVer}|${serializeFillKey(color)}|${strokeColor}|${size}`;
   const cached = tankPreviewUrlCache.get(cacheKey);
   if (cached) return cached;
 
@@ -1457,7 +1878,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     return dataUrl;
   }
 
-  if (cfg.realTankPhysics) {
+  if (cfg.realTankPhysics && customModel !== 'otherworld_blank') {
     const rtRadius = center * 0.42;
     ctx.save();
     ctx.translate(center, center);
@@ -1474,11 +1895,24 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     return dataUrl;
   }
 
+  const isBlankOtherworldStatic = customModel === 'otherworld_blank';
+  const staticOrbitShields = getAllOrbitShields(cfg);
+  let maxShieldExtent = 0;
+  for (let i = 0; i < staticOrbitShields.length; i++) {
+    const s = staticOrbitShields[i];
+    maxShieldExtent = Math.max(maxShieldExtent, bodyRadius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  let blankHullExtent = 0;
+  if (isBlankOtherworldStatic) {
+    const rtp = cfg.realTankPhysics || {};
+    blankHullExtent = bodyRadius * Math.hypot(1.18 * (Number(rtp.hullLengthScale) || 1), 0.80 * (Number(rtp.hullWidthScale) || 1));
+  }
   const maxExtent = Math.max(
     bodyRadius,
+    blankHullExtent,
     armorRadius,
     maxTurretExtent,
-    cfg.orbitShield ? bodyRadius * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50)) : 0
+    maxShieldExtent
   ) + 5 * dpr;
   const fitScale = maxExtent > (center - 2) ? (center - 2) / maxExtent : 1;
 
@@ -1487,8 +1921,8 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
   ctx.scale(fitScale, fitScale);
   ctx.rotate(-Math.PI / 2);
 
-  if (cfg.orbitShield) {
-    drawPreviewOrbitShieldRing(ctx, bodyRadius, cfg.orbitShield);
+  for (let i = 0; i < staticOrbitShields.length; i++) {
+    drawPreviewOrbitShieldRing(ctx, bodyRadius, staticOrbitShields[i]);
   }
 
   for (let i = 0; i < armorLayers.length; i++) {
@@ -1522,8 +1956,11 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     const yOff = baseY * turretScale;
     const bY = (baseY + (t.barrelYOffset || 0)) * turretScale;
 
-    const rawFill = t.fillColor || '#999999';
-    const rawStroke = t.strokeColor || '#555555';
+    const effStaticFill = cfg.customBodyColor || staticBodyFill;
+    const effStaticStroke = cfg.customBodyStroke || (cfg.customBodyColor ? computeStrokeColor(cfg.customBodyColor) : strokeColor);
+
+    const rawFill = t.sameColorAsBody ? effStaticFill : (t.fillColor || '#999999');
+    const rawStroke = t.sameColorAsBody ? effStaticStroke : (t.strokeColor || '#555555');
     const shaded = (rotaryDepth !== undefined)
       ? getRotaryBarrelColors(rotaryDepth, rawFill, rawStroke)
       : { fill: rawFill, stroke: rawStroke };
@@ -1532,72 +1969,123 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
     const tStrokeW = (t.strokeWidth !== undefined ? 2.5 * (t.strokeWidth / 3.5) : 2.5) * dpr;
 
     ctx.save();
+    if (t.pivotX || t.pivotY) {
+      ctx.translate((t.pivotX || 0) * turretScale, (t.pivotY || 0) * turretScale);
+    }
     ctx.rotate(angle);
-    ctx.fillStyle = tFill;
-    ctx.strokeStyle = tStroke;
+    ctx.fillStyle = applyCanvasFill(ctx, tFill, bX + tLen * 0.5, bY, Math.max(tLen, tWidth) * 0.5);
+    ctx.strokeStyle = applyCanvasStroke(ctx, tFill, tStroke, bX + tLen * 0.5, bY, Math.max(tLen, tWidth) * 0.5);
     ctx.lineWidth = tStrokeW;
     ctx.lineJoin = t.lineJoin || 'round';
 
-    ctx.beginPath();
-    if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
-      for (let i = 0; i < t.vertices.length; i++) {
-        const vx = bX + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
-        const vy = bY + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
-        if (i === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
+    if (!t.isAutoTurret || ((t.length || 0) > 0 && (t.width || 0) > 0)) {
+      ctx.beginPath();
+      if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
+        for (let i = 0; i < t.vertices.length; i++) {
+          const vx = bX + (t.vertices[i][0] ?? t.vertices[i].x ?? 0) * turretScale;
+          const vy = bY + (t.vertices[i][1] ?? t.vertices[i].y ?? 0) * turretScale;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+      } else {
+        ctx.moveTo(bX, bY - tWidth / 2);
+        ctx.lineTo(bX + tLen, bY - tFront / 2);
+        ctx.lineTo(bX + tLen, bY + tFront / 2);
+        ctx.lineTo(bX, bY + tWidth / 2);
       }
-    } else {
-      ctx.moveTo(bX, bY - tWidth / 2);
-      ctx.lineTo(bX + tLen, bY - tFront / 2);
-      ctx.lineTo(bX + tLen, bY + tFront / 2);
-      ctx.lineTo(bX, bY + tWidth / 2);
+      ctx.closePath();
+      ctx.fill();
+      if (t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices)) {
+        drawRotaryDrumSeams(ctx, bX, bY, tLen, tWidth / 2, tFront / 2, cfg.rotaryBarrel, 0, tStroke, tStrokeW);
+      }
+      ctx.stroke();
     }
-    ctx.closePath();
-    ctx.fill();
-    if (t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices)) {
-      drawRotaryDrumSeams(ctx, bX, bY, tLen, tWidth / 2, tFront / 2, cfg.rotaryBarrel, 0, tStroke, tStrokeW);
-    }
-    ctx.stroke();
 
     if (t.isAutoTurret && !t.hideMount) {
       const mountR = (t.mountRadius || 11) * turretScale;
+      const mFill = t.mountSameColorAsBody ? (cfg.customBodyColor || staticBodyFill) : (t.mountFillColor || tFill);
+      const mStroke = t.mountSameColorAsBody ? (cfg.customBodyStroke || strokeColor) : (t.mountStrokeColor || tStroke);
       ctx.beginPath();
       ctx.arc(xOff, yOff, mountR, 0, Math.PI * 2);
-      ctx.fillStyle = tFill;
+      ctx.fillStyle = applyCanvasFill(ctx, mFill, xOff, yOff, mountR);
       ctx.fill();
       ctx.lineWidth = tStrokeW;
-      ctx.strokeStyle = tStroke;
+      ctx.strokeStyle = applyCanvasStroke(ctx, mFill, mStroke, xOff, yOff, mountR);
       ctx.stroke();
     }
     ctx.restore();
   };
 
+  const effStaticBodyFill = cfg.customBodyColor || staticBodyFill;
+  const effStaticBodyStroke = cfg.customBodyStroke || (cfg.customBodyColor ? computeStrokeColor(cfg.customBodyColor) : strokeColor);
+  const drawStaticCustomPart = (cp) => {
+    drawPreviewCustomPart(ctx, cp, turretScale, 0, effStaticBodyFill, effStaticBodyStroke, 2.6 * dpr, {
+      spinTime: 0,
+      hullAngle: 0,
+      bodyRadius
+    });
+  };
+
+  const staticCustomParts = Array.isArray(cfg.customParts) ? cfg.customParts : [];
+  for (let i = 0; i < staticCustomParts.length; i++) {
+    if ((staticCustomParts[i].layer ?? 1) <= 0) drawStaticCustomPart(staticCustomParts[i]);
+  }
+
   const staticParts = cfg.rotaryBarrel
     ? getDynamicTankRenderParts(cfg, null, 0.45)
     : getTankRenderParts(cfg);
+  const staticOverItems = [];
   staticParts.forEach(part => {
     if (part.type === 'body') {
-      drawPreviewPolygon(
-        ctx,
-        0,
-        0,
-        bodyRadius,
-        cfg.sides || 0,
-        cfg.bodyAngleOffset || 0,
-        staticBodyFill,
-        strokeColor,
-        3 * dpr
-      );
-      if (cfg.bodyEmblem) {
-        drawPreviewBodyEmblem(ctx, 0, 0, bodyRadius, 0, cfg.bodyEmblem, 2.6 * dpr);
+      if (isBlankOtherworldStatic) {
+        const rtp = cfg.realTankPhysics || {};
+        drawOtherworldBlankChassis(ctx, 0, 0, bodyRadius, 0, effStaticBodyFill, effStaticBodyStroke, {
+          hullLengthScale: rtp.hullLengthScale ?? 1.0,
+          hullWidthScale: rtp.hullWidthScale ?? 1.0,
+          hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+          hideBlankTracks: Boolean(rtp.hideBlankTracks),
+          strokeWidth: Math.max(1.6, 2.4 * dpr)
+        });
+      } else {
+        const staticStarRatio = (cfg.sides === 3) ? 0.28 : ((cfg.sides === 4) ? 0.36 : 0.45);
+        const staticBodyInnerR = (cfg.bodyIsStar && (cfg.sides || 0) >= 3) ? bodyRadius * staticStarRatio : 0;
+        drawPreviewPolygon(
+          ctx,
+          0,
+          0,
+          bodyRadius,
+          cfg.sides || 0,
+          cfg.bodyAngleOffset || 0,
+          effStaticBodyFill,
+          effStaticBodyStroke,
+          3 * dpr,
+          staticBodyInnerR
+        );
+        if (cfg.bodyEmblem) {
+          drawPreviewBodyEmblem(ctx, 0, 0, bodyRadius, 0, cfg.bodyEmblem, 2.6 * dpr);
+        }
       }
+    } else if ((part.turret?.layer ?? 0) > 0) {
+      staticOverItems.push({ kind: 'turret', layer: part.turret.layer ?? 1, part });
     } else {
       drawPreviewTurret(part.turret, part.rotaryYOffset ?? null, part.rotaryDepth);
     }
   });
 
-  if (cfg.orbitShield) {
-    drawPreviewOrbitShieldNodes(ctx, bodyRadius, Math.PI / 2, cfg.orbitShield, 2.8 * dpr);
+  for (let i = 0; i < staticCustomParts.length; i++) {
+    if ((staticCustomParts[i].layer ?? 1) > 0) {
+      staticOverItems.push({ kind: 'part', layer: staticCustomParts[i].layer ?? 1, cp: staticCustomParts[i] });
+    }
+  }
+  staticOverItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  for (let i = 0; i < staticOverItems.length; i++) {
+    const item = staticOverItems[i];
+    if (item.kind === 'turret') drawPreviewTurret(item.part.turret, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);
+    else drawStaticCustomPart(item.cp);
+  }
+
+  for (let i = 0; i < staticOrbitShields.length; i++) {
+    drawPreviewOrbitShieldNodes(ctx, bodyRadius, Math.PI / 2, staticOrbitShields[i], 2.8 * dpr);
   }
 
   ctx.restore();
@@ -1746,7 +2234,8 @@ function buildCustomModelSvgExtra(color, stroke, gradSpan = 36, turretLighten = 
 export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, size = 110) {
   const cfg = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
   const customModel = getCustomChassisModel(cfg);
-  if (customModel) {
+  const isBlankOtherworldSvg = customModel === 'otherworld_blank';
+  if (customModel && !isBlankOtherworldSvg) {
     const resolvedFill = (color && typeof color === 'object' && color.isGradient && Array.isArray(color.colors) && color.colors[0])
       ? color.colors[0]
       : (typeof color === 'string' ? color : '#00b2e1');
@@ -1849,12 +2338,33 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   const rawTurretScale = 0.80 * baseScale * bodyMult;
   const armorLayers = getOuterArmorLayers(cfg);
   let maxExtent = rawBodyRadius;
+  if (isBlankOtherworldSvg) {
+    const rtp = cfg.realTankPhysics || {};
+    maxExtent = Math.max(maxExtent, rawBodyRadius * Math.hypot(1.18 * (Number(rtp.hullLengthScale) || 1), 0.80 * (Number(rtp.hullWidthScale) || 1)));
+  }
   for (let i = 0; i < armorLayers.length; i++) {
     maxExtent = Math.max(maxExtent, rawBodyRadius * (armorLayers[i].radiusMultiplier || 1.6));
   }
-  if (cfg.orbitShield) {
-    const s = cfg.orbitShield;
+  const svgOrbitShields = getAllOrbitShields(cfg);
+  for (let i = 0; i < svgOrbitShields.length; i++) {
+    const s = svgOrbitShields[i];
     maxExtent = Math.max(maxExtent, rawBodyRadius * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50)));
+  }
+  if (Array.isArray(cfg.customParts) && cfg.customParts.length > 0) {
+    for (let i = 0; i < cfg.customParts.length; i++) {
+      const p = cfg.customParts[i];
+      const partScale = rawTurretScale / bodyMult;
+      const px = (p.offsetX || 0) * partScale;
+      const py = (p.offsetY || 0) * partScale;
+      let pr = (p.radius || 15) * partScale;
+      if (Array.isArray(p.vertices) && p.vertices.length >= 3) {
+        for (let vi = 0; vi < p.vertices.length; vi++) {
+          const d = Math.hypot((Number(p.vertices[vi][0]) || 0) * partScale, (Number(p.vertices[vi][1]) || 0) * partScale);
+          if (d > pr) pr = d;
+        }
+      }
+      maxExtent = Math.max(maxExtent, Math.hypot(px, py) + pr);
+    }
   }
   if (cfg.turrets && cfg.turrets.length > 0) {
     for (let i = 0; i < cfg.turrets.length; i++) {
@@ -2028,7 +2538,27 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
   }).join('');
 
   let bodySvg = '';
-  if (cfg.sides && cfg.sides > 0) {
+  if (isBlankOtherworldSvg) {
+    const rtp = cfg.realTankPhysics || {};
+    bodySvg = buildOtherworldBlankHullSvgMarkup(center, center, bodyRadius, fillColorAttr, strokeColorAttr, svgStroke, {
+      hullLengthScale: rtp.hullLengthScale ?? 1.0,
+      hullWidthScale: rtp.hullWidthScale ?? 1.0,
+      hideBlankBasePlate: Boolean(rtp.hideBlankBasePlate),
+      hideBlankTracks: Boolean(rtp.hideBlankTracks),
+      hullAngleDeg: baseAngle
+    });
+  } else if (cfg.sides && cfg.sides >= 3 && cfg.bodyIsStar) {
+    const pts = [];
+    const svgStarRatio = (cfg.sides === 3) ? 0.28 : ((cfg.sides === 4) ? 0.36 : 0.45);
+    const innerR = bodyRadius * svgStarRatio;
+    const totalPts = cfg.sides * 2;
+    for (let i = 0; i < totalPts; i++) {
+      const a = (baseAngle * (Math.PI / 180)) + (cfg.bodyAngleOffset || 0) + ((i * Math.PI) / cfg.sides);
+      const rr = i % 2 === 0 ? bodyRadius : innerR;
+      pts.push(`${center + rr * Math.cos(a)},${center + rr * Math.sin(a)}`);
+    }
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}" stroke-linejoin="round"/>`;
+  } else if (cfg.sides && cfg.sides > 0) {
     const pts = [];
     for (let i = 0; i < cfg.sides; i++) {
       const a = (baseAngle * (Math.PI / 180)) + (cfg.bodyAngleOffset || 0) + ((i * 2 * Math.PI) / cfg.sides);
@@ -2039,7 +2569,7 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${fillColorAttr}" stroke="${strokeColorAttr}" stroke-width="${svgStroke}"/>`;
   }
 
-  if (cfg.bodyEmblem) {
+  if (cfg.bodyEmblem && !isBlankOtherworldSvg) {
     bodySvg += buildBodyEmblemSvg(cfg.bodyEmblem, center, bodyRadius, baseAngle, Math.max(1.2, svgStroke * 0.85));
   }
 
@@ -2067,16 +2597,21 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
           `${bX + tLen},${bY + tFront / 2}`,
           `${bX},${bY + tWidth / 2}`
         ].join(' ');
+    const rawTFill = t.sameColorAsBody ? fillColorAttr : (t.fillColor || '#999999');
+    const rawTStroke = t.sameColorAsBody ? strokeColorAttr : (t.strokeColor || '#555555');
     const shaded = (part.rotaryDepth !== undefined)
-      ? getRotaryBarrelColors(part.rotaryDepth, t.fillColor || '#999999', t.strokeColor || '#555555')
-      : { fill: t.fillColor || '#999999', stroke: t.strokeColor || '#555555' };
+      ? getRotaryBarrelColors(part.rotaryDepth, rawTFill, rawTStroke)
+      : { fill: rawTFill, stroke: rawTStroke };
     const tFill = shaded.fill;
     const tStroke = shaded.stroke;
     const tStrokeW = t.strokeWidth !== undefined ? Math.max(1.2, Math.round(t.strokeWidth * turretScale * 10) / 10) : turretStroke;
+    const hasBarrel = !t.isAutoTurret || ((t.length || 0) > 0 && (t.width || 0) > 0);
+    const mFill = t.mountSameColorAsBody ? fillColorAttr : (t.mountFillColor || tFill);
+    const mStroke = t.mountSameColorAsBody ? strokeColorAttr : (t.mountStrokeColor || tStroke);
     const mountSvg = (t.isAutoTurret && !t.hideMount)
-      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}"/>`
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 11) * turretScale}" fill="${mFill}" stroke="${mStroke}" stroke-width="${tStrokeW}"/>`
       : '';
-    const seamsSvg = (t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices))
+    const seamsSvg = (hasBarrel && t.rotaryDrum && cfg.rotaryBarrel && !Array.isArray(t.vertices))
       ? getRotaryDrumSeamFractions(cfg.rotaryBarrel, 0)
           .map(u => `<line x1="${bX}" y1="${bY + u * (tWidth / 2)}" x2="${bX + tLen}" y2="${bY + u * (tFront / 2)}" stroke="${tStroke}" stroke-width="${Math.max(1.0, tStrokeW * 0.85)}" stroke-linecap="butt"/>`)
           .join('')
@@ -2084,37 +2619,59 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
     const borderSvg = seamsSvg
       ? `<polygon points="${polyPts}" fill="none" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>`
       : '';
+    const barrelPolySvg = hasBarrel
+      ? `<polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>`
+      : '';
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="${tStrokeW}" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      ${barrelPolySvg}
       ${seamsSvg}
       ${borderSvg}
       ${mountSvg}
     </g>`;
   }).join('');
 
+  const svgCustomParts = Array.isArray(cfg.customParts) ? cfg.customParts : [];
+  const customPartScale = turretScale / bodyMult;
+  const baseAngleRad = (baseAngle * Math.PI) / 180;
+  const customPartsUnderSvg = svgCustomParts
+    .filter(cp => (cp.layer ?? 1) <= 0)
+    .map(cp => buildCustomPartSvgMarkup(cp, center, customPartScale, fillColorAttr, strokeColorAttr, svgStroke, baseAngleRad))
+    .join('');
+  const customPartsOverSvg = svgCustomParts
+    .filter(cp => (cp.layer ?? 1) > 0)
+    .map(cp => buildCustomPartSvgMarkup(cp, center, customPartScale, fillColorAttr, strokeColorAttr, svgStroke, baseAngleRad))
+    .join('');
+
   let orbitRingSvg = '';
   let orbitNodesSvg = '';
-  if (cfg.orbitShield) {
-    const shield = cfg.orbitShield;
-    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
-    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
-    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${shield.ringColor || '#343444'}" stroke-width="${ringThickness}"/>`;
-
-    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
-    const nodePolys = nodes.map(n => {
-      const nSides = n.sides ?? 6;
-      const nPts = [];
-      for (let i = 0; i < nSides; i++) {
-        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
-        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
-      }
-      return `<polygon points="${nPts.join(' ')}" fill="${n.color || '#5c5c64'}" stroke="${n.stroke || '#343444'}" stroke-width="${Math.max(1.2, svgStroke * 0.9)}" stroke-linejoin="round"/>`;
+  if (svgOrbitShields.length > 0) {
+    orbitRingSvg = svgOrbitShields.map(shield => {
+      if (shield.showRing === false) return '';
+      const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+      const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+      return `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${shield.ringColor || '#343444'}" stroke-width="${ringThickness}"/>`;
     }).join('');
-    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
-    orbitNodesSvg = `<g>
-      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
-      ${nodePolys}
-    </g>`;
+
+    orbitNodesSvg = svgOrbitShields.map(shield => {
+      const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+      const nodePolys = nodes.map(n => {
+        const nSides = n.sides ?? 6;
+        if (nSides === 0) {
+          return `<circle cx="${n.x}" cy="${n.y}" r="${n.radius}" fill="${n.color || '#5c5c64'}" stroke="${n.stroke || '#343444'}" stroke-width="${Math.max(1.2, svgStroke * 0.9)}"/>`;
+        }
+        const nPts = [];
+        for (let i = 0; i < nSides; i++) {
+          const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+          nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+        }
+        return `<polygon points="${nPts.join(' ')}" fill="${n.color || '#5c5c64'}" stroke="${n.stroke || '#343444'}" stroke-width="${Math.max(1.2, svgStroke * 0.9)}" stroke-linejoin="round"/>`;
+      }).join('');
+      const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+      return `<g>
+        <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+        ${nodePolys}
+      </g>`;
+    }).join('');
   }
 
   return `<svg class="falo-preview-tank-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 3px 5px rgba(0,0,0,0.3)); display: block; margin: auto; overflow: visible;">
@@ -2130,7 +2687,9 @@ export function generateTankSvg(chassisKey, color = '#00b2e1', stroke = null, si
         repeatCount="indefinite"
       />
       ${armorSvg}
+      ${customPartsUnderSvg ? `<g transform="translate(${center}, ${center}) rotate(${baseAngle}) translate(${-center}, ${-center})">${customPartsUnderSvg}</g>` : ''}
       ${orderedSvg}
+      ${customPartsOverSvg ? `<g transform="translate(${center}, ${center}) rotate(${baseAngle}) translate(${-center}, ${-center})">${customPartsOverSvg}</g>` : ''}
     </g>
     ${orbitNodesSvg}
   </svg>`;
@@ -2242,8 +2801,10 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
 
   const bodyExtent = Math.max(25, baseRadiusWorld);
   let armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
-  if (cfg.orbitShield) {
-    const shieldExtent = baseRadiusWorld * ((cfg.orbitShield.ringRadiusMultiplier ?? 1.88) + (cfg.orbitShield.nodeRadiusMultiplier ?? 0.50));
+  const enemyOrbitShields = getAllOrbitShields(cfg);
+  for (let i = 0; i < enemyOrbitShields.length; i++) {
+    const s = enemyOrbitShields[i];
+    const shieldExtent = baseRadiusWorld * ((s.ringRadiusMultiplier ?? 1.88) + (s.nodeRadiusMultiplier ?? 0.50));
     armorExtent = Math.max(armorExtent, shieldExtent);
   }
   let turretExtent = 0;
@@ -2257,7 +2818,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   }
 
   const bodyScale = (size * 0.25) / bodyExtent;
-  const armorScale = armorExtent > 0 ? (size * (cfg.orbitShield ? 0.36 : 0.30)) / armorExtent : Infinity;
+  const armorScale = armorExtent > 0 ? (size * (enemyOrbitShields.length > 0 ? 0.36 : 0.30)) / armorExtent : Infinity;
   const turretScale = turretExtent > 0 ? (size * 0.36) / turretExtent : Infinity;
   const scale = Math.min(bodyScale, armorScale, turretScale);
   const bodyRadius = baseRadiusWorld * scale;
@@ -2361,58 +2922,73 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
       `${bX},${barrelYOff + tWidth / 2}`
     ].join(' ');
 
+    const hasBarrel = !t.isAutoTurret || ((t.length || 0) > 0 && (t.width || 0) > 0);
+    const mFill = silhouette ? turretFill : (t.mountSameColorAsBody ? color : (t.mountFillColor || tFill));
+    const mStroke = silhouette ? turretStroke : (t.mountSameColorAsBody ? stroke : (t.mountStrokeColor || tStroke));
     const mountSvg = (t.isAutoTurret && !t.hideMount)
-      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4"/>`
+      ? `<circle cx="${xOff}" cy="${yOff}" r="${(t.mountRadius || 4) * sizeScale * scale}" fill="${mFill}" stroke="${mStroke}" stroke-width="2.4"/>`
+      : '';
+    const barrelPolySvg = hasBarrel
+      ? `<polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>`
       : '';
 
     return `<g transform="translate(${center}, ${center}) rotate(${angle})">
-      <polygon points="${polyPts}" fill="${tFill}" stroke="${tStroke}" stroke-width="2.4" stroke-linejoin="${t.lineJoin || 'round'}"/>
+      ${barrelPolySvg}
       ${mountSvg}
     </g>`;
   }).join('');
 
   let orbitRingSvg = '';
   let orbitNodesSvg = '';
-  if (cfg.orbitShield) {
-    const shield = cfg.orbitShield;
-    const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
-    const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
-    const ringColor = silhouette ? '#181c24' : (shield.ringColor || '#343444');
-    orbitRingSvg = `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${ringColor}" stroke-width="${ringThickness}"/>`;
-
-    const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
-    const nodePolys = nodes.map(n => {
-      const nSides = n.sides ?? 6;
-      const nPts = [];
-      for (let i = 0; i < nSides; i++) {
-        const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
-        nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
-      }
-      const nFill = silhouette ? '#1f242e' : (n.color || '#5c5c64');
-      const nStroke = silhouette ? '#0d1016' : (n.stroke || '#343444');
-      let nodeSvg = `<polygon points="${nPts.join(' ')}" fill="${nFill}" stroke="${nStroke}" stroke-width="2.2" stroke-linejoin="round"/>`;
-      if (shield.turret) {
-        const st = shield.turret;
-        const stAngleDeg = ((n.orbitAngle || 0) * 180) / Math.PI;
-        const stLen = (st.length || 12) * sizeScale * scale;
-        const stW = (st.width || 5.5) * sizeScale * scale;
-        const stF = (st.frontWidth || st.width || 5.5) * sizeScale * scale;
-        const stMountR = (st.mountRadius || 5.5) * sizeScale * scale;
-        const stFill = silhouette ? turretFill : (st.fillColor || turretFill);
-        const stStroke = silhouette ? turretStroke : (st.strokeColor || turretStroke);
-        const stPts = `0,${-stW / 2} ${stLen},${-stF / 2} ${stLen},${stF / 2} 0,${stW / 2}`;
-        nodeSvg += `<g transform="translate(${n.x}, ${n.y}) rotate(${stAngleDeg})">
-          <polygon points="${stPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8" stroke-linejoin="round"/>
-          <circle cx="0" cy="0" r="${stMountR}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8"/>
-        </g>`;
-      }
-      return nodeSvg;
+  if (enemyOrbitShields.length > 0) {
+    orbitRingSvg = enemyOrbitShields.map(shield => {
+      if (shield.showRing === false) return '';
+      const ringR = bodyRadius * (shield.ringRadiusMultiplier ?? 1.88);
+      const ringThickness = Math.max(1.8, bodyRadius * (shield.ringThicknessMultiplier ?? 0.22));
+      const ringColor = silhouette ? '#181c24' : (shield.ringColor || '#343444');
+      return `<circle cx="${center}" cy="${center}" r="${ringR}" fill="none" stroke="${ringColor}" stroke-width="${ringThickness}"/>`;
     }).join('');
-    const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
-    orbitNodesSvg = `<g>
-      <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
-      ${nodePolys}
-    </g>`;
+
+    orbitNodesSvg = enemyOrbitShields.map(shield => {
+      const nodes = getOrbitShieldNodes({ orbitShield: shield }, center, center, bodyRadius, 0);
+      const nodePolys = nodes.map(n => {
+        const nSides = n.sides ?? 6;
+        const nFill = silhouette ? '#1f242e' : (n.color || '#5c5c64');
+        const nStroke = silhouette ? '#0d1016' : (n.stroke || '#343444');
+        let nodeSvg;
+        if (nSides === 0) {
+          nodeSvg = `<circle cx="${n.x}" cy="${n.y}" r="${n.radius}" fill="${nFill}" stroke="${nStroke}" stroke-width="2.2"/>`;
+        } else {
+          const nPts = [];
+          for (let i = 0; i < nSides; i++) {
+            const a = (n.angle || 0) + (i * 2 * Math.PI) / nSides;
+            nPts.push(`${n.x + n.radius * Math.cos(a)},${n.y + n.radius * Math.sin(a)}`);
+          }
+          nodeSvg = `<polygon points="${nPts.join(' ')}" fill="${nFill}" stroke="${nStroke}" stroke-width="2.2" stroke-linejoin="round"/>`;
+        }
+        if (shield.turret) {
+          const st = shield.turret;
+          const stAngleDeg = ((n.orbitAngle || 0) * 180) / Math.PI;
+          const stLen = (st.length || 12) * sizeScale * scale;
+          const stW = (st.width || 5.5) * sizeScale * scale;
+          const stF = (st.frontWidth || st.width || 5.5) * sizeScale * scale;
+          const stMountR = (st.mountRadius || 5.5) * sizeScale * scale;
+          const stFill = silhouette ? turretFill : (st.fillColor || turretFill);
+          const stStroke = silhouette ? turretStroke : (st.strokeColor || turretStroke);
+          const stPts = `0,${-stW / 2} ${stLen},${-stF / 2} ${stLen},${stF / 2} 0,${stW / 2}`;
+          nodeSvg += `<g transform="translate(${n.x}, ${n.y}) rotate(${stAngleDeg})">
+            <polygon points="${stPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8" stroke-linejoin="round"/>
+            <circle cx="0" cy="0" r="${stMountR}" fill="${stFill}" stroke="${stStroke}" stroke-width="1.8"/>
+          </g>`;
+        }
+        return nodeSvg;
+      }).join('');
+      const orbitDurSec = (22 * (0.65 / Math.max(0.15, Math.abs(shield.spinSpeed ?? 0.65)))).toFixed(1);
+      return `<g>
+        <animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="360 ${center} ${center}" dur="${orbitDurSec}s" repeatCount="indefinite"/>
+        ${nodePolys}
+      </g>`;
+    }).join('');
   }
 
   return `<svg class="falo-preview-enemy-spin" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter: drop-shadow(0px 2.5px 4px rgba(0,0,0,0.22)); display: block; margin: auto; overflow: visible;">
