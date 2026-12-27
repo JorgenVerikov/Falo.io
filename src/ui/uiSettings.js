@@ -1656,6 +1656,7 @@ export function syncSettingsView(ui) {
   if (settingsLogoutBtn) {
     settingsLogoutBtn.classList.toggle('hidden', !userEmail);
   }
+  ui.syncAdminAccessUI?.();
 
   const controller = ensureSettingsController(ui);
   if (controller.currentItem) {

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import zlib from 'zlib';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './server/roomManager.js';
+import { createSupabaseAdminRouter } from './server/supabaseAdmin.js';
 import { ensureClientBundle } from './build.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -102,13 +103,15 @@ function timingSafeTokenEqual(a, b) {
 }
 
 app.use((req, res, next) => {
-  if (!req.path.startsWith('/api/oauth/relay')) {
+  if (!req.path.startsWith('/api/oauth/relay') && !req.path.startsWith('/api/admin/')) {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type');
   }
   next();
 });
+
+app.use('/api/admin/supabase', createSupabaseAdminRouter({ isSameOriginRequest }));
 
 app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
@@ -310,7 +313,25 @@ try {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  perMessageDeflate: {
+    zlibDeflateOptions: {
+      chunkSize: 4096,
+      memLevel: 7,
+      level: 1
+    },
+    zlibInflateOptions: {
+      chunkSize: 4096
+    },
+    clientNoContextTakeover: true,
+    serverNoContextTakeover: true,
+    serverMaxWindowBits: 10,
+    concurrencyLimit: 10,
+    threshold: 256
+  }
+});
 const roomManager = new RoomManager(wss);
 
 server.listen(PORT, '0.0.0.0', () => {

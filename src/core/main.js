@@ -58,8 +58,10 @@ import {
   renderCoopOverlays,
   drawOffscreenTeammatePointers,
   drawOffscreenBossPointers,
+  drawOffscreenLastEnemyPointers,
   getSpectatableTargets,
-  getActiveBossViews
+  getActiveBossViews,
+  getLastEnemyViews
 } from '../net/coopRenderer.js';
 import {
   populateAdminChassisSelect,
@@ -317,6 +319,23 @@ const coopSpectator = {
 };
 let coopLastInputSentAt = 0;
 let coopLastInputSig = '';
+let coopLastViewHintAt = 0;
+const _coopVfxScratch = {
+  x: 0,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  radius: 25,
+  hullAngle: 0,
+  angle: 0,
+  useHullTrackAngle: false,
+  isDying: false,
+  dead: false,
+  isSpectating: false,
+  isSpawning: false,
+  cloakAlpha: 1.0,
+  dashTimer: 0
+};
 let coopLastUiSyncSig = '';
 let coopLastAdminSyncSig = '';
 let coopLastSpectatorSig = '';
@@ -1044,6 +1063,7 @@ async function initGame() {
       }
       if (uiMgr) {
         uiMgr.updateAuthStatusDisplay?.(storageMgr.currentUser?.email || null);
+        uiMgr.syncAdminAccessUI?.();
         uiMgr.refreshAllUIFromStorage();
         if (meta?.source === 'realtime') {
           const now = Date.now();
@@ -1060,6 +1080,10 @@ async function initGame() {
       if (coopClient?.connected && (coopClient.room || coopLobbyUI?.currentRoom) && coopLobbyUI) {
         coopClient.updateProfile(coopLobbyUI.getLocalProfile());
       }
+    };
+
+    storageMgr.onAdminAccessChanged = () => {
+      uiMgr?.syncAdminAccessUI?.();
     };
 
     uiMgr.showMainMenu();
@@ -2017,6 +2041,17 @@ function updateCoopFrame(dt) {
 
     player.vx = 0;
     player.vy = 0;
+    if (now - coopLastViewHintAt >= 220) {
+      coopLastViewHintAt = now;
+      const effZoom = Math.max(0.25, camera.zoom || 0.85);
+      coopClient.sendViewHint({
+        isMobile: isMobileMode,
+        camX: Math.round(camera.x / 50) * 50,
+        camY: Math.round(camera.y / 50) * 50,
+        viewHalfW: Math.round(((canvasMgr.width * 0.5) / effZoom) / 50) * 50,
+        viewHalfH: Math.round(((canvasMgr.height * 0.5) / effZoom) / 50) * 50
+      });
+    }
     updateCoopSpectatorBanner(self, followTarget);
     return;
   }
@@ -2041,13 +2076,13 @@ function updateCoopFrame(dt) {
   const dashDown = Boolean(!isMobileMode && input.keys && input.keys['q']);
   const dashPressed = Boolean(coopDashQueued);
 
-  const mobileAimSig = isMobileMode
-    ? `|m:${mobileControls?.aimState?.hasAimed ? 1 : 0}:${Math.round((mobileControls?.aimState?.angle || 0) * 100)}`
-    : '';
-  const inputSig = `${moveX},${moveY}|${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${dashDown ? 1 : 0}${dashPressed ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}${mobileAimSig}`;
+  // Discrete action signature (triggers immediate send on button/fire/toggle edges, NOT tiny joystick jitter)
+  const discreteSig = `${isDown ? 1 : 0}${isRightDown ? 1 : 0}${spaceDown ? 1 : 0}${shiftDown ? 1 : 0}${dashDown ? 1 : 0}${dashPressed ? 1 : 0}${state.autoFire ? 1 : 0}${state.autoSpin ? 1 : 0}${state.overrideAuto ? 1 : 0}|${moveX === 0 && moveY === 0 ? 0 : 1}`;
   const hasActiveControls = Math.abs(moveX) > 0 || Math.abs(moveY) > 0 || isDown || isRightDown || spaceDown || dashDown || dashPressed || (isMobileMode && Boolean(mobileControls?.aimState?.active));
-  const sendIntervalMs = hasActiveControls ? 16 : 45;
-  const shouldSendInput = dashPressed || (inputSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
+  const sendIntervalMs = isMobileMode
+    ? (hasActiveControls ? 40 : 110)
+    : (hasActiveControls ? 33 : 90);
+  const shouldSendInput = dashPressed || (discreteSig !== coopLastInputSig) || (now - coopLastInputSentAt >= sendIntervalMs);
   const activeSeq = shouldSendInput ? coopClient.nextInputSeq() : coopClient.currentInputSeq();
 
   // Step local prediction FIRST so interpolated snapshot, camera, aim, and rendering all share the same frame
@@ -2170,14 +2205,19 @@ function updateCoopFrame(dt) {
   }
 
   if (shouldSendInput) {
-    coopLastInputSig = inputSig;
+    coopLastInputSig = discreteSig;
     coopLastInputSentAt = now;
+    const effZoom = Math.max(0.25, camera.zoom || 0.85);
     coopClient.sendInput({
       seq: activeSeq,
       moveX,
       moveY,
       aimWorldX: Math.round(input.mouse.worldX),
       aimWorldY: Math.round(input.mouse.worldY),
+      camX: Math.round(camera.x / 50) * 50,
+      camY: Math.round(camera.y / 50) * 50,
+      viewHalfW: Math.round(((canvasMgr.width * 0.5) / effZoom) / 50) * 50,
+      viewHalfH: Math.round(((canvasMgr.height * 0.5) / effZoom) / 50) * 50,
       isDown,
       isRightDown,
       spaceDown,
@@ -2871,7 +2911,7 @@ function setupInputs() {
     }
 
     if (e.key === '`' || e.key === 'F2') {
-      uiMgr.toggleAdminPanel();
+      uiMgr.toggleAdminPanel(undefined, { silent: true });
       return;
     }
 
@@ -3810,7 +3850,8 @@ const mobilePerfGov = {
 function updateAdaptiveMobileQuality(rawDt, targetHz) {
   const isMobile = Boolean(mobileControls && mobileControls.isMobile);
   const inActiveGameplay = Boolean(state.isPlaying && !state.isGameOver && !state.inMenu && !waveMgr.isPaused);
-  const floorTier = (isMobile && detectLowEndMobileDevice()) ? 1 : 0;
+  // In Co-op on mobile, start at balanced tier 1 (skips expensive CPU-bound CSS blur bloom pass)
+  const floorTier = (isMobile && (detectLowEndMobileDevice() || state.isCoopMode)) ? 1 : 0;
   const setAllTiers = (tier) => {
     const clamped = Math.max(0, Math.min(2, Math.round(Number(tier) || 0)));
     canvasMgr?.setMobileQualityTier?.(clamped);
@@ -3829,6 +3870,9 @@ function updateAdaptiveMobileQuality(rawDt, targetHz) {
     }
     return;
   }
+  if (canvasMgr && canvasMgr.mobileQualityTier < floorTier) {
+    setAllTiers(floorTier);
+  }
   if (rawDt >= 0.25) return;
 
   mobilePerfGov.elapsed += rawDt;
@@ -3837,7 +3881,7 @@ function updateAdaptiveMobileQuality(rawDt, targetHz) {
     mobilePerfGov.cooldown = Math.max(0, mobilePerfGov.cooldown - rawDt);
   }
 
-  if (mobilePerfGov.elapsed < 1.1) return;
+  if (mobilePerfGov.elapsed < 0.85) return;
   const avgFps = mobilePerfGov.frames / mobilePerfGov.elapsed;
   mobilePerfGov.elapsed = 0;
   mobilePerfGov.frames = 0;
@@ -4049,135 +4093,100 @@ function gameLoop(timestamp) {
         exhaustSmoke.update(dt);
         muzzleFlashes.update(dt);
         const skipHeavyMobileEffects = Boolean(canvasMgr?.isMobile && canvasMgr.mobileQualityTier >= 2);
+        const vfxUnit = _coopVfxScratch;
         if (Array.isArray(coopSnap.players)) {
           for (let i = 0; i < coopSnap.players.length; i++) {
             const cp = coopSnap.players[i];
             if (!cp) continue;
             const isLocalCoopPlayer = cp.id === state.coopSelfId;
+            if (!isLocalCoopPlayer && !isWithinMobileTrackBounds(cp.x, cp.y)) continue;
+            const cpChassis = CONFIG.CHASSIS[cp.ch];
+            vfxUnit.x = cp.x;
+            vfxUnit.y = cp.y;
+            vfxUnit.vx = cp.vx || 0;
+            vfxUnit.vy = cp.vy || 0;
+            vfxUnit.radius = cp.r;
+            vfxUnit.hullAngle = cp.ha;
+            vfxUnit.angle = cp.a;
+            vfxUnit.useHullTrackAngle = Boolean(cpChassis?.realTankPhysics);
+            vfxUnit.isDying = Boolean(cp.dy);
+            vfxUnit.dead = Boolean(cp.dead);
+            vfxUnit.isSpectating = Boolean(cp.spec);
+            vfxUnit.isSpawning = Boolean(cp.spw);
+            vfxUnit.cloakAlpha = cp.ca !== undefined ? cp.ca : 1.0;
+            vfxUnit.dashTimer = cp.dt || 0;
             if (!skipHeavyMobileEffects || isLocalCoopPlayer) {
-              const cpChassis = CONFIG.CHASSIS[cp.ch];
               const cpTrackProfile = getTankTrackProfile(cpChassis);
-              tankTracks.recordTank(`p_${cp.id}`, {
-                x: cp.x,
-                y: cp.y,
-                radius: cp.r,
-                hullAngle: cp.ha,
-                useHullTrackAngle: Boolean(cpChassis?.realTankPhysics),
-                isDying: Boolean(cp.dy),
-                dead: Boolean(cp.dead),
-                isSpectating: Boolean(cp.spec),
-                isSpawning: Boolean(cp.spw),
-                cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0,
-                dashTimer: cp.dt || 0
-              }, cpTrackProfile ? { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer, ...cpTrackProfile } : { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer });
+              tankTracks.recordTank(
+                `p_${cp.id}`,
+                vfxUnit,
+                cpTrackProfile ? { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer, ...cpTrackProfile } : { lifetime: 9.0, maxNodes: 220, isLocalPlayer: isLocalCoopPlayer }
+              );
             }
             if (!skipHeavyMobileEffects) {
-              const cpExhaust = getTankExhaustProfile(CONFIG.CHASSIS[cp.ch]);
+              const cpExhaust = getTankExhaustProfile(cpChassis);
               if (cpExhaust) {
-                exhaustSmoke.recordTank(`p_${cp.id}`, {
-                  x: cp.x,
-                  y: cp.y,
-                  vx: cp.vx,
-                  vy: cp.vy,
-                  radius: cp.r,
-                  hullAngle: cp.ha,
-                  angle: cp.a,
-                  isDying: Boolean(cp.dy),
-                  dead: Boolean(cp.dead),
-                  isSpectating: Boolean(cp.spec),
-                  isSpawning: Boolean(cp.spw),
-                  cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0,
-                  dashTimer: cp.dt || 0
-                }, cpExhaust, dt);
+                exhaustSmoke.recordTank(`p_${cp.id}`, vfxUnit, cpExhaust, dt);
               }
             }
-            muzzleFlashes.recordTank(`p_${cp.id}`, {
-              x: cp.x,
-              y: cp.y,
-              vx: cp.vx,
-              vy: cp.vy,
-              radius: cp.r,
-              hullAngle: cp.ha,
-              angle: cp.a,
-              isDying: Boolean(cp.dy),
-              dead: Boolean(cp.dead),
-              isSpectating: Boolean(cp.spec),
-              isSpawning: Boolean(cp.spw),
-              cloakAlpha: cp.ca !== undefined ? cp.ca : 1.0
-            }, cp.ch, cp.ts);
-          }
-        }
-        if (!skipHeavyMobileEffects && Array.isArray(coopSnap.allies)) {
-          for (let i = 0; i < coopSnap.allies.length; i++) {
-            const ca = coopSnap.allies[i];
-            if (!ca) continue;
-            const caChassis = CONFIG.CHASSIS[ca.ch];
-            const caTrackProfile = getTankTrackProfile(caChassis);
-            tankTracks.recordTank(`ally_${ca.id}`, {
-              x: ca.x,
-              y: ca.y,
-              radius: ca.r,
-              hullAngle: ca.ha,
-              useHullTrackAngle: Boolean(caChassis?.realTankPhysics),
-              isDying: Boolean(ca.dy),
-              dead: Boolean(ca.dead),
-              cloakAlpha: ca.ca !== undefined ? ca.ca : 1.0,
-              dashTimer: ca.dt || 0
-            }, caTrackProfile ? { lifetime: 7.5, maxNodes: 140, ...caTrackProfile } : { lifetime: 7.5, maxNodes: 140 });
-            const caExhaust = getTankExhaustProfile(caChassis);
-            if (caExhaust) {
-              exhaustSmoke.recordTank(`ally_${ca.id}`, {
-                x: ca.x,
-                y: ca.y,
-                vx: ca.vx,
-                vy: ca.vy,
-                radius: ca.r,
-                hullAngle: ca.ha,
-                angle: ca.a,
-                isDying: Boolean(ca.dy),
-                dead: Boolean(ca.dead),
-                cloakAlpha: ca.ca !== undefined ? ca.ca : 1.0,
-                dashTimer: ca.dt || 0
-              }, caExhaust, dt);
-            }
+            muzzleFlashes.recordTank(`p_${cp.id}`, vfxUnit, cp.ch, cp.ts);
           }
         }
         if (Array.isArray(coopSnap.allies)) {
           for (let i = 0; i < coopSnap.allies.length; i++) {
             const ca = coopSnap.allies[i];
-            if (!ca) continue;
-            muzzleFlashes.recordTank(`ally_${ca.id}`, {
-              x: ca.x,
-              y: ca.y,
-              vx: ca.vx,
-              vy: ca.vy,
-              radius: ca.r,
-              hullAngle: ca.ha,
-              angle: ca.a,
-              isDying: Boolean(ca.dy),
-              dead: Boolean(ca.dead),
-              cloakAlpha: ca.ca !== undefined ? ca.ca : 1.0
-            }, ca.ch, ca.ts);
+            if (!ca || !isWithinMobileTrackBounds(ca.x, ca.y)) continue;
+            const caChassis = CONFIG.CHASSIS[ca.ch];
+            vfxUnit.x = ca.x;
+            vfxUnit.y = ca.y;
+            vfxUnit.vx = ca.vx || 0;
+            vfxUnit.vy = ca.vy || 0;
+            vfxUnit.radius = ca.r;
+            vfxUnit.hullAngle = ca.ha;
+            vfxUnit.angle = ca.a;
+            vfxUnit.useHullTrackAngle = Boolean(caChassis?.realTankPhysics);
+            vfxUnit.isDying = Boolean(ca.dy);
+            vfxUnit.dead = Boolean(ca.dead);
+            vfxUnit.isSpectating = false;
+            vfxUnit.isSpawning = false;
+            vfxUnit.cloakAlpha = ca.ca !== undefined ? ca.ca : 1.0;
+            vfxUnit.dashTimer = ca.dt || 0;
+            if (!skipHeavyMobileEffects) {
+              const caTrackProfile = getTankTrackProfile(caChassis);
+              tankTracks.recordTank(
+                `ally_${ca.id}`,
+                vfxUnit,
+                caTrackProfile ? { lifetime: 7.5, maxNodes: 140, ...caTrackProfile } : { lifetime: 7.5, maxNodes: 140 }
+              );
+              const caExhaust = getTankExhaustProfile(caChassis);
+              if (caExhaust) {
+                exhaustSmoke.recordTank(`ally_${ca.id}`, vfxUnit, caExhaust, dt);
+              }
+            }
+            muzzleFlashes.recordTank(`ally_${ca.id}`, vfxUnit, ca.ch, ca.ts);
           }
         }
         if (!skipHeavyMobileEffects && Array.isArray(coopSnap.drones)) {
           for (let i = 0; i < coopSnap.drones.length; i++) {
             const cd = coopSnap.drones[i];
-            if (!cd || !cd.mn) continue;
-            tankTracks.recordTank(`minion_${cd.id}`, {
-              x: cd.x,
-              y: cd.y,
-              radius: cd.r,
-              isDying: Boolean(cd.dy),
-              cloakAlpha: cd.ca !== undefined ? cd.ca : 1.0
-            }, { lifetime: 6.0, maxNodes: 85 });
+            if (!cd || !cd.mn || !isWithinMobileTrackBounds(cd.x, cd.y)) continue;
+            vfxUnit.x = cd.x;
+            vfxUnit.y = cd.y;
+            vfxUnit.radius = cd.r;
+            vfxUnit.useHullTrackAngle = false;
+            vfxUnit.isDying = Boolean(cd.dy);
+            vfxUnit.dead = false;
+            vfxUnit.isSpectating = false;
+            vfxUnit.isSpawning = false;
+            vfxUnit.cloakAlpha = cd.ca !== undefined ? cd.ca : 1.0;
+            vfxUnit.dashTimer = 0;
+            tankTracks.recordTank(`minion_${cd.id}`, vfxUnit, { lifetime: 6.0, maxNodes: 85 });
           }
         }
         if (!skipHeavyMobileEffects && Array.isArray(coopSnap.enemies)) {
           for (let i = 0; i < coopSnap.enemies.length; i++) {
             const ce = coopSnap.enemies[i];
-            if (!ce || ce.ibd) continue;
-            if (!isWithinMobileTrackBounds(ce.x, ce.y)) continue;
+            if (!ce || ce.ibd || !isWithinMobileTrackBounds(ce.x, ce.y)) continue;
             const eCfg = CONFIG.ENEMIES[ce.k];
             if (!eCfg || eCfg.isDrone) continue;
             const isBoss = Boolean(ce.ib || eCfg.isBoss);
@@ -4185,14 +4194,17 @@ function gameLoop(timestamp) {
             const trackOpts = isInfantry
               ? { kind: 'footsteps', lifetime: 5.5, maxNodes: 70 }
               : (isBoss ? { lifetime: 10.5, maxNodes: 220 } : { lifetime: 6.5, maxNodes: 95 });
-            tankTracks.recordTank(`enemy_${ce.id}`, {
-              x: ce.x,
-              y: ce.y,
-              radius: ce.r,
-              isDying: Boolean(ce.dy),
-              cloakAlpha: ce.ca !== undefined ? ce.ca : 1.0,
-              dashTimer: ce.dt || 0
-            }, trackOpts);
+            vfxUnit.x = ce.x;
+            vfxUnit.y = ce.y;
+            vfxUnit.radius = ce.r;
+            vfxUnit.useHullTrackAngle = false;
+            vfxUnit.isDying = Boolean(ce.dy);
+            vfxUnit.dead = false;
+            vfxUnit.isSpectating = false;
+            vfxUnit.isSpawning = false;
+            vfxUnit.cloakAlpha = ce.ca !== undefined ? ce.ca : 1.0;
+            vfxUnit.dashTimer = ce.dt || 0;
+            tankTracks.recordTank(`enemy_${ce.id}`, vfxUnit, trackOpts);
           }
         }
       }
@@ -4237,6 +4249,7 @@ function gameLoop(timestamp) {
         drawScreenSpace: (cm, cam) => {
           if (state.isPlaying && !state.isGameOver && coopSnap) {
             drawOffscreenTeammatePointers(cm, cam, coopSnap, state.coopSelfId);
+            drawOffscreenLastEnemyPointers(cm, cam, getLastEnemyViews(coopSnap));
             drawOffscreenBossPointers(cm, cam, getActiveBossViews(coopSnap));
           }
         }
@@ -4428,6 +4441,7 @@ function gameLoop(timestamp) {
         drawScreenSpace: (cm, cam) => {
           if (state.isPlaying && !state.isGameOver) {
             drawOffscreenTeammatePointers(cm, cam, { allies: waveMgr.allies }, null);
+            drawOffscreenLastEnemyPointers(cm, cam, waveMgr.getLastEnemyPointers());
             drawOffscreenBossPointers(cm, cam, waveMgr.getActiveBosses());
           }
         }

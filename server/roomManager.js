@@ -28,7 +28,7 @@ export class RoomManager {
     this.rooms = new Map();
     this.wss = null;
     this.tickHz = opts.tickHz || 60;
-    this.snapshotHz = opts.snapshotHz || 30;
+    this.snapshotHz = opts.snapshotHz || 20;
     this._tickMs = 1000 / this.tickHz;
     this._snapshotMs = 1000 / this.snapshotHz;
 
@@ -74,13 +74,22 @@ export class RoomManager {
   attachWSS(wss) {
     this.wss = wss;
     wss.on('connection', (ws) => {
+      try {
+        ws._socket?.setNoDelay?.(true);
+      } catch {
+        // ignore socket option failures
+      }
       const client = {
         id: crypto.randomUUID(),
         ws,
         roomCode: null,
         profile: sanitizeProfile({}),
         isAlive: true,
-        lastSeen: Date.now()
+        lastSeen: Date.now(),
+        isMobile: false,
+        viewHint: null,
+        lastSnapSentAt: 0,
+        pendingEvents: []
       };
       this.clients.set(client.id, client);
 
@@ -309,7 +318,7 @@ export class RoomManager {
       if (room.world) {
         room.world.setHost(nextHost.playerId, nextHost.profile);
         if (room.state === 'playing' && !room.world.isGameOver) {
-          this._emitRoomSnapshot(room);
+          this._emitRoomSnapshot(room, { force: true });
         }
       }
     }
@@ -505,7 +514,7 @@ export class RoomManager {
           room.world.syncAlliesColorToHost();
         }
         if (room.state === 'playing' && !room.world.isGameOver) {
-          this._emitRoomSnapshot(room);
+          this._emitRoomSnapshot(room, { force: true });
         }
       }
       this._broadcastRoom(room, { type: 'room_state', room: this.serializeRoom(room) });
@@ -565,7 +574,35 @@ export class RoomManager {
     if (room.state !== 'playing' || !room.world) return;
 
     if (type === 'input') {
-      room.world.handlePlayerInput(client.id, msg.input);
+      const inp = msg.input;
+      if (inp && typeof inp === 'object') {
+        if (typeof inp.isMobile === 'boolean') {
+          client.isMobile = inp.isMobile;
+        }
+        if (Number.isFinite(inp.camX) && Number.isFinite(inp.camY)) {
+          client.viewHint = {
+            x: inp.camX,
+            y: inp.camY,
+            halfW: Math.max(700, Math.min(2800, Number(inp.viewHalfW) || 1300)),
+            halfH: Math.max(500, Math.min(2200, Number(inp.viewHalfH) || 900)),
+            updatedAt: Date.now()
+          };
+        }
+      }
+      room.world.handlePlayerInput(client.id, inp);
+    } else if (type === 'view') {
+      if (typeof msg.isMobile === 'boolean') {
+        client.isMobile = msg.isMobile;
+      }
+      if (Number.isFinite(msg.camX) && Number.isFinite(msg.camY)) {
+        client.viewHint = {
+          x: msg.camX,
+          y: msg.camY,
+          halfW: Math.max(700, Math.min(2800, Number(msg.viewHalfW) || 1300)),
+          halfH: Math.max(500, Math.min(2200, Number(msg.viewHalfH) || 900)),
+          updatedAt: Date.now()
+        };
+      }
     } else if (type === 'upgrade_stat') {
       room.world.handleUpgradeStat(client.id, msg.statKey);
     } else if (type === 'select_evolution') {
@@ -577,34 +614,34 @@ export class RoomManager {
     } else if (type === 'set_ally_evolution') {
       const ok = room.world.handleSetAllyEvolution(client.id, msg.allyId, msg.chassisKey);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     } else if (type === 'self_destruct') {
       room.world.handleSelfDestruct(client.id);
     } else if (type === 'skip_overwatch') {
       const ok = room.world.handleSkipOverwatch(client.id);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     } else if (type === 'complete_briefing') {
       const ok = room.world.handleCompleteBriefing(client.id);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     } else if (type === 'complete_boss_intro') {
       const ok = room.world.handleCompleteBossIntro(client.id, msg.profile);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     } else if (type === 'chat') {
       const ok = room.world.handlePlayerChat(client.id, msg.text);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     } else if (type === 'admin_action') {
       const ok = room.world.handleAdminAction(client.id, msg);
       if (ok && !room.world.isGameOver) {
-        this._emitRoomSnapshot(room);
+        this._emitRoomSnapshot(room, { force: true });
       }
     }
   }
@@ -688,40 +725,96 @@ export class RoomManager {
     this.broadcastPublicRooms();
   }
 
-  _filterEventsForPlayer(events, playerId) {
+  _filterEventsForPlayer(events, playerId, aoi = null, isMobile = false) {
     if (!events || events.length === 0) return [];
     const out = [];
+    const maxParticles = isMobile ? 10 : 18;
+    let particleCount = 0;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
+      if (!ev) continue;
       if (ev.targetId && ev.targetId !== playerId) continue;
       if (ev.excludeId && ev.excludeId === playerId) continue;
+      if (ev.kind === 'particles') {
+        if (particleCount >= maxParticles) continue;
+        if (aoi && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
+          if (Math.abs(ev.x - aoi.cx) > aoi.halfW || Math.abs(ev.y - aoi.cy) > aoi.halfH) {
+            continue;
+          }
+        }
+        particleCount++;
+      }
       out.push(ev);
     }
     return out;
   }
 
-  _emitRoomSnapshot(room) {
+  _queueNonParticleEvents(client, events, playerId) {
+    if (!events || events.length === 0) return;
+    if (!Array.isArray(client.pendingEvents)) client.pendingEvents = [];
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (!ev || ev.kind === 'particles') continue;
+      if (ev.targetId && ev.targetId !== playerId) continue;
+      if (ev.excludeId && ev.excludeId === playerId) continue;
+      if (client.pendingEvents.length < 48) {
+        client.pendingEvents.push(ev);
+      }
+    }
+  }
+
+  _emitRoomSnapshot(room, opts = {}) {
     const world = room.world;
     if (!world || room.members.length === 0) return;
     const events = world.drainEvents();
-    const worldJson = JSON.stringify(world.getSnapshot());
-    let hasTargetedEvent = false;
-    for (let i = 0; i < events.length; i++) {
-      if (events[i].targetId || events[i].excludeId) {
-        hasTargetedEvent = true;
-        break;
-      }
-    }
-    const sharedEventsJson = hasTargetedEvent ? null : JSON.stringify(events);
+    const frame = typeof world.prepareSnapshotFrame === 'function'
+      ? world.prepareSnapshotFrame()
+      : null;
+    const fallbackWorldJson = frame ? null : JSON.stringify(world.getSnapshot());
+    const now = Date.now();
+    const force = Boolean(opts.force);
+
     for (let i = 0; i < room.members.length; i++) {
       const member = room.members[i];
       const client = this.clients.get(member.clientId);
       if (!client || !client.ws || client.ws.readyState !== 1) continue;
+
+      const buffered = client.ws.bufferedAmount || 0;
+      // Strict backpressure gate: never stack snapshots into a congested socket (prevents 5-8s ping buildup)
+      if (!force && buffered > 20 * 1024) {
+        this._queueNonParticleEvents(client, events, member.playerId);
+        continue;
+      }
+
+      // Adaptive per-client cadence: 20Hz desktop, ~16Hz mobile, stepping down to ~11Hz under mild buffer pressure
+      if (!force) {
+        const baseIntervalMs = client.isMobile ? 62 : this._snapshotMs;
+        const targetIntervalMs = buffered > 6 * 1024 ? Math.max(baseIntervalMs, 88) : baseIntervalMs;
+        if (client.lastSnapSentAt > 0 && (now - client.lastSnapSentAt) < (targetIntervalMs - 4)) {
+          this._queueNonParticleEvents(client, events, member.playerId);
+          continue;
+        }
+      }
+
       const selfJson = JSON.stringify(world.buildSelfState(member.playerId));
-      const eventsJson = hasTargetedEvent
-        ? JSON.stringify(this._filterEventsForPlayer(events, member.playerId))
-        : sharedEventsJson;
-      this._sendRaw(client, `{"type":"snapshot","self":${selfJson},"world":${worldJson},"events":${eventsJson}}`);
+      let worldJson;
+      let aoi = null;
+      if (frame && typeof world.buildClientSnapshotFromFrame === 'function') {
+        const res = world.buildClientSnapshotFromFrame(frame, member.playerId, client.viewHint, { isMobile: client.isMobile });
+        worldJson = JSON.stringify(res.snapshot);
+        aoi = res.aoi;
+      } else {
+        worldJson = fallbackWorldJson;
+      }
+
+      const combinedEvents = (client.pendingEvents && client.pendingEvents.length > 0)
+        ? client.pendingEvents.concat(events)
+        : events;
+      const filteredEvents = this._filterEventsForPlayer(combinedEvents, member.playerId, aoi, client.isMobile);
+      if (client.pendingEvents) client.pendingEvents.length = 0;
+
+      client.lastSnapSentAt = now;
+      this._sendRaw(client, `{"type":"snapshot","self":${selfJson},"world":${worldJson},"events":${JSON.stringify(filteredEvents)}}`);
     }
   }
 

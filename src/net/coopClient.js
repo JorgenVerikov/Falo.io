@@ -4,9 +4,9 @@ import { getRiverSpeedMultiplier, getTerrainSeed } from '../core/terrainRenderer
 import { stepRealTankMovement, stepLimitedCasemateAim } from '../core/tankPhysics.js';
 
 const MIN_INTERP_DELAY_MS = 46;
-const MAX_INTERP_DELAY_MS = 125;
-const MAX_EXTRAPOLATION_MS = 75;
-const MAX_SNAPSHOT_BUFFER = 24;
+const MAX_INTERP_DELAY_MS = 165;
+const MAX_EXTRAPOLATION_MS = 95;
+const MAX_SNAPSHOT_BUFFER = 10;
 const MAX_LOCAL_PARTICLES = 360;
 const MAX_PENDING_INPUTS = 90;
 const DEFAULT_RENDER_COOP_WS_URL = 'wss://falo-io.onrender.com/ws';
@@ -49,6 +49,29 @@ function interpolatePositionList(prevList, nextList, t, opts = {}) {
       } else {
         out[i] = next;
       }
+      continue;
+    }
+
+    if (
+      prev.x === next.x &&
+      prev.y === next.y &&
+      prev.r === next.r &&
+      prev.a === next.a &&
+      prev.hp === next.hp &&
+      !prev.ft && !next.ft &&
+      !prev.dy && !next.dy &&
+      !prev.ts && !next.ts &&
+      !prev.at && !next.at &&
+      !prev.dt && !next.dt &&
+      !prev.spw && !next.spw &&
+      !prev.ct && !next.ct &&
+      !prev.oat && !next.oat &&
+      !prev.oaa && !next.oaa &&
+      !prev.ra && !next.ra &&
+      prev.ca === next.ca &&
+      prev.ha === next.ha
+    ) {
+      out[i] = next;
       continue;
     }
 
@@ -271,9 +294,11 @@ export class CoopClient {
     this.isMobile = false;
     this.pingMs = null;
     this._pingTimer = null;
+    this._pingInFlightAt = 0;
 
     this._clockOffsetMs = null;
     this._jitterMs = 12;
+    this._snapIntervalMs = 50;
     this._lastPacketRecvAt = 0;
     this._lastPacketSimMs = 0;
     this._renderSimMs = null;
@@ -499,11 +524,16 @@ export class CoopClient {
       clearInterval(this._pingTimer);
       this._pingTimer = null;
     }
+    this._pingInFlightAt = 0;
   }
 
   sendPing() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this._send({ type: 'ping', t: Math.round(performance.now() * 10) / 10 });
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const now = performance.now();
+    if (this._pingInFlightAt > 0 && (now - this._pingInFlightAt) < 4000) return;
+    this._pingInFlightAt = now;
+    this._send({ type: 'ping', t: Math.round(now * 10) / 10 });
   }
 
   _resetClockAndPrediction() {
@@ -511,6 +541,7 @@ export class CoopClient {
     this.particles = [];
     this._clockOffsetMs = null;
     this._jitterMs = 12;
+    this._snapIntervalMs = this.isMobile ? 62 : 50;
     this._lastPacketRecvAt = 0;
     this._lastPacketSimMs = 0;
     this._renderSimMs = null;
@@ -911,6 +942,16 @@ export class CoopClient {
       }
       return true;
     };
+
+    // Fast path: when no legacy flat-hex upgrade or gradient owner remap is needed,
+    // skip scanning projectiles/drones and allocating tracking Sets on every snapshot.
+    if (!legacySelfFlatHex && !canUpgradeRemoteHostFlat && upgradedByOwnerId.size === 0) {
+      if (this._legacySeenProjIds.size > 0) this._legacySeenProjIds.clear();
+      if (this._legacyOwnedProjIds.size > 0) this._legacyOwnedProjIds.clear();
+      if (this._legacySeenDroneIds.size > 0) this._legacySeenDroneIds.clear();
+      if (this._legacyOwnedDroneIds.size > 0) this._legacyOwnedDroneIds.clear();
+      return;
+    }
 
     const nextSeenProjIds = new Set();
     if (Array.isArray(world.projectiles)) {
@@ -1492,6 +1533,8 @@ export class CoopClient {
       if (dRecv > 0 && dSim > 0 && dRecv < 1000) {
         const arrivalJitter = Math.abs(dRecv - dSim);
         this._jitterMs = this._jitterMs * 0.86 + Math.min(90, arrivalJitter) * 0.14;
+        const clampedInterval = Math.max(25, Math.min(120, dSim));
+        this._snapIntervalMs = this._snapIntervalMs * 0.85 + clampedInterval * 0.15;
       }
       const diff = sampleOffset - this._clockOffsetMs;
       if (Math.abs(diff) > 600) {
@@ -1565,9 +1608,10 @@ export class CoopClient {
       return this._cachedRenderedWorld;
     }
 
+    const baseDelay = Math.max(46, (this._snapIntervalMs || 50) * 1.12);
     const interpDelay = Math.max(
       MIN_INTERP_DELAY_MS,
-      Math.min(MAX_INTERP_DELAY_MS, 48 + this._jitterMs * 1.35)
+      Math.min(MAX_INTERP_DELAY_MS, baseDelay + this._jitterMs * 1.35)
     );
     const newest = this._snapshotBuffer[len - 1];
     const oldest = this._snapshotBuffer[0];
@@ -1726,6 +1770,7 @@ export class CoopClient {
   _handleMessage(msg) {
     switch (msg.type) {
       case 'pong': {
+        this._pingInFlightAt = 0;
         const sentAt = Number(msg.t);
         if (Number.isFinite(sentAt)) {
           const rtt = Math.max(0, Math.round(performance.now() - sentAt));
@@ -1871,7 +1916,17 @@ export class CoopClient {
   }
 
   sendInput(inputPayload) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if ((this.ws.bufferedAmount || 0) > 8 * 1024 && !inputPayload?.dashPressed) {
+      return;
+    }
     this._send({ type: 'input', input: inputPayload });
+  }
+
+  sendViewHint(viewHint) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if ((this.ws.bufferedAmount || 0) > 8 * 1024) return;
+    this._send({ type: 'view', ...viewHint });
   }
 
   upgradeStat(statKey) {

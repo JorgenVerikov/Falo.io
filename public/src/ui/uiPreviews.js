@@ -1416,7 +1416,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
     }
   }
-  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
   for (let i = 0; i < overItems.length; i++) {
     const item = overItems[i];
     if (item.kind === 'turret') drawTurret(item.part.turret, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);
@@ -2077,7 +2077,7 @@ export function generateTankPreviewDataUrl(chassisKey, color = '#00b2e1', stroke
       staticOverItems.push({ kind: 'part', layer: staticCustomParts[i].layer ?? 1, cp: staticCustomParts[i] });
     }
   }
-  staticOverItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  staticOverItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
   for (let i = 0; i < staticOverItems.length; i++) {
     const item = staticOverItems[i];
     if (item.kind === 'turret') drawPreviewTurret(item.part.turret, item.part.rotaryYOffset ?? null, item.part.rotaryDepth);

@@ -1490,7 +1490,7 @@ export class ShopPreviewController {
         overParts.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
       }
     }
-    overParts.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+    overParts.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
     for (let i = 0; i < overParts.length; i++) {
       const item = overParts[i];
       if (item.kind === 'turret') {

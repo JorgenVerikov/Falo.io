@@ -5734,6 +5734,563 @@ body.theme-light .falo-admin-window .debug-log-console {
   box-shadow: inset 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
+/* Direct Supabase Accounts Manager */
+.falo-admin-window .adm-sb-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(12px * var(--ui-scale));
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-sb-top-badges {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale));
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-sb-count-tag {
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: calc(4px * var(--ui-scale)) calc(10px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+}
+
+body.theme-light .falo-admin-window .adm-sb-count-tag {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.falo-admin-window .adm-sb-search-bar {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale));
+  margin-top: calc(12px * var(--ui-scale));
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-sb-search-input {
+  flex: 1 1 240px;
+}
+
+.falo-admin-window .adm-sb-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.falo-admin-window .adm-sb-workspace {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  gap: calc(12px * var(--ui-scale));
+  align-items: start;
+}
+
+.falo-admin-window .adm-sb-list-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ui-scale));
+  max-height: calc(520px * var(--ui-scale));
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.falo-admin-window .adm-sb-list-empty,
+.falo-admin-window .adm-sb-editor-empty {
+  padding: calc(24px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  text-align: center;
+  font-size: calc(12px * var(--ui-scale));
+  color: #94a3b8;
+}
+
+.falo-admin-window .adm-sb-account-row {
+  width: 100%;
+  text-align: left;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  border-radius: calc(6px * var(--ui-scale));
+  padding: calc(9px * var(--ui-scale)) calc(10px * var(--ui-scale));
+  cursor: pointer;
+  color: #e2e8f0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.falo-admin-window .adm-sb-account-row:hover {
+  border-color: #38bdf8;
+  background: rgba(30, 41, 59, 0.8);
+}
+
+.falo-admin-window .adm-sb-account-row.is-selected {
+  border-color: #38bdf8;
+  background: rgba(2, 132, 199, 0.2);
+}
+
+body.theme-light .falo-admin-window .adm-sb-account-row {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+body.theme-light .falo-admin-window .adm-sb-account-row:hover {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+body.theme-light .falo-admin-window .adm-sb-account-row.is-selected {
+  border-color: #0284c7;
+  background: #e0f2fe;
+}
+
+.falo-admin-window .adm-sb-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.falo-admin-window .adm-sb-row-name {
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.falo-admin-window .adm-sb-row-tag {
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 800;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+body.theme-light .falo-admin-window .adm-sb-row-tag {
+  color: #0369a1;
+}
+
+.falo-admin-window .adm-sb-row-sub {
+  font-size: calc(11px * var(--ui-scale));
+  color: #94a3b8;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.theme-light .falo-admin-window .adm-sb-row-sub {
+  color: #475569;
+}
+
+.falo-admin-window .adm-sb-row-stats {
+  font-size: calc(10.5px * var(--ui-scale));
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+body.theme-light .falo-admin-window .adm-sb-row-stats {
+  color: #334155;
+}
+
+.falo-admin-window .adm-sb-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.falo-admin-window .adm-sb-pager-btn {
+  padding: calc(5px * var(--ui-scale)) calc(12px * var(--ui-scale)) !important;
+  font-size: calc(10.5px * var(--ui-scale)) !important;
+}
+
+.falo-admin-window .adm-sb-page-info {
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.falo-admin-window .adm-sb-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-sb-detail-sub {
+  font-size: calc(11px * var(--ui-scale));
+  color: #94a3b8;
+  margin-top: 2px;
+  word-break: break-all;
+}
+
+body.theme-light .falo-admin-window .adm-sb-detail-sub {
+  color: #475569;
+}
+
+.falo-admin-window .adm-sb-detail-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.falo-admin-window .adm-sb-mini-action {
+  padding: calc(5px * var(--ui-scale)) calc(10px * var(--ui-scale)) !important;
+  font-size: calc(10px * var(--ui-scale)) !important;
+}
+
+.falo-admin-window .adm-sb-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-meta-chip {
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+
+body.theme-light .falo-admin-window .adm-sb-meta-chip {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.falo-admin-window .adm-sb-feedback {
+  margin-top: calc(10px * var(--ui-scale));
+  padding: calc(8px * var(--ui-scale)) calc(10px * var(--ui-scale));
+  border-radius: calc(5px * var(--ui-scale));
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 700;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(2, 132, 199, 0.14);
+  color: #bae6fd;
+}
+
+.falo-admin-window .adm-sb-feedback[data-tone="success"] {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(22, 163, 74, 0.18);
+  color: #bbf7d0;
+}
+
+.falo-admin-window .adm-sb-feedback[data-tone="error"] {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(220, 38, 38, 0.18);
+  color: #fecaca;
+}
+
+body.theme-light .falo-admin-window .adm-sb-feedback {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+body.theme-light .falo-admin-window .adm-sb-feedback[data-tone="success"] {
+  color: #166534;
+  background: #dcfce7;
+}
+
+body.theme-light .falo-admin-window .adm-sb-feedback[data-tone="error"] {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.falo-admin-window .adm-sb-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(10px * var(--ui-scale));
+  margin-top: calc(12px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-field-wide {
+  grid-column: 1 / -1;
+}
+
+.falo-admin-window .adm-sb-field-hint {
+  margin-top: 4px;
+  font-size: calc(10px * var(--ui-scale));
+  color: #94a3b8;
+}
+
+.falo-admin-window .adm-sb-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 54px;
+}
+
+.falo-admin-window .setting-input.is-readonly {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.falo-admin-window .adm-sb-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: calc(12px * var(--ui-scale));
+  padding-top: calc(10px * var(--ui-scale));
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.falo-admin-window .adm-sb-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+body.theme-light .falo-admin-window .adm-sb-check-label {
+  color: #334155;
+}
+
+.falo-admin-window .adm-sb-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-sb-raw-section {
+  margin-top: calc(12px * var(--ui-scale));
+  border: 1.5px solid rgba(148, 163, 184, 0.24);
+  border-radius: calc(6px * var(--ui-scale));
+  padding: calc(8px * var(--ui-scale)) calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-raw-summary {
+  cursor: pointer;
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+  user-select: none;
+}
+
+.falo-admin-window .adm-sb-raw-body {
+  margin-top: calc(10px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-json-area {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 180px;
+}
+
+.falo-admin-window .adm-sb-raw-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: calc(8px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-sb-danger-btn.is-armed {
+  background: #dc2626 !important;
+  border-color: #991b1b !important;
+  color: #ffffff !important;
+}
+
+@media (max-width: 860px) {
+  .falo-admin-window .adm-sb-workspace {
+    grid-template-columns: 1fr;
+  }
+  .falo-admin-window .adm-sb-fields-grid {
+    grid-template-columns: 1fr;
+  }
+  .falo-admin-window .adm-access-add-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.falo-admin-window .adm-access-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-access-owner-card {
+  border-color: rgba(14, 165, 233, 0.55);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.55));
+}
+
+body.theme-light .falo-admin-window .adm-access-owner-card {
+  border-color: rgba(2, 132, 199, 0.5);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(248, 250, 252, 0.96));
+}
+
+.falo-admin-window .adm-access-owner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-access-owner-title {
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+body.theme-light .falo-admin-window .adm-access-owner-title {
+  color: #0f172a;
+}
+
+.falo-admin-window .adm-access-owner-sub {
+  margin-top: 3px;
+  font-size: calc(11.5px * var(--ui-scale));
+  color: #cbd5e1;
+}
+
+body.theme-light .falo-admin-window .adm-access-owner-sub {
+  color: #475569;
+}
+
+.falo-admin-window .adm-access-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+body.theme-light .falo-admin-window .adm-access-role-badge {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.falo-admin-window .adm-access-add-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(150px, 1fr) auto;
+  gap: calc(8px * var(--ui-scale));
+  align-items: center;
+}
+
+.falo-admin-window .adm-access-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: calc(10px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  border-radius: 8px;
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.5);
+}
+
+body.theme-light .falo-admin-window .adm-access-row {
+  background: rgba(248, 250, 252, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.falo-admin-window .adm-access-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.falo-admin-window .adm-access-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.falo-admin-window .adm-access-type-tag {
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+}
+
+body.theme-light .falo-admin-window .adm-access-type-tag {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.falo-admin-window .adm-access-target-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 800;
+  color: #f8fafc;
+  word-break: break-all;
+}
+
+body.theme-light .falo-admin-window .adm-access-target-val {
+  color: #0f172a;
+}
+
+.falo-admin-window .adm-access-row-sub {
+  font-size: calc(11.5px * var(--ui-scale));
+  color: #cbd5e1;
+}
+
+body.theme-light .falo-admin-window .adm-access-row-sub {
+  color: #475569;
+}
+
+.falo-admin-window .adm-access-row-note {
+  font-size: calc(11px * var(--ui-scale));
+  color: #94a3b8;
+}
+
+body.theme-light .falo-admin-window .adm-access-row-note {
+  color: #64748b;
+}
+
+.falo-admin-window .adm-access-revoke-btn {
+  padding: 6px 12px;
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.falo-admin-window .adm-access-revoke-btn.is-armed {
+  background: #dc2626 !important;
+  border-color: #991b1b !important;
+  color: #ffffff !important;
+}
+
 /* ========================================================
    IN-GAME ADMIN CHEATS POP-UP WINDOW
    ======================================================== */

@@ -1771,7 +1771,7 @@ export class Projectile {
       ctx.globalAlpha = alpha;
     }
 
-    if (this.isMissile && this.missileTurrets.length > 0) {
+    if (this.isMissile && Array.isArray(this.missileTurrets) && this.missileTurrets.length > 0) {
       for (let i = 0; i < this.missileTurrets.length; i++) {
         const mt = this.missileTurrets[i];
         const barrelLen = Math.max(this.radius + 2, this.radius + mt.protrudeLength - (mt.recoilOffset || 0));
@@ -1801,12 +1801,15 @@ export class Projectile {
     }
 
     const drawCustomLayers = (layerPred) => {
-      if (!this.customSubParts.length && !this.customSubBarrels.length && !this.customSubTurrets.length) return;
+      const subParts = Array.isArray(this.customSubParts) ? this.customSubParts : null;
+      const subBarrels = Array.isArray(this.customSubBarrels) ? this.customSubBarrels : null;
+      const subTurrets = Array.isArray(this.customSubTurrets) ? this.customSubTurrets : null;
+      if ((!subParts || !subParts.length) && (!subBarrels || !subBarrels.length) && (!subTurrets || !subTurrets.length)) return;
       const cosA = Math.cos(this.renderAngle);
       const sinA = Math.sin(this.renderAngle);
-      if (this.customSubBarrels.length > 0) {
-        for (let i = 0; i < this.customSubBarrels.length; i++) {
-          const sb = this.customSubBarrels[i];
+      if (subBarrels && subBarrels.length > 0) {
+        for (let i = 0; i < subBarrels.length; i++) {
+          const sb = subBarrels[i];
           if (!layerPred(sb.layer ?? -1)) continue;
           const ox = this.radius * (sb.worldXScale || 0);
           const oy = this.radius * (sb.worldYScale || 0);
@@ -1815,23 +1818,24 @@ export class Projectile {
           drawCustomSubBarrelShape(ctx, sb, this.radius, bx, by, this.renderAngle + (sb.angleOffset || 0), this.color, this.strokeColor);
         }
       }
-      if (this.customSubParts.length > 0) {
+      if (subParts && subParts.length > 0) {
         ctx.save();
         ctx.translate(this.x, this.y);
-        drawCustomSubParts(ctx, this.customSubParts, this.radius, this.renderAngle, this.customElapsed, this.color, this.strokeColor, layerPred);
+        drawCustomSubParts(ctx, subParts, this.radius, this.renderAngle, this.customElapsed || 0, this.color, this.strokeColor, layerPred);
         ctx.restore();
       }
-      if (this.customSubTurrets.length > 0) {
-        for (let i = 0; i < this.customSubTurrets.length; i++) {
-          const st = this.customSubTurrets[i];
+      if (subTurrets && subTurrets.length > 0) {
+        for (let i = 0; i < subTurrets.length; i++) {
+          const st = subTurrets[i];
           if (!layerPred(st.layer ?? 1)) continue;
           const mx = this.x + (this.radius * (st.offsetXScale || 0)) * cosA - (this.radius * (st.offsetYScale || 0)) * sinA;
           const my = this.y + (this.radius * (st.offsetXScale || 0)) * sinA + (this.radius * (st.offsetYScale || 0)) * cosA;
           const tAim = st.aimAngle ?? (this.renderAngle + (st.angleOffset || 0));
           const tCos = Math.cos(tAim);
           const tSin = Math.sin(tAim);
-          for (let j = 0; j < st.barrels.length; j++) {
-            const b = st.barrels[j];
+          const stBarrels = Array.isArray(st.barrels) ? st.barrels : [];
+          for (let j = 0; j < stBarrels.length; j++) {
+            const b = stBarrels[j];
             const bx = mx + (this.radius * (b.gapScale || 0)) * tCos - (this.radius * (b.offsetScale || 0)) * tSin;
             const by = my + (this.radius * (b.gapScale || 0)) * tSin + (this.radius * (b.offsetScale || 0)) * tCos;
             drawCustomSubBarrelShape(ctx, b, this.radius, bx, by, tAim + (b.angleOffset || 0), this.color, this.strokeColor);
@@ -2864,7 +2868,7 @@ export class Drone {
 
     const partBaseAngle = this.angle + (this.spinAngle || 0);
     if (this.customParts && this.customParts.length > 0) {
-      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed, this.color, this.strokeColor, layer => layer <= 0);
+      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed || 0, this.color, this.strokeColor, layer => layer <= 0);
     }
 
     const bodyAngle = (this.shape === 'circle' || this.sides === 0)
@@ -2886,7 +2890,7 @@ export class Drone {
     ctx.stroke();
 
     if (this.customParts && this.customParts.length > 0) {
-      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed, this.color, this.strokeColor, layer => layer > 0);
+      drawCustomSubParts(ctx, this.customParts, this.radius, partBaseAngle, this.customElapsed || 0, this.color, this.strokeColor, layer => layer > 0);
     }
 
     if (this.turrets && this.turrets.length > 0) {

@@ -2991,11 +2991,16 @@ export class CoopWorld {
       x: roundNum(proj.x, 1),
       y: roundNum(proj.y, 1),
       r: roundNum(proj.radius, 1),
-      ra: roundNum(proj.renderAngle || 0, 3),
       c: proj.color,
-      sc: proj.strokeColor,
-      sw: roundNum(proj.strokeWidth ?? 3, 1)
+      sc: proj.strokeColor
     };
+    const isCircleBullet = (!proj.shape || proj.shape === 'circle') && !proj.isTrap && !proj.sides && !proj.centerProp && !proj.autoTurret && !proj.isMissile;
+    if (!isCircleBullet && Math.abs(proj.renderAngle || 0) >= 0.005) {
+      out.ra = roundNum(proj.renderAngle || 0, 2);
+    }
+    if (proj.strokeWidth != null && Math.abs(proj.strokeWidth - 3) >= 0.05) {
+      out.sw = roundNum(proj.strokeWidth, 1);
+    }
     if (ownerId) out.oid = ownerId;
     if (Math.abs(proj.vx || 0) >= 1) out.vx = Math.round(proj.vx);
     if (Math.abs(proj.vy || 0) >= 1) out.vy = Math.round(proj.vy);
@@ -3039,7 +3044,7 @@ export class CoopWorld {
       const baseLen = (t.length !== null ? t.length : tRadius * t.lengthScale) * sizeMult;
       const recoil = Math.min(tRadius * (t.maxRecoilRatio ?? 0.22), t.recoilOffset || 0);
       out.at = {
-        a: roundNum(t.aimAngle ?? (proj.renderAngle + (t.angleOffset || 0)), 3),
+        a: roundNum(t.aimAngle ?? (proj.renderAngle + (t.angleOffset || 0)), 2),
         bw: roundNum(backW, 1),
         fw: roundNum(frontW, 1),
         len: roundNum(Math.max(tRadius * 0.45, baseLen - recoil), 1),
@@ -3060,7 +3065,7 @@ export class CoopWorld {
           w: mt.width,
           fw: mt.frontWidth,
           len: roundNum(Math.max(proj.radius + 2, proj.radius + mt.protrudeLength - (mt.recoilOffset || 0)), 1),
-          ao: roundNum(mt.angleOffset || 0, 3),
+          ao: roundNum(mt.angleOffset || 0, 2),
           bx: mt.xOffset || 0,
           by: mt.yOffset || 0,
           c: mt.fillColor || '#999999',
@@ -3075,23 +3080,28 @@ export class CoopWorld {
   }
 
   _serializeDrone(d, ownerId = null) {
+    const sides = d.sides ?? 3;
+    const shape = d.shape || (sides === 0 ? 'circle' : 'polygon');
     const out = {
       id: this._netId(d),
       x: roundNum(d.x, 1),
       y: roundNum(d.y, 1),
-      a: roundNum(d.angle || 0, 3),
-      aa: roundNum(d.aimAngle || 0, 3),
+      a: roundNum(d.angle || 0, 2),
       r: roundNum(d.radius, 1),
       c: d.color,
-      sc: d.strokeColor,
-      sw: d.strokeWidth ?? 3,
-      sh: d.shape || (d.sides === 0 ? 'circle' : 'polygon'),
-      sd: d.sides ?? 3,
-      ir: d.innerRadiusRatio ?? 0.45,
-      ao: d.angleOffset || 0,
-      sa: roundNum(d.spinAngle || 0, 3),
-      ca: roundNum(d.cloakAlpha !== undefined ? d.cloakAlpha : 1, 2)
+      sc: d.strokeColor
     };
+    if (Math.abs(d.aimAngle || 0) >= 0.005) out.aa = roundNum(d.aimAngle || 0, 2);
+    if (d.strokeWidth != null && Math.abs(d.strokeWidth - 3) >= 0.05) out.sw = roundNum(d.strokeWidth, 1);
+    if (shape !== (sides === 0 ? 'circle' : 'polygon')) out.sh = shape;
+    if (sides !== 3) out.sd = sides;
+    const defaultIr = sides === 3 ? 0.28 : (sides === 4 ? 0.36 : 0.45);
+    if (d.innerRadiusRatio !== undefined && Math.abs(d.innerRadiusRatio - defaultIr) >= 0.01) {
+      out.ir = roundNum(d.innerRadiusRatio, 2);
+    }
+    if (d.angleOffset) out.ao = roundNum(d.angleOffset, 2);
+    if (Math.abs(d.spinAngle || 0) >= 0.005) out.sa = roundNum(d.spinAngle || 0, 2);
+    if (d.cloakAlpha !== undefined && d.cloakAlpha < 0.99) out.ca = roundNum(d.cloakAlpha, 2);
     if (ownerId) out.oid = ownerId;
     if (d.isMinion) out.mn = 1;
     if (Math.abs(d.vx || 0) >= 1) out.vx = Math.round(d.vx);
@@ -3126,7 +3136,7 @@ export class CoopWorld {
           len: roundNum(Math.max(d.radius * (t.isAutoTurret ? 0.45 : 0.55), baseLen - recoil), 1),
           bx: roundNum((t.xOffset !== null ? t.xOffset : d.radius * (t.xOffsetScale || 0)) * sizeMult, 1),
           by: roundNum((t.yOffset !== null ? t.yOffset : d.radius * (t.yOffsetScale || 0)) * sizeMult, 1),
-          da: roundNum(t.isAutoTurret ? (t.aimAngle ?? (d.angle + (t.angleOffset || 0))) : (d.aimAngle + (t.angleOffset || 0)), 3),
+          da: roundNum(t.isAutoTurret ? (t.aimAngle ?? (d.angle + (t.angleOffset || 0))) : (d.aimAngle + (t.angleOffset || 0)), 2),
           mr: (t.isAutoTurret && !t.hideMount) ? roundNum((t.mountRadius !== null ? t.mountRadius : d.radius * (t.mountRadiusScale ?? 0.42)) * sizeMult, 1) : 0,
           c: t.fillColor || '#999999',
           sc: t.strokeColor || '#727272',
@@ -3140,6 +3150,104 @@ export class CoopWorld {
 
   getSnapshot() {
     return this.buildSharedWorldSnapshot();
+  }
+
+  prepareSnapshotFrame() {
+    return this.buildSharedWorldSnapshot();
+  }
+
+  buildClientSnapshotFromFrame(frame, playerId, viewHint = null, opts = {}) {
+    if (!frame) return { snapshot: null, aoi: null };
+    const p = this.players.get(playerId);
+    const now = Date.now();
+    const hintFresh = Boolean(
+      viewHint &&
+      Number.isFinite(viewHint.x) &&
+      Number.isFinite(viewHint.y) &&
+      (now - (viewHint.updatedAt || 0)) < 4500
+    );
+
+    let cx = 0;
+    let cy = 0;
+    if (hintFresh) {
+      cx = viewHint.x;
+      cy = viewHint.y;
+    } else if (p && !p.isSpectating && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      cx = p.x;
+      cy = p.y;
+    } else {
+      for (let i = 0; i < this.playersOrder.length; i++) {
+        const pl = this.playersOrder[i];
+        if (pl && !pl.isSpectating && !pl.dead && !pl.destroyed) {
+          cx = pl.x;
+          cy = pl.y;
+          break;
+        }
+      }
+    }
+
+    const isMobile = Boolean(opts.isMobile);
+    const padX = isMobile ? 420 : 560;
+    const padY = isMobile ? 380 : 520;
+    const minHalfW = isMobile ? 1250 : 1550;
+    const minHalfH = isMobile ? 950 : 1150;
+    const halfW = Math.max(minHalfW, Math.min(2900, (hintFresh ? (viewHint.halfW || 1300) : 1450) + padX));
+    const halfH = Math.max(minHalfH, Math.min(2300, (hintFresh ? (viewHint.halfH || 900) : 1050) + padY));
+
+    const minX = cx - halfW;
+    const maxX = cx + halfW;
+    const minY = cy - halfH;
+    const maxY = cy + halfH;
+
+    const filterInAoi = (list, extraPad = 0) => {
+      if (!Array.isArray(list) || list.length === 0) return [];
+      const x0 = minX - extraPad;
+      const x1 = maxX + extraPad;
+      const y0 = minY - extraPad;
+      const y1 = maxY + extraPad;
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item) continue;
+        if (item.x >= x0 && item.x <= x1 && item.y >= y0 && item.y <= y1) {
+          out.push(item);
+        }
+      }
+      return out;
+    };
+
+    const rawEnemies = frame.enemies || [];
+    const enemies = [];
+    const includeLastEnemies = Boolean(frame.le);
+    const ex0 = minX - 240;
+    const ex1 = maxX + 240;
+    const ey0 = minY - 240;
+    const ey1 = maxY + 240;
+    for (let i = 0; i < rawEnemies.length; i++) {
+      const e = rawEnemies[i];
+      if (!e) continue;
+      if (
+        e.ib ||
+        (includeLastEnemies && !e.ibm && !e.ibd && !e.dy) ||
+        (e.x >= ex0 && e.x <= ex1 && e.y >= ey0 && e.y <= ey1)
+      ) {
+        enemies.push(e);
+      }
+    }
+
+    const snapshot = {
+      ...frame,
+      shapes: filterInAoi(frame.shapes, 160),
+      enemies,
+      enemyBullets: filterInAoi(frame.enemyBullets, 120),
+      projectiles: filterInAoi(frame.projectiles, 120),
+      drones: filterInAoi(frame.drones, 140)
+    };
+
+    return {
+      snapshot,
+      aoi: { cx, cy, halfW, halfH }
+    };
   }
 
   buildSharedWorldSnapshot() {
@@ -3166,65 +3274,82 @@ export class CoopWorld {
 
       const rawTs = p.weaponSys.turretStates;
       const tsLen = rawTs ? rawTs.length : 0;
-      const ts = new Array(tsLen);
-      for (let i = 0; i < tsLen; i++) {
-        const st = rawTs[i];
-        ts[i] = [
-          roundNum(st.recoilOffset || 0, 1),
-          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
-        ];
+      let ts = null;
+      if (tsLen > 0) {
+        let hasNonDefaultTs = false;
+        const tsArr = new Array(tsLen);
+        for (let i = 0; i < tsLen; i++) {
+          const st = rawTs[i];
+          const rec = roundNum(st.recoilOffset || 0, 1);
+          const wa = st.worldAngle != null ? roundNum(st.worldAngle, 2) : null;
+          if (rec !== 0 || wa !== null) hasNonDefaultTs = true;
+          tsArr[i] = [rec, wa];
+        }
+        if (hasNonDefaultTs) ts = tsArr;
       }
 
       const playerOut = {
         id: p.id,
         name: p.name,
-        isHost: p.isHost,
-        isGuest: p.isGuest ? 1 : 0,
         x: roundNum(p.x, 1),
         y: roundNum(p.y, 1),
-        vx: roundNum(p.vx, 1),
-        vy: roundNum(p.vy, 1),
         a: roundNum(p.angle, 3),
         r: roundNum(p.radius, 1),
         hp: Number.isFinite(p.hp) ? roundNum(p.hp, 1) : 999999,
         mhp: Number.isFinite(p.maxHp) ? Math.round(p.maxHp) : 999999,
-        gm: p.godMode ? 1 : 0,
         ch: p.activeChassis,
         lvl: p.level,
-        statPoints: p.statPoints || 0,
         stats: { ...p.stats },
         fc: p.fillColor,
-        sc: p.strokeColor,
-        ac: p.profile?.activeColor || 'default',
-        oat: roundNum(p.outerArmorTime, 2),
-        oaa: roundNum(p.outerArmorAngle || 0, 3),
-        wh: roundNum(p.weaponSys?.heat || 0, 1),
-        oh: p.weaponSys?.isOverheated ? 1 : 0,
-        ca: roundNum(p.cloakAlpha ?? 1, 2),
-        ifm: p.iFrameTimer > 0 ? 1 : 0,
-        ft: p.flashTimer > 0 ? roundNum(p.flashTimer, 2) : 0,
-        dt: roundNum(p.dashTimer, 2),
-        dd: p.dashTimer > 0 ? roundNum(p.dashDuration || 0.45, 2) : 0,
-        dn: p.isDowned ? 1 : 0,
-        dnt: roundNum(p.downedTimer, 1),
-        rvp: roundNum(p.reviveProgress, 2),
-        rvb: p.isBeingRevived ? 1 : 0,
-        spw: p.isSpawning ? 1 : 0,
-        sps: roundNum(p.spawnScale, 2),
-        spa: roundNum(p.spawnAlpha, 2),
-        dy: p.isDying ? 1 : 0,
-        dya: roundNum(p.deathAlpha, 2),
-        dys: roundNum(p.deathScale, 2),
-        dead: p.dead ? 1 : 0,
-        destroyed: p.destroyed ? 1 : 0,
-        spec: p.isSpectating ? 1 : 0,
-        specR: p.spectateReason,
-        respW: p.respawnAtWave || 0,
-        ct: p.chatTimer > 0 ? p.chatText : null,
-        ctm: p.chatTimer > 0 ? roundNum(p.chatTimer, 2) : 0,
-        cd: roundNum(p.chatDuration || 3.6, 2),
-        ts
+        sc: p.strokeColor
       };
+      if (p.isHost) playerOut.isHost = true;
+      if (p.isGuest) playerOut.isGuest = 1;
+      if (Math.abs(p.vx || 0) >= 0.5) playerOut.vx = roundNum(p.vx, 1);
+      if (Math.abs(p.vy || 0) >= 0.5) playerOut.vy = roundNum(p.vy, 1);
+      if (p.godMode) playerOut.gm = 1;
+      if (p.statPoints) playerOut.statPoints = p.statPoints;
+      if (p.profile?.activeColor && p.profile.activeColor !== 'default') playerOut.ac = p.profile.activeColor;
+      if (p.outerArmorTime) playerOut.oat = roundNum(p.outerArmorTime, 2);
+      if (p.outerArmorAngle) playerOut.oaa = roundNum(p.outerArmorAngle, 2);
+      if (p.weaponSys?.heat > 0.05) playerOut.wh = roundNum(p.weaponSys.heat, 1);
+      if (p.weaponSys?.isOverheated) playerOut.oh = 1;
+      if (p.cloakAlpha != null && p.cloakAlpha < 0.99) playerOut.ca = roundNum(p.cloakAlpha, 2);
+      if (p.iFrameTimer > 0) playerOut.ifm = 1;
+      if (p.flashTimer > 0) playerOut.ft = roundNum(p.flashTimer, 2);
+      if (p.dashTimer > 0) {
+        playerOut.dt = roundNum(p.dashTimer, 2);
+        playerOut.dd = roundNum(p.dashDuration || 0.45, 2);
+      }
+      if (p.isDowned) {
+        playerOut.dn = 1;
+        playerOut.dnt = roundNum(p.downedTimer, 1);
+      }
+      if (p.reviveProgress > 0) playerOut.rvp = roundNum(p.reviveProgress, 2);
+      if (p.isBeingRevived) playerOut.rvb = 1;
+      if (p.isSpawning) {
+        playerOut.spw = 1;
+        playerOut.sps = roundNum(p.spawnScale, 2);
+        playerOut.spa = roundNum(p.spawnAlpha, 2);
+      }
+      if (p.isDying) {
+        playerOut.dy = 1;
+        playerOut.dya = roundNum(p.deathAlpha, 2);
+        playerOut.dys = roundNum(p.deathScale, 2);
+      }
+      if (p.dead) playerOut.dead = 1;
+      if (p.destroyed) playerOut.destroyed = 1;
+      if (p.isSpectating) {
+        playerOut.spec = 1;
+        if (p.spectateReason) playerOut.specR = p.spectateReason;
+      }
+      if (p.respawnAtWave) playerOut.respW = p.respawnAtWave;
+      if (p.chatTimer > 0 && p.chatText) {
+        playerOut.ct = p.chatText;
+        playerOut.ctm = roundNum(p.chatTimer, 2);
+        playerOut.cd = roundNum(p.chatDuration || 3.6, 2);
+      }
+      if (ts) playerOut.ts = ts;
       if (p.profile?.activeColor === 'custom' && p.profile?.customColorConfig?.mode === 'gradient') {
         playerOut.ccc = p.profile.customColorConfig;
       }
@@ -3256,13 +3381,18 @@ export class CoopWorld {
 
       const rawTs = a.weaponSys?.turretStates;
       const tsLen = rawTs ? rawTs.length : 0;
-      const ts = new Array(tsLen);
-      for (let i = 0; i < tsLen; i++) {
-        const st = rawTs[i];
-        ts[i] = [
-          roundNum(st.recoilOffset || 0, 1),
-          st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
-        ];
+      let ts = null;
+      if (tsLen > 0) {
+        let hasNonDefaultTs = false;
+        const tsArr = new Array(tsLen);
+        for (let i = 0; i < tsLen; i++) {
+          const st = rawTs[i];
+          const rec = roundNum(st.recoilOffset || 0, 1);
+          const wa = st.worldAngle != null ? roundNum(st.worldAngle, 2) : null;
+          if (rec !== 0 || wa !== null) hasNonDefaultTs = true;
+          tsArr[i] = [rec, wa];
+        }
+        if (hasNonDefaultTs) ts = tsArr;
       }
 
       const out = {
@@ -3270,67 +3400,83 @@ export class CoopWorld {
         name: a.name,
         x: roundNum(a.x, 1),
         y: roundNum(a.y, 1),
-        a: roundNum(a.angle, 3),
+        a: roundNum(a.angle, 2),
         r: roundNum(a.radius, 1),
         hp: Number.isFinite(a.hp) ? roundNum(a.hp, 1) : 999999,
         mhp: Number.isFinite(a.maxHp) ? Math.round(a.maxHp) : 999999,
-        gm: a.godMode ? 1 : 0,
         ch: a.activeChassis,
-        ha: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(Number.isFinite(a.hullAngle) ? a.hullAngle : a.angle, 3) : undefined,
-        tl: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(a.trackOffsetL || 0, 1) : undefined,
-        tr: CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics ? roundNum(a.trackOffsetR || 0, 1) : undefined,
         lvl: a.level,
         fc: a.fillColor,
         sc: a.strokeColor,
-        oat: roundNum(a.outerArmorTime || 0, 2),
-        oaa: roundNum(a.outerArmorAngle || 0, 3),
-        wh: roundNum(a.weaponSys?.heat || 0, 1),
-        oh: a.weaponSys?.isOverheated ? 1 : 0,
-        ca: roundNum(a.cloakAlpha ?? 1, 2),
-        ifm: a.iFrameTimer > 0 ? 1 : 0,
-        ft: a.flashTimer > 0 ? roundNum(a.flashTimer, 2) : 0,
-        dt: roundNum(a.dashTimer || 0, 2),
-        dd: (a.dashTimer || 0) > 0 ? roundNum(a.dashDuration || 0.45, 2) : 0,
-        dn: a.isDowned ? 1 : 0,
-        dnt: roundNum(a.downedTimer || 0, 1),
-        rvp: roundNum(a.reviveProgress || 0, 2),
-        rvb: a.isBeingRevived ? 1 : 0,
-        dead: a.dead ? 1 : 0,
-        dy: a.isDying ? 1 : 0,
-        da: a.isDying ? roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2) : 1,
-        respW: a.respawnAtWave || 0,
         task: a.currentTask || 'IDLE',
-        stats: { ...a.stats },
-        ct: a.chatTimer > 0 ? a.chatText : null,
-        ctm: roundNum(a.chatTimer || 0, 2),
-        cd: roundNum(a.chatDuration || 2.1, 2),
-        ms: a.moraleState || 'NORMAL',
-        oe: a.orderedEvolution || null,
-        ts
+        stats: { ...a.stats }
       };
+      if (CONFIG.CHASSIS[a.activeChassis]?.realTankPhysics) {
+        out.ha = roundNum(Number.isFinite(a.hullAngle) ? a.hullAngle : a.angle, 2);
+        out.tl = roundNum(a.trackOffsetL || 0, 1);
+        out.tr = roundNum(a.trackOffsetR || 0, 1);
+      }
+      if (a.godMode) out.gm = 1;
+      if (a.outerArmorTime) out.oat = roundNum(a.outerArmorTime, 2);
+      if (a.outerArmorAngle) out.oaa = roundNum(a.outerArmorAngle, 2);
+      if (a.weaponSys?.heat > 0.05) out.wh = roundNum(a.weaponSys.heat, 1);
+      if (a.weaponSys?.isOverheated) out.oh = 1;
+      if (a.cloakAlpha != null && a.cloakAlpha < 0.99) out.ca = roundNum(a.cloakAlpha, 2);
+      if (a.iFrameTimer > 0) out.ifm = 1;
+      if (a.flashTimer > 0) out.ft = roundNum(a.flashTimer, 2);
+      if (a.dashTimer > 0) {
+        out.dt = roundNum(a.dashTimer, 2);
+        out.dd = roundNum(a.dashDuration || 0.45, 2);
+      }
+      if (a.isDowned) {
+        out.dn = 1;
+        out.dnt = roundNum(a.downedTimer || 0, 1);
+      }
+      if (a.reviveProgress > 0) out.rvp = roundNum(a.reviveProgress, 2);
+      if (a.isBeingRevived) out.rvb = 1;
+      if (a.dead) out.dead = 1;
+      if (a.isDying) {
+        out.dy = 1;
+        out.da = roundNum(Math.max(0, 1 - (a.deathTimer / Math.max(0.01, a.deathDuration))), 2);
+      }
+      if (a.respawnAtWave) out.respW = a.respawnAtWave;
+      if (a.chatTimer > 0 && a.chatText) {
+        out.ct = a.chatText;
+        out.ctm = roundNum(a.chatTimer, 2);
+        out.cd = roundNum(a.chatDuration || 2.1, 2);
+      }
+      if (a.moraleState && a.moraleState !== 'NORMAL') out.ms = a.moraleState;
+      if (a.orderedEvolution) out.oe = a.orderedEvolution;
+      if (ts) out.ts = ts;
       if (Math.abs(a.vx || 0) >= 1) out.vx = Math.round(a.vx);
       if (Math.abs(a.vy || 0) >= 1) out.vy = Math.round(a.vy);
       allies.push(out);
     }
 
     const rawShapes = this.waveMgr.shapes || [];
+    const shapeTypes = CONFIG.SHAPES?.types;
     const shapes = [];
     for (let si = 0; si < rawShapes.length; si++) {
       const s = rawShapes[si];
       if (!s || s.destroyed) continue;
+      const cfg = shapeTypes?.[s.type];
       const out = {
         id: this._netId(s),
         t: s.type,
         x: roundNum(s.x, 1),
         y: roundNum(s.y, 1),
-        a: roundNum(s.angle, 3),
-        r: roundNum(s.radius, 1),
-        hp: roundNum(s.hp, 1),
-        mhp: roundNum(s.maxHp, 1),
-        ft: s.flashTimer > 0 ? roundNum(s.flashTimer, 2) : 0,
-        dy: s.isDying ? 1 : 0,
-        da: s.isDying ? roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2) : 1
+        r: roundNum(s.radius, 1)
       };
+      if (Math.abs(s.angle || 0) >= 0.005) out.a = roundNum(s.angle, 2);
+      const cfgHp = cfg?.hp ?? 0;
+      const hasCustomMaxHp = !cfg || Math.abs((s.maxHp || 0) - cfgHp) >= 0.1;
+      if (hasCustomMaxHp) out.mhp = roundNum(s.maxHp, 1);
+      if (s.hp < (s.maxHp || 0) - 0.05) out.hp = roundNum(s.hp, 1);
+      if (s.flashTimer > 0) out.ft = roundNum(s.flashTimer, 2);
+      if (s.isDying) {
+        out.dy = 1;
+        out.da = roundNum(Math.max(0, 1 - (s.deathTimer / Math.max(0.01, s.deathDuration))), 2);
+      }
       if (s.mutation) out.mu = s.mutation;
       if (s.isCrasher) out.cr = 1;
       if (Math.abs(s.vx || 0) >= 0.5) out.vx = Math.round(s.vx);
@@ -3344,20 +3490,32 @@ export class CoopWorld {
     for (let ei = 0; ei < rawEnemies.length; ei++) {
       const e = rawEnemies[ei];
       if (!e || e.destroyed) continue;
+      const eCfg = CONFIG.ENEMIES?.[e.archetypeKey];
 
       const rawRe = e.barrelRecoilOffsets;
       const reLen = rawRe ? rawRe.length : 0;
-      const re = new Array(reLen);
-      for (let i = 0; i < reLen; i++) {
-        re[i] = roundNum(rawRe[i] || 0, 1);
+      let re = null;
+      if (reLen > 0) {
+        let hasRecoil = false;
+        const reArr = new Array(reLen);
+        for (let i = 0; i < reLen; i++) {
+          const val = roundNum(rawRe[i] || 0, 1);
+          if (val !== 0) hasRecoil = true;
+          reArr[i] = val;
+        }
+        if (hasRecoil) re = reArr;
       }
 
       const rawTs = e.turretStates;
       const tsLen = rawTs ? rawTs.length : 0;
-      const ts = new Array(tsLen);
-      for (let i = 0; i < tsLen; i++) {
-        const st = rawTs[i];
-        ts[i] = st.worldAngle != null ? roundNum(st.worldAngle, 3) : null;
+      let ts = null;
+      if (tsLen > 0) {
+        const tsArr = new Array(tsLen);
+        for (let i = 0; i < tsLen; i++) {
+          const st = rawTs[i];
+          tsArr[i] = st.worldAngle != null ? roundNum(st.worldAngle, 2) : null;
+        }
+        ts = tsArr;
       }
 
       const out = {
@@ -3365,29 +3523,36 @@ export class CoopWorld {
         k: e.archetypeKey,
         x: roundNum(e.x, 1),
         y: roundNum(e.y, 1),
-        a: roundNum(e.angle, 3),
+        a: roundNum(e.angle, 2),
         r: roundNum(e.radius, 1),
         hp: roundNum(e.hp, 1),
-        mhp: Math.round(e.maxHp),
-        c: e.color,
-        sc: e.stroke,
-        oaa: roundNum(e.outerArmorAngle || 0, 3),
-        oat: roundNum(e.outerArmorTime || 0, 2),
-        ca: roundNum(e.cloakAlpha ?? 1, 2),
-        ft: e.flashTimer > 0 ? roundNum(e.flashTimer, 2) : 0,
-        dy: e.isDying ? 1 : 0,
-        da: e.isDying ? roundNum(Math.max(0, 1 - (e.deathTimer / Math.max(0.01, e.deathDuration))), 2) : 1,
-        dt: roundNum(e.dashTimer || 0, 2),
-        dd: roundNum(e.dashDuration || 0.34, 2),
-        wh: roundNum(e.weaponHeat || 0, 1),
-        oh: e.isOverheated ? 1 : 0,
-        rm: e.isReloadingMag ? 1 : 0,
-        rt: roundNum(e.magReloadTimer || 0, 2),
-        rd: roundNum(e.magReloadDuration || 0, 2),
-        re,
-        ts,
-        ib: e.isBoss ? 1 : 0
+        mhp: Math.round(e.maxHp)
       };
+      if (e.color && e.color !== eCfg?.color) out.c = e.color;
+      if (e.stroke && e.stroke !== eCfg?.stroke) out.sc = e.stroke;
+      if (e.outerArmorAngle) out.oaa = roundNum(e.outerArmorAngle, 2);
+      if (e.outerArmorTime) out.oat = roundNum(e.outerArmorTime, 2);
+      if (e.cloakAlpha != null && e.cloakAlpha < 0.99) out.ca = roundNum(e.cloakAlpha, 2);
+      if (e.flashTimer > 0) out.ft = roundNum(e.flashTimer, 2);
+      if (e.isDying) {
+        out.dy = 1;
+        out.da = roundNum(Math.max(0, 1 - (e.deathTimer / Math.max(0.01, e.deathDuration))), 2);
+      }
+      if (e.dashTimer > 0) {
+        out.dt = roundNum(e.dashTimer, 2);
+        out.dd = roundNum(e.dashDuration || 0.34, 2);
+      }
+      if (e.weaponHeat > 0.05) out.wh = roundNum(e.weaponHeat, 1);
+      if (e.isOverheated) out.oh = 1;
+      if (e.isReloadingMag) {
+        out.rm = 1;
+        out.rt = roundNum(e.magReloadTimer || 0, 2);
+        out.rd = roundNum(e.magReloadDuration || 0, 2);
+      }
+      if (re) out.re = re;
+      if (ts) out.ts = ts;
+      if (e.isBoss) out.ib = 1;
+      if (e.isBossMinion) out.ibm = 1;
       if (e.isBossDrone) out.ibd = 1;
       if (e.isBurningDeath) {
         out.brn = 1;
@@ -3404,7 +3569,7 @@ export class CoopWorld {
           const st = rawSts[i];
           sts[i] = [
             roundNum(st.recoilOffset || 0, 1),
-            st.worldAngle != null ? roundNum(st.worldAngle, 3) : null
+            st.worldAngle != null ? roundNum(st.worldAngle, 2) : null
           ];
         }
         out.sts = sts;
@@ -3427,6 +3592,18 @@ export class CoopWorld {
       if (b && !b.destroyed) enemyBullets.push(this._serializeProjectile(b));
     }
 
+    const remainingEnemies = this.waveMgr.getRemainingEnemyCount();
+    const lastEnemyPointers = Boolean(
+      !this.waveMgr.isBreak &&
+      !this.waveMgr.isPreWaveBriefing &&
+      !this.waveMgr.aresIntroState &&
+      (this.waveMgr.graceTimer || 0) <= 0 &&
+      (this.waveMgr.enemyQueue?.length || 0) === 0 &&
+      (this.waveMgr.pendingBossQueue?.length || 0) === 0 &&
+      remainingEnemies > 0 &&
+      remainingEnemies <= 5
+    );
+
     return {
       t: this.simTime,
       seq: this.tickSeq,
@@ -3443,7 +3620,8 @@ export class CoopWorld {
       isBreak: this.waveMgr.isBreak,
       breakTimer: roundNum(this.waveMgr.breakTimer || 0, 1),
       graceTimer: roundNum(this.waveMgr.graceTimer || 0, 1),
-      remainingEnemies: this.waveMgr.getRemainingEnemyCount(),
+      remainingEnemies,
+      ...(lastEnemyPointers ? { le: 1 } : {}),
       score: Math.floor(this.waveMgr.score || 0),
       squadStance: this.squadStance,
       allowAI: this.allowAI,

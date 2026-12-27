@@ -23,7 +23,15 @@ let _infantryPruneTick = 0;
 const _shapeAdapter = Object.create(ResourceShape.prototype);
 const _enemyAdapter = Object.create(EnemyUnit.prototype);
 const _projAdapter = Object.create(Projectile.prototype);
+_projAdapter.missileTurrets = [];
+_projAdapter.customSubParts = [];
+_projAdapter.customSubBarrels = [];
+_projAdapter.customSubTurrets = [];
+_projAdapter.customElapsed = 0;
 const _droneAdapter = Object.create(Drone.prototype);
+_droneAdapter.turrets = null;
+_droneAdapter.customParts = null;
+_droneAdapter.customElapsed = 0;
 const _tankAdapter = {
   x: 0,
   y: 0,
@@ -104,8 +112,9 @@ function _hydrateShapeAdapter(s) {
   _shapeAdapter.y = s.y;
   _shapeAdapter.angle = s.a || 0;
   _shapeAdapter.radius = s.r || cfg.radius;
-  _shapeAdapter.hp = s.hp;
-  _shapeAdapter.maxHp = s.mhp || cfg.hp || 1;
+  const maxHp = s.mhp ?? cfg.hp ?? 1;
+  _shapeAdapter.maxHp = maxHp;
+  _shapeAdapter.hp = s.hp ?? maxHp;
   _shapeAdapter.flashTimer = s.ft || 0;
   _shapeAdapter.isDying = Boolean(s.dy);
   _shapeAdapter.deathDuration = 1.0;
@@ -134,6 +143,10 @@ function _hydrateProjectileAdapter(p) {
   _projAdapter.isDying = Boolean(p.dy);
   _projAdapter.deathDuration = 1.0;
   _projAdapter.deathTimer = p.dy ? Math.max(0, Math.min(1, 1 - (p.da ?? 1))) : 0;
+  _projAdapter.customSubParts = Array.isArray(p.csp) ? p.csp : [];
+  _projAdapter.customSubBarrels = Array.isArray(p.csb) ? p.csb : [];
+  _projAdapter.customSubTurrets = Array.isArray(p.cst) ? p.cst : [];
+  _projAdapter.customElapsed = p.ce || 0;
 
   if (Array.isArray(p.mt) && p.mt.length > 0) {
     _projAdapter.isMissile = true;
@@ -227,6 +240,8 @@ function _hydrateDroneAdapter(d) {
   _droneAdapter.isDying = Boolean(d.dy);
   _droneAdapter.deathDuration = 1.0;
   _droneAdapter.deathTimer = d.dy ? Math.max(0, Math.min(1, 1 - (d.da ?? 1))) : 0;
+  _droneAdapter.customParts = Array.isArray(d.cp) ? d.cp : null;
+  _droneAdapter.customElapsed = d.ce || 0;
 
   if (Array.isArray(d.ts) && d.ts.length > 0) {
     _droneTurretsScratch.length = d.ts.length;
@@ -458,6 +473,7 @@ export function renderCoopEntities(canvasMgr, snap, opts = {}) {
     const a = allies[i];
     if (!a || (a.dead && !a.dy) || a.destroyed) continue;
     if (skipGustav && a.ch === 'gustav') continue;
+    if (_isOutsideBounds(bounds, a.x, a.y, (a.r || 25) * 4.5 + 140)) continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(a, false), { showOverlays: false });
   }
 
@@ -510,6 +526,7 @@ export function renderCoopEntities(canvasMgr, snap, opts = {}) {
     const p = players[i];
     if (!p || p.spec || (p.dead && !p.dy) || p.destroyed) continue;
     if (skipGustav && p.ch === 'gustav') continue;
+    if (_isOutsideBounds(bounds, p.x, p.y, (p.r || 25) * 4.5 + 140)) continue;
     drawTankChassis(canvasMgr, _hydrateTankAdapter(p, true), { showOverlays: false });
   }
 
@@ -649,10 +666,13 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
     renderCoopCanopies(canvasMgr, snap);
   }
 
-  // 3. Regular Shape Overlays (HP bars)
+  // 3. Regular Shape Overlays (HP bars — skip full-HP/dying shapes before hydrating)
+  const shapeTypes = CONFIG.SHAPES?.types;
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
-    if (s.t === 'oak_tree' || s.t === 'stone' || s.t === 'bush') continue;
+    if (s.dy || s.hp == null || s.t === 'oak_tree' || s.t === 'stone' || s.t === 'bush') continue;
+    const maxHp = s.mhp ?? shapeTypes?.[s.t]?.hp ?? 1;
+    if (s.hp >= maxHp - 0.01) continue;
     if (_isOutsideBounds(bounds, s.x, s.y, (s.r || 24) * 1.8 + 20)) continue;
     _hydrateShapeAdapter(s).drawOverlays(ctx);
   }
@@ -662,6 +682,7 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
     if (!a || a.dead || a.destroyed) continue;
+    if (_isOutsideBounds(bounds, a.x, a.y, (a.r || 25) * 4.5 + 160)) continue;
     drawTankOverlays(canvasMgr, _hydrateTankAdapter(a, false), {
       isHuman: false,
       isSelf: false,
@@ -699,6 +720,7 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
     const p = players[i];
     if (!p || p.spec || p.dead || p.destroyed) continue;
     const isSelf = p.id === selfId;
+    if (!isSelf && _isOutsideBounds(bounds, p.x, p.y, (p.r || 25) * 4.5 + 160)) continue;
     drawTankOverlays(canvasMgr, _hydrateTankAdapter(p, true), {
       isHuman: true,
       isSelf,
@@ -785,6 +807,28 @@ export function getActiveBossViews(snap) {
       x: e.x,
       y: e.y,
       radius: e.r || 150,
+      color: e.c,
+      stroke: e.sc
+    });
+  }
+  return out;
+}
+
+export function getLastEnemyViews(snap) {
+  if (!snap || !snap.le || snap.isBreak || snap.isPreWaveBriefing || !Array.isArray(snap.enemies)) return [];
+  const out = [];
+  for (let i = 0; i < snap.enemies.length; i++) {
+    const e = snap.enemies[i];
+    if (!e || e.ib || e.ibm || e.ibd || e.dy || (e.hp !== undefined && e.hp <= 0)) continue;
+    out.push({
+      unitId: e.id,
+      archetypeKey: e.k,
+      config: CONFIG.ENEMIES?.[e.k] || { name: 'Enemy' },
+      hp: e.hp,
+      maxHp: e.mhp,
+      x: e.x,
+      y: e.y,
+      radius: e.r || 28,
       color: e.c,
       stroke: e.sc
     });
@@ -1089,6 +1133,136 @@ export function drawOffscreenBossPointers(canvasMgr, camera, bosses = []) {
     ctx.lineJoin = 'round';
     ctx.strokeText(labelText, lx, ly);
     ctx.fillStyle = '#fde68a';
+    ctx.fillText(labelText, lx, ly);
+  }
+
+  ctx.restore();
+}
+
+export function drawOffscreenLastEnemyPointers(canvasMgr, camera, enemies = []) {
+  if (!canvasMgr || !canvasMgr.ctx || !Array.isArray(enemies) || enemies.length === 0) return;
+  const w = canvasMgr.width;
+  const h = canvasMgr.height;
+  if (!w || !h) return;
+
+  const ctx = canvasMgr.ctx;
+  const dpr = canvasMgr.dpr || 1;
+  const zoom = camera?.zoom || 0.85;
+  const camX = camera?.x || 0;
+  const camY = camera?.y || 0;
+  const halfW = w * 0.5;
+  const halfH = h * 0.5;
+  const padX = Math.min(44, w * 0.11);
+  const padY = Math.min(44, h * 0.11);
+  const placedLabels = [];
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = "900 11px 'Exo 2', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || e.dead || e.destroyed || e.isDying || e.dy || e.isBoss || e.ib || e.isBossMinion || e.ibm || e.isBossDrone || e.ibd) continue;
+    if (e.hp !== undefined && e.hp <= 0) continue;
+    if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
+
+    const sx = (e.x - camX) * zoom + halfW;
+    const sy = (e.y - camY) * zoom + halfH;
+    const sr = (e.radius || e.r || 28) * zoom;
+
+    if (
+      sx >= -sr * 0.5 &&
+      sx <= w + sr * 0.5 &&
+      sy >= -sr * 0.5 &&
+      sy <= h + sr * 0.5
+    ) {
+      continue;
+    }
+
+    const dx = sx - halfW;
+    const dy = sy - halfH;
+    const screenDist = Math.hypot(dx, dy);
+    if (screenDist < 1) continue;
+
+    const ux = dx / screenDist;
+    const uy = dy / screenDist;
+    const angle = Math.atan2(uy, ux);
+
+    const tx = Math.abs(ux) > 1e-6 ? ((ux > 0 ? (w - padX - halfW) : (padX - halfW)) / ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-6 ? ((uy > 0 ? (h - padY - halfH) : (padY - halfH)) / uy) : Infinity;
+    const clampScale = Math.min(tx, ty);
+    const px = halfW + ux * clampScale;
+    const py = halfH + uy * clampScale;
+
+    const cfg = e.config || CONFIG.ENEMIES?.[e.archetypeKey || e.k] || {};
+    const fillColor = e.color || e.c || cfg.color || '#f14e54';
+    const strokeColor = e.stroke || e.sc || cfg.stroke || '#991b1b';
+    const enemyName = String(cfg.name || e.name || 'Enemy').toUpperCase().slice(0, 14);
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+    const arrowScale = 1 + pulse * 0.06;
+    ctx.scale(arrowScale, arrowScale);
+
+    ctx.beginPath();
+    ctx.moveTo(14.5, 0);
+    ctx.lineTo(-9, -9.5);
+    ctx.lineTo(-4.5, 0);
+    ctx.lineTo(-9, 9.5);
+    ctx.closePath();
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = -1.5;
+    ctx.shadowOffsetY = 2.5;
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = 'rgba(12, 16, 24, 0.88)';
+    ctx.stroke();
+    ctx.restore();
+
+    const worldDist = Math.hypot(e.x - camX, e.y - camY);
+    const distM = Math.max(1, Math.round(worldDist / 50));
+    const labelText = `${enemyName} · ${distM}m`;
+
+    const textW = ctx.measureText(labelText).width;
+    const halfLabelW = textW * 0.5 + 7;
+    let lx = Math.max(halfLabelW + 8, Math.min(w - halfLabelW - 8, px - ux * 30));
+    let ly = Math.max(20, Math.min(h - 20, py - uy * 24));
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let overlaps = false;
+      for (let j = 0; j < placedLabels.length; j++) {
+        const box = placedLabels[j];
+        if (Math.abs(lx - box.x) < (halfLabelW + box.hw) && Math.abs(ly - box.y) < 16) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) break;
+      ly = ly > halfH ? Math.max(20, ly - 16) : Math.min(h - 20, ly + 16);
+    }
+    placedLabels.push({ x: lx, y: ly, hw: halfLabelW });
+
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(12, 16, 24, 0.94)';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(labelText, lx, ly);
+    ctx.fillStyle = '#fecaca';
     ctx.fillText(labelText, lx, ly);
   }
 

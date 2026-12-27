@@ -470,7 +470,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
           overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
         }
       }
-      overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+      overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
       for (let i = 0; i < overItems.length; i++) {
         if (overItems[i].kind === 'turret') drawSingleTurret(overItems[i].turret, overItems[i].index);
         else drawCustomPartWorld(overItems[i].cp);
@@ -1149,7 +1149,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
       overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
     }
   }
-  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+  overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
   for (let i = 0; i < overItems.length; i++) {
     const item = overItems[i];
     if (item.kind === 'turret') {

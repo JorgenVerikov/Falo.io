@@ -1,5 +1,11 @@
 import { getSupabase, getUser, syncRealtimeAuth } from './auth.js';
-import { isUserAdmin } from './adminWhitelist.js';
+import {
+  isUserAdmin,
+  isOwnerAccount,
+  setVerifiedAdminGrant,
+  clearVerifiedAdminGrant,
+  getVerifiedAdminGrant
+} from './adminWhitelist.js';
 import {
   ACHIEVEMENTS_CONFIG,
   ACHIEVEMENT_BY_ID,
@@ -494,6 +500,7 @@ export class StorageManager {
     this.currentUser = null;
     this.accountNumber = null;
     this.accountDisplayId = null;
+    this._cloudVerifiedAccountDisplayId = null;
     this.accountCreatedAt = null;
     this.serverUsernameChangedAt = null;
     this._lastConfirmedUsername = '';
@@ -504,6 +511,8 @@ export class StorageManager {
     this.syncDebounceTimer = null;
     this.enemyKillsSaveTimer = null;
     this.onDataChanged = null;
+    this.onAdminAccessChanged = null;
+    this._adminAccessPromise = null;
 
     this.localRevision = 0;
     this.lastSyncedRevision = 0;
@@ -779,9 +788,12 @@ export class StorageManager {
       this.accountNumber = validNum;
       changed = true;
     }
-    if (formatted && this.accountDisplayId !== formatted) {
-      this.accountDisplayId = formatted;
-      changed = true;
+    if (formatted) {
+      this._cloudVerifiedAccountDisplayId = formatted;
+      if (this.accountDisplayId !== formatted) {
+        this.accountDisplayId = formatted;
+        changed = true;
+      }
     }
     const createdAt = row.created_at || this.currentUser?.created_at || null;
     if (createdAt && this.accountCreatedAt !== createdAt) {
@@ -797,6 +809,9 @@ export class StorageManager {
           changed = true;
         }
       }
+    } else if (Object.prototype.hasOwnProperty.call(row, 'username_changed_at') && this.serverUsernameChangedAt !== null) {
+      this.serverUsernameChangedAt = null;
+      changed = true;
     }
     if (changed && this.currentUser?.id) {
       try {
@@ -822,9 +837,12 @@ export class StorageManager {
     this.currentUser = explicitUser !== undefined ? (explicitUser || null) : await getUser();
 
     if (!this.currentUser) {
+      clearVerifiedAdminGrant();
+      this._adminAccessPromise = null;
       this.stopCloudRealtime();
       this.accountNumber = null;
       this.accountDisplayId = null;
+      this._cloudVerifiedAccountDisplayId = null;
       this.accountCreatedAt = null;
       this.serverUsernameChangedAt = null;
       this.data = this.loadGuestData();
@@ -835,6 +853,9 @@ export class StorageManager {
       this._queuedCloudSync = false;
       this._lastCloudPayloadJson = null;
       console.log('[STORAGE] Guest mode active: Using guest LocalStorage.');
+      if (this.onAdminAccessChanged) {
+        this.onAdminAccessChanged({ isAdmin: false, isOwner: false });
+      }
       if (this.onDataChanged) {
         this.onDataChanged(this.data, false);
       }
@@ -843,6 +864,7 @@ export class StorageManager {
 
     this.accountNumber = null;
     this.accountDisplayId = null;
+    this._cloudVerifiedAccountDisplayId = null;
     this.accountCreatedAt = this.currentUser.created_at || null;
     this.serverUsernameChangedAt = null;
 
@@ -953,10 +975,87 @@ export class StorageManager {
 
     console.log('[STORAGE] User save active.');
     this.startCloudRealtime();
+    this.refreshAdminAccess({ force: true }).catch(() => {});
     if (this.onDataChanged) {
       this.onDataChanged(this.data, true);
     }
     return this.data;
+  }
+
+  async refreshAdminAccess({ force = false } = {}) {
+    const user = this.currentUser;
+    if (!user?.id) {
+      clearVerifiedAdminGrant();
+      this.onAdminAccessChanged?.({ isAdmin: false, isOwner: false });
+      return { isAdmin: false, isOwner: false };
+    }
+
+    const userId = String(user.id).trim().toLowerCase();
+    const existing = getVerifiedAdminGrant();
+    if (!force && existing.checked && existing.userId === userId) {
+      return { isAdmin: existing.isAdmin, isOwner: existing.isOwner };
+    }
+    if (this._adminAccessPromise && !force) {
+      return this._adminAccessPromise;
+    }
+
+    const run = (async () => {
+      const localOwner = isOwnerAccount(user, this._cloudVerifiedAccountDisplayId);
+      let resolved = { isAdmin: localOwner, isOwner: localOwner };
+      const client = getSupabase();
+
+      if (client && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        let checkedRemotely = false;
+        try {
+          const { data, error } = await client.rpc('check_my_admin_access');
+          if (!error && data && typeof data === 'object') {
+            checkedRemotely = true;
+            resolved = {
+              isAdmin: Boolean(data.is_admin || data.is_owner),
+              isOwner: Boolean(data.is_owner)
+            };
+          }
+        } catch (_) {
+          // Fall back to server verification route below
+        }
+
+        if (!checkedRemotely) {
+          try {
+            const { data: sessData } = await client.auth.getSession();
+            const token = sessData?.session?.access_token;
+            if (token) {
+              const resp = await fetch('/api/admin/supabase/access/me', {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: { Authorization: `Bearer ${token}` }
+              });
+              if (resp.ok) {
+                const json = await resp.json().catch(() => null);
+                if (json?.ok) {
+                  resolved = {
+                    isAdmin: Boolean(json.isAdmin || json.isOwner),
+                    isOwner: Boolean(json.isOwner)
+                  };
+                }
+              }
+            }
+          } catch (_) {
+            // Keep owner fallback if server is unreachable
+          }
+        }
+      }
+
+      if (this.currentUser && String(this.currentUser.id || '').trim().toLowerCase() === userId) {
+        setVerifiedAdminGrant(userId, resolved);
+        this.onAdminAccessChanged?.(resolved);
+      }
+      return resolved;
+    })().finally(() => {
+      this._adminAccessPromise = null;
+    });
+
+    this._adminAccessPromise = run;
+    return run;
   }
 
   _startRealtimeFallbackPoll() {
@@ -1114,6 +1213,8 @@ export class StorageManager {
     }
 
     this.data = this.mergeWithDefaults(forceDefaults ? DEFAULT_DATA : rawSaveData);
+    this._lastConfirmedUsername = this.data.profileUsername || '';
+    this._lastConfirmedUsernameChangedAt = this.data.profileUsernameChangedAt || null;
     if (this.data.legalConsent && this.data.legalConsent.version === LEGAL_VERSION && this.data.legalConsent.acceptedAt) {
       writeStoredLegalConsent(this.data.legalConsent.acceptedAt);
     }
@@ -2071,7 +2172,7 @@ export class StorageManager {
   }
 
   unlockColorWheel(cost = 25000, reqAccountLevel = 1) {
-    if (!isUserAdmin(this.currentUser)) return false;
+    if (!isUserAdmin(this.currentUser, this._cloudVerifiedAccountDisplayId)) return false;
     const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
     if (this.getAccountLevel() < requiredLevel) return false;
     if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
@@ -2085,7 +2186,7 @@ export class StorageManager {
   }
 
   setCustomColor(hexOrConfig) {
-    if (!isUserAdmin(this.currentUser)) return false;
+    if (!isUserAdmin(this.currentUser, this._cloudVerifiedAccountDisplayId)) return false;
     const normalizedCfg = normalizeCustomColorConfig(hexOrConfig, this.data.customColor || '#00b2e1');
     this.data.customColorConfig = normalizedCfg;
     this.data.customColor = normalizedCfg.mode === 'gradient'
@@ -2159,7 +2260,7 @@ export class StorageManager {
 
   setActiveColor(colorKey) {
     if (colorKey === 'custom') {
-      if (!isUserAdmin(this.currentUser)) return false;
+      if (!isUserAdmin(this.currentUser, this._cloudVerifiedAccountDisplayId)) return false;
       this.data.unlockedColorWheel = true;
       this.data.activeColor = 'custom';
       this.save();

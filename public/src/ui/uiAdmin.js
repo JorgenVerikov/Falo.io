@@ -1,32 +1,42 @@
 import { CONFIG, computeStrokeColor, normalizeHexColor, normalizeCustomColorConfig, resolveThemeFillAndStroke, resolveCssFill } from '../core/config.js';
-import { isUserAdmin } from '../core/adminWhitelist.js';
+import { isStorageUserAdmin, isStorageUserOwner } from '../core/adminWhitelist.js';
 import { drawPreviewPolygon } from './uiPreviews.js';
+import { initAdminSupabaseUI } from './uiAdminSupabase.js';
 
 export function initAdminMenuUI(ui) {
   ui.adminSecretPass = '180807';
 
   const openAdminBtn = document.getElementById('open-admin-btn');
+  const settingsOpenAdminBtn = document.getElementById('settings-open-admin-btn');
   const passInput = document.getElementById('admin-pass-input');
   const passError = document.getElementById('admin-pass-error');
   const passSubmitBtn = document.getElementById('admin-pass-submit-btn');
   const passCancelBtn = document.getElementById('admin-pass-cancel-btn');
   const closeUserDataBtn = document.getElementById('close-admin-user-data-btn');
 
-  const checkAdminAuthorized = () => {
-    const user = ui.storage?.currentUser;
-    if (user && !isUserAdmin(user)) {
-      return false;
-    }
-    return true;
-  };
+  const checkAdminAuthorized = () => isStorageUserAdmin(ui.storage);
 
   if (openAdminBtn) {
     openAdminBtn.addEventListener('click', () => {
       if (!checkAdminAuthorized()) {
-        ui.showToast('ACCESS DENIED: ADMIN PRIVILEGES REQUIRED');
+        ui.showToast('ACCESS DENIED: AUTHORIZED ADMIN ACCOUNT REQUIRED');
         return;
       }
       showAdminPassModal(ui);
+    });
+  }
+
+  if (settingsOpenAdminBtn) {
+    settingsOpenAdminBtn.addEventListener('click', async () => {
+      if (!checkAdminAuthorized()) {
+        await ui.storage?.refreshAdminAccess?.();
+        if (!checkAdminAuthorized()) {
+          ui.showToast('ACCESS DENIED: AUTHORIZED ADMIN ACCOUNT REQUIRED');
+          return;
+        }
+      }
+      ui.hideSettings();
+      ui.showAdminPanel(ui.isGameActive() ? 'battle' : 'userdata');
     });
   }
 
@@ -139,11 +149,19 @@ export function initAdminMenuUI(ui) {
     });
   }
 
-  ['userdata', 'crew', 'battle', 'telemetry'].forEach(tabKey => {
+  ['userdata', 'crew', 'battle', 'telemetry', 'supabase', 'access'].forEach(tabKey => {
     document.getElementById(`tab-adm-${tabKey}-btn`)?.addEventListener('click', () => {
+      if (tabKey === 'access' && !isStorageUserOwner(ui.storage)) {
+        ui.showToast('OWNER (@Jorgen #00000001) ACCESS REQUIRED');
+        return;
+      }
       ui.switchAdminTab(tabKey);
       if (tabKey === 'userdata') {
         startAdminCustomPreviewLoop(ui);
+      } else if (tabKey === 'supabase') {
+        ui.openAdminSupabaseTab?.();
+      } else if (tabKey === 'access') {
+        ui.openAdminAccessTab?.();
       }
     });
   });
@@ -155,6 +173,8 @@ export function initAdminMenuUI(ui) {
   });
 
   setupAdminDataActions(ui);
+  initAdminSupabaseUI(ui);
+  ui.syncAdminAccessUI?.();
 }
 
 export function showAdminPassModal(ui) {
@@ -198,13 +218,15 @@ export function hideAdminPassModal(ui) {
 export function populateAdminUserDataForm(ui) {
   const data = ui.storage.data;
   const isUser = Boolean(ui.storage.currentUser);
-  const canUseAdminGradient = !isUser || isUserAdmin(ui.storage.currentUser);
+  const canUseAdminGradient = isStorageUserAdmin(ui.storage);
 
   const badge = document.getElementById('admin-active-profile-badge');
   if (badge) {
+    const acctId = ui.storage.getFormattedAccountId?.();
+    const roleTag = isStorageUserOwner(ui.storage) ? 'OWNER' : 'ADMIN';
     badge.textContent = isUser
-      ? `LOGGED IN: ${ui.storage.currentUser.email || 'USER ACCOUNT'}`
-      : 'ACTIVE PROFILE: LOCAL GUEST PROGRESS';
+      ? `${roleTag}: ${ui.storage.currentUser.email || 'USER'}${acctId ? ` (#${acctId})` : ''}`
+      : 'GUEST';
     badge.style.removeProperty('color');
   }
 
@@ -333,8 +355,8 @@ function syncCustomColorEditorUI(ui, { rebuildStops = false, canUseAdminGradient
   if (!draft) return;
 
   const isAdmin = canUseAdminGradient !== null
-    ? canUseAdminGradient
-    : (!ui.storage?.currentUser || isUserAdmin(ui.storage.currentUser));
+    ? Boolean(canUseAdminGradient)
+    : isStorageUserAdmin(ui.storage);
 
   if (!isAdmin) {
     draft.mode = 'flat';
@@ -713,7 +735,7 @@ export function setupAdminDataActions(ui) {
   });
 
   admModeGradBtn?.addEventListener('click', () => {
-    if (ui.storage?.currentUser && !isUserAdmin(ui.storage.currentUser)) {
+    if (!isStorageUserAdmin(ui.storage)) {
       ui.showToast('ACCESS DENIED: GRADIENT EDITOR IS ADMIN EXCLUSIVE');
       return;
     }
@@ -808,7 +830,7 @@ export function setupAdminDataActions(ui) {
 
   document.getElementById('adm-equip-custom-color-btn')?.addEventListener('click', () => {
     const draft = ensureDraft();
-    const canUseAdminGradient = !ui.storage?.currentUser || isUserAdmin(ui.storage.currentUser);
+    const canUseAdminGradient = isStorageUserAdmin(ui.storage);
     const config = normalizeCustomColorConfig(draft, draft.color || '#00b2e1');
     if (!canUseAdminGradient) {
       config.mode = 'flat';

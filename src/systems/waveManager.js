@@ -1869,6 +1869,29 @@ export class WaveManager {
     return bosses;
   }
 
+  getLastEnemyPointers(maxRemaining = 5) {
+    if (
+      this.isBreak ||
+      this.isPreWaveBriefing ||
+      this.aresIntroState ||
+      (this.graceTimer || 0) > 0 ||
+      this.enemyQueue.length > 0 ||
+      this.pendingBossQueue.length > 0
+    ) {
+      return [];
+    }
+    const remaining = this.countActiveNonMinionEnemies();
+    if (remaining <= 0 || remaining > maxRemaining) return [];
+    const out = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e || e.dead || e.destroyed || e.isDying || e.isBoss || e.isBossMinion || e.isBossDrone) continue;
+      if (e.hp !== undefined && e.hp <= 0) continue;
+      out.push(e);
+    }
+    return out;
+  }
+
   getActiveBoss() {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];

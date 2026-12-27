@@ -1226,8 +1226,8 @@
                 </div>
               </div>
 
-              <!-- Hidden Admin Access Input Bar -->
-              <div class="hidden-admin-trigger-wrap">
+              <!-- Hidden Admin Access Input Bar (Visible to verified admins only) -->
+              <div class="hidden-admin-trigger-wrap hidden">
                 <input 
                   type="password" 
                   id="hidden-admin-input" 
@@ -1284,6 +1284,7 @@
 
                   <div class="scale-chips-row settings-account-actions">
                     <button id="settings-open-profile-btn" class="scale-chip-btn" type="button">Open Player Profile</button>
+                    <button id="settings-open-admin-btn" class="scale-chip-btn hidden" type="button">Open Admin Console</button>
                     <button id="settings-login-btn" class="scale-chip-btn active" type="button">Log In / Sync</button>
                     <button id="settings-logout-btn" class="scale-chip-btn is-danger hidden" type="button">Log Out</button>
                   </div>
@@ -1344,6 +1345,12 @@
             </button>
             <button id="tab-adm-telemetry-btn" class="falo-shop-tab" data-tab="telemetry">
               Telemetry
+            </button>
+            <button id="tab-adm-supabase-btn" class="falo-shop-tab" data-tab="supabase">
+              Supabase
+            </button>
+            <button id="tab-adm-access-btn" class="falo-shop-tab hidden" data-tab="access">
+              Admin Access
             </button>
           </div>
         </div>
@@ -1840,6 +1847,223 @@
 
             <div style="margin-top: 14px; flex: 1; display: flex; flex-direction: column;">
               <div id="debug-log-console" class="debug-log-console" style="flex: 1; min-height: 280px; height: auto;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 5: Direct Supabase Account Manager -->
+        <div id="adm-tab-pane-supabase" class="settings-tab-pane hidden">
+          <div class="admin-module-card adm-sb-header-card">
+            <div class="adm-sb-top-row">
+              <div class="falo-section-title-wrap">
+                <div class="falo-section-title">SUPABASE ACCOUNTS &amp; CLOUD SAVES</div>
+                <div class="falo-section-subtitle">Search any player account and directly edit usernames, nicknames, bios, progression, cooldowns, or raw save JSON</div>
+              </div>
+              <div class="adm-sb-top-badges">
+                <span id="adm-sb-mode-badge" class="settings-card-badge">CONNECTING...</span>
+                <span id="adm-sb-count-label" class="adm-sb-count-tag">0 ACCOUNTS</span>
+              </div>
+            </div>
+
+            <div class="adm-sb-search-bar">
+              <input type="text" id="adm-sb-search-input" class="setting-input adm-sb-search-input" placeholder="Search by username, nickname, email, #ID, or UUID..." autocomplete="off">
+              <button type="button" id="adm-sb-search-btn" class="admin-btn">SEARCH</button>
+              <button type="button" id="adm-sb-refresh-btn" class="admin-btn btn-grey">REFRESH</button>
+            </div>
+          </div>
+
+          <div id="adm-sb-notice-card" class="admin-module-card adm-sb-notice-card hidden">
+            <div id="adm-sb-notice-title" class="falo-section-title">Setup Required</div>
+            <div id="adm-sb-notice-desc" class="falo-section-subtitle" style="margin-top: 6px; line-height: 1.5;"></div>
+            <div id="adm-sb-setup-actions" class="admin-btn-row hidden" style="margin-top: 14px;">
+              <button type="button" id="adm-sb-copy-sql-btn" class="admin-btn">COPY SQL SETUP SCRIPT</button>
+              <a href="https://supabase.com/dashboard/project/wqimapojtpkqzrhckjhy/sql/new" target="_blank" rel="noopener noreferrer" class="admin-btn btn-grey adm-sb-link-btn">OPEN SUPABASE SQL EDITOR</a>
+              <button type="button" id="adm-sb-retry-btn" class="admin-btn btn-grey">RETRY CONNECTION</button>
+            </div>
+          </div>
+
+          <div id="adm-sb-workspace" class="adm-sb-workspace hidden">
+            <div class="admin-module-card adm-sb-list-card">
+              <div id="adm-sb-accounts-list" class="adm-sb-accounts-list"></div>
+              <div class="adm-sb-pager">
+                <button type="button" id="adm-sb-prev-page" class="admin-btn btn-grey adm-sb-pager-btn">PREV</button>
+                <span id="adm-sb-page-info" class="adm-sb-page-info">0 of 0</span>
+                <button type="button" id="adm-sb-next-page" class="admin-btn btn-grey adm-sb-pager-btn">NEXT</button>
+              </div>
+            </div>
+
+            <div class="admin-module-card adm-sb-editor-card">
+              <div id="adm-sb-editor-empty" class="adm-sb-editor-empty">
+                Select a player account on the left to inspect and edit their Supabase record directly.
+              </div>
+
+              <div id="adm-sb-editor-form" class="adm-sb-editor-form hidden">
+                <div class="adm-sb-detail-header">
+                  <div>
+                    <div id="adm-sb-detail-heading" class="falo-section-title">Account</div>
+                    <div id="adm-sb-detail-sub" class="adm-sb-detail-sub"></div>
+                  </div>
+                  <div class="adm-sb-detail-actions">
+                    <button type="button" id="adm-sb-grant-admin-btn" class="admin-btn adm-sb-mini-action hidden">GRANT ADMIN</button>
+                    <button type="button" id="adm-sb-copy-uuid-btn" class="admin-btn btn-grey adm-sb-mini-action">COPY UUID</button>
+                    <button type="button" id="adm-sb-reload-account-btn" class="admin-btn btn-grey adm-sb-mini-action">RELOAD</button>
+                  </div>
+                </div>
+
+                <div id="adm-sb-detail-meta" class="adm-sb-meta-row"></div>
+                <div id="adm-sb-feedback" class="adm-sb-feedback hidden"></div>
+
+                <div class="adm-sb-fields-grid">
+                  <div class="admin-field-card">
+                    <div class="field-card-label">UNIQUE USERNAME (HANDLE)</div>
+                    <input type="text" id="adm-sb-field-username" maxlength="20" class="setting-input" placeholder="e.g. AcePilot">
+                    <div id="adm-sb-cooldown-status" class="adm-sb-field-hint"></div>
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">NICKNAME / PILOT CALLSIGN</div>
+                    <input type="text" id="adm-sb-field-nickname" maxlength="20" class="setting-input" placeholder="In-game display name">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">ACCOUNT EMAIL</div>
+                    <input type="email" id="adm-sb-field-email" maxlength="254" class="setting-input">
+                    <div id="adm-sb-email-hint" class="adm-sb-field-hint"></div>
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">AUTH DISPLAY NAME</div>
+                    <input type="text" id="adm-sb-field-authname" maxlength="64" class="setting-input" placeholder="Supabase Auth metadata name">
+                  </div>
+
+                  <div class="admin-field-card adm-sb-field-wide">
+                    <div class="field-card-label">PROFILE BIO</div>
+                    <textarea id="adm-sb-field-bio" maxlength="160" rows="2" class="setting-input adm-sb-textarea" placeholder="Profile bio (max 160 chars)"></textarea>
+                  </div>
+
+                  <div class="admin-field-card adm-sb-field-wide">
+                    <div class="field-card-label">AVATAR URL (HTTPS)</div>
+                    <input type="url" id="adm-sb-field-avatar" maxlength="512" class="setting-input" placeholder="https://... (leave empty to clear)">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">COINS</div>
+                    <input type="number" id="adm-sb-field-coins" min="0" step="100" class="setting-input">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">ACCOUNT LEVEL</div>
+                    <input type="number" id="adm-sb-field-level" min="1" max="999" step="1" class="setting-input">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">ACCOUNT XP</div>
+                    <input type="number" id="adm-sb-field-xp" min="0" step="100" class="setting-input">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">HIGH SCORE</div>
+                    <input type="number" id="adm-sb-field-highscore" min="0" step="1000" class="setting-input">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">MAX WAVE</div>
+                    <input type="number" id="adm-sb-field-maxwave" min="1" step="1" class="setting-input">
+                  </div>
+
+                  <div class="admin-field-card">
+                    <div class="field-card-label">ACTIVE COLOR</div>
+                    <input type="text" id="adm-sb-field-color" maxlength="40" class="setting-input" placeholder="default">
+                  </div>
+
+                  <div class="admin-field-card adm-sb-field-wide">
+                    <div class="field-card-label">SHOWCASE CHASSIS</div>
+                    <input type="text" id="adm-sb-field-chassis" maxlength="60" class="setting-input" placeholder="basic">
+                  </div>
+                </div>
+
+                <div class="adm-sb-actions-bar">
+                  <label class="adm-sb-check-label">
+                    <input type="checkbox" id="adm-sb-clear-cooldown">
+                    <span>Clear 7-day username cooldown on save</span>
+                  </label>
+                  <div class="adm-sb-actions-right">
+                    <button type="button" id="adm-sb-clear-cooldown-now-btn" class="admin-btn btn-grey">RESET COOLDOWN</button>
+                    <button type="button" id="adm-sb-save-profile-btn" class="admin-btn">SAVE PROFILE CHANGES</button>
+                  </div>
+                </div>
+
+                <details class="adm-sb-raw-section">
+                  <summary class="adm-sb-raw-summary">DIRECT RAW SAVE_DATA JSON EDITOR &amp; DANGER ZONE</summary>
+                  <div class="adm-sb-raw-body">
+                    <textarea id="adm-sb-raw-json" rows="10" spellcheck="false" class="setting-input adm-sb-json-area"></textarea>
+                    <div class="adm-sb-raw-actions">
+                      <button type="button" id="adm-sb-reset-save-btn" class="admin-btn btn-grey adm-sb-danger-btn">RESET CLOUD SAVE</button>
+                      <div class="adm-sb-actions-right">
+                        <button type="button" id="adm-sb-format-json-btn" class="admin-btn btn-grey">FORMAT JSON</button>
+                        <button type="button" id="adm-sb-save-raw-json-btn" class="admin-btn">SAVE RAW JSON</button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 6: Owner-Only Admin Access Manager (@Jorgen #00000001 only) -->
+        <div id="adm-tab-pane-access" class="settings-tab-pane hidden">
+          <div class="admin-module-card adm-sb-header-card">
+            <div class="adm-sb-top-row">
+              <div class="falo-section-title-wrap">
+                <div class="falo-section-title">ADMIN PANEL ACCESS CONTROL</div>
+                <div class="falo-section-subtitle">Manage which User IDs or Emails are allowed to open the Admin Console. Only Owner @Jorgen (#00000001) can add or revoke admins.</div>
+              </div>
+              <div class="adm-sb-top-badges">
+                <span id="adm-access-mode-badge" class="settings-card-badge">OWNER ONLY</span>
+                <button type="button" id="adm-access-refresh-btn" class="admin-btn btn-grey adm-sb-mini-action">REFRESH</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="adm-access-notice-card" class="admin-module-card adm-sb-notice-card hidden">
+            <div id="adm-access-notice-title" class="falo-section-title">Setup Required</div>
+            <div id="adm-access-notice-desc" class="falo-section-subtitle" style="margin-top: 6px; line-height: 1.5;"></div>
+            <div id="adm-access-setup-actions" class="admin-btn-row hidden" style="margin-top: 14px;">
+              <button type="button" id="adm-access-copy-sql-btn" class="admin-btn">COPY SQL SETUP SCRIPT</button>
+              <a href="https://supabase.com/dashboard/project/wqimapojtpkqzrhckjhy/sql/new" target="_blank" rel="noopener noreferrer" class="admin-btn btn-grey adm-sb-link-btn">OPEN SUPABASE SQL EDITOR</a>
+              <button type="button" id="adm-access-retry-btn" class="admin-btn btn-grey">RETRY CONNECTION</button>
+            </div>
+          </div>
+
+          <div id="adm-access-workspace" class="adm-access-workspace hidden">
+            <div class="admin-module-card adm-access-owner-card">
+              <div class="adm-access-owner-row">
+                <div>
+                  <div class="adm-access-owner-title">@Jorgen (#00000001)</div>
+                  <div class="adm-access-owner-sub">endergaming453@gmail.com  |  Permanent Owner — exclusive authority to grant or revoke Admin Panel access</div>
+                </div>
+                <span class="adm-access-role-badge is-owner">OWNER · LOCKED</span>
+              </div>
+            </div>
+
+            <div class="admin-module-card">
+              <div class="falo-section-title" style="margin-bottom: 4px;">ADD AUTHORIZED ADMIN</div>
+              <div class="falo-section-subtitle" style="margin-bottom: 12px;">Enter a sequential User ID (e.g. #00000002), Email address, or Supabase Account UUID</div>
+              <div class="adm-access-add-form">
+                <input type="text" id="adm-access-identifier-input" class="setting-input adm-access-id-input" placeholder="#00000002, player@email.com, or UUID" maxlength="254" autocomplete="off">
+                <input type="text" id="adm-access-note-input" class="setting-input adm-access-note-input" placeholder="Optional note (e.g. Co-Admin)" maxlength="80" autocomplete="off">
+                <button type="button" id="adm-access-add-btn" class="admin-btn">ADD ADMIN</button>
+              </div>
+              <div id="adm-access-feedback" class="adm-sb-feedback hidden" style="margin-top: 10px;"></div>
+            </div>
+
+            <div class="admin-module-card">
+              <div class="adm-sb-top-row" style="margin-bottom: 10px;">
+                <div class="falo-section-title">AUTHORIZED ADMIN LIST</div>
+                <span id="adm-access-count-tag" class="adm-sb-count-tag">0 ADDED ADMINS</span>
+              </div>
+              <div id="adm-access-list" class="adm-access-list"></div>
             </div>
           </div>
         </div>

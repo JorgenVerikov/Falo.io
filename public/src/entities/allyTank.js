@@ -4508,7 +4508,7 @@ export class AllyTank {
               overItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
             }
           }
-          overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+          overItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
           for (let i = 0; i < overItems.length; i++) {
             if (overItems[i].kind === 'turret') drawSingleTurret(overItems[i].turret, overItems[i].index);
             else drawCustomPartWorld(overItems[i].cp);
@@ -5186,7 +5186,7 @@ export class AllyTank {
           allyOverItems.push({ kind: 'part', layer: customPartsList[i].layer ?? 1, cp: customPartsList[i] });
         }
       }
-      allyOverItems.sort((a, b) => (a.layer - b.layer) || (a.kind === 'turret' ? -1 : 1));
+      allyOverItems.sort((a, b) => (a.layer - b.layer) || (a.kind === b.kind ? 0 : (a.kind === 'turret' ? -1 : 1)));
       for (let i = 0; i < allyOverItems.length; i++) {
         const item = allyOverItems[i];
         if (item.kind === 'turret') {

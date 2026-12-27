@@ -4,6 +4,7 @@
 import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
 import { getAccountLevelUnlockSummary } from '../core/accountLevel.js';
+import { isStorageUserAdmin, isStorageUserOwner } from '../core/adminWhitelist.js';
 import { signInEmail, signUpEmail, signInWithGoogle, signOut, onAuthStateChange } from '../core/auth.js';
 import {
   drawTankPreview,
@@ -733,6 +734,10 @@ export class UIManager {
     });
 
     document.getElementById('adm-open-tank-editor-btn')?.addEventListener('click', () => {
+      if (!this.isCurrentUserAdmin()) {
+        this.showToast('ACCESS DENIED: ADMIN ACCOUNT REQUIRED');
+        return;
+      }
       this.openTankEditor(null, { bypassLock: true });
     });
 
@@ -1307,8 +1312,61 @@ export class UIManager {
     return !this.mainMenuModal || this.mainMenuModal.classList.contains('hidden');
   }
 
-  toggleAdminPanel(initialTab) {
+  isCurrentUserAdmin() {
+    return isStorageUserAdmin(this.storage);
+  }
+
+  isCurrentUserOwner() {
+    return isStorageUserOwner(this.storage);
+  }
+
+  syncAdminAccessUI() {
+    const isAdmin = this.isCurrentUserAdmin();
+    const isOwner = this.isCurrentUserOwner();
+
+    const settingsAdminBtn = document.getElementById('settings-open-admin-btn');
+    if (settingsAdminBtn) {
+      settingsAdminBtn.classList.toggle('hidden', !isAdmin);
+    }
+
+    const hiddenWrap = document.querySelector('.hidden-admin-trigger-wrap');
+    if (hiddenWrap) {
+      hiddenWrap.classList.toggle('hidden', !isAdmin);
+    }
+
+    const accessTabBtn = document.getElementById('tab-adm-access-btn');
+    const accessPane = document.getElementById('adm-tab-pane-access');
+    if (accessTabBtn) {
+      accessTabBtn.classList.toggle('hidden', !isOwner);
+    }
+    if (!isOwner && accessPane && !accessPane.classList.contains('hidden')) {
+      this.switchAdminTab('userdata');
+    }
+
+    const grantFromSupabaseBtn = document.getElementById('adm-sb-grant-admin-btn');
+    if (grantFromSupabaseBtn) {
+      grantFromSupabaseBtn.classList.toggle('hidden', !isOwner);
+    }
+
+    if (!isAdmin && this.adminModal && !this.adminModal.classList.contains('hidden')) {
+      this.hideAdminPanel();
+    }
+    if (!isAdmin && this.adminPassModal && !this.adminPassModal.classList.contains('hidden')) {
+      this.hideAdminPassModal();
+    }
+  }
+
+  async toggleAdminPanel(initialTab, { silent = false } = {}) {
     if (!this.adminModal.classList.contains('active') && this.adminModal.classList.contains('hidden')) {
+      if (!this.isCurrentUserAdmin()) {
+        if (this.storage?.currentUser) {
+          await this.storage.refreshAdminAccess?.();
+        }
+        if (!this.isCurrentUserAdmin()) {
+          if (!silent) this.showToast('ACCESS DENIED: AUTHORIZED ADMIN ACCOUNT REQUIRED');
+          return;
+        }
+      }
       const isIngame = this.isGameActive();
       this.showAdminPanel(initialTab || (isIngame ? 'battle' : 'userdata'));
     } else {
@@ -1317,7 +1375,14 @@ export class UIManager {
   }
 
   showAdminPanel(tab) {
+    if (!this.isCurrentUserAdmin()) {
+      this.syncAdminAccessUI();
+      this.showToast('ACCESS DENIED: AUTHORIZED ADMIN ACCOUNT REQUIRED');
+      return;
+    }
+
     const isIngame = this.isGameActive();
+    const isOwner = this.isCurrentUserOwner();
     const adminModal = this.adminModal;
     const titleEl = document.getElementById('admin-panel-title') || adminModal?.querySelector('.falo-shop-logo');
 
@@ -1326,23 +1391,29 @@ export class UIManager {
       if (titleEl) titleEl.textContent = 'ADMIN PANEL';
     } else {
       if (adminModal) adminModal.classList.remove('ingame-popup-mode');
-      if (titleEl) titleEl.textContent = 'ADMIN';
+      if (titleEl) titleEl.textContent = isOwner ? 'ADMIN · OWNER' : 'ADMIN';
     }
 
     const battleTabBtn = document.getElementById('tab-adm-battle-btn');
     const battlePane = document.getElementById('adm-tab-pane-battle');
     if (battleTabBtn) battleTabBtn.classList.toggle('hidden', !isIngame);
 
+    const accessTabBtn = document.getElementById('tab-adm-access-btn');
+    const accessPane = document.getElementById('adm-tab-pane-access');
+    if (accessTabBtn) accessTabBtn.classList.toggle('hidden', !isOwner);
+    if (!isOwner && accessPane) accessPane.classList.add('hidden');
+
     let targetTab = tab;
     if (isIngame) {
       targetTab = 'battle';
-    } else if (!targetTab || targetTab === 'battle') {
+    } else if (!targetTab || targetTab === 'battle' || (targetTab === 'access' && !isOwner)) {
       targetTab = 'userdata';
     }
 
     if (!isIngame && battlePane) battlePane.classList.add('hidden');
     if (!isIngame) this.populateAdminUserDataForm();
 
+    this.syncAdminAccessUI();
     this.onAdminPanelOpened?.();
     this.updateAllAdminPreviews();
     this.switchAdminTab(targetTab);
@@ -1361,15 +1432,19 @@ export class UIManager {
 
   switchAdminTab(tabKey) {
     const isIngame = this.isGameActive();
+    const isOwner = this.isCurrentUserOwner();
     let targetKey = tabKey;
     if (isIngame) targetKey = 'battle';
     else if (targetKey === 'battle') targetKey = 'userdata';
+    else if (targetKey === 'access' && !isOwner) targetKey = 'userdata';
 
     const tabs = [
       { key: 'userdata', btnId: 'tab-adm-userdata-btn', paneId: 'adm-tab-pane-userdata' },
       { key: 'crew', btnId: 'tab-adm-crew-btn', paneId: 'adm-tab-pane-crew' },
       { key: 'battle', btnId: 'tab-adm-battle-btn', paneId: 'adm-tab-pane-battle' },
-      { key: 'telemetry', btnId: 'tab-adm-telemetry-btn', paneId: 'adm-tab-pane-telemetry' }
+      { key: 'telemetry', btnId: 'tab-adm-telemetry-btn', paneId: 'adm-tab-pane-telemetry' },
+      { key: 'supabase', btnId: 'tab-adm-supabase-btn', paneId: 'adm-tab-pane-supabase' },
+      { key: 'access', btnId: 'tab-adm-access-btn', paneId: 'adm-tab-pane-access' }
     ];
 
     tabs.forEach(t => {
