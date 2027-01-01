@@ -25,6 +25,13 @@ function formatTotalPlayTime(totalSeconds) {
   return `${secs}s`;
 }
 
+function formatAchMetric(ach, value) {
+  if (ach?.statKey === 'totalPlayTimeSec') {
+    return formatTotalPlayTime(value);
+  }
+  return Math.max(0, Math.floor(Number(value) || 0)).toLocaleString();
+}
+
 export class AchievementsController {
   constructor(ui) {
     this.ui = ui;
@@ -308,7 +315,7 @@ export class AchievementsController {
               <div class="ach-stat-bar-main">
                 <div class="ach-stat-bar-fill" style="width: ${pctStr}; background: ${escapeHtml(ach.barGradient || ach.badgeColor)};"></div>
                 <div class="ach-stat-bar-content">
-                  <span class="ach-stat-bar-label">${progress.current.toLocaleString()} / ${progress.target.toLocaleString()}</span>
+                  <span class="ach-stat-bar-label">${escapeHtml(formatAchMetric(ach, progress.current))} / ${escapeHtml(formatAchMetric(ach, progress.target))}</span>
                   <span class="ach-stat-bar-pct">${pctStr}</span>
                 </div>
               </div>
@@ -344,7 +351,7 @@ export class AchievementsController {
       }
 
       const targetNum = Math.max(1, Number(ach.target) || 1);
-      const targetStr = targetNum.toLocaleString();
+      const targetStr = formatAchMetric(ach, targetNum);
 
       const card = document.createElement('div');
       card.className = 'achievement-toast-card';
@@ -362,7 +369,7 @@ export class AchievementsController {
                 <div class="ach-stat-bar-main">
                   <div class="ach-stat-bar-fill" style="width: 100%; background: ${escapeHtml(ach.barGradient || ach.badgeColor)};"></div>
                   <div class="ach-stat-bar-content">
-                    <span class="ach-stat-bar-label">${targetStr} / ${targetStr}</span>
+                    <span class="ach-stat-bar-label">${escapeHtml(targetStr)} / ${escapeHtml(targetStr)}</span>
                     <span class="ach-stat-bar-pct">100%</span>
                   </div>
                 </div>

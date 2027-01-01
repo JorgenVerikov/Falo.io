@@ -37,6 +37,7 @@ export class CoopLobbyUI {
     this.refreshRoomsBtn = document.getElementById('coop-refresh-rooms-btn');
 
     this.roomNameInput = document.getElementById('coop-room-name-input');
+    this.roomModeSelect = document.getElementById('coop-room-mode-select');
     this.roomCapSelect = document.getElementById('coop-room-capacity-select');
     this.roomVisSelect = document.getElementById('coop-room-visibility-select');
     this.roomAiToggle = document.getElementById('coop-room-ai-toggle');
@@ -51,6 +52,7 @@ export class CoopLobbyUI {
     this.stagingRoleNoteEl = document.getElementById('coop-staging-role-note');
     this.hostSettingsBox = document.getElementById('coop-host-settings-box');
     this.stagingAiToggle = document.getElementById('coop-staging-ai-toggle');
+    this.stagingModeSelect = document.getElementById('coop-staging-mode-select');
     this.stagingVisSelect = document.getElementById('coop-staging-visibility-select');
     this.readyBtn = document.getElementById('coop-ready-btn');
     this.launchBtn = document.getElementById('coop-launch-btn');
@@ -71,8 +73,10 @@ export class CoopLobbyUI {
     this.curNy = 0;
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
 
+    this.customRoomModeSelect = enhanceCustomSelect(this.roomModeSelect);
     this.customRoomCapSelect = enhanceCustomSelect(this.roomCapSelect);
     this.customRoomVisSelect = enhanceCustomSelect(this.roomVisSelect);
+    this.customStagingModeSelect = enhanceCustomSelect(this.stagingModeSelect);
     this.customStagingVisSelect = enhanceCustomSelect(this.stagingVisSelect);
 
     this._bindEvents();
@@ -199,11 +203,13 @@ export class CoopLobbyUI {
       const localProfile = this.getLocalProfile();
       const name = (this.roomNameInput?.value || '').trim() || `${localProfile.profileUsername || 'Pilot'}'s Room`;
       const maxPlayers = parseInt(this.roomCapSelect?.value || '4', 10) || 4;
+      const gameMode = this.roomModeSelect?.value === 'endless' ? 'endless' : 'story';
       const visibility = this.roomVisSelect?.value === 'private' ? 'private' : 'public';
       const allowAI = Boolean(this.roomAiToggle?.checked);
       this.client?.createRoom({
         name,
         maxPlayers,
+        gameMode,
         visibility,
         allowAI,
         profile: this.getLocalProfile()
@@ -224,6 +230,12 @@ export class CoopLobbyUI {
     this.stagingAiToggle?.addEventListener('change', () => {
       if (!this._isSelfHost()) return;
       this.client?.updateRoomSettings({ allowAI: Boolean(this.stagingAiToggle.checked) });
+    });
+
+    this.stagingModeSelect?.addEventListener('change', () => {
+      if (!this._isSelfHost()) return;
+      const gameMode = this.stagingModeSelect.value === 'endless' ? 'endless' : 'story';
+      this.client?.updateRoomSettings({ gameMode });
     });
 
     this.stagingVisSelect?.addEventListener('change', () => {
@@ -506,8 +518,10 @@ export class CoopLobbyUI {
       this.client?.leaveRoom();
       this.currentRoom = null;
     }
+    this.customRoomModeSelect?._setOpen?.(false);
     this.customRoomCapSelect?._setOpen?.(false);
     this.customRoomVisSelect?._setOpen?.(false);
+    this.customStagingModeSelect?._setOpen?.(false);
     this.customStagingVisSelect?._setOpen?.(false);
     this.isOpen = false;
     this.stopLoop();
@@ -569,8 +583,10 @@ export class CoopLobbyUI {
 
   renderView() {
     const inStaging = Boolean(this.currentRoom);
+    this.customRoomModeSelect?._setOpen?.(false);
     this.customRoomCapSelect?._setOpen?.(false);
     this.customRoomVisSelect?._setOpen?.(false);
+    this.customStagingModeSelect?._setOpen?.(false);
     this.customStagingVisSelect?._setOpen?.(false);
     if (this.browserView) this.browserView.classList.toggle('hidden', inStaging);
     if (this.stagingView) this.stagingView.classList.toggle('hidden', !inStaging);
@@ -629,7 +645,8 @@ export class CoopLobbyUI {
 
       const meta = document.createElement('div');
       meta.className = 'coop-room-meta';
-      meta.textContent = `Host: ${r.hostName || 'Host'} · Code: ${r.code} · ${r.allowAI ? 'AI On' : 'AI Off'}`;
+      const modeLabel = r.gameMode === 'endless' ? 'Endless' : 'Story';
+      meta.textContent = `Host: ${r.hostName || 'Host'} · ${modeLabel} · Code: ${r.code} · ${r.allowAI ? 'AI On' : 'AI Off'}`;
 
       main.appendChild(titleRow);
       main.appendChild(meta);
@@ -668,17 +685,27 @@ export class CoopLobbyUI {
     if (!room) return;
     const isHost = this._isSelfHost();
     const members = Array.isArray(room.members) ? room.members : [];
+    const roomMode = room.gameMode === 'endless' ? 'endless' : 'story';
 
     if (this.stagingTitleEl) this.stagingTitleEl.textContent = room.name || 'Squad Room';
     if (this.stagingMetaEl) {
+      const modeLabel = roomMode === 'endless' ? 'ENDLESS MODE' : 'STORY MODE';
       const visLabel = room.visibility === 'private' ? 'PRIVATE' : 'PUBLIC';
       const aiLabel = room.allowAI ? 'AI SQUADMATES ON' : 'AI SQUADMATES OFF';
-      this.stagingMetaEl.textContent = `${visLabel} · MAX ${room.maxPlayers} · ${aiLabel}`;
+      this.stagingMetaEl.textContent = `${modeLabel} · ${visLabel} · MAX ${room.maxPlayers} · ${aiLabel}`;
     }
     if (this.stagingCodeEl) this.stagingCodeEl.textContent = room.code || '-----';
     if (this.stagingCountEl) this.stagingCountEl.textContent = `${members.length} / ${room.maxPlayers} PLAYERS`;
 
     if (this.stagingAiToggle) this.stagingAiToggle.checked = Boolean(room.allowAI);
+    if (this.stagingModeSelect) {
+      this.stagingModeSelect.value = roomMode;
+      this.stagingModeSelect.disabled = !isHost;
+    }
+    if (this.customStagingModeSelect && this.stagingModeSelect) {
+      this.customStagingModeSelect.value = this.stagingModeSelect.value;
+      this.customStagingModeSelect.disabled = !isHost;
+    }
     if (this.stagingVisSelect) {
       this.stagingVisSelect.value = room.visibility === 'private' ? 'private' : 'public';
       this.stagingVisSelect.disabled = !isHost;

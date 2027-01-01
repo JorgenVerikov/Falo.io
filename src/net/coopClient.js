@@ -3,6 +3,20 @@ import { CONFIG, resolveThemeFillAndStroke, computeStrokeColor } from '../core/c
 import { getRiverSpeedMultiplier, getTerrainSeed } from '../core/terrainRenderer.js';
 import { stepRealTankMovement, stepLimitedCasemateAim } from '../core/tankPhysics.js';
 
+/**
+ * Co-op Wire Snapshot Field Legend (short keys are kept on the wire to minimize bandwidth):
+ *   x, y, vx, vy, r, a, va : position, velocity, radius, aim angle, angular velocity
+ *   ch, ha, tl, tr         : chassis key, hull angle, left/right track animation offsets
+ *   hp, mhp, ca, wh        : health, max health, cloak alpha, weapon heat
+ *   ft, dt, dnt, rvp       : damage flash timer, dash timer, downed timer, revive progress
+ *   spw, sps, spa          : spawning flag, spawn scale, spawn alpha
+ *   dy, dys, dya, da       : dying flag, death scale, death alpha, death progress alpha
+ *   ct, ctm                : chat bubble text and remaining timer
+ *   oat, oaa               : outer armor animation timer and angle
+ *   ra, aa, sa             : projectile render angle, drone aim angle, drone spin angle
+ *   at, ts, sts, re        : auto-turret state, turret states/angles, shield states, recoil offsets
+ */
+
 const MIN_INTERP_DELAY_MS = 46;
 const MAX_INTERP_DELAY_MS = 165;
 const MAX_EXTRAPOLATION_MS = 95;
@@ -11,257 +25,284 @@ const MAX_LOCAL_PARTICLES = 360;
 const MAX_PENDING_INPUTS = 90;
 const DEFAULT_RENDER_COOP_WS_URL = 'wss://falo-io.onrender.com/ws';
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
+function lerp(start, end, factor) {
+  return start + (end - start) * factor;
 }
 
-function lerpAngle(a, b, t) {
-  if (a == null || b == null) return b ?? a ?? 0;
-  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + diff * t;
+function lerpAngle(startAngle, endAngle, factor) {
+  if (startAngle == null || endAngle == null) return endAngle ?? startAngle ?? 0;
+  const shortestDelta = Math.atan2(
+    Math.sin(endAngle - startAngle),
+    Math.cos(endAngle - startAngle)
+  );
+  return startAngle + shortestDelta * factor;
+}
+
+/**
+ * Fast-path check: returns true when an entity did not move, rotate, animate,
+ * or change health between two snapshots so we can reuse `next` directly.
+ */
+function isEntitySnapshotStatic(prev, next) {
+  return (
+    prev.x === next.x &&
+    prev.y === next.y &&
+    prev.r === next.r &&
+    prev.a === next.a &&
+    prev.hp === next.hp &&
+    !prev.ft && !next.ft &&
+    !prev.dy && !next.dy &&
+    !prev.ts && !next.ts &&
+    !prev.at && !next.at &&
+    !prev.dt && !next.dt &&
+    !prev.spw && !next.spw &&
+    !prev.ct && !next.ct &&
+    !prev.oat && !next.oat &&
+    !prev.oaa && !next.oaa &&
+    !prev.ra && !next.ra &&
+    prev.ca === next.ca &&
+    prev.ha === next.ha
+  );
 }
 
 const _prevByIdMap = new Map();
 
-function interpolatePositionList(prevList, nextList, t, opts = {}) {
+function interpolatePositionList(prevList, nextList, factor, options = {}) {
   if (!Array.isArray(nextList)) return [];
+
   _prevByIdMap.clear();
   if (Array.isArray(prevList)) {
     for (let i = 0; i < prevList.length; i++) {
-      const item = prevList[i];
-      if (item && item.id != null) _prevByIdMap.set(item.id, item);
+      const prevEntity = prevList[i];
+      if (prevEntity && prevEntity.id != null) {
+        _prevByIdMap.set(prevEntity.id, prevEntity);
+      }
     }
   }
-  const out = new Array(nextList.length);
-  const backSec = opts.spanSec ? (1 - t) * opts.spanSec : 0;
+
+  const interpolated = new Array(nextList.length);
+  const backProjectSec = options.spanSec ? (1 - factor) * options.spanSec : 0;
 
   for (let i = 0; i < nextList.length; i++) {
     const next = nextList[i];
     const prev = _prevByIdMap.get(next.id);
+
     if (!prev) {
       // Do not back-project newly spawned projectiles/drones behind their shooter's barrel.
-      if (!opts.noBackProjectNew && backSec > 0 && (next.vx || next.vy)) {
-        out[i] = {
+      if (!options.noBackProjectNew && backProjectSec > 0 && (next.vx || next.vy)) {
+        interpolated[i] = {
           ...next,
-          x: next.x - (next.vx || 0) * backSec,
-          y: next.y - (next.vy || 0) * backSec
+          x: next.x - (next.vx || 0) * backProjectSec,
+          y: next.y - (next.vy || 0) * backProjectSec
         };
       } else {
-        out[i] = next;
+        interpolated[i] = next;
       }
       continue;
     }
 
-    if (
-      prev.x === next.x &&
-      prev.y === next.y &&
-      prev.r === next.r &&
-      prev.a === next.a &&
-      prev.hp === next.hp &&
-      !prev.ft && !next.ft &&
-      !prev.dy && !next.dy &&
-      !prev.ts && !next.ts &&
-      !prev.at && !next.at &&
-      !prev.dt && !next.dt &&
-      !prev.spw && !next.spw &&
-      !prev.ct && !next.ct &&
-      !prev.oat && !next.oat &&
-      !prev.oaa && !next.oaa &&
-      !prev.ra && !next.ra &&
-      prev.ca === next.ca &&
-      prev.ha === next.ha
-    ) {
-      out[i] = next;
+    if (isEntitySnapshotStatic(prev, next)) {
+      interpolated[i] = next;
       continue;
     }
 
-    const item = {
+    const blended = {
       ...next,
-      x: lerp(prev.x, next.x, t),
-      y: lerp(prev.y, next.y, t),
-      r: lerp(prev.r, next.r, t)
+      x: lerp(prev.x, next.x, factor),
+      y: lerp(prev.y, next.y, factor),
+      r: lerp(prev.r, next.r, factor)
     };
 
     if (prev.hp != null && next.hp != null && Number.isFinite(prev.hp) && Number.isFinite(next.hp)) {
-      item.hp = lerp(prev.hp, next.hp, t);
+      blended.hp = lerp(prev.hp, next.hp, factor);
     }
     if (prev.ca != null && next.ca != null) {
-      item.ca = lerp(prev.ca, next.ca, t);
+      blended.ca = lerp(prev.ca, next.ca, factor);
     }
     if (prev.ft != null && next.ft != null) {
-      item.ft = lerp(prev.ft, next.ft, t);
+      blended.ft = lerp(prev.ft, next.ft, factor);
     }
     if (prev.dt != null && next.dt != null && (prev.dt > 0 || next.dt > 0)) {
-      item.dt = lerp(prev.dt, next.dt, t);
+      blended.dt = lerp(prev.dt, next.dt, factor);
     }
     if (prev.rvp != null && next.rvp != null && (prev.rvp > 0 || next.rvp > 0)) {
-      item.rvp = lerp(prev.rvp, next.rvp, t);
+      blended.rvp = lerp(prev.rvp, next.rvp, factor);
     }
     if (prev.dnt != null && next.dnt != null && (prev.dnt > 0 || next.dnt > 0)) {
-      item.dnt = lerp(prev.dnt, next.dnt, t);
+      blended.dnt = lerp(prev.dnt, next.dnt, factor);
     }
     if (prev.sps != null && next.sps != null && (prev.spw || next.spw)) {
-      item.sps = lerp(prev.sps, next.sps, t);
-      item.spa = lerp(prev.spa ?? 1, next.spa ?? 1, t);
+      blended.sps = lerp(prev.sps, next.sps, factor);
+      blended.spa = lerp(prev.spa ?? 1, next.spa ?? 1, factor);
     }
     if (prev.dy && next.dy) {
-      if (prev.dys != null && next.dys != null) item.dys = lerp(prev.dys, next.dys, t);
-      if (prev.dya != null && next.dya != null) item.dya = lerp(prev.dya, next.dya, t);
-      if (prev.da != null && next.da != null) item.da = lerp(prev.da, next.da, t);
+      if (prev.dys != null && next.dys != null) blended.dys = lerp(prev.dys, next.dys, factor);
+      if (prev.dya != null && next.dya != null) blended.dya = lerp(prev.dya, next.dya, factor);
+      if (prev.da != null && next.da != null) blended.da = lerp(prev.da, next.da, factor);
     }
     if (prev.wh != null && next.wh != null) {
-      item.wh = lerp(prev.wh, next.wh, t);
+      blended.wh = lerp(prev.wh, next.wh, factor);
     }
 
-    if (opts.lerpA && prev.a != null && next.a != null) {
-      item.a = lerpAngle(prev.a, next.a, t);
+    if (options.lerpA && prev.a != null && next.a != null) {
+      blended.a = lerpAngle(prev.a, next.a, factor);
     }
-    if (opts.lerpA && prev.ha != null && next.ha != null) {
-      item.ha = lerpAngle(prev.ha, next.ha, t);
+    if (options.lerpA && prev.ha != null && next.ha != null) {
+      blended.ha = lerpAngle(prev.ha, next.ha, factor);
     }
     if (prev.tl != null && next.tl != null) {
-      item.tl = lerp(prev.tl, next.tl, t);
+      blended.tl = lerp(prev.tl, next.tl, factor);
     }
     if (prev.tr != null && next.tr != null) {
-      item.tr = lerp(prev.tr, next.tr, t);
+      blended.tr = lerp(prev.tr, next.tr, factor);
     }
-    if (opts.lerpRa && prev.ra != null && next.ra != null) {
-      item.ra = lerpAngle(prev.ra, next.ra, t);
+    if (options.lerpRa && prev.ra != null && next.ra != null) {
+      blended.ra = lerpAngle(prev.ra, next.ra, factor);
     }
-    if (opts.lerpOaa && prev.oaa != null && next.oaa != null) {
-      item.oaa = lerpAngle(prev.oaa, next.oaa, t);
+    if (options.lerpOaa && prev.oaa != null && next.oaa != null) {
+      blended.oaa = lerpAngle(prev.oaa, next.oaa, factor);
     }
-    if (opts.lerpOat && prev.oat != null && next.oat != null) {
-      item.oat = lerp(prev.oat, next.oat, t);
+    if (options.lerpOat && prev.oat != null && next.oat != null) {
+      blended.oat = lerp(prev.oat, next.oat, factor);
     }
     if (prev.ct && next.ct && prev.ct === next.ct && prev.ctm != null && next.ctm != null) {
-      item.ctm = Math.max(0, lerp(prev.ctm, next.ctm, t));
+      blended.ctm = Math.max(0, lerp(prev.ctm, next.ctm, factor));
     }
-    if (opts.lerpDrone) {
-      if (prev.aa != null && next.aa != null) item.aa = lerpAngle(prev.aa, next.aa, t);
-      if (prev.sa != null && next.sa != null) item.sa = lerpAngle(prev.sa, next.sa, t);
+    if (options.lerpDrone) {
+      if (prev.aa != null && next.aa != null) blended.aa = lerpAngle(prev.aa, next.aa, factor);
+      if (prev.sa != null && next.sa != null) blended.sa = lerpAngle(prev.sa, next.sa, factor);
     }
-    if (opts.lerpProjectile) {
+
+    if (options.lerpProjectile) {
       if (prev.at && next.at) {
-        item.at = {
+        blended.at = {
           ...next.at,
-          a: lerpAngle(prev.at.a, next.at.a, t),
-          len: lerp(prev.at.len, next.at.len, t)
+          a: lerpAngle(prev.at.a, next.at.a, factor),
+          len: lerp(prev.at.len, next.at.len, factor)
         };
       }
       if (Array.isArray(prev.ts) && Array.isArray(next.ts) && prev.ts.length === next.ts.length) {
-        const tsLen = next.ts.length;
-        const tsOut = new Array(tsLen);
-        for (let j = 0; j < tsLen; j++) {
-          const nt = next.ts[j];
-          const pt = prev.ts[j];
-          tsOut[j] = (!pt || !nt) ? nt : {
-            ...nt,
-            da: lerpAngle(pt.da, nt.da, t),
-            len: lerp(pt.len, nt.len, t)
+        const turretCount = next.ts.length;
+        const blendedTurrets = new Array(turretCount);
+        for (let j = 0; j < turretCount; j++) {
+          const nextTurret = next.ts[j];
+          const prevTurret = prev.ts[j];
+          blendedTurrets[j] = (!prevTurret || !nextTurret) ? nextTurret : {
+            ...nextTurret,
+            da: lerpAngle(prevTurret.da, nextTurret.da, factor),
+            len: lerp(prevTurret.len, nextTurret.len, factor)
           };
         }
-        item.ts = tsOut;
-      }
-    }
-    if (opts.lerpTurretPairs && prev.ch === next.ch && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
-      const tsLen = next.ts.length;
-      const tsOut = new Array(tsLen);
-      for (let j = 0; j < tsLen; j++) {
-        const pair = next.ts[j];
-        const prevPair = prev.ts[j];
-        tsOut[j] = (!prevPair || !pair) ? pair : [
-          lerp(prevPair[0] || 0, pair[0] || 0, t),
-          pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
-        ];
-      }
-      item.ts = tsOut;
-    }
-    if (opts.lerpEnemyTurrets) {
-      if (Array.isArray(prev.ts) && Array.isArray(next.ts)) {
-        const tsLen = next.ts.length;
-        const tsOut = new Array(tsLen);
-        for (let j = 0; j < tsLen; j++) {
-          const ang = next.ts[j];
-          const pAng = prev.ts[j];
-          tsOut[j] = (ang != null && pAng != null) ? lerpAngle(pAng, ang, t) : ang;
-        }
-        item.ts = tsOut;
-      }
-      if (Array.isArray(prev.re) && Array.isArray(next.re)) {
-        const reLen = next.re.length;
-        const reOut = new Array(reLen);
-        for (let j = 0; j < reLen; j++) {
-          const val = next.re[j];
-          reOut[j] = lerp(prev.re[j] ?? val, val ?? 0, t);
-        }
-        item.re = reOut;
-      }
-      if (Array.isArray(prev.sts) && Array.isArray(next.sts)) {
-        const stsLen = next.sts.length;
-        const stsOut = new Array(stsLen);
-        for (let j = 0; j < stsLen; j++) {
-          const pair = next.sts[j];
-          const prevPair = prev.sts[j];
-          stsOut[j] = (!prevPair || !pair) ? pair : [
-            lerp(prevPair[0] || 0, pair[0] || 0, t),
-            pair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], pair[1], t) : pair[1]
-          ];
-        }
-        item.sts = stsOut;
+        blended.ts = blendedTurrets;
       }
     }
 
-    out[i] = item;
+    if (options.lerpTurretPairs && prev.ch === next.ch && Array.isArray(prev.ts) && Array.isArray(next.ts)) {
+      const turretCount = next.ts.length;
+      const blendedPairs = new Array(turretCount);
+      for (let j = 0; j < turretCount; j++) {
+        const nextPair = next.ts[j];
+        const prevPair = prev.ts[j];
+        blendedPairs[j] = (!prevPair || !nextPair) ? nextPair : [
+          lerp(prevPair[0] || 0, nextPair[0] || 0, factor),
+          nextPair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], nextPair[1], factor) : nextPair[1]
+        ];
+      }
+      blended.ts = blendedPairs;
+    }
+
+    if (options.lerpEnemyTurrets) {
+      if (Array.isArray(prev.ts) && Array.isArray(next.ts)) {
+        const turretCount = next.ts.length;
+        const blendedAngles = new Array(turretCount);
+        for (let j = 0; j < turretCount; j++) {
+          const nextAngle = next.ts[j];
+          const prevAngle = prev.ts[j];
+          blendedAngles[j] = (nextAngle != null && prevAngle != null)
+            ? lerpAngle(prevAngle, nextAngle, factor)
+            : nextAngle;
+        }
+        blended.ts = blendedAngles;
+      }
+      if (Array.isArray(prev.re) && Array.isArray(next.re)) {
+        const recoilCount = next.re.length;
+        const blendedRecoil = new Array(recoilCount);
+        for (let j = 0; j < recoilCount; j++) {
+          const nextRecoil = next.re[j];
+          blendedRecoil[j] = lerp(prev.re[j] ?? nextRecoil, nextRecoil ?? 0, factor);
+        }
+        blended.re = blendedRecoil;
+      }
+      if (Array.isArray(prev.sts) && Array.isArray(next.sts)) {
+        const shieldCount = next.sts.length;
+        const blendedShields = new Array(shieldCount);
+        for (let j = 0; j < shieldCount; j++) {
+          const nextPair = next.sts[j];
+          const prevPair = prev.sts[j];
+          blendedShields[j] = (!prevPair || !nextPair) ? nextPair : [
+            lerp(prevPair[0] || 0, nextPair[0] || 0, factor),
+            nextPair[1] != null && prevPair[1] != null ? lerpAngle(prevPair[1], nextPair[1], factor) : nextPair[1]
+          ];
+        }
+        blended.sts = blendedShields;
+      }
+    }
+
+    interpolated[i] = blended;
   }
 
   _prevByIdMap.clear();
-  return out;
+  return interpolated;
 }
 
-function extrapolatePositionList(list, dtSec, opts = {}) {
-  if (!Array.isArray(list) || list.length === 0) return list || [];
-  const damping = opts.damped ? Math.exp(-3.2 * dtSec) : 1.0;
-  const effDt = dtSec * damping;
-  const out = new Array(list.length);
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i];
-    if (!e) {
-      out[i] = e;
+function extrapolatePositionList(entityList, deltaSec, options = {}) {
+  if (!Array.isArray(entityList) || entityList.length === 0) return entityList || [];
+  const damping = options.damped ? Math.exp(-3.2 * deltaSec) : 1.0;
+  const effectiveDeltaSec = deltaSec * damping;
+  const extrapolated = new Array(entityList.length);
+
+  for (let i = 0; i < entityList.length; i++) {
+    const entity = entityList[i];
+    if (!entity) {
+      extrapolated[i] = entity;
       continue;
     }
-    const vx = e.vx || 0;
-    const vy = e.vy || 0;
-    const va = e.va || 0;
-    const hasPosVel = vx !== 0 || vy !== 0;
-    const hasAngVel = va !== 0;
-    const hasOat = Boolean(opts.extrapOat && e.oat > 0);
-    const hasChatTimer = Boolean(e.ct && e.ctm > 0);
-    if (!hasPosVel && !hasAngVel && !hasOat && !hasChatTimer) {
-      out[i] = e;
+
+    const velX = entity.vx || 0;
+    const velY = entity.vy || 0;
+    const angularVel = entity.va || 0;
+    const hasLinearMotion = velX !== 0 || velY !== 0;
+    const hasRotation = angularVel !== 0;
+    const hasOuterArmorAnim = Boolean(options.extrapOat && entity.oat > 0);
+    const hasChatTimer = Boolean(entity.ct && entity.ctm > 0);
+
+    if (!hasLinearMotion && !hasRotation && !hasOuterArmorAnim && !hasChatTimer) {
+      extrapolated[i] = entity;
       continue;
     }
-    const item = {
-      ...e,
-      x: e.x + vx * effDt,
-      y: e.y + vy * effDt
+
+    const projected = {
+      ...entity,
+      x: entity.x + velX * effectiveDeltaSec,
+      y: entity.y + velY * effectiveDeltaSec
     };
-    if (hasAngVel) {
-      if (opts.angField === 'ra') {
-        item.ra = (e.ra || 0) + va * dtSec;
+
+    if (hasRotation) {
+      if (options.angField === 'ra') {
+        projected.ra = (entity.ra || 0) + angularVel * deltaSec;
       } else {
-        item.a = (e.a || 0) + va * dtSec;
+        projected.a = (entity.a || 0) + angularVel * deltaSec;
       }
     }
-    if (hasOat) {
-      item.oat = e.oat + dtSec;
+    if (hasOuterArmorAnim) {
+      projected.oat = entity.oat + deltaSec;
     }
     if (hasChatTimer) {
-      item.ctm = Math.max(0, e.ctm - dtSec);
+      projected.ctm = Math.max(0, entity.ctm - deltaSec);
     }
-    out[i] = item;
+
+    extrapolated[i] = projected;
   }
-  return out;
+  return extrapolated;
 }
 
 function extrapolateWorld(world, dtSec) {
@@ -1868,12 +1909,13 @@ export class CoopClient {
     this._send({ type: 'list_rooms' });
   }
 
-  createRoom({ name, maxPlayers, visibility, allowAI, profile }) {
+  createRoom({ name, maxPlayers, gameMode, visibility, allowAI, profile }) {
     this.setLocalProfile(profile);
     this._send({
       type: 'create_room',
       name,
       maxPlayers,
+      gameMode,
       visibility,
       allowAI,
       profile

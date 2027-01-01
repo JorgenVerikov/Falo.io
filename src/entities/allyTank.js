@@ -2,6 +2,7 @@ import { CONFIG, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelC
 import { findEvolutionPath } from '../core/progression.js';
 import { WeaponSystem, WEAPON_TYPE } from './weapons.js';
 import { tintHexColor } from './shapes.js';
+import { ENEMY_BURNING_DEATH_CHANCE, drawEnemyBurningEffect } from './enemy.js';
 import { syncUnitChassisAndStats } from './unitModifiers.js';
 import { solveBallisticIntercept, getShapeManeuverVector } from './enemyMath.js';
 import { AllyCommunicationSystem } from './allyComms.js';
@@ -880,7 +881,7 @@ export class AllyTank {
       kills: 0
     };
     this.preferredEarlyRole = this.pickInitialRole(unlockedChassis, slotIndex, initialPlayerChassis);
-    this.currentRole = this.preferredEarlyRole;
+    this.currentRole = inferChassisRole(this.activeChassis);
 
     this.weaponSys = new WeaponSystem('basic');
     this.outerArmorAngle = 0;
@@ -901,6 +902,9 @@ export class AllyTank {
     // Lifecycle & Downed/Revive State
     this.isDowned = false;
     this.downedTimer = 0;
+    this.isBurningDowned = false;
+    this.burnElapsed = 0;
+    this.burnSeed = 0;
     this.reviveProgress = 0;
     this.isBeingRevived = false;
     this.dead = false;
@@ -1163,9 +1167,7 @@ export class AllyTank {
     const unlockedSet = new Set(['basic', ...(unlockedChassis || [])]);
     if (chassisKey === null || chassisKey === '' || chassisKey === 'random') {
       this.orderedEvolution = null;
-      if (this.activeChassis === 'basic') {
-        this.currentRole = this.preferredEarlyRole;
-      }
+      this.currentRole = inferChassisRole(this.activeChassis);
       if (!this.dead && !this.destroyed) {
         this.syncLevelAndProgression(
           this.level,
@@ -1192,9 +1194,7 @@ export class AllyTank {
     }
 
     this.orderedEvolution = chassisKey;
-    if (this.activeChassis === 'basic') {
-      this.currentRole = inferChassisRole(chassisKey);
-    }
+    this.currentRole = inferChassisRole(this.activeChassis);
     if (!this.dead && !this.destroyed) {
       this.syncLevelAndProgression(
         this.level,
@@ -1443,11 +1443,13 @@ export class AllyTank {
       }
     }
 
-    // Determine active build profile dynamically from current chassis role + ordered target / early leaning
-    const effectiveRole = (this.activeChassis === 'basic')
+    // Combat AI role always matches the ally's current chassis
+    this.currentRole = inferChassisRole(this.activeChassis);
+
+    // Stat build planning can still prepare for ordered target / early leaning
+    const buildRole = (this.activeChassis === 'basic')
       ? (this.orderedEvolution ? inferChassisRole(this.orderedEvolution) : this.preferredEarlyRole)
-      : inferChassisRole(this.activeChassis);
-    this.currentRole = effectiveRole;
+      : this.currentRole;
 
     const totalEarned = getSkillPointsForLevel(this.level);
     const currentSpent = ALLY_STAT_KEYS.reduce((sum, k) => sum + (this.stats[k] || 0), 0);
@@ -1462,7 +1464,7 @@ export class AllyTank {
         ? statRules.maxStatLevel
         : ((this.activeChassis === 'smasher') ? smasherRules.maxStatLevel : CONFIG.PLAYER.maxStatLevel);
 
-      const { map: targetMap, priority } = getDesiredStatMapForRole(effectiveRole, this.telemetry);
+      const { map: targetMap, priority } = getDesiredStatMapForRole(buildRole, this.telemetry);
 
       let safety = 0;
       while (available > 0 && safety < 120) {
@@ -1575,6 +1577,14 @@ export class AllyTank {
     this.hp = 0;
     this.isDowned = true;
     this.downedTimer = CONFIG.ALLIES.bleedoutDuration || 15.0;
+    if (Math.random() < ENEMY_BURNING_DEATH_CHANCE) {
+      this.isBurningDowned = true;
+      this.burnElapsed = 0;
+      this.burnSeed = Math.floor(Math.random() * 10000);
+    } else {
+      this.isBurningDowned = false;
+      this.burnElapsed = 0;
+    }
     this.reviveProgress = 0;
     this.isBeingRevived = false;
     this.cloakAlpha = 1.0;
@@ -1596,6 +1606,8 @@ export class AllyTank {
     if (this.dead || this.isDying || !this.isDowned) return;
     this.isDowned = false;
     this.downedTimer = 0;
+    this.isBurningDowned = false;
+    this.burnElapsed = 0;
     this.reviveProgress = 0;
     this.isBeingRevived = false;
     this.hp = this.godMode ? Infinity : Math.max(1, Math.round(this.maxHp * (CONFIG.ALLIES.reviveHpRatio || 0.5)));
@@ -1616,6 +1628,8 @@ export class AllyTank {
     this.respawnAtWave = curWave + delayWaves;
     this.hp = 0;
     this.isDowned = false;
+    this.isBurningDowned = false;
+    this.burnElapsed = 0;
     this.dead = true;
     this.isDying = true;
     this.deathTimer = 0;
@@ -1645,6 +1659,8 @@ export class AllyTank {
     this.destroyed = false;
     this.isDowned = false;
     this.downedTimer = 0;
+    this.isBurningDowned = false;
+    this.burnElapsed = 0;
     this.reviveProgress = 0;
     this.isBeingRevived = false;
     this.respawnAtWave = null;
@@ -1904,6 +1920,8 @@ export class AllyTank {
       if (this.godMode) {
         this.isDowned = false;
         this.downedTimer = 0;
+        this.isBurningDowned = false;
+        this.burnElapsed = 0;
         this.reviveProgress = 0;
         this.isBeingRevived = false;
         this.maxHp = Infinity;
@@ -1916,6 +1934,9 @@ export class AllyTank {
         this.x += this.vx * dt;
         this.y += this.vy * dt;
         this.cloakAlpha = 1.0;
+        if (this.isBurningDowned) {
+          this.burnElapsed = (this.burnElapsed || 0) + dt;
+        }
 
         return;
       }
@@ -2101,6 +2122,20 @@ export class AllyTank {
       else if (e.isBossMinion) score += 160;
       if (distToPlayer < 460) score += (460 - distToPlayer) * 1.15;
       if (e.hp < e.maxHp * 0.4) score += 160;
+      const eTarget = e.currentTarget || e.bossActiveTarget || null;
+      if (
+        eTarget &&
+        eTarget !== this &&
+        !eTarget.dead &&
+        !eTarget.destroyed &&
+        !eTarget.isDowned &&
+        (eTarget.currentRole === 'healer' || HEALER_CHASSIS_SET.has(eTarget.activeChassis) || CONFIG.CHASSIS[eTarget.activeChassis]?.isHealing)
+      ) {
+        const distToMedic = Math.hypot(eTarget.x - this.x, eTarget.y - this.y);
+        if (distToMedic < 780) {
+          score += 320 + Math.max(0, 380 - distToMedic) * 0.45;
+        }
+      }
       if (e === this.lastAttacker) score += 140;
       if (e === this.lockedEnemy) score += 190; // Commitment hysteresis
       if (squadStance === 'FOLLOW' && distToMe > (isLongRange ? 1050 : 620)) score -= 500;
@@ -2388,7 +2423,105 @@ export class AllyTank {
         );
       }
     } else if (isHealer) {
-      if (healTarget) {
+      let targetingThreat = null;
+      let targetingThreatDist = Infinity;
+      let targetingThreatScore = -Infinity;
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!isEnemyVisible(e)) continue;
+        const isTargetingMe = (
+          e.currentTarget === this ||
+          e.bossActiveTarget === this ||
+          (e === this.lastAttacker && (this.lastAttackerTimer || 0) > 0)
+        );
+        if (!isTargetingMe) continue;
+        const dThreat = Math.hypot(e.x - this.x, e.y - this.y);
+        const threatRange = e.isBoss ? (getBossDangerRadius(this, e) + 320) : 850;
+        if (dThreat > threatRange) continue;
+        const threatScore = (e.isBoss ? 400 : 0) + (e === this.lastAttacker ? 150 : 0) - dThreat;
+        if (threatScore > targetingThreatScore) {
+          targetingThreatScore = threatScore;
+          targetingThreat = e;
+          targetingThreatDist = dThreat;
+        }
+      }
+
+      let protector = null;
+      if (targetingThreat) {
+        let bestProtScore = -Infinity;
+        const considerProtector = (cand, isCombatAlly, isHumanCand) => {
+          if (!cand || cand === this || cand.dead || cand.destroyed || cand.isDying || cand.isDowned) return;
+          const dProt = Math.hypot(cand.x - this.x, cand.y - this.y);
+          const hpPct = Number.isFinite(cand.maxHp) && cand.maxHp > 0 ? Math.max(0, Math.min(1, cand.hp / cand.maxHp)) : 1;
+          let pScore = -dProt + hpPct * 180;
+          if (isCombatAlly) pScore += 180;
+          if (isHumanCand) pScore += 90;
+          if (pScore > bestProtScore) {
+            bestProtScore = pScore;
+            protector = cand;
+          }
+        };
+        for (let i = 0; i < activeHumans.length; i++) {
+          considerProtector(activeHumans[i], true, true);
+        }
+        for (let i = 0; i < allies.length; i++) {
+          const a = allies[i];
+          if (!a || a === this) continue;
+          const isAllyHealer = Boolean(
+            a.currentRole === 'healer' ||
+            HEALER_CHASSIS_SET.has(a.activeChassis) ||
+            CONFIG.CHASSIS[a.activeChassis]?.isHealing
+          );
+          if (!isAllyHealer) {
+            considerProtector(a, true, false);
+          }
+        }
+        if (!protector) {
+          for (let i = 0; i < allies.length; i++) {
+            const a = allies[i];
+            if (a && a !== this) considerProtector(a, false, false);
+          }
+        }
+      }
+
+      let seekingAllyShelter = false;
+      if (targetingThreat && protector) {
+        seekingAllyShelter = true;
+        this.currentTask = healTarget ? 'HEAL' : 'ESCORT';
+        if (healTarget) combatTarget = healTarget;
+
+        const safeAngle = Math.atan2(protector.y - targetingThreat.y, protector.x - targetingThreat.x);
+        const shelterDist = Math.min(
+          210,
+          105 + (protector.radius || 25) + (this.radius || 25)
+        );
+        moveGoalX = protector.x + Math.cos(safeAngle) * shelterDist;
+        moveGoalY = protector.y + Math.sin(safeAngle) * shelterDist;
+
+        // If the threatening enemy is directly between the medic and the protector, curve sideways around it
+        const toProtX = protector.x - this.x;
+        const toProtY = protector.y - this.y;
+        const toProtLen = Math.hypot(toProtX, toProtY);
+        const toThreatX = targetingThreat.x - this.x;
+        const toThreatY = targetingThreat.y - this.y;
+        const threatGap = targetingThreatDist;
+        const minClear = (targetingThreat.radius || 24) + (this.radius || 25) + 125;
+        if (toProtLen > 120 && threatGap < toProtLen && threatGap < minClear + 180) {
+          const dirProtX = toProtX / toProtLen;
+          const dirProtY = toProtY / toProtLen;
+          const proj = toThreatX * dirProtX + toThreatY * dirProtY;
+          if (proj > 0 && proj < toProtLen) {
+            const cross = toThreatX * dirProtY - toThreatY * dirProtX;
+            const perpDist = Math.abs(cross);
+            if (perpDist < minClear) {
+              const side = cross >= 0 ? 1 : -1;
+              const avoidWeight = Math.min(1.0, (minClear - perpDist) / Math.max(1, minClear));
+              moveGoalX = this.x + dirProtX * 220 + (-dirProtY * side) * (200 * avoidWeight + 90);
+              moveGoalY = this.y + dirProtY * 220 + (dirProtX * side) * (200 * avoidWeight + 90);
+            }
+          }
+        }
+      } else if (healTarget) {
         this.currentTask = 'HEAL';
         combatTarget = healTarget;
         const safeRef = bestEnemy
@@ -2403,7 +2536,8 @@ export class AllyTank {
         moveGoalX = escortX;
         moveGoalY = escortY;
       }
-      if (bestEnemy) {
+
+      if (bestEnemy && !seekingAllyShelter) {
         const minSafeEnemy = bestEnemy.isBoss ? getBossDangerRadius(this, bestEnemy) : 380;
         if (Math.hypot(moveGoalX - bestEnemy.x, moveGoalY - bestEnemy.y) < minSafeEnemy) {
           const awayFromThreat = Math.atan2(this.y - bestEnemy.y, this.x - bestEnemy.x);
@@ -4555,8 +4689,11 @@ export class AllyTank {
             canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
           }
         }
-        for (let i = 0; i < customPartsList.length; i++) {
-          if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartWorld(customPartsList[i]);
+        const underParts = customPartsList
+          .filter(cp => (cp.layer ?? 1) <= 0)
+          .sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+        for (let i = 0; i < underParts.length; i++) {
+          drawCustomPartWorld(underParts[i]);
         }
       }
 
@@ -5123,8 +5260,11 @@ export class AllyTank {
         );
       }
 
-      for (let i = 0; i < customPartsList.length; i++) {
-        if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartWorld(customPartsList[i]);
+      const underParts = customPartsList
+        .filter(cp => (cp.layer ?? 1) <= 0)
+        .sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+      for (let i = 0; i < underParts.length; i++) {
+        drawCustomPartWorld(underParts[i]);
       }
 
       const bodyFill = bodyFlashTint > 0.005 && typeof effFillColor === 'string' ? tintHexColor(effFillColor, bodyFlashTint) : effFillColor;
@@ -5220,6 +5360,20 @@ export class AllyTank {
     }
 
     this.weaponSys.draw(canvasMgr.ctx, null, 'over');
+
+    if (this.isDowned && this.isBurningDowned) {
+      const burnTotal = Math.max(10, (CONFIG.ALLIES.bleedoutDuration || 15.0) + 2.5, (this.burnElapsed || 0) + 3.0);
+      drawEnemyBurningEffect(
+        canvasMgr.ctx,
+        this.x,
+        this.y,
+        this.radius,
+        this.burnElapsed || 0,
+        burnTotal,
+        this.burnSeed || 0,
+        1.0
+      );
+    }
 
     if (showOverlays) {
       this.drawOverlays(canvasMgr);

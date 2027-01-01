@@ -360,10 +360,10 @@ export function computeHeavyMovement(unit, dt, ctx, out) {
 }
 
 export function updateNormalEnemyBehavior(unit, dt, ctx, out) {
-  if (unit.archetypeKey === 'chaser') {
-    computeChaserWaypoint(unit, dt, ctx, out);
-  } else if (unit.archetypeKey === 'heavy') {
+  if (unit.archetypeKey === 'heavy') {
     computeHeavyMovement(unit, dt, ctx, out);
+  } else if (unit.isMeleeChaser || unit.archetypeKey === 'chaser' || unit.archetypeKey === 'spear' || unit.archetypeKey === 'basher') {
+    computeChaserWaypoint(unit, dt, ctx, out);
   } else {
     computeStandardRangedMovement(unit, dt, ctx, out);
   }

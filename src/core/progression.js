@@ -1,83 +1,119 @@
 import { CONFIG } from './config.js';
 
+/**
+ * Total upgrade skill points earned by reaching `level`.
+ * Awards 1 point per level up to `linearCapLevel`, then 1 point at each milestone level.
+ */
 export function getSkillPointsEarnedUpToLevel(level) {
-  const cfg = CONFIG.PLAYER.skillPointSchedule;
+  const schedule = CONFIG.PLAYER.skillPointSchedule;
   if (level <= 1) return 0;
-  if (level <= cfg.linearCapLevel) return level - 1;
-  let points = cfg.linearCapLevel - 1;
-  cfg.milestoneLevels.forEach(mLevel => {
-    if (level >= mLevel) points++;
-  });
-  return Math.min(cfg.maxPoints, points);
+  if (level <= schedule.linearCapLevel) return level - 1;
+
+  let points = schedule.linearCapLevel - 1;
+  for (let i = 0; i < schedule.milestoneLevels.length; i++) {
+    if (level >= schedule.milestoneLevels[i]) {
+      points++;
+    }
+  }
+  return Math.min(schedule.maxPoints, points);
 }
 
+/**
+ * Highest tank evolution milestone reached at `level` (e.g., 0, 15, 30, 45, 60, 75).
+ */
 export function getCurrentMilestone(level) {
   const milestones = CONFIG.EVOLUTION?.milestones || [15, 30, 45, 60, 75];
-  let cur = 0;
-  for (const m of milestones) {
-    if (level >= m) cur = m;
+  let currentMilestone = 0;
+  for (let i = 0; i < milestones.length; i++) {
+    if (level >= milestones[i]) {
+      currentMilestone = milestones[i];
+    }
   }
-  return cur;
+  return currentMilestone;
 }
 
+/**
+ * Returns chassis keys the player can directly evolve into right now from `activeChassis`.
+ */
 export function getAvailableEvolutions(playerLevel, activeChassis, unlockedChassis = null) {
   const unlockedSet = Array.isArray(unlockedChassis) ? new Set(unlockedChassis) : null;
-  const matchingKeys = [];
-  Object.keys(CONFIG.CHASSIS).forEach(key => {
-    if (key === 'basic' || key === activeChassis) return;
-    const chassis = CONFIG.CHASSIS[key];
-    if (!chassis || playerLevel < chassis.reqLevel) return;
-    const parents = Array.isArray(chassis.upgradesFrom) && chassis.upgradesFrom.length > 0
+  const availableKeys = [];
+
+  for (const chassisKey of Object.keys(CONFIG.CHASSIS)) {
+    if (chassisKey === 'basic' || chassisKey === activeChassis) continue;
+    const chassis = CONFIG.CHASSIS[chassisKey];
+    if (!chassis || playerLevel < chassis.reqLevel) continue;
+
+    const parentChassisKeys = Array.isArray(chassis.upgradesFrom) && chassis.upgradesFrom.length > 0
       ? chassis.upgradesFrom
       : (chassis.isCustomTank ? ['basic'] : chassis.upgradesFrom);
-    if (parents && !parents.includes(activeChassis)) return;
-    if (unlockedSet && !unlockedSet.has(key)) return;
-    matchingKeys.push(key);
-  });
-  return matchingKeys;
+
+    if (parentChassisKeys && !parentChassisKeys.includes(activeChassis)) continue;
+    if (unlockedSet && !unlockedSet.has(chassisKey)) continue;
+    availableKeys.push(chassisKey);
+  }
+
+  return availableKeys;
 }
 
+/**
+ * Converts a chassis definition into its 1-based display tier (1 through 6).
+ */
 export function getChassisDisplayTier(chassisKey) {
   const chassis = CONFIG.CHASSIS?.[chassisKey];
   if (!chassis) return 1;
   if (typeof chassis.tier === 'number') {
     return Math.min(6, Math.max(1, chassis.tier + 1));
   }
-  const req = chassis.reqLevel || 1;
-  if (req >= 75) return 6;
-  if (req >= 60) return 5;
-  if (req >= 45) return 4;
-  if (req >= 30) return 3;
-  if (req >= 15) return 2;
+
+  const requiredLevel = chassis.reqLevel || 1;
+  if (requiredLevel >= 75) return 6;
+  if (requiredLevel >= 60) return 5;
+  if (requiredLevel >= 45) return 4;
+  if (requiredLevel >= 30) return 3;
+  if (requiredLevel >= 15) return 2;
   return 1;
 }
 
+/**
+ * Builds a lookup mapping each parent chassis key -> list of direct child evolutions.
+ */
 function buildForwardChildrenMap(unlockedSet = null) {
-  const childrenMap = new Map();
-  const keys = Object.keys(CONFIG.CHASSIS || {});
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    if (key === 'basic') continue;
-    if (unlockedSet && !unlockedSet.has(key)) continue;
-    const cfg = CONFIG.CHASSIS[key];
-    if (!cfg) continue;
-    const parents = Array.isArray(cfg.upgradesFrom) && cfg.upgradesFrom.length > 0
-      ? cfg.upgradesFrom
+  const childrenByParent = new Map();
+  const chassisKeys = Object.keys(CONFIG.CHASSIS || {});
+
+  for (let i = 0; i < chassisKeys.length; i++) {
+    const childKey = chassisKeys[i];
+    if (childKey === 'basic') continue;
+    if (unlockedSet && !unlockedSet.has(childKey)) continue;
+
+    const chassis = CONFIG.CHASSIS[childKey];
+    if (!chassis) continue;
+
+    const parentKeys = Array.isArray(chassis.upgradesFrom) && chassis.upgradesFrom.length > 0
+      ? chassis.upgradesFrom
       : ['basic'];
-    for (let j = 0; j < parents.length; j++) {
-      const pKey = parents[j];
-      if (!CONFIG.CHASSIS[pKey]) continue;
-      let list = childrenMap.get(pKey);
-      if (!list) {
-        list = [];
-        childrenMap.set(pKey, list);
+
+    for (let j = 0; j < parentKeys.length; j++) {
+      const parentKey = parentKeys[j];
+      if (!CONFIG.CHASSIS[parentKey]) continue;
+
+      let childList = childrenByParent.get(parentKey);
+      if (!childList) {
+        childList = [];
+        childrenByParent.set(parentKey, childList);
       }
-      list.push(key);
+      childList.push(childKey);
     }
   }
-  return childrenMap;
+
+  return childrenByParent;
 }
 
+/**
+ * Finds the shortest evolution path from `fromKey` to `targetKey` using breadth-first search.
+ * When multiple parents reach the same tier, prefers the parent listed first in `upgradesFrom`.
+ */
 export function findEvolutionPath(fromKey, targetKey, unlockedSet = null) {
   if (!fromKey || !targetKey || !CONFIG.CHASSIS?.[fromKey] || !CONFIG.CHASSIS?.[targetKey]) {
     return null;
@@ -92,71 +128,83 @@ export function findEvolutionPath(fromKey, targetKey, unlockedSet = null) {
     return null;
   }
 
-  const childrenMap = buildForwardChildrenMap(unlockedSet);
+  const childrenByParent = buildForwardChildrenMap(unlockedSet);
   const visited = new Set([fromKey]);
-  const parentOf = new Map();
-  let frontier = [fromKey];
+  const parentByChassis = new Map();
+  let currentLevelKeys = [fromKey];
 
-  while (frontier.length > 0) {
-    const nextFrontier = [];
-    const candidateBestParent = new Map();
+  while (currentLevelKeys.length > 0) {
+    const nextLevelKeys = [];
+    const bestParentForChild = new Map();
 
-    for (let i = 0; i < frontier.length; i++) {
-      const cur = frontier[i];
-      const children = childrenMap.get(cur);
+    for (let i = 0; i < currentLevelKeys.length; i++) {
+      const currentKey = currentLevelKeys[i];
+      const children = childrenByParent.get(currentKey);
       if (!children) continue;
+
       for (let j = 0; j < children.length; j++) {
-        const child = children[j];
-        if (visited.has(child)) continue;
-        const parents = CONFIG.CHASSIS[child]?.upgradesFrom || ['basic'];
-        const rank = parents.indexOf(cur);
-        const effRank = rank === -1 ? 999 : rank;
-        const existing = candidateBestParent.get(child);
-        if (!existing || effRank < existing.rank) {
-          candidateBestParent.set(child, { parent: cur, rank: effRank });
+        const childKey = children[j];
+        if (visited.has(childKey)) continue;
+
+        const parentList = CONFIG.CHASSIS[childKey]?.upgradesFrom || ['basic'];
+        const rawPriority = parentList.indexOf(currentKey);
+        const priorityRank = rawPriority === -1 ? 999 : rawPriority;
+        const existingCandidate = bestParentForChild.get(childKey);
+
+        if (!existingCandidate || priorityRank < existingCandidate.rank) {
+          bestParentForChild.set(childKey, { parent: currentKey, rank: priorityRank });
         }
       }
     }
 
-    for (const [child, info] of candidateBestParent.entries()) {
-      visited.add(child);
-      parentOf.set(child, info.parent);
-      if (child === targetKey) {
+    for (const [childKey, chosen] of bestParentForChild.entries()) {
+      visited.add(childKey);
+      parentByChassis.set(childKey, chosen.parent);
+
+      if (childKey === targetKey) {
         const path = [targetKey];
-        let step = targetKey;
-        while (parentOf.has(step)) {
-          step = parentOf.get(step);
-          path.push(step);
+        let cursor = targetKey;
+        while (parentByChassis.has(cursor)) {
+          cursor = parentByChassis.get(cursor);
+          path.push(cursor);
         }
         path.reverse();
         return path;
       }
-      nextFrontier.push(child);
+
+      nextLevelKeys.push(childKey);
     }
 
-    frontier = nextFrontier;
+    currentLevelKeys = nextLevelKeys;
   }
 
   return null;
 }
 
+/**
+ * Returns the Set of all chassis keys reachable from `fromKey` through zero or more evolutions.
+ */
 export function getReachableEvolutions(fromKey, unlockedSet = null) {
   const reachable = new Set();
   if (!fromKey || !CONFIG.CHASSIS?.[fromKey]) return reachable;
+
   reachable.add(fromKey);
-  const childrenMap = buildForwardChildrenMap(unlockedSet);
-  const queue = [fromKey];
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    const children = childrenMap.get(cur);
+  const childrenByParent = buildForwardChildrenMap(unlockedSet);
+  const pendingQueue = [fromKey];
+
+  while (pendingQueue.length > 0) {
+    const currentKey = pendingQueue.shift();
+    const children = childrenByParent.get(currentKey);
     if (!children) continue;
+
     for (let i = 0; i < children.length; i++) {
-      const child = children[i];
-      if (!reachable.has(child)) {
-        reachable.add(child);
-        queue.push(child);
+      const childKey = children[i];
+      if (!reachable.has(childKey)) {
+        reachable.add(childKey);
+        pendingQueue.push(childKey);
       }
     }
   }
+
   return reachable;
 }

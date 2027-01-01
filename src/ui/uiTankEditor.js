@@ -30,7 +30,6 @@ import {
   convertDocToEditableOtherworldParts,
   createDefaultPart,
   createDefaultOrbitShield,
-  createDefaultAutoTurret,
   createDefaultAutoTurretGroup,
   normalizeCustomTankDoc,
   resolveEditorLayerTransform,
@@ -584,10 +583,6 @@ export class TankEditorController {
       }
     }
     return { fill: '#00b2e1', stroke: '#0083a8', hex: '#00b2e1', css: '#00b2e1' };
-  }
-
-  getTeamColor() {
-    return this.getTeamTheme().hex;
   }
 
   getEffectiveBodyTheme() {
@@ -1925,6 +1920,26 @@ export class TankEditorController {
     const child = layers.find(l => l.id === childId);
     const parent = layers.find(l => l.id === parentId);
     if (!child || !parent) return;
+    if (child.kind === 'part') {
+      const childTf = resolveEditorLayerTransform(child, layers);
+      const parentTf = resolveEditorLayerTransform(parent, layers);
+      const dx = childTf.worldX - parentTf.worldX;
+      const dy = childTf.worldY - parentTf.worldY;
+      const rad = -parentTf.worldAngleRad;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const relAngleDeg = this._wrapAngleDeg(childTf.angleDeg - parentTf.angleDeg);
+      const relRad = -(relAngleDeg * Math.PI) / 180;
+      const lxParent = dx * cos - dy * sin;
+      const lyParent = dx * sin + dy * cos;
+      const px = Number(child.pivotX) || 0;
+      const py = Number(child.pivotY) || 0;
+      const rx = lxParent - px;
+      const ry = lyParent - py;
+      child.angle = roundTo(relAngleDeg, 1);
+      child.offsetX = roundTo(rx * Math.cos(relRad) - ry * Math.sin(relRad), 1);
+      child.offsetY = roundTo(rx * Math.sin(relRad) + ry * Math.cos(relRad), 1);
+    }
     child.parentId = parent.id;
     child.zOrder = (Number(parent.zOrder) || 0) > 0 ? Math.max(1, (Number(parent.zOrder) || 1) + 0.1) : Math.min(-0.1, (Number(parent.zOrder) || -1) - 0.1);
     this._normalizeZOrders();
@@ -1932,8 +1947,20 @@ export class TankEditorController {
   }
 
   _detachLayer(layerId) {
-    const layer = this._getActiveLayers().find(l => l.id === layerId);
+    const layers = this._getActiveLayers();
+    const layer = layers.find(l => l.id === layerId);
     if (!layer || !layer.parentId) return;
+    if (layer.kind === 'part') {
+      const tf = resolveEditorLayerTransform(layer, layers);
+      const angRad = -tf.worldAngleRad;
+      const px = Number(layer.pivotX) || 0;
+      const py = Number(layer.pivotY) || 0;
+      const rx = tf.worldX - px;
+      const ry = tf.worldY - py;
+      layer.angle = roundTo(this._wrapAngleDeg(tf.angleDeg), 1);
+      layer.offsetX = roundTo(rx * Math.cos(angRad) - ry * Math.sin(angRad), 1);
+      layer.offsetY = roundTo(rx * Math.sin(angRad) + ry * Math.cos(angRad), 1);
+    }
     layer.parentId = null;
     this._commitChange({ rerenderLayers: true, rerenderInspector: true });
   }
@@ -1986,10 +2013,6 @@ export class TankEditorController {
     const below = layers.filter(l => l.kind !== 'body' && (Number(l.zOrder) || 0) <= 0)
       .sort((a, b) => (Number(b.zOrder) || 0) - (Number(a.zOrder) || 0));
     below.forEach((l, i) => { l.zOrder = -(i + 1); });
-  }
-
-  _duplicateLayer(layerId) {
-    this._duplicateLayers([layerId]);
   }
 
   _duplicateLayers(layerIds) {
@@ -2083,10 +2106,6 @@ export class TankEditorController {
     return roundTo(a - 180, 3);
   }
 
-  _copyLayer(layerId) {
-    this._copyLayers([layerId]);
-  }
-
   _copyLayers(layerIds) {
     const layers = this._getActiveLayers();
     const idSet = new Set(layerIds || []);
@@ -2176,10 +2195,6 @@ export class TankEditorController {
     }
   }
 
-  _flipLayer(layerId, axis) {
-    this._flipLayers([layerId], axis);
-  }
-
   _flipLayers(layerIds, axis) {
     const layers = this._getActiveLayers();
     const idSet = new Set(layerIds || []);
@@ -2221,10 +2236,6 @@ export class TankEditorController {
       this.doc.body.angle = nextRot;
     }
     this._commitChange({ rerenderInspector: true });
-  }
-
-  _centerLayerPivot(layerId) {
-    this._centerLayersPivot([layerId]);
   }
 
   _centerLayersPivot(layerIds) {

@@ -1,226 +1,272 @@
 /**
- * Ballistic interception, incoming bullet evasion, and obstacle maneuvering helpers.
+ * Enemy combat geometry helpers:
+ * - Ballistic lead-shot interception against moving targets
+ * - Perpendicular evasion steering away from incoming projectiles
+ * - Smooth obstacle deflection around destructible shapes
  */
 
-const _maneuverOut = { steerX: 0, steerY: 0, hasObstacle: false };
+const _maneuverResult = { steerX: 0, steerY: 0, hasObstacle: false };
+const _nearbyShapesScratch = [];
 
 /**
- * Solves exact quadratic ballistic interception for moving targets.
+ * Predicts where a moving target will be when a bullet fired at `bulletSpeed` reaches it.
+ * Solves the quadratic intercept equation and falls back to simple time-of-flight prediction
+ * if no clean near-term intercept exists.
  */
-export function solveBallisticIntercept(shooterX, shooterY, targetX, targetY, targetVx, targetVy, bulletSpeed, out = null) {
+export function solveBallisticIntercept(
+  shooterX,
+  shooterY,
+  targetX,
+  targetY,
+  targetVx,
+  targetVy,
+  bulletSpeed,
+  out = null
+) {
   const result = out || { x: targetX, y: targetY };
-  const dx = targetX - shooterX;
-  const dy = targetY - shooterY;
-  const distSq = dx * dx + dy * dy;
-  if (distSq === 0 || bulletSpeed <= 0) {
+  const deltaX = targetX - shooterX;
+  const deltaY = targetY - shooterY;
+  const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+
+  if (distanceSquared === 0 || bulletSpeed <= 0) {
     result.x = targetX;
     result.y = targetY;
     return result;
   }
 
+  // Quadratic coefficients for |targetPos + targetVel * t - shooterPos|^2 = (bulletSpeed * t)^2
   const a = (targetVx * targetVx + targetVy * targetVy) - (bulletSpeed * bulletSpeed);
-  const b = 2 * (dx * targetVx + dy * targetVy);
-  const c = distSq;
+  const b = 2 * (deltaX * targetVx + deltaY * targetVy);
+  const c = distanceSquared;
 
-  let t = -1;
-  const disc = b * b - 4 * a * c;
+  let interceptTime = -1;
+  const discriminant = b * b - 4 * a * c;
 
   if (Math.abs(a) < 0.001) {
     if (Math.abs(b) > 0.001) {
-      const tLin = -c / b;
-      if (tLin > 0) t = tLin;
+      const linearTime = -c / b;
+      if (linearTime > 0) interceptTime = linearTime;
     }
-  } else if (disc >= 0) {
-    const sqrtDisc = Math.sqrt(disc);
-    const t1 = (-b - sqrtDisc) / (2 * a);
-    const t2 = (-b + sqrtDisc) / (2 * a);
-    if (t1 > 0 && t2 > 0) {
-      t = Math.min(t1, t2);
-    } else if (t1 > 0) {
-      t = t1;
-    } else if (t2 > 0) {
-      t = t2;
+  } else if (discriminant >= 0) {
+    const sqrtDiscriminant = Math.sqrt(discriminant);
+    const root1 = (-b - sqrtDiscriminant) / (2 * a);
+    const root2 = (-b + sqrtDiscriminant) / (2 * a);
+    if (root1 > 0 && root2 > 0) {
+      interceptTime = Math.min(root1, root2);
+    } else if (root1 > 0) {
+      interceptTime = root1;
+    } else if (root2 > 0) {
+      interceptTime = root2;
     }
   }
 
-  if (t > 0 && t < 3.2) {
-    result.x = targetX + targetVx * t;
-    result.y = targetY + targetVy * t;
+  if (interceptTime > 0 && interceptTime < 3.2) {
+    result.x = targetX + targetVx * interceptTime;
+    result.y = targetY + targetVy * interceptTime;
     return result;
   }
 
-  const dist = Math.sqrt(distSq);
-  const simpleT = Math.min(dist / bulletSpeed, 1.0);
-  result.x = targetX + targetVx * simpleT;
-  result.y = targetY + targetVy * simpleT;
+  const distance = Math.sqrt(distanceSquared);
+  const fallbackLeadTime = Math.min(distance / bulletSpeed, 1.0);
+  result.x = targetX + targetVx * fallbackLeadTime;
+  result.y = targetY + targetVy * fallbackLeadTime;
   return result;
 }
 
 /**
- * Calculates a perpendicular evasion vector steering the enemy away from an incoming projectile.
+ * Computes a unit dodge direction perpendicular to an incoming projectile's path.
+ * Returns null when the projectile is too far away, moving away, or will miss safely.
  */
-export function getBulletEvasionVector(enemyX, enemyY, enemyRadius, proj, enemyVx = 0, enemyVy = 0, maxThreatDist = 210, preferredSide = 0, out = null) {
-  const relX = enemyX - proj.x;
-  const relY = enemyY - proj.y;
-  if (Math.abs(relX) > maxThreatDist || Math.abs(relY) > maxThreatDist) return null;
+export function getBulletEvasionVector(
+  enemyX,
+  enemyY,
+  enemyRadius,
+  projectile,
+  enemyVx = 0,
+  enemyVy = 0,
+  maxThreatDistance = 210,
+  preferredSide = 0,
+  out = null
+) {
+  const offsetX = enemyX - projectile.x;
+  const offsetY = enemyY - projectile.y;
+  if (Math.abs(offsetX) > maxThreatDistance || Math.abs(offsetY) > maxThreatDistance) {
+    return null;
+  }
 
-  const distSq = relX * relX + relY * relY;
-  if (distSq > maxThreatDist * maxThreatDist) return null;
+  const distanceSquared = offsetX * offsetX + offsetY * offsetY;
+  if (distanceSquared > maxThreatDistance * maxThreatDistance) {
+    return null;
+  }
 
-  const pSpeedSq = proj.vx * proj.vx + proj.vy * proj.vy;
-  if (pSpeedSq <= 1) return null;
+  const projectileSpeedSquared = projectile.vx * projectile.vx + projectile.vy * projectile.vy;
+  if (projectileSpeedSquared <= 1) return null;
 
-  const tClosest = (relX * proj.vx + relY * proj.vy) / pSpeedSq;
-  if (tClosest <= 0 || tClosest > 0.85) return null;
+  // Time until the projectile reaches its closest point to the enemy
+  const timeToClosestPoint = (offsetX * projectile.vx + offsetY * projectile.vy) / projectileSpeedSquared;
+  if (timeToClosestPoint <= 0 || timeToClosestPoint > 0.85) return null;
 
-  const perpX = relX - proj.vx * tClosest;
-  const perpY = relY - proj.vy * tClosest;
-  const perpDistSq = perpX * perpX + perpY * perpY;
+  const closestOffsetX = offsetX - projectile.vx * timeToClosestPoint;
+  const closestOffsetY = offsetY - projectile.vy * timeToClosestPoint;
+  const closestDistanceSquared = closestOffsetX * closestOffsetX + closestOffsetY * closestOffsetY;
 
-  const dangerRadius = enemyRadius + (proj.radius || 9) + 26;
-  if (perpDistSq >= dangerRadius * dangerRadius) return null;
+  const dangerRadius = enemyRadius + (projectile.radius || 9) + 26;
+  if (closestDistanceSquared >= dangerRadius * dangerRadius) return null;
 
-  const pSpeed = Math.sqrt(pSpeedSq);
-  const normX = -proj.vy / pSpeed;
-  const normY = proj.vx / pSpeed;
+  const projectileSpeed = Math.sqrt(projectileSpeedSquared);
+  const leftNormalX = -projectile.vy / projectileSpeed;
+  const leftNormalY = projectile.vx / projectileSpeed;
 
   let evadeDirX = 0;
   let evadeDirY = 0;
 
-  if (perpDistSq > 0.0001) {
-    const perpDist = Math.sqrt(perpDistSq);
-    let px = perpX / perpDist;
-    let py = perpY / perpDist;
+  if (closestDistanceSquared > 0.0001) {
+    const closestDistance = Math.sqrt(closestDistanceSquared);
+    let sideX = closestOffsetX / closestDistance;
+    let sideY = closestOffsetY / closestDistance;
 
     if (preferredSide !== 0) {
-      const dot = px * normX + py * normY;
-      if (Math.sign(dot) !== Math.sign(preferredSide)) {
-        px = normX * preferredSide;
-        py = normY * preferredSide;
+      const alignmentWithLeft = sideX * leftNormalX + sideY * leftNormalY;
+      if (Math.sign(alignmentWithLeft) !== Math.sign(preferredSide)) {
+        sideX = leftNormalX * preferredSide;
+        sideY = leftNormalY * preferredSide;
       }
     }
-    evadeDirX = px;
-    evadeDirY = py;
+    evadeDirX = sideX;
+    evadeDirY = sideY;
   } else {
-    const dot = normX * enemyVx + normY * enemyVy;
-    const side = (preferredSide !== 0) ? preferredSide : ((dot < 0) ? -1 : 1);
-    evadeDirX = normX * side;
-    evadeDirY = normY * side;
+    // Projectile is aimed dead-center; sidestep in the direction of existing momentum or preferred side
+    const velocityAlignment = leftNormalX * enemyVx + leftNormalY * enemyVy;
+    const chosenSide = preferredSide !== 0 ? preferredSide : (velocityAlignment < 0 ? -1 : 1);
+    evadeDirX = leftNormalX * chosenSide;
+    evadeDirY = leftNormalY * chosenSide;
   }
 
   if (out) {
     out.x = evadeDirX;
     out.y = evadeDirY;
-    out.timeToImpact = tClosest;
+    out.timeToImpact = timeToClosestPoint;
     return out;
   }
 
   return {
     x: evadeDirX,
     y: evadeDirY,
-    timeToImpact: tClosest
+    timeToImpact: timeToClosestPoint
   };
 }
 
-const _shapeManeuverQueryBuf = [];
-
 /**
- * Calculates fluid lateral steering deflection and tangential perimeter sliding
- * around destructible resource shapes (excluding eggs).
+ * Computes lateral deflection and perimeter-sliding steering around solid resource shapes
+ * (ignoring tiny eggs and passable terrain props like bushes).
+ * Reuses a module-level result object to avoid per-frame allocations.
  */
 export function getShapeManeuverVector(posX, posY, radius, goalDirX, goalDirY, shapes, unitId = 0) {
   if (!shapes || shapes.length === 0) {
-    _maneuverOut.steerX = 0;
-    _maneuverOut.steerY = 0;
-    _maneuverOut.hasObstacle = false;
-    return _maneuverOut;
+    _maneuverResult.steerX = 0;
+    _maneuverResult.steerY = 0;
+    _maneuverResult.hasObstacle = false;
+    return _maneuverResult;
   }
 
-  let totalManeuverX = 0;
-  let totalManeuverY = 0;
+  let totalSteerX = 0;
+  let totalSteerY = 0;
   let hasObstacle = false;
 
-  const perpLeftX = -goalDirY;
-  const perpLeftY = goalDirX;
-  const shapeList = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
-    ? shapes._spatialGrid.query(posX, posY, radius + 111, _shapeManeuverQueryBuf, 26)
+  const leftOfGoalX = -goalDirY;
+  const leftOfGoalY = goalDirX;
+
+  const candidateShapes = (shapes._spatialGrid && shapes._spatialGridLen === shapes.length)
+    ? shapes._spatialGrid.query(posX, posY, radius + 111, _nearbyShapesScratch, 26)
     : shapes;
 
-  for (let i = 0; i < shapeList.length; i++) {
-    const shape = shapeList[i];
-    if (shape.dead || shape.destroyed || shape.type === 'egg' || shape.isPassable || shape.config?.isPassable) continue;
+  for (let i = 0; i < candidateShapes.length; i++) {
+    const shape = candidateShapes[i];
+    if (shape.dead || shape.destroyed || shape.type === 'egg' || shape.isPassable || shape.config?.isPassable) {
+      continue;
+    }
 
     const toShapeX = shape.x - posX;
     const toShapeY = shape.y - posY;
+    const clearanceRadius = radius + shape.radius + 26;
+    const lookAheadDistance = clearanceRadius + 85;
 
-    const clearance = radius + shape.radius + 26;
-    const lookAhead = clearance + 85;
-    if (Math.abs(toShapeX) > lookAhead || Math.abs(toShapeY) > lookAhead) continue;
+    if (Math.abs(toShapeX) > lookAheadDistance || Math.abs(toShapeY) > lookAheadDistance) {
+      continue;
+    }
 
-    const distSq = toShapeX * toShapeX + toShapeY * toShapeY;
-    if (distSq > lookAhead * lookAhead || distSq < 0.001) continue;
+    const distanceSquared = toShapeX * toShapeX + toShapeY * toShapeY;
+    if (distanceSquared > lookAheadDistance * lookAheadDistance || distanceSquared < 0.001) {
+      continue;
+    }
 
-    const dist = Math.sqrt(distSq);
-    const forwardDist = toShapeX * goalDirX + toShapeY * goalDirY;
-    if (forwardDist < -clearance * 0.35 && dist > clearance) continue;
+    const distance = Math.sqrt(distanceSquared);
+    const forwardDistance = toShapeX * goalDirX + toShapeY * goalDirY;
+    if (forwardDistance < -clearanceRadius * 0.35 && distance > clearanceRadius) {
+      continue;
+    }
 
-    const lateralDist = toShapeX * perpLeftX + toShapeY * perpLeftY;
-    const absLateral = Math.abs(lateralDist);
+    const sidewaysDistance = toShapeX * leftOfGoalX + toShapeY * leftOfGoalY;
+    const absSidewaysDistance = Math.abs(sidewaysDistance);
 
-    if (absLateral < clearance && forwardDist < lookAhead) {
+    if (absSidewaysDistance < clearanceRadius && forwardDistance < lookAheadDistance) {
       hasObstacle = true;
 
-      const sideSign = (absLateral < 1.0)
-        ? ((unitId % 2 === 0) ? 1 : -1)
-        : ((lateralDist > 0) ? -1 : 1);
+      // Steer away from whichever side the obstacle is on (break exact ties by unitId)
+      const deflectSide = absSidewaysDistance < 1.0
+        ? (unitId % 2 === 0 ? 1 : -1)
+        : (sidewaysDistance > 0 ? -1 : 1);
 
-      const lateralWeight = (clearance - absLateral) / clearance;
-      const forwardUrgency = Math.max(0.4, (lookAhead - Math.max(0, forwardDist)) / lookAhead);
-      const steerMagnitude = lateralWeight * forwardUrgency * 1.6;
+      const sidewaysOverlapRatio = (clearanceRadius - absSidewaysDistance) / clearanceRadius;
+      const forwardUrgency = Math.max(0.4, (lookAheadDistance - Math.max(0, forwardDistance)) / lookAheadDistance);
+      const steerStrength = sidewaysOverlapRatio * forwardUrgency * 1.6;
 
-      totalManeuverX += perpLeftX * sideSign * steerMagnitude;
-      totalManeuverY += perpLeftY * sideSign * steerMagnitude;
+      totalSteerX += leftOfGoalX * deflectSide * steerStrength;
+      totalSteerY += leftOfGoalY * deflectSide * steerStrength;
 
-      if (dist < clearance) {
-        const fromShapeNormX = -toShapeX / dist;
-        const fromShapeNormY = -toShapeY / dist;
+      // When already inside the clearance bubble, slide tangentially around the obstacle
+      if (distance < clearanceRadius) {
+        const awayFromShapeX = -toShapeX / distance;
+        const awayFromShapeY = -toShapeY / distance;
 
-        const tan1X = -fromShapeNormY;
-        const tan1Y = fromShapeNormX;
-        const tan2X = fromShapeNormY;
-        const tan2Y = -fromShapeNormX;
+        const tangentAX = -awayFromShapeY;
+        const tangentAY = awayFromShapeX;
+        const tangentBX = awayFromShapeY;
+        const tangentBY = -awayFromShapeX;
 
-        const dot1 = tan1X * goalDirX + tan1Y * goalDirY;
-        const dot2 = tan2X * goalDirX + tan2Y * goalDirY;
-        const bestTanX = (dot1 >= dot2) ? tan1X : tan2X;
-        const bestTanY = (dot1 >= dot2) ? tan1Y : tan2Y;
+        const alignA = tangentAX * goalDirX + tangentAY * goalDirY;
+        const alignB = tangentBX * goalDirX + tangentBY * goalDirY;
+        const slideTangentX = alignA >= alignB ? tangentAX : tangentBX;
+        const slideTangentY = alignA >= alignB ? tangentAY : tangentBY;
 
-        const proximity = (clearance - dist) / clearance;
-        totalManeuverX += bestTanX * proximity * 1.5;
-        totalManeuverY += bestTanY * proximity * 1.5;
+        const proximityRatio = (clearanceRadius - distance) / clearanceRadius;
+        totalSteerX += slideTangentX * proximityRatio * 1.5;
+        totalSteerY += slideTangentY * proximityRatio * 1.5;
 
-        const radialDot = fromShapeNormX * goalDirX + fromShapeNormY * goalDirY;
-        let safePushX = fromShapeNormX;
-        let safePushY = fromShapeNormY;
-        if (radialDot < 0) {
-          safePushX -= radialDot * goalDirX;
-          safePushY -= radialDot * goalDirY;
+        // Push gently outward without fighting forward goal progress
+        const outwardVsGoal = awayFromShapeX * goalDirX + awayFromShapeY * goalDirY;
+        let safePushX = awayFromShapeX;
+        let safePushY = awayFromShapeY;
+        if (outwardVsGoal < 0) {
+          safePushX -= outwardVsGoal * goalDirX;
+          safePushY -= outwardVsGoal * goalDirY;
         }
-        totalManeuverX += safePushX * proximity * 1.2;
-        totalManeuverY += safePushY * proximity * 1.2;
+        totalSteerX += safePushX * proximityRatio * 1.2;
+        totalSteerY += safePushY * proximityRatio * 1.2;
       }
     }
   }
 
-  const manMagSq = totalManeuverX * totalManeuverX + totalManeuverY * totalManeuverY;
-  if (manMagSq > 4.84) { // 2.2^2
-    const manMag = Math.sqrt(manMagSq);
-    totalManeuverX = (totalManeuverX / manMag) * 2.2;
-    totalManeuverY = (totalManeuverY / manMag) * 2.2;
+  const maxSteerStrength = 2.2;
+  const steerMagnitudeSquared = totalSteerX * totalSteerX + totalSteerY * totalSteerY;
+  if (steerMagnitudeSquared > maxSteerStrength * maxSteerStrength) {
+    const steerMagnitude = Math.sqrt(steerMagnitudeSquared);
+    totalSteerX = (totalSteerX / steerMagnitude) * maxSteerStrength;
+    totalSteerY = (totalSteerY / steerMagnitude) * maxSteerStrength;
   }
 
-  _maneuverOut.steerX = totalManeuverX;
-  _maneuverOut.steerY = totalManeuverY;
-  _maneuverOut.hasObstacle = hasObstacle;
-  return _maneuverOut;
+  _maneuverResult.steerX = totalSteerX;
+  _maneuverResult.steerY = totalSteerY;
+  _maneuverResult.hasObstacle = hasObstacle;
+  return _maneuverResult;
 }

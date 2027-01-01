@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, getThemeFill, resolveThemeFillAndStroke, getCustomColorInput, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers, ensureTankLoreLoaded, isTankLoreLoaded } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankSvg, generateCrewSvg, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import {
@@ -880,7 +880,10 @@ export class ShopPreviewController {
     }
     if (this.previewDesc) {
       const storyParagraphs = Array.isArray(item.storyParagraphs) ? item.storyParagraphs.filter(Boolean) : null;
-      const dossier = item.dossier;
+      const liveDossier = (item.kind === 'tank' && !item.isCustomTank && item.key)
+        ? CONFIG.CHASSIS[item.key]?.dossier
+        : null;
+      const dossier = liveDossier || item.dossier;
       if (storyParagraphs && storyParagraphs.length > 0) {
         this.previewDesc.textContent = '';
         storyParagraphs.forEach((text) => {
@@ -909,6 +912,15 @@ export class ShopPreviewController {
       }
       if ((storyParagraphs && storyParagraphs.length > 0) || (dossier && (dossier.creation || dossier.howItWorks || dossier.fieldUse))) {
         this.previewDesc.classList.remove('hidden');
+      }
+      if (item.kind === 'tank' && !item.isCustomTank && !isTankLoreLoaded()) {
+        const targetSelKey = nextSelKey;
+        ensureTankLoreLoaded().then(() => {
+          const cur = this.currentItem;
+          if (cur && cur.kind === 'tank' && (cur.selectionKey || cur.key) === targetSelKey) {
+            this.setPreviewItem(cur, { animate: false });
+          }
+        });
       }
     }
 
@@ -2102,7 +2114,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'autotwintrapperflank', name: 'Auto-Twin Trapper Flank', cost: CONFIG.CHASSIS.autotwintrapperflank?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.autotwintrapperflank?.reqLevel ?? 60, desc: CONFIG.CHASSIS.autotwintrapperflank?.desc || 'Auto Twin Flank and Twin Trapper Flank Tier 5 evolution pairing fore-and-aft splayed Twin Trapper launchers with a free-rotating roof Auto Turret to seal dual corridors with mines while returning automated fire.' },
     { key: 'bentflankdouble', name: 'Bent Flank Double', cost: CONFIG.CHASSIS.bentflankdouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentflankdouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentflankdouble?.desc || 'Bent Double and Double Flank Twin Tier 5 evolution adding opposing ±90 degree side cannons to fore-and-aft Triple Shot fans for simultaneous eight-barrel crossfire with nullified recoil.' },
     { key: 'bentdoublegunner', name: 'Bent Double Gunner', cost: CONFIG.CHASSIS.bentdoublegunner?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoublegunner?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoublegunner?.desc || 'Bent Double and Bent Gunner Tier 5 evolution mounting opposing six-barrel Bent Gunner fans fore and aft to pour twelve staggered high-velocity streams in both directions with nullified recoil.' },
-    { key: 'bentdoubletrapper', name: 'Bent Double Trapper', cost: CONFIG.CHASSIS.bentdoubletrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoubletrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoubletrapper?.desc || 'Bent Double and Triple Trapper Tier 5 evolution pairing opposing three-chute splayed trap fans fore and aft to deploy simultaneous six-lane crescent barriers with nullified recoil.' },
+    { key: 'bentdoubletrapper', name: 'Double Triple Trapper', cost: CONFIG.CHASSIS.bentdoubletrapper?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bentdoubletrapper?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bentdoubletrapper?.desc || 'Bent Double and Triple Trapper Tier 5 evolution pairing opposing three-chute splayed trap fans fore and aft to deploy simultaneous six-lane crescent barriers with nullified recoil.' },
     { key: 'pentadouble', name: 'Penta Double', cost: CONFIG.CHASSIS.pentadouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.pentadouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.pentadouble?.desc || 'Bent Double and Penta Shot Tier 5 evolution mounting opposing five-barrel tiered Penta fans front and back to sweep wide alternating curtains in both directions with nullified recoil.' },
     { key: 'doublespreadshot', name: 'Double Spreadshot', cost: CONFIG.CHASSIS.doublespreadshot?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.doublespreadshot?.reqLevel ?? 60, desc: CONFIG.CHASSIS.doublespreadshot?.desc || 'Bent Double and Spread Shot Tier 5 evolution pairing opposing eleven-barrel staggered fans fore and aft to project twenty-two-barrel alternating waves across nearly every bearing with nullified recoil.' },
     { key: 'splitdouble', name: 'Split Double', cost: CONFIG.CHASSIS.splitdouble?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.splitdouble?.reqLevel ?? 60, desc: CONFIG.CHASSIS.splitdouble?.desc || 'Bent Double and Split Shot Tier 5 evolution mirroring five-barrel Split Shot fans front and back, tucking rapid narrow inner tubes between every main spread barrel with nullified recoil.' },
@@ -2217,7 +2229,7 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'coordinator', name: 'Coordinator', cost: CONFIG.CHASSIS.coordinator?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.coordinator?.reqLevel ?? 60, desc: CONFIG.CHASSIS.coordinator?.desc || 'Director and Single Tier 5 evolution pairing a Single trapezoid breech collar with a flared front drone spawner, launching up to 8 controllable drones with noticeably higher Drone Health and Drone Damage.' },
     { key: 'decimator', name: 'Decimator', cost: CONFIG.CHASSIS.decimator?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.decimator?.reqLevel ?? 60, desc: CONFIG.CHASSIS.decimator?.desc || 'Annihilator Tier 5 evolution mounting an ultra-wide bore supported by a flush beveled rear cradle, firing colossal shells with higher damage, penetration, and extreme recoil.' },
     { key: 'harrier', name: 'Harrier', cost: CONFIG.CHASSIS.harrier?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.harrier?.reqLevel ?? 60, desc: CONFIG.CHASSIS.harrier?.desc || 'Destroyer and Eagle Tier 5 evolution pairing a massive front Destroyer cannon fired with right-click against three high-recoil rear Triple-Shot propulsion thrusters fired by left-click or Autofire (E).' },
-    { key: 'toppler', name: 'Toppler', cost: CONFIG.CHASSIS.toppler?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.toppler?.reqLevel ?? 60, desc: CONFIG.CHASSIS.toppler?.desc || 'Destroyer and Minigun Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with strong recoil.' },
+    { key: 'toppler', name: 'Toppler', cost: CONFIG.CHASSIS.toppler?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.toppler?.reqLevel ?? 60, desc: CONFIG.CHASSIS.toppler?.desc || 'Subverter Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with thermal heat management and strong recoil.' },
     { key: 'orbitalstrike', name: 'Orbital Strike', cost: CONFIG.CHASSIS.orbitalstrike?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.orbitalstrike?.reqLevel ?? 60, desc: CONFIG.CHASSIS.orbitalstrike?.desc || 'Destroyer and Hexa Tank Tier 5 evolution mounting six full-size Destroyer cannons spaced 60 degrees apart in a Hexa Tank ring, firing alternating 3-way heavy salvos in every direction with nullified recoil.' },
     { key: 'bruiser', name: 'Bruiser', cost: CONFIG.CHASSIS.bruiser?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.bruiser?.reqLevel ?? 60, desc: CONFIG.CHASSIS.bruiser?.desc || 'Single and Pounder Tier 5 evolution pairing a flared Single trapezoid breech collar with a straight Pounder bore for faster reload, brisker shell velocity, and firmer heavy-shell punch.' },
     { key: 'boomstick', name: 'Boomstick', cost: CONFIG.CHASSIS.boomstick?.shopCost ?? 28000, reqLvl: CONFIG.CHASSIS.boomstick?.reqLevel ?? 60, desc: CONFIG.CHASSIS.boomstick?.desc || 'Destroyer and Single Tier 5 evolution pairing a reinforced Single trapezoid breech collar with an enlarged Destroyer bore for faster reload, brisker shell velocity, and higher heavy-shell damage and penetration.' },
@@ -2297,6 +2309,20 @@ export function renderTanksShop(ui, container, { animatePreview = false } = {}) 
     { key: 'flank', name: 'Flank Guard', cost: CONFIG.CHASSIS.flank?.shopCost ?? 1500, reqLvl: 15, desc: CONFIG.CHASSIS.flank?.desc || 'Three evenly spaced cannons firing in a 120-degree triangle for balanced omnidirectional defense.' },
     { key: 'basic', name: 'Basic Tank', cost: CONFIG.CHASSIS.basic?.shopCost ?? 0, reqLvl: 1, desc: CONFIG.CHASSIS.basic?.desc || 'Reliable all-around starter chassis with standard cannon.' }
   ];
+
+  // Auto-register any combined/new chassis added to CONFIG.CHASSIS (e.g. via player.hybrid.config.js)
+  const listedKeys = new Set(rawTanks.map(t => t.key));
+  for (const [key, cfg] of Object.entries(CONFIG.CHASSIS || {})) {
+    if (!cfg || cfg.isCustomTank || listedKeys.has(key)) continue;
+    rawTanks.unshift({
+      key,
+      name: cfg.name || key,
+      cost: cfg.shopCost ?? 11000,
+      reqLvl: cfg.reqLevel ?? 45,
+      desc: typeof cfg.desc === 'string' ? cfg.desc.trim() : ''
+    });
+    listedKeys.add(key);
+  }
 
   // Append player's Personal Armory custom tanks
   const customTankDocs = ui.storage?.getCustomTanks ? ui.storage.getCustomTanks() : [];

@@ -33,12 +33,23 @@ export function isOtherworldChassis(chassisKey) {
   return Boolean(CONFIG.CHASSIS?.[chassisKey]?.realTankPhysics);
 }
 
-function classifyOtherworldTurret(turretIndex, turret) {
+export function classifyOtherworldTurret(turretIndex, turret) {
   if (turretIndex === 0) return 'cannon';
   const recoilAmt = turret?.barrelRecoilAmount || 0;
   const bulletSize = turret?.bulletSize || 0;
   if (recoilAmt >= 3.3 && bulletSize >= 0.70) return 'bowCannon';
   return 'mg';
+}
+
+export function resolveOtherworldTurretSpread(chassisKey, turretIndex, turretDef, fallbackSpread = 0) {
+  if (!isOtherworldChassis(chassisKey)) return fallbackSpread;
+  const tClass = classifyOtherworldTurret(turretIndex, turretDef);
+  if (tClass === 'cannon') return fallbackSpread;
+  const rawSpread = (typeof turretDef?.spread === 'number' && turretDef.spread > 0) ? turretDef.spread : 0.14;
+  if (tClass === 'mg') {
+    return Math.max(fallbackSpread, Math.max(0.24, rawSpread * 1.85));
+  }
+  return Math.max(fallbackSpread, Math.max(0.11, rawSpread * 1.45));
 }
 
 function computeMuzzleTip(unit, chassisCfg, turret, tState) {

@@ -1581,6 +1581,51 @@ body.theme-light #main-menu-overlay.modal-overlay {
   opacity: 0.94;
 }
 
+.main-menu-action-layer.is-single-layer {
+  opacity: 0;
+  transform: translate3d(calc(56px * var(--ui-scale)), 0, 0);
+  pointer-events: none;
+  justify-content: flex-start;
+}
+
+.main-menu-actions.is-single-submenu .main-menu-action-layer.is-primary-layer,
+.main-menu-actions.is-single-submenu .main-menu-action-layer.is-deploy-layer {
+  opacity: 0;
+  transform: translate3d(calc(-56px * var(--ui-scale)), 0, 0);
+  pointer-events: none;
+}
+
+.main-menu-actions.is-single-submenu .main-menu-action-layer.is-single-layer {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+.tile-deploy-story {
+  --tile-tx: calc(0px * var(--ui-scale));
+  min-height: calc(84px * var(--ui-scale));
+}
+
+.tile-deploy-endless {
+  --tile-tx: calc(0px * var(--ui-scale));
+  min-height: calc(84px * var(--ui-scale));
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 72%, #b45309 100%);
+  border-color: #451a03;
+  border-bottom-color: #78350f;
+  color: #ffffff;
+}
+
+.tile-deploy-endless .tile-title {
+  font-size: calc(27px * var(--ui-scale));
+  letter-spacing: 1.8px;
+  text-shadow: 2px 2.5px 0 rgba(69, 26, 3, 0.55);
+}
+
+.tile-deploy-endless .tile-sub {
+  color: #fef3c7;
+  opacity: 0.94;
+}
+
 .tile-deploy-back {
   --tile-tx: calc(6px * var(--ui-scale));
   min-height: calc(68px * var(--ui-scale));
@@ -2170,6 +2215,29 @@ body.theme-light #main-menu-overlay.modal-overlay {
   text-shadow: 1.5px 2px 0 rgba(69, 10, 10, 0.55);
   transform: skewX(-10deg);
   box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42);
+}
+
+.modal-title.victory {
+  display: inline-block;
+  padding: calc(7px * var(--ui-scale)) calc(20px * var(--ui-scale));
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border: calc(2.5px * var(--ui-scale)) solid #06281e;
+  border-bottom-width: calc(5px * var(--ui-scale));
+  border-bottom-color: #064e3b;
+  border-radius: calc(4px * var(--ui-scale));
+  color: #ffffff;
+  text-shadow: 1.5px 2px 0 rgba(6, 78, 59, 0.55);
+  transform: skewX(-10deg);
+  box-shadow: -5px 6px 0 rgba(0, 0, 0, 0.42);
+}
+
+.game-over-subtitle {
+  margin: calc(-6px * var(--ui-scale)) 0 calc(14px * var(--ui-scale));
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 700;
+  color: #cbd5e1;
+  letter-spacing: 0.4px;
+  line-height: 1.4;
 }
 
 .modal-stats {
@@ -15539,6 +15607,54 @@ body.theme-light .falo-achievements-body {
   overflow-y: auto;
   overflow-x: hidden;
   padding: calc(26px * var(--ui-scale)) calc(38px * var(--ui-scale)) calc(36px * var(--ui-scale));
+}
+
+/* Sleek Custom Scrollbar matching Armory & Ally Evolution panes */
+@supports not selector(::-webkit-scrollbar) {
+  .falo-achievements-scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
+  }
+
+  body.theme-light .falo-achievements-scroll-area {
+    scrollbar-color: rgba(15, 23, 42, 0.26) transparent;
+  }
+}
+
+.falo-achievements-scroll-area::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.falo-achievements-scroll-area::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.falo-achievements-scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.falo-achievements-scroll-area::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.34);
+  border-radius: 9999px;
+}
+
+.falo-achievements-scroll-area::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.72);
+}
+
+body.theme-light .falo-achievements-scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body.theme-light .falo-achievements-scroll-area::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light .falo-achievements-scroll-area::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 154, 196, 0.72);
 }
 
 .falo-achievements-plane {

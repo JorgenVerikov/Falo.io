@@ -546,15 +546,24 @@ export class CanvasManager {
     ctx.restore();
   }
 
-  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4, innerRadius = 0, shapeStyle = null) {
+  drawPolygon(x, y, radius, sides, angle = 0, fillColor = '#00e5ff', strokeColor = '#00a8bc', strokeWidth = 4, innerRadius = 0, shapeStyle = null, stretchX = 1, stretchY = 1) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
     const rot = angle || 0;
+    const isStretched = (stretchX !== 1 || stretchY !== 1);
+    const sx = isStretched ? stretchX : 1;
+    const sy = isStretched ? stretchY : 1;
+    const cosR = isStretched ? Math.cos(rot) : 1;
+    const sinR = isStretched ? Math.sin(rot) : 0;
 
     ctx.beginPath();
     if (sides === 0) {
-      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      if (isStretched) {
+        ctx.ellipse(0, 0, radius * sx, radius * sy, rot, 0, Math.PI * 2);
+      } else {
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      }
     } else if (shapeStyle === 'concaveStar' && innerRadius > 0) {
       const step = (2 * Math.PI) / sides;
       const cRad = 2 * innerRadius - radius * Math.cos(step * 0.5);
@@ -586,6 +595,74 @@ export class CanvasManager {
         ctx.quadraticCurveTo(rValley * Math.cos(aValley), rValley * Math.sin(aValley), innerRadius * Math.cos(aBaseNext), innerRadius * Math.sin(aBaseNext));
       }
       ctx.closePath();
+    } else if (shapeStyle === 'tri_blade') {
+      const bladeTipR = radius;
+      const bladeCornerR = radius * 0.84;
+      const bladeCornerOffset = 0.53;
+      const bladeNotchR = radius * 0.495;
+      const step = (2 * Math.PI) / 3;
+      for (let i = 0; i < 3; i++) {
+        const midA = rot + i * step;
+        const aL = midA - bladeCornerOffset;
+        const aR = midA + bladeCornerOffset;
+        const aV = midA + step * 0.5;
+        const pLx = bladeCornerR * Math.cos(aL);
+        const pLy = bladeCornerR * Math.sin(aL);
+        const pTx = bladeTipR * Math.cos(midA);
+        const pTy = bladeTipR * Math.sin(midA);
+        const pRx = bladeCornerR * Math.cos(aR);
+        const pRy = bladeCornerR * Math.sin(aR);
+        const pVx = bladeNotchR * Math.cos(aV);
+        const pVy = bladeNotchR * Math.sin(aV);
+        if (i === 0) ctx.moveTo(pLx, pLy);
+        else ctx.lineTo(pLx, pLy);
+        ctx.lineTo(pTx, pTy);
+        ctx.lineTo(pRx, pRy);
+        ctx.lineTo(pVx, pVy);
+      }
+      ctx.closePath();
+    } else if (shapeStyle === 'crusher') {
+      const cA = Math.cos(rot);
+      const sA = Math.sin(rot);
+      const pts = [
+        [0.92, 0],
+        [0.56, -0.74],
+        [-0.38, -0.88],
+        [-0.10, -0.34],
+        [-0.98, 0],
+        [-0.10, 0.34],
+        [-0.38, 0.88],
+        [0.56, 0.74]
+      ];
+      for (let i = 0; i < pts.length; i++) {
+        const lx = pts[i][0] * radius * sx;
+        const ly = pts[i][1] * radius * sy;
+        const px = lx * cA - ly * sA;
+        const py = lx * sA + ly * cA;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else if (shapeStyle === 'semi_crusher') {
+      const cA = Math.cos(rot);
+      const sA = Math.sin(rot);
+      const pts = [
+        [0.98, 0],
+        [0.294, 0.903],
+        [-0.745, 0.605],
+        [-0.24, 0],
+        [-0.745, -0.605],
+        [0.294, -0.903]
+      ];
+      for (let i = 0; i < pts.length; i++) {
+        const lx = pts[i][0] * radius * sx;
+        const ly = pts[i][1] * radius * sy;
+        const px = lx * cA - ly * sA;
+        const py = lx * sA + ly * cA;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
     } else if (innerRadius > 0) {
       const totalPts = sides * 2;
       for (let i = 0; i < totalPts; i++) {
@@ -599,9 +676,18 @@ export class CanvasManager {
       ctx.closePath();
     } else {
       for (let i = 0; i < sides; i++) {
-        const a = rot + (i * 2 * Math.PI) / sides;
-        const px = radius * Math.cos(a);
-        const py = radius * Math.sin(a);
+        let px, py;
+        if (isStretched) {
+          const localA = (i * 2 * Math.PI) / sides;
+          const lx = radius * Math.cos(localA) * sx;
+          const ly = radius * Math.sin(localA) * sy;
+          px = lx * cosR - ly * sinR;
+          py = lx * sinR + ly * cosR;
+        } else {
+          const a = rot + (i * 2 * Math.PI) / sides;
+          px = radius * Math.cos(a);
+          py = radius * Math.sin(a);
+        }
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }

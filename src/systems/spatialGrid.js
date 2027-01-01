@@ -1,7 +1,21 @@
-const SPATIAL_KEY_OFFSET = 32768;
-const SPATIAL_KEY_STRIDE = 65536;
-const SPATIAL_COORD_CLAMP = 32760;
+// Grid coordinate packing constants.
+// Cell coordinates are shifted into positive integers so (cellX, cellY) packs into a single numeric Map key
+// without allocating strings every frame.
+const CELL_KEY_OFFSET = 32768;
+const CELL_KEY_ROW_STRIDE = 65536;
+const MAX_CELL_COORD = 32760;
 
+function clampCellCoord(coord) {
+  if (coord < -MAX_CELL_COORD) return -MAX_CELL_COORD;
+  if (coord > MAX_CELL_COORD) return MAX_CELL_COORD;
+  return coord;
+}
+
+/**
+ * Uniform spatial hash grid for fast nearby-entity lookups.
+ * Reuses cell arrays across frames via `frameStamp` so collision and AI queries
+ * avoid per-frame garbage collection.
+ */
 export class SpatialHashGrid {
   constructor(cellSize = 200) {
     this.cellSize = cellSize;
@@ -13,6 +27,9 @@ export class SpatialHashGrid {
     this.maxItemRadius = 0;
   }
 
+  /**
+   * Advances the frame stamp so stale cell buckets are lazily reused instead of cleared upfront.
+   */
   beginFrame() {
     this.frameStamp++;
     if (this.frameStamp > 0x7fffffff) {
@@ -23,66 +40,75 @@ export class SpatialHashGrid {
     this.maxItemRadius = 0;
   }
 
+  /**
+   * Inserts an entity into the cell containing (x, y), or into the oversized list
+   * when its radius is large enough to span multiple cells.
+   */
   insert(item, x, y, radius = 20, forceOversize = false) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const r = radius > 0 ? radius : 0;
-    if (forceOversize || r > this.oversizeThreshold) {
+
+    const safeRadius = radius > 0 ? radius : 0;
+    if (forceOversize || safeRadius > this.oversizeThreshold) {
       this.oversize.push(item);
       return;
     }
-    if (r > this.maxItemRadius) this.maxItemRadius = r;
-    const inv = this.invCellSize;
-    let cx = Math.floor(x * inv);
-    let cy = Math.floor(y * inv);
-    if (cx < -SPATIAL_COORD_CLAMP) cx = -SPATIAL_COORD_CLAMP;
-    else if (cx > SPATIAL_COORD_CLAMP) cx = SPATIAL_COORD_CLAMP;
-    if (cy < -SPATIAL_COORD_CLAMP) cy = -SPATIAL_COORD_CLAMP;
-    else if (cy > SPATIAL_COORD_CLAMP) cy = SPATIAL_COORD_CLAMP;
 
-    const key = (cy + SPATIAL_KEY_OFFSET) * SPATIAL_KEY_STRIDE + (cx + SPATIAL_KEY_OFFSET);
-    let bucket = this.buckets.get(key);
+    if (safeRadius > this.maxItemRadius) {
+      this.maxItemRadius = safeRadius;
+    }
+
+    const inverseCellSize = this.invCellSize;
+    const cellX = clampCellCoord(Math.floor(x * inverseCellSize));
+    const cellY = clampCellCoord(Math.floor(y * inverseCellSize));
+    const cellKey = (cellY + CELL_KEY_OFFSET) * CELL_KEY_ROW_STRIDE + (cellX + CELL_KEY_OFFSET);
+
+    let bucket = this.buckets.get(cellKey);
     if (!bucket) {
       bucket = [];
       bucket._stamp = this.frameStamp;
-      this.buckets.set(key, bucket);
+      this.buckets.set(cellKey, bucket);
     } else if (bucket._stamp !== this.frameStamp) {
       bucket.length = 0;
       bucket._stamp = this.frameStamp;
     }
+
     bucket.push(item);
   }
 
+  /**
+   * Collects all entities near (x, y) within `radius` (plus padding and largest inserted radius)
+   * into the caller-provided `out` array.
+   */
   query(x, y, radius, out, padding = 24) {
     out.length = 0;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return out;
-    const oversize = this.oversize;
-    for (let i = 0; i < oversize.length; i++) {
-      out.push(oversize[i]);
+
+    const oversizedItems = this.oversize;
+    for (let i = 0; i < oversizedItems.length; i++) {
+      out.push(oversizedItems[i]);
     }
-    const reach = (radius > 0 ? radius : 0) + this.maxItemRadius + padding;
-    const inv = this.invCellSize;
-    let minCx = Math.floor((x - reach) * inv);
-    let maxCx = Math.floor((x + reach) * inv);
-    let minCy = Math.floor((y - reach) * inv);
-    let maxCy = Math.floor((y + reach) * inv);
-    if (minCx < -SPATIAL_COORD_CLAMP) minCx = -SPATIAL_COORD_CLAMP;
-    if (maxCx > SPATIAL_COORD_CLAMP) maxCx = SPATIAL_COORD_CLAMP;
-    if (minCy < -SPATIAL_COORD_CLAMP) minCy = -SPATIAL_COORD_CLAMP;
-    if (maxCy > SPATIAL_COORD_CLAMP) maxCy = SPATIAL_COORD_CLAMP;
+
+    const searchReach = (radius > 0 ? radius : 0) + this.maxItemRadius + padding;
+    const inverseCellSize = this.invCellSize;
+    const minCellX = clampCellCoord(Math.floor((x - searchReach) * inverseCellSize));
+    const maxCellX = clampCellCoord(Math.floor((x + searchReach) * inverseCellSize));
+    const minCellY = clampCellCoord(Math.floor((y - searchReach) * inverseCellSize));
+    const maxCellY = clampCellCoord(Math.floor((y + searchReach) * inverseCellSize));
 
     const buckets = this.buckets;
-    const stamp = this.frameStamp;
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      const rowBase = (cy + SPATIAL_KEY_OFFSET) * SPATIAL_KEY_STRIDE;
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const bucket = buckets.get(rowBase + cx + SPATIAL_KEY_OFFSET);
-        if (bucket && bucket._stamp === stamp) {
+    const currentStamp = this.frameStamp;
+    for (let cellY = minCellY; cellY <= maxCellY; cellY++) {
+      const rowKeyBase = (cellY + CELL_KEY_OFFSET) * CELL_KEY_ROW_STRIDE;
+      for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+        const bucket = buckets.get(rowKeyBase + cellX + CELL_KEY_OFFSET);
+        if (bucket && bucket._stamp === currentStamp) {
           for (let i = 0; i < bucket.length; i++) {
             out.push(bucket[i]);
           }
         }
       }
     }
+
     return out;
   }
 }

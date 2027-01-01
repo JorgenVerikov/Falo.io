@@ -69,9 +69,12 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
       const aDist = Math.sqrt(aDistSq);
       const tpDist = Math.sqrt(tpDistSq);
       const armorBonus = (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex') ? 260
+                       : (ally.archetypeKey === 'bastion') ? 220
+                       : (ally.archetypeKey === 'demolisher') ? 190
+                       : (ally.archetypeKey === 'heavy_tank') ? 150
                        : (ally.archetypeKey === 'howitzer') ? 140
                        : (ally.archetypeKey === 'sapper') ? 120
-                       : (ally.archetypeKey === 'suppressor') ? 105
+                       : (ally.archetypeKey === 'suppressor' || ally.archetypeKey === 'crossfire') ? 105
                        : 85;
       const forwardBonus = (tpDist < dist) ? 75 : 0;
       const score = armorBonus + forwardBonus - aDist * 0.45;
@@ -110,7 +113,7 @@ export function evaluateInfantrySquadContext(unit, player, allEnemies, dist, ctx
 
       if (
         !ally.isRetreating &&
-        (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex' || ally.archetypeKey === 'howitzer' || ally.archetypeKey === 'ranged' || ally.archetypeKey === 'suppressor' || ally.archetypeKey === 'sapper')
+        (ally.archetypeKey === 'heavy' || ally.archetypeKey === 'auto_hex' || ally.archetypeKey === 'bastion' || ally.archetypeKey === 'demolisher' || ally.archetypeKey === 'heavy_tank' || ally.archetypeKey === 'howitzer' || ally.archetypeKey === 'ranged' || ally.archetypeKey === 'suppressor' || ally.archetypeKey === 'crossfire' || ally.archetypeKey === 'sapper')
       ) {
         const adx = unit.x - ally.x;
         const ady = unit.y - ally.y;

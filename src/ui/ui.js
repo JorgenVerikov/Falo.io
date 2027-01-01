@@ -1,7 +1,7 @@
 /**
  * UI Engine: Core HUD, Menus, Authentication, Edge Hover Triggers & Panel Orchestration
  */
-import { CONFIG, getTotalXPForLevel, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import { normalizeRefreshRate, normalizeMusicVolume, normalizeSfxVolume } from '../core/storage.js';
 import { getAccountLevelUnlockSummary } from '../core/accountLevel.js';
 import { isStorageUserAdmin, isStorageUserOwner } from '../core/adminWhitelist.js';
@@ -49,7 +49,7 @@ import { DailyRewardsController } from './uiDailyRewards.js';
 import { PlayerProfileController, renderMainMenuProfileMiniTank } from './uiProfile.js';
 import { FriendsController } from './uiFriends.js';
 import { LegalController } from './uiLegal.js';
-import { TankEditorController } from './uiTankEditor.js';
+import { ensureTankLoreLoaded } from '../core/config.js';
 
 export class UIManager {
   constructor(storageMgr, canvasMgr, onStartRun, onRestart, onChassisSelect, onReturnToMenu) {
@@ -88,7 +88,8 @@ export class UIManager {
     this.initAuthUI();
     this.setupEdgeHoverTriggers();
     this.setupDebugLogTerminal();
-    this.tankEditor = new TankEditorController(this);
+    this.tankEditor = null;
+    this._tankEditorPromise = null;
     this.applySettings();
 
     window.addEventListener('resize', () => this.applyResponsiveUiScale());
@@ -147,6 +148,9 @@ export class UIManager {
     this.faloPanel = document.getElementById('falo-upgrade-panel');
 
     this.gameOverModal = document.getElementById('game-over-modal');
+    this.gameOverTitleEl = document.getElementById('game-over-title');
+    this.gameOverSubtitleEl = document.getElementById('game-over-subtitle');
+    this.gameOverRestartBtn = document.getElementById('restart-btn');
     this.gameOverMenuBtn = document.getElementById('game-over-menu-btn');
     this.finalScoreEl = document.getElementById('final-score');
     this.finalWaveEl = document.getElementById('final-wave');
@@ -184,6 +188,7 @@ export class UIManager {
     this.mainMenuActionsEl = document.getElementById('main-menu-actions');
     this.primaryActionsLayer = document.getElementById('main-menu-primary-actions');
     this.deployActionsLayer = document.getElementById('main-menu-deploy-actions');
+    this.singleActionsLayer = document.getElementById('main-menu-single-actions');
 
     this.shopFilter = 'all';
     this.shopTankTierFilter = 'all';
@@ -693,27 +698,39 @@ export class UIManager {
 
     document.getElementById('start-game-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
-      this.setDeploySubmenuOpen(true);
+      this.setMenuSubmenu('deploy');
     });
 
     document.getElementById('deploy-back-btn')?.addEventListener('click', () => {
-      this.setDeploySubmenuOpen(false);
+      this.setMenuSubmenu('primary');
     });
 
     document.getElementById('deploy-single-btn')?.addEventListener('click', () => {
+      if (this.isDeploying) return;
+      this.setMenuSubmenu('single');
+    });
+
+    document.getElementById('deploy-single-back-btn')?.addEventListener('click', () => {
+      this.setMenuSubmenu('deploy');
+    });
+
+    const launchSingleMode = (mode) => {
       if (this.isDeploying) return;
       const proceed = () => {
         if (this.isDeploying) return;
         if (this.onBeforeDeploy) this.onBeforeDeploy();
         this.hideMainMenuAnimated();
-        if (this.onStartRun) this.onStartRun();
+        if (this.onStartRun) this.onStartRun(mode);
       };
       if (this.legal) {
         this.legal.requireConsent(proceed, 'tos');
       } else {
         proceed();
       }
-    });
+    };
+
+    document.getElementById('deploy-story-btn')?.addEventListener('click', () => launchSingleMode('story'));
+    document.getElementById('deploy-endless-btn')?.addEventListener('click', () => launchSingleMode('endless'));
 
     document.getElementById('deploy-coop-btn')?.addEventListener('click', () => {
       if (this.isDeploying) return;
@@ -803,8 +820,11 @@ export class UIManager {
       this.playerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          const isSubmenu = this.mainMenuActionsEl?.classList.contains('is-deploy-submenu');
-          if (isSubmenu) {
+          const isSingleMenu = this.mainMenuActionsEl?.classList.contains('is-single-submenu');
+          const isDeployMenu = this.mainMenuActionsEl?.classList.contains('is-deploy-submenu');
+          if (isSingleMenu) {
+            document.getElementById('deploy-story-btn')?.click();
+          } else if (isDeployMenu) {
             document.getElementById('deploy-single-btn')?.click();
           } else {
             document.getElementById('start-game-btn')?.click();
@@ -1165,17 +1185,25 @@ export class UIManager {
     this.setAresSubtitle('');
   }
 
-  setDeploySubmenuOpen(open) {
-    const isOpen = Boolean(open);
+  setMenuSubmenu(stage = 'primary') {
+    const mode = stage === 'single' ? 'single' : (stage === 'deploy' ? 'deploy' : 'primary');
     if (this.mainMenuActionsEl) {
-      this.mainMenuActionsEl.classList.toggle('is-deploy-submenu', isOpen);
+      this.mainMenuActionsEl.classList.toggle('is-deploy-submenu', mode === 'deploy');
+      this.mainMenuActionsEl.classList.toggle('is-single-submenu', mode === 'single');
     }
     if (this.primaryActionsLayer) {
-      this.primaryActionsLayer.setAttribute('aria-hidden', isOpen ? 'true' : 'false');
+      this.primaryActionsLayer.setAttribute('aria-hidden', mode === 'primary' ? 'false' : 'true');
     }
     if (this.deployActionsLayer) {
-      this.deployActionsLayer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+      this.deployActionsLayer.setAttribute('aria-hidden', mode === 'deploy' ? 'false' : 'true');
     }
+    if (this.singleActionsLayer) {
+      this.singleActionsLayer.setAttribute('aria-hidden', mode === 'single' ? 'false' : 'true');
+    }
+  }
+
+  setDeploySubmenuOpen(open) {
+    this.setMenuSubmenu(open ? 'deploy' : 'primary');
   }
 
   showMainMenu({ animateEntrance = false } = {}) {
@@ -1296,15 +1324,6 @@ export class UIManager {
 
   hideProfile() {
     this.profile?.close();
-  }
-
-  showFriends(initialTab = 'friends') {
-    this.friendsModal = document.getElementById('friends-modal');
-    this.friends?.open(initialTab);
-  }
-
-  hideFriends() {
-    this.friends?.close();
   }
 
   isGameActive() {
@@ -1608,12 +1627,12 @@ export class UIManager {
     }
   }
 
-  setAresSubtitleSpeaker(speaker = 'ARES', mode = 'boss') {
+  setAresSubtitleSpeaker(speaker = 'SOVEREIGN', mode = 'boss') {
     if (this.aresSubtitleEl) {
       this.aresSubtitleEl.classList.toggle('is-overwatch', mode === 'overwatch');
     }
     if (!this.aresSubtitleSpeakerEl) return;
-    this.aresSubtitleSpeakerEl.textContent = speaker || (mode === 'overwatch' ? 'OVERWATCH' : 'ARES');
+    this.aresSubtitleSpeakerEl.textContent = speaker || (mode === 'overwatch' ? 'OVERWATCH' : 'SOVEREIGN');
   }
 
   setSubtitleSkipAction(onSkip = null, visible = false) {
@@ -1676,6 +1695,9 @@ export class UIManager {
       .map(key => `${key}:${this.storage.data.unlockedChassis.includes(key) ? 1 : 0}`)
       .join('|');
     if (this._renderedFaloSig === nextFaloSig && grid.children.length > 0) {
+      if (!this.hasEvolutionsAvailable) {
+        this.evolutionPanelVisible = true;
+      }
       this.hasEvolutionsAvailable = true;
       this.updatePanelVisibilities();
       return;
@@ -1776,18 +1798,6 @@ export class UIManager {
 
   generateCrewSvg(crewKey, size = 110) {
     return generateCrewSvg(crewKey, size);
-  }
-
-  updateScoreBar(score, level = 1) {
-    if (this.scoreText) this.scoreText.textContent = `Score: ${Math.floor(score).toLocaleString()}`;
-    if (this.topScoreDisplay) this.topScoreDisplay.textContent = Math.floor(score).toLocaleString();
-    if (this.scoreFill) {
-      const maxScore = getTotalXPForLevel(CONFIG.PLAYER.maxLevel);
-      const pct = (level >= CONFIG.PLAYER.maxLevel || score >= maxScore)
-        ? 100
-        : Math.min(100, Math.max(0, (score / maxScore) * 100));
-      this.scoreFill.style.width = `${pct}%`;
-    }
   }
 
   updateXPBar(level, xp, xpToNext, statPoints, activeChassis = this.activeChassis || 'basic') {
@@ -1921,10 +1931,40 @@ export class UIManager {
     this.updatePanelVisibilities();
   }
 
-  showGameOver(score, wave, coinsEarned) {
+  showGameOver(score, wave, coinsEarned, opts = null) {
     this.hideInGameHUD();
+    const isVictory = Boolean(opts && opts.isVictory);
+    const isCoop = Boolean(opts && opts.isCoop) || opts?.gameMode === 'coop';
+    const gameMode = opts?.gameMode || 'story';
+    const finalWaveCap = opts?.finalWave || 90;
+
+    if (this.gameOverTitleEl) {
+      this.gameOverTitleEl.textContent = isVictory ? '31ST STAND COMPLETE' : 'VEHICLE DESTROYED';
+      this.gameOverTitleEl.classList.toggle('victory', isVictory);
+      this.gameOverTitleEl.classList.toggle('alert', !isVictory);
+    }
+    if (this.gameOverSubtitleEl) {
+      if (isVictory) {
+        this.gameOverSubtitleEl.textContent = `Wave ${finalWaveCap} cleared. Relief forces have broken through the ring.`;
+        this.gameOverSubtitleEl.classList.remove('hidden');
+      } else if (gameMode === 'endless') {
+        this.gameOverSubtitleEl.textContent = isCoop ? 'Co-op · Endless Mode' : 'Endless Mode';
+        this.gameOverSubtitleEl.classList.remove('hidden');
+      } else if (gameMode === 'story') {
+        this.gameOverSubtitleEl.textContent = isCoop ? 'Co-op · Story Mode · 31st Last Stand' : 'Story Mode · 31st Last Stand';
+        this.gameOverSubtitleEl.classList.remove('hidden');
+      } else {
+        this.gameOverSubtitleEl.textContent = '';
+        this.gameOverSubtitleEl.classList.add('hidden');
+      }
+    }
+    if (this.gameOverRestartBtn && !isCoop) {
+      this.gameOverRestartBtn.textContent = isVictory ? 'PLAY AGAIN' : 'REDEPLOY';
+    }
     if (this.finalScoreEl) this.finalScoreEl.textContent = (score || 0).toLocaleString();
-    if (this.finalWaveEl) this.finalWaveEl.textContent = wave || 1;
+    if (this.finalWaveEl) {
+      this.finalWaveEl.textContent = `${wave || 1}`;
+    }
     if (this.coinsEarnedEl) {
       this.coinsEarnedEl.innerHTML = `<span class="chip-coin-icon" style="display: inline-block; vertical-align: middle; margin-right: 4px;"></span>+${(coinsEarned || 0).toLocaleString()} COINS`;
     }
@@ -1945,6 +1985,12 @@ export class UIManager {
       this.renderShopContent();
     }
     controller.setOpen(true);
+    ensureTankLoreLoaded().then(() => {
+      const cur = controller?.currentItem;
+      if (cur && cur.kind === 'tank' && !cur.isCustomTank && this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
+        controller.setPreviewItem(cur, { animate: false });
+      }
+    });
     requestAnimationFrame(() => controller.resizeCanvas());
   }
 
@@ -1978,8 +2024,26 @@ export class UIManager {
     };
   }
 
+  ensureTankEditorLoaded() {
+    if (this.tankEditor) return Promise.resolve(this.tankEditor);
+    if (this._tankEditorPromise) return this._tankEditorPromise;
+    this._tankEditorPromise = import('./uiTankEditor.js')
+      .then(({ TankEditorController }) => {
+        if (!this.tankEditor) {
+          this.tankEditor = new TankEditorController(this);
+        }
+        return this.tankEditor;
+      })
+      .catch((err) => {
+        this._tankEditorPromise = null;
+        console.error('[UI] Failed to load Tank Editor:', err);
+        this.showToast('COULD NOT LOAD TANK EDITOR — TRY AGAIN');
+        return null;
+      });
+    return this._tankEditorPromise;
+  }
+
   openTankEditor(target = null, { bypassLock = false } = {}) {
-    if (!this.tankEditor) return;
     if (!bypassLock && !this.storage?.isTankEditorUnlocked?.()) {
       const reqLevel = this.storage?.getTankEditorRequiredLevel?.() || 100;
       const accountLevel = this.storage?.getAccountLevel?.() || 1;
@@ -1998,7 +2062,14 @@ export class UIManager {
     if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
       this.hideArmory();
     }
-    this.tankEditor.open(target);
+    if (this.tankEditor) {
+      this.tankEditor.open(target);
+      return;
+    }
+    this.showToast('LOADING TANK EDITOR...');
+    this.ensureTankEditorLoaded().then((editor) => {
+      if (editor) editor.open(target);
+    });
   }
 
   onCustomTanksUpdated() {
@@ -2014,44 +2085,10 @@ export class UIManager {
     }
   }
 
-  deployWithCustomTank(chassisKey) {
-    this.storage?.syncCustomTanksRegistry?.();
-    if (!chassisKey || !CONFIG.CHASSIS[chassisKey]) return;
-    this.storage.data.activeChassis = chassisKey;
-    this.storage.save();
-    if (this.tankEditor?.isOpen) {
-      this.tankEditor.close({ immediate: true });
-    }
-    if (this.adminModal && !this.adminModal.classList.contains('hidden')) {
-      this.hideAdminPanel();
-    }
-    if (this.armoryModal && !this.armoryModal.classList.contains('hidden')) {
-      this.hideArmory();
-    }
-    if (this.gameOverModal && !this.gameOverModal.classList.contains('hidden')) {
-      this.hideGameOver();
-    }
-    if (!this.isGameActive()) {
-      this.hideMainMenu();
-    }
-    if (typeof this.onDeployCustomTank === 'function') {
-      this.onDeployCustomTank(chassisKey);
-      return;
-    }
-    if (typeof this.onStartRun === 'function') {
-      this.hideMainMenu();
-      this.onStartRun();
-    }
-  }
-
   hideArmory() {
     this.closeModal(this.armoryModal);
     this.shopController?.setOpen(false);
     this.syncProfileDisplays();
-  }
-
-  showEvolutionTree(inGame = false) {
-    if (this.evolutionTree) this.evolutionTree.open(inGame);
   }
 
   hideEvolutionTree() {
@@ -2074,11 +2111,6 @@ export class UIManager {
 
   hideAchievements() {
     this.achievements?.close();
-  }
-
-  showDailyRewards() {
-    this.dailyRewardsModal = document.getElementById('daily-rewards-modal');
-    this.dailyRewards?.open();
   }
 
   hideDailyRewards() {
@@ -2108,10 +2140,6 @@ export class UIManager {
 
   toggleEvolutionTree(inGame = false) {
     if (this.evolutionTree) this.evolutionTree.toggle(inGame);
-  }
-
-  showAllyEvolution(inGame = true) {
-    if (this.allyEvolution) this.allyEvolution.open(inGame);
   }
 
   hideAllyEvolution() {
@@ -2258,10 +2286,6 @@ export class UIManager {
 
   hideAdminPassModal() {
     hideAdminPassModal(this);
-  }
-
-  showAdminUserDataModal() {
-    this.showAdminPanel('userdata');
   }
 
   hideAdminUserDataModal() {

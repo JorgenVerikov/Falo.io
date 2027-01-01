@@ -5,7 +5,7 @@
 
 export const INFANTRY_ENEMIES_CONFIG = {
   operative: {
-    minWave: 14,
+    minWave: 28,
     name: 'Operative',
     enemyClass: 'Infantry',
     sides: 0,

@@ -204,11 +204,3 @@ export function writeStoredLegalConsent(acceptedAt = new Date().toISOString()) {
   }
   return record;
 }
-
-export function clearStoredLegalConsent() {
-  try {
-    localStorage.removeItem(LEGAL_CONSENT_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}

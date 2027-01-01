@@ -351,8 +351,8 @@ export const WEAPONS_CONFIG = {
 
   reloadScaling: {
     fireRateScalePerPoint: 0.08,
-    minFireRateTicks: 12,
-    minFireIntervalSec: 0.20,
+    minFireRateTicks: 6,
+    minFireIntervalSec: 0.10,
 
     reloadSpeedScalePerPoint: 0.06,
     minReloadTicks: 35,

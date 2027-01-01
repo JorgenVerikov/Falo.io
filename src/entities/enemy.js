@@ -1,6 +1,6 @@
 import { CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave, getEnemyGrowthScale } from '../core/config.js';
 import { getTankRenderParts, getOrbitShieldNodes } from '../config/weapons.config.js';
-import { Projectile, extractBulletOptions, WEAPON_TYPE } from './weapons.js';
+import { Projectile, extractBulletOptions, WEAPON_TYPE, createAmmoRackExplosionBullet } from './weapons.js';
 import { Particle, ResourceShape, tintHexColor } from './shapes.js';
 import { ENEMY_CHAT_CALLOUTS, EnemyCommunicationSystem } from './enemyComms.js';
 import { solveBallisticIntercept, getBulletEvasionVector, getShapeManeuverVector } from './enemyMath.js';
@@ -20,6 +20,8 @@ let lastBurningClipIndex = -1;
 
 export const ENEMY_BURNING_DEATH_CHANCE = 0.1; // 1 in 10 chance
 export const ENEMY_BURNING_CLIP_DURATIONS = [8.16, 5.57, 5.35, 5.69, 5.26, 5.02, 6.65, 6.26];
+export const AMMO_RACK_CHANCE = 1 / 25; // 1 in 25 chance on death (HP reaches 0)
+export const BURNING_EXPLOSION_CHANCE = 0.4; // Chance a burning wreck cooks off after the scream finishes (10% * 40% = 4% / 1 in 25 overall)
 
 export function canEnemyBurnOnDeath(enemy) {
   if (!enemy) return false;
@@ -28,9 +30,18 @@ export function canEnemyBurnOnDeath(enemy) {
   if (!cfg) return false;
   if (cfg.isBoss || cfg.isDrone) return false;
   if (cfg.enemyClass === 'Infantry') return false;
-  if (enemy.archetypeKey === 'chaser' || enemy.archetypeKey === 'phantom' || enemy.archetypeKey === 'operative') {
+  if (enemy.archetypeKey === 'chaser' || enemy.archetypeKey === 'spear' || enemy.archetypeKey === 'phantom' || enemy.archetypeKey === 'operative') {
     return false;
   }
+  return true;
+}
+
+export function canEnemyAmmoRack(enemy) {
+  if (!enemy || enemy.dead || enemy.isDying || enemy.destroyed || enemy.isAmmoRackExploded) return false;
+  if (enemy.isBoss || enemy.isBossDrone) return false;
+  const cfg = enemy.config || CONFIG.ENEMIES?.[enemy.archetypeKey];
+  if (!cfg) return false;
+  if (cfg.isBoss || cfg.isDrone || cfg.enemyClass === 'Infantry') return false;
   return true;
 }
 
@@ -76,7 +87,7 @@ function blendHexColors(hexA, hexB, t) {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-function drawEnemyBurningEffect(ctx, x, y, radius, elapsed, duration, seed = 0, unitAlpha = 1.0) {
+export function drawEnemyBurningEffect(ctx, x, y, radius, elapsed, duration, seed = 0, unitAlpha = 1.0) {
   if (!ctx || unitAlpha <= 0.01) return;
   const safeDur = Math.max(1.0, duration || 10.0);
   const t = Math.max(0, elapsed || 0);
@@ -267,9 +278,9 @@ export class EnemyUnit {
     this.minionGroupKey = opts?.minionGroupKey || null;
     this.noGlossaryRecord = Boolean(opts?.noGlossaryRecord);
     this.neverRetreat = Boolean(opts?.neverRetreat || this.isBoss || this.config?.neverRetreat || this.config?.ai?.neverRetreat);
-    this.isRanged = (archetypeKey === 'ranged' || archetypeKey === 'suppressor' || archetypeKey === 'howitzer' || archetypeKey === 'watcher' || archetypeKey === 'sapper' || archetypeKey === 'auto_hex' || archetypeKey === 'operative');
-    this.isMeleeChaser = (archetypeKey === 'chaser' || archetypeKey === 'heavy' || archetypeKey === 'phantom');
-    this.isHeavyArchetype = (archetypeKey === 'heavy' || archetypeKey === 'auto_hex');
+    this.isRanged = Boolean(this.config?.isRanged) || (archetypeKey === 'ranged' || archetypeKey === 'suppressor' || archetypeKey === 'howitzer' || archetypeKey === 'watcher' || archetypeKey === 'sapper' || archetypeKey === 'auto_hex' || archetypeKey === 'operative');
+    this.isMeleeChaser = Boolean(this.config?.isMeleeChaser) || (archetypeKey === 'chaser' || archetypeKey === 'spear' || archetypeKey === 'basher' || archetypeKey === 'heavy' || archetypeKey === 'phantom' || archetypeKey === 'lurker');
+    this.isHeavyArchetype = Boolean(this.config?.isHeavyArchetype) || (archetypeKey === 'heavy' || archetypeKey === 'auto_hex');
     const cTurrets = this.config?.turrets;
     let hasSpawnerTurret = false;
     let hasBossWeaponTurret = false;
@@ -359,6 +370,7 @@ export class EnemyUnit {
     this.vy = 0;
     this.outerArmorAngle = Math.random() * Math.PI * 2;
     this.outerArmorTime = 0;
+    this._hasHealTarget = false;
     this.dashTimer = 0;
     this.dashDuration = this.config.dashAbility?.duration ?? 0.34;
     this.dashCooldownTimer = this.config.dashAbility
@@ -372,6 +384,11 @@ export class EnemyUnit {
     this.burnClipIndex = -1;
     this.burnSeed = 0;
     this.onBurningDeath = null;
+    this.onSplitDeath = null;
+    this.spawnIFrameTimer = Math.max(0, Number(opts?.spawnIFrames) || 0);
+    this.visualSpinSpeed = Number(this.config?.visualSpinSpeed) || 0;
+    this.visualSpinDir = (Math.random() < 0.5) ? 1 : -1;
+    this.visualAngle = this.visualSpinSpeed ? (Math.random() * Math.PI * 2) : this.angle;
     this.destroyed = false;
     this.flashTimer = 0;
     this.flashElapsed = 0;
@@ -470,12 +487,9 @@ export class EnemyUnit {
     this._infantryFootState = this.config.enemyClass === 'Infantry' ? createInfantryFootState() : null;
   }
 
-  isMeleeChaserArchetype() {
-    return this.archetypeKey === 'chaser' || this.archetypeKey === 'phantom';
-  }
-
   isRangedArchetype() {
     return (
+      Boolean(this.config?.isRanged) ||
       this.archetypeKey === 'ranged' ||
       this.archetypeKey === 'howitzer' ||
       this.archetypeKey === 'watcher' ||
@@ -623,7 +637,7 @@ export class EnemyUnit {
 
     if (remainingInWave <= 2) {
       const retreatChance = (this.isHeavyArchetype ? 0.08
-                          : (this.archetypeKey === 'chaser') ? 0.20
+                          : (this.archetypeKey === 'chaser' || this.archetypeKey === 'spear') ? 0.20
                           : 0.25) * retreatChanceMultiplier;
 
       if (Math.random() < retreatChance) {
@@ -638,7 +652,7 @@ export class EnemyUnit {
     } else if (this.morale < 15 && this.lastMoraleRetreatCheckRemaining !== remainingInWave) {
       this.lastMoraleRetreatCheckRemaining = remainingInWave;
       const retreatChance = this.isHeavyArchetype ? 0.03
-                          : (this.archetypeKey === 'chaser') ? 0.12
+                          : (this.archetypeKey === 'chaser' || this.archetypeKey === 'spear') ? 0.12
                           : 0.15;
       if (Math.random() < retreatChance * retreatChanceMultiplier) {
         this.isRetreating = true;
@@ -686,20 +700,49 @@ export class EnemyUnit {
     }
   }
 
-  kill() {
+  kill(opts = null) {
     if (this.dead) return;
     this.dead = true;
     this.isDying = true;
     this.deathTimer = 0;
     this.deathStartRadius = this.radius;
 
-    if (canEnemyBurnOnDeath(this) && Math.random() < ENEMY_BURNING_DEATH_CHANCE) {
+    const skipAmmoRack = Boolean(opts && opts.skipAmmoRack);
+    const cfg = this.config || CONFIG.ENEMIES?.[this.archetypeKey];
+    const eligibleForAmmoRack = Boolean(
+      !this.isAmmoRackExploded &&
+      !this.isBoss &&
+      !this.isBossDrone &&
+      cfg &&
+      !cfg.isBoss &&
+      !cfg.isDrone &&
+      cfg.enemyClass !== 'Infantry'
+    );
+    const shouldAmmoRack = Boolean(opts && opts.ammoRack) || (
+      !skipAmmoRack &&
+      eligibleForAmmoRack &&
+      Math.random() < AMMO_RACK_CHANCE
+    );
+
+    if (shouldAmmoRack) {
+      this.isAmmoRackExploded = true;
+      this.onAmmoRackExplosion?.(this, true);
+    }
+
+    const skipBurning = Boolean(opts && opts.skipBurning) || shouldAmmoRack;
+    if (!skipBurning && canEnemyBurnOnDeath(this) && Math.random() < ENEMY_BURNING_DEATH_CHANCE) {
       const clipIndex = pickBurningClipIndex();
       const clipDur = ENEMY_BURNING_CLIP_DURATIONS[clipIndex] || 5.6;
       this.isBurningDeath = true;
       this.burnClipIndex = clipIndex;
       this.burnSeed = Math.floor(Math.random() * 10000);
       this.deathDuration = Math.max(9.5, clipDur + 4.0);
+      if (Math.random() < BURNING_EXPLOSION_CHANCE) {
+        this.willBurnExplode = true;
+        this.burnExploded = false;
+        this.burnExplosionDelay = clipDur + 1.5 + Math.random() * 2.0;
+        this.deathDuration = Math.max(this.deathDuration, this.burnExplosionDelay + 1.8);
+      }
       this.onBurningDeath?.(this, clipIndex, this.deathDuration);
     }
 
@@ -708,6 +751,10 @@ export class EnemyUnit {
         this.ownedDrones[i]?.kill();
       }
     }
+    if (this.config?.splitOnDeath && !opts?.skipSplit) {
+      this.onSplitDeath?.(this, this.config.splitOnDeath);
+    }
+
     if (this.allEnemiesRef && !this.isBoss && !this.isBossDrone) {
       EnemyCommunicationSystem.onAllyDown(this, this.allEnemiesRef);
     }
@@ -715,6 +762,12 @@ export class EnemyUnit {
 
   update(dt, playerArg, enemyBullets, playerMoveSpeedStat = 0, allEnemies = [], playerProjectiles = [], remainingWaveEnemies = null, shapes = [], allies = [], frameNowMs = null) {
     this.spawnAge = (this.spawnAge || 0) + dt;
+    if (this.spawnIFrameTimer > 0) {
+      this.spawnIFrameTimer = Math.max(0, this.spawnIFrameTimer - dt);
+    }
+    if (this.visualSpinSpeed && !this.isDying) {
+      this.visualAngle += this.visualSpinSpeed * this.visualSpinDir * dt;
+    }
     this.allEnemiesRef = allEnemies;
     if (remainingWaveEnemies !== null && remainingWaveEnemies !== undefined) {
       this.remainingWaveEnemies = remainingWaveEnemies;
@@ -754,6 +807,16 @@ export class EnemyUnit {
         const damp = Math.pow(0.06, dt);
         this.vx *= damp;
         this.vy *= damp;
+        if (this.willBurnExplode && !this.burnExploded && this.deathTimer >= (this.burnExplosionDelay || 7.5)) {
+          this.burnExploded = true;
+          this.isAmmoRackExploded = true;
+          if (Array.isArray(enemyBullets)) {
+            const blastDamage = Math.max(45, Math.min(160, (this.maxHp || 100) * 0.45));
+            enemyBullets.push(createAmmoRackExplosionBullet(this.x, this.y, this.radius || 25, blastDamage, this));
+          }
+          this.onAmmoRackExplosion?.(this);
+          this.deathDuration = Math.min(this.deathDuration, this.deathTimer + 1.2);
+        }
       } else {
         this.radius = startRadius * (1.0 + progress * 0.35);
         if (this.config.outerArmor) {
@@ -780,7 +843,7 @@ export class EnemyUnit {
 
     // Select target (adaptive target switching for Beta/Fallen Booster, closest otherwise)
     let player = playerArg;
-    if (this.isBoss && this.config.ai?.adaptiveTargeting) {
+    if ((this.isBoss || this.config.ai?.repositionLikeMirage) && this.config.ai?.adaptiveTargeting) {
       player = selectBossAdaptiveTarget(this, dt, playerArg, allies);
     } else if (allies && allies.length > 0) {
       let bestTarget = null;
@@ -806,6 +869,7 @@ export class EnemyUnit {
         player = bestTarget;
       }
     }
+    this.currentTarget = player || null;
 
     const nowMs = frameNowMs !== null ? frameNowMs : performance.now();
     let nearViewerDist = Infinity;
@@ -828,6 +892,9 @@ export class EnemyUnit {
     this.timeSinceLastDamage += dt;
     if (this.regenRate > 0 && this.hp < this.maxHp && this.timeSinceLastDamage >= 3.0) {
       this.hp = Math.min(this.maxHp, this.hp + this.regenRate * dt);
+    }
+    if (this.config.selfHealPercentPerSec > 0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * this.config.selfHealPercentPerSec * dt);
     }
 
     if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
@@ -916,60 +983,65 @@ export class EnemyUnit {
       !(this.isBossMinion && this.owner && !this.owner.dead && !this.owner.destroyed)
     );
     if (!isInfantryRetreatingStart && (this.isRanged || this.hasSpawner || this.archetypeKey === 'taskmaster') && (this.config.weapon || (this.config.turrets && this.config.turrets.length > 0))) {
-      let targetAimAngle;
-      if (playerCloaked) {
-        this.searchSweepPhase = (this.searchSweepPhase || Math.random() * Math.PI * 2) + dt * 1.8;
-        const probeX = this.lastKnownPlayerX + Math.cos(this.searchSweepPhase) * 145;
-        const probeY = this.lastKnownPlayerY + Math.sin(this.searchSweepPhase * 0.85) * 145;
-        targetAimAngle = Math.atan2(probeY - this.y, probeX - this.x);
-      } else if (this.archetypeKey === 'sapper') {
-        const protectAlly = (this._protectAlly && !this._protectAlly.dead && !this._protectAlly.destroyed)
-          ? this._protectAlly
-          : null;
-        let baseAngle = directAngle;
-        if (protectAlly && dist > 230) {
-          const apX = perceivedPlayer.x - protectAlly.x;
-          const apY = perceivedPlayer.y - protectAlly.y;
-          const apDist = Math.hypot(apX, apY) || 1;
-          const wallDist = Math.min(260, Math.max(160, apDist * 0.52));
-          const wallX = protectAlly.x + (apX / apDist) * wallDist;
-          const wallY = protectAlly.y + (apY / apDist) * wallDist;
-          const toWallX = wallX - this.x;
-          const toWallY = wallY - this.y;
-          const toWallDist = Math.hypot(toWallX, toWallY);
-          this._barricadePlaceDist = Math.max(95, Math.min(420, toWallDist));
-          if (toWallDist > 18) {
-            const candAngle = Math.atan2(toWallY, toWallX);
-            if (Math.cos(candAngle - directAngle) > 0.35) {
-              baseAngle = candAngle;
-            }
-          }
-        } else {
-          this._barricadePlaceDist = Math.max(75, Math.min(340, dist * 0.55));
-        }
-        const sweepAmp = (dist > 240) ? (this.config.ai?.barricadeSweepAmp ?? 0.44) : 0.18;
-        const sweepOffset = Math.sin(nowMs * 0.0026 + this.unitId * 1.7) * sweepAmp;
-        targetAimAngle = baseAngle + sweepOffset;
+      if (this.config.ai?.spinBodyRate) {
+        this.angle += this.config.ai.spinBodyRate * dt;
+        this.aimError = 0;
       } else {
-        const inc = ENEMY_UPGRADE_CONFIG.increments;
-        const bSpeedMult = 1.0 + (this.upgrades?.stats?.bulletSpeed ? this.upgrades.stats.bulletSpeed * inc.bulletSpeed : 0);
-        const wCfgAim = this.config.weapon || this.config.turrets?.[0] || {};
-        const aimBaseSpeed = wCfgAim.shellSpeed ?? wCfgAim.missileAimSpeed ?? (wCfgAim.missileProfile ? (wCfgAim.missileBaseSpeed || 195) * 0.95 : (wCfgAim.bulletSpeed || 180));
-        const bSpeed = aimBaseSpeed * bSpeedMult;
+        let targetAimAngle;
+        if (playerCloaked) {
+          this.searchSweepPhase = (this.searchSweepPhase || Math.random() * Math.PI * 2) + dt * 1.8;
+          const probeX = this.lastKnownPlayerX + Math.cos(this.searchSweepPhase) * 145;
+          const probeY = this.lastKnownPlayerY + Math.sin(this.searchSweepPhase * 0.85) * 145;
+          targetAimAngle = Math.atan2(probeY - this.y, probeX - this.x);
+        } else if (this.archetypeKey === 'sapper') {
+          const protectAlly = (this._protectAlly && !this._protectAlly.dead && !this._protectAlly.destroyed)
+            ? this._protectAlly
+            : null;
+          let baseAngle = directAngle;
+          if (protectAlly && dist > 230) {
+            const apX = perceivedPlayer.x - protectAlly.x;
+            const apY = perceivedPlayer.y - protectAlly.y;
+            const apDist = Math.hypot(apX, apY) || 1;
+            const wallDist = Math.min(260, Math.max(160, apDist * 0.52));
+            const wallX = protectAlly.x + (apX / apDist) * wallDist;
+            const wallY = protectAlly.y + (apY / apDist) * wallDist;
+            const toWallX = wallX - this.x;
+            const toWallY = wallY - this.y;
+            const toWallDist = Math.hypot(toWallX, toWallY);
+            this._barricadePlaceDist = Math.max(95, Math.min(420, toWallDist));
+            if (toWallDist > 18) {
+              const candAngle = Math.atan2(toWallY, toWallX);
+              if (Math.cos(candAngle - directAngle) > 0.35) {
+                baseAngle = candAngle;
+              }
+            }
+          } else {
+            this._barricadePlaceDist = Math.max(75, Math.min(340, dist * 0.55));
+          }
+          const sweepAmp = (dist > 240) ? (this.config.ai?.barricadeSweepAmp ?? 0.44) : 0.18;
+          const sweepOffset = Math.sin(nowMs * 0.0026 + this.unitId * 1.7) * sweepAmp;
+          targetAimAngle = baseAngle + sweepOffset;
+        } else {
+          const inc = ENEMY_UPGRADE_CONFIG.increments;
+          const bSpeedMult = 1.0 + (this.upgrades?.stats?.bulletSpeed ? this.upgrades.stats.bulletSpeed * inc.bulletSpeed : 0);
+          const wCfgAim = this.config.weapon || this.config.turrets?.[0] || {};
+          const aimBaseSpeed = wCfgAim.shellSpeed ?? wCfgAim.missileAimSpeed ?? (wCfgAim.missileProfile ? (wCfgAim.missileBaseSpeed || 195) * 0.95 : (wCfgAim.bulletSpeed || 180));
+          const bSpeed = aimBaseSpeed * bSpeedMult;
 
-        const smoothWindow = (this.config.ai && this.config.ai.aimSmoothingTime) ? this.config.ai.aimSmoothingTime : 0.12;
-        const filterAlpha = Math.min(1.0, dt / smoothWindow);
-        this.smoothTargetVx += (pVx - this.smoothTargetVx) * filterAlpha;
-        this.smoothTargetVy += (pVy - this.smoothTargetVy) * filterAlpha;
+          const smoothWindow = (this.config.ai && this.config.ai.aimSmoothingTime) ? this.config.ai.aimSmoothingTime : 0.12;
+          const filterAlpha = Math.min(1.0, dt / smoothWindow);
+          this.smoothTargetVx += (pVx - this.smoothTargetVx) * filterAlpha;
+          this.smoothTargetVy += (pVy - this.smoothTargetVy) * filterAlpha;
 
-        const intercept = solveBallisticIntercept(this.x, this.y, perceivedPlayer.x, perceivedPlayer.y, this.smoothTargetVx, this.smoothTargetVy, bSpeed, _interceptScratch);
-        targetAimAngle = Math.atan2(intercept.y - this.y, intercept.x - this.x);
+          const intercept = solveBallisticIntercept(this.x, this.y, perceivedPlayer.x, perceivedPlayer.y, this.smoothTargetVx, this.smoothTargetVy, bSpeed, _interceptScratch);
+          targetAimAngle = Math.atan2(intercept.y - this.y, intercept.x - this.x);
+        }
+
+        const angleDiff = Math.atan2(Math.sin(targetAimAngle - this.angle), Math.cos(targetAimAngle - this.angle));
+        const turnRate = (this.config.ai && this.config.ai.turretTurnSpeed) ? this.config.ai.turretTurnSpeed : 8.5;
+        this.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
+        this.aimError = Math.abs(Math.atan2(Math.sin(targetAimAngle - this.angle), Math.cos(targetAimAngle - this.angle)));
       }
-
-      const angleDiff = Math.atan2(Math.sin(targetAimAngle - this.angle), Math.cos(targetAimAngle - this.angle));
-      const turnRate = (this.config.ai && this.config.ai.turretTurnSpeed) ? this.config.ai.turretTurnSpeed : 8.5;
-      this.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnRate * dt);
-      this.aimError = Math.abs(Math.atan2(Math.sin(targetAimAngle - this.angle), Math.cos(targetAimAngle - this.angle)));
     } else if (this.archetypeKey === 'heavy' || this.archetypeKey === 'auto_hex') {
       this.angle = directAngle;
     }
@@ -986,7 +1058,7 @@ export class EnemyUnit {
         this.shieldTurretStates[i].recoilOffset = Math.max(0, (this.shieldTurretStates[i].recoilOffset || 0) - dt * sDecay);
       }
     }
-    if (this.config.outerArmor) {
+    if (this.config.outerArmor && !Array.isArray(this.config.outerArmor)) {
       this.outerArmorAngle += (this.config.outerArmor.spinSpeed || 1.0) * dt;
     }
     if (this.config.orbitShield || this.config.outerArmor) {
@@ -1137,7 +1209,7 @@ export class EnemyUnit {
           if (ally.unitId < this.unitId) squadRank++;
         }
 
-        if (needsSuppressorAlly && (ally.archetypeKey === 'chaser' || isAllyHeavy) && !ally.isRetreating) {
+        if (needsSuppressorAlly && (ally.archetypeKey === 'chaser' || ally.archetypeKey === 'spear' || ally.archetypeKey === 'basher' || ally.config?.isMeleeChaser || isAllyHeavy) && !ally.isRetreating) {
           const apx = player.x - ally.x;
           const apy = player.y - ally.y;
           const apDistSq = apx * apx + apy * apy;
@@ -1290,7 +1362,7 @@ export class EnemyUnit {
     _moveOut.targetWaypointY = perceivedPlayer.y;
 
     const enemyClass = this.config.enemyClass || 'Normal';
-    if (enemyClass === 'Boss') {
+    if (enemyClass === 'Boss' || this.config.ai?.repositionLikeMirage) {
       updateBossBehavior(this, dt, _aiCtx, _moveOut);
     } else if (enemyClass === 'Infantry') {
       updateInfantryEnemyBehavior(this, dt, _aiCtx, _moveOut);
@@ -1428,8 +1500,11 @@ export class EnemyUnit {
       const turnSpeed = (this.config.ai && this.config.ai.smoothTurnRate) ? this.config.ai.smoothTurnRate : 4.8;
       this.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), turnSpeed * dt);
 
-      dirX = Math.cos(this.angle);
-      dirY = Math.sin(this.angle);
+      const sneakThrottle = (this.archetypeKey === 'lurker' && !this.isPhantomCharging)
+        ? (this.config.ai?.sneakSpeedFactor ?? 0.62)
+        : 1.0;
+      dirX = Math.cos(this.angle) * sneakThrottle;
+      dirY = Math.sin(this.angle) * sneakThrottle;
     } else {
       if (shouldEvade) {
         const kitingDist = this.config.ai?.kitingDistance || 350;
@@ -1537,6 +1612,7 @@ export class EnemyUnit {
       this.isBossDrone ||
       this.config?.isDrone ||
       this.archetypeKey === 'chaser' ||
+      this.archetypeKey === 'spear' ||
       this.archetypeKey === 'phantom'
     );
     const riverSpeedMult = isRiverExempt ? 1.0 : getRiverSpeedMultiplier(this.x, this.y, this.terrainSeed);
@@ -1559,23 +1635,76 @@ export class EnemyUnit {
       updateInfantryFootIK(this._infantryFootState, this.x, this.y, this.radius, this.angle, dt, this.vx, this.vy);
     }
 
-    if (this.isBoss || this.hasSpawner) {
+    if (this.isBoss || this.hasSpawner || this.config.ai?.repositionLikeMirage) {
       if (this.hasSpawner) {
         updateBossSpawner(this, dt, allEnemies);
       }
       if (this.hasBossWeaponTurrets || this.hasSpawner) {
-        updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
+        updateBossWeapons(this, dt, playerArg, enemyBullets, allies, { autoOnly: Boolean(this.isRanged && this.config.weapon) });
       }
     } else if (this.hasAutoWeaponTurrets) {
-      updateBossWeapons(this, dt, playerArg, enemyBullets, allies);
+      updateBossWeapons(this, dt, playerArg, enemyBullets, allies, { autoOnly: Boolean(this.isRanged && this.config.weapon) });
+    }
+
+    if (this.config.isHealer) {
+      this.updateMenderAiming(dt, allEnemies, perceivedPlayer);
     }
 
     // 8. Weapon Discharge (fires normally at visible targets, or fires sweep probes into the nearest last-seen area when searching)
     const shouldFireProbe = !playerCloaked || this.hasReachedLastSeen || distToLastSeen < 480;
-    if (!infantryFleeingNow && shouldFireProbe && (isRanged || this.archetypeKey === 'phantom') && this.config.weapon) {
+    const canFireMender = this.config.isHealer && this._hasHealTarget && this.aimError < 0.30;
+    if (!infantryFleeingNow && ((shouldFireProbe && (isRanged || this.archetypeKey === 'phantom')) || canFireMender) && this.config.weapon) {
       this.updateWeaponFiring(dt, enemyBullets);
     } else {
       this._wasAlternatingFiring = false;
+    }
+  }
+
+  updateMenderAiming(dt, allEnemies, perceivedPlayer) {
+    const range = this.config.healRange || 560;
+    const rangeSq = range * range;
+    const idleRangeSq = 680 * 680;
+
+    let injuredTarget = null;
+    let lowestRatio = 0.999;
+    let nearestAlly = null;
+    let nearestAllyDistSq = idleRangeSq;
+
+    if (Array.isArray(allEnemies)) {
+      const candidates = (allEnemies._spatialGrid && allEnemies._spatialGridLen === allEnemies.length)
+        ? allEnemies._spatialGrid.query(this.x, this.y, 680, _enemyQueryScratch, 40)
+        : allEnemies;
+      for (let i = 0; i < candidates.length; i++) {
+        const ally = candidates[i];
+        if (!ally || ally === this || ally.dead || ally.destroyed || ally.isDying || ally.isBossMinion) continue;
+        if (ally.archetypeKey === 'mender' || ally.config?.isHealer) continue;
+        const dx = ally.x - this.x;
+        const dy = ally.y - this.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < nearestAllyDistSq) {
+          nearestAllyDistSq = dSq;
+          nearestAlly = ally;
+        }
+        if (dSq > rangeSq) continue;
+        const ratio = (ally.hp || 0) / Math.max(1, ally.maxHp || 1);
+        if (ratio < lowestRatio) {
+          lowestRatio = ratio;
+          injuredTarget = ally;
+        }
+      }
+    }
+
+    const aimTarget = injuredTarget || nearestAlly || perceivedPlayer;
+    this._hasHealTarget = Boolean(injuredTarget);
+
+    if (aimTarget) {
+      const aimAngle = Math.atan2(aimTarget.y - this.y, aimTarget.x - this.x);
+      const diff = Math.atan2(Math.sin(aimAngle - this.angle), Math.cos(aimAngle - this.angle));
+      const turnRate = (this.config.ai?.turretTurnSpeed || 8.5) * dt;
+      this.angle += Math.sign(diff) * Math.min(Math.abs(diff), turnRate);
+      this.aimError = Math.abs(Math.atan2(Math.sin(aimAngle - this.angle), Math.cos(aimAngle - this.angle)));
+    } else {
+      this.aimError = Math.PI;
     }
   }
 
@@ -1602,7 +1731,7 @@ export class EnemyUnit {
         ? turret.barrelRecoilAmount
         : ((wCfg.barrelRecoilAmount !== undefined) ? wCfg.barrelRecoilAmount : 10);
       this.barrelRecoilOffsets[tIdx] = recoilVal;
-      if ((turret.xOffset || 0) > 0 && !turret.isAutoTurret) {
+      if (((turret.xOffset || 0) > 0 || this.config.isHealer) && !turret.isAutoTurret) {
         for (let oIdx = 0; oIdx < turrets.length; oIdx++) {
           if (oIdx === tIdx) continue;
           const other = turrets[oIdx];
@@ -1631,6 +1760,7 @@ export class EnemyUnit {
     const tColor = turret.bulletColor || tb?.color || tb?.fillColor || defaultColor;
     const tStroke = turret.bulletStroke || turret.bulletStrokeColor || tb?.stroke || tb?.strokeColor || defaultStroke;
     const tSpread = turret.bulletSpread ?? tb?.spread ?? ((wCfg.bulletSpread || 0) * (turret.spread ?? 1.0));
+    const tSpeedJitter = turret.bulletSpeedJitter ?? wCfg.bulletSpeedJitter ?? 0;
     const tShots = Math.max(1, turret.bulletsPerShot ?? tb?.bulletsPerShot ?? wCfg.bulletsPerShot ?? 1);
     const tRecoil = turret.recoilForce ?? wCfg.recoilForce ?? 0;
 
@@ -1675,19 +1805,68 @@ export class EnemyUnit {
 
     const isSetTrap = Boolean(turret.isSetTrap ?? wCfg.isSetTrap);
 
+    if (Array.isArray(turret.pelletGroups) && turret.pelletGroups.length > 0) {
+      for (let g = 0; g < turret.pelletGroups.length; g++) {
+        const grp = turret.pelletGroups[g];
+        const grpCount = Math.max(1, grp.bulletsPerShot ?? 1);
+        const grpSpeed = tSpeed * (grp.bulletSpeed ?? 1.0);
+        const grpRad = bRad * (grp.bulletSize ?? 1.0);
+        const grpSpread = grp.spread !== undefined ? grp.spread : tSpread;
+        const grpLife = grp.lifetime ?? tLifetime;
+        const grpDmg = tDmg * (grp.damage ?? 1.0);
+        const grpPen = tPen * (grp.penetration ?? 1.0);
+        const grpSpeedJitter = grp.bulletSpeedJitter ?? tSpeedJitter;
+
+        for (let b = 0; b < grpCount; b++) {
+          const spreadOffset = grpSpread ? (Math.random() - 0.5) * grpSpread : 0;
+          const shotAngle = baseTurretAngle + spreadOffset;
+          const shotSpeed = grpSpeedJitter ? grpSpeed * (1 + (Math.random() - 0.5) * grpSpeedJitter) : grpSpeed;
+
+          if (tRecoil) {
+            this.vx -= Math.cos(shotAngle) * tRecoil;
+            this.vy -= Math.sin(shotAngle) * tRecoil;
+          }
+
+          const bVx = Math.cos(shotAngle) * shotSpeed;
+          const bVy = Math.sin(shotAngle) * shotSpeed;
+
+          const projOpts = { ...bulletOpts, owner: this };
+          if (turret.isHealing || wCfg.isHealing || this.config.isHealer) {
+            projOpts.isHealing = true;
+          }
+
+          enemyBullets.push(
+            new Projectile(
+              spawnX, spawnY,
+              bVx, bVy,
+              grpRad, grpLife,
+              grpDmg, grpPen,
+              tColor, tStroke,
+              projOpts
+            )
+          );
+        }
+      }
+      return;
+    }
+
     for (let b = 0; b < tShots; b++) {
       const spreadOffset = tSpread ? (Math.random() - 0.5) * tSpread : 0;
       const shotAngle = baseTurretAngle + spreadOffset;
+      const shotSpeed = tSpeedJitter ? tSpeed * (1 + (Math.random() - 0.5) * tSpeedJitter) : tSpeed;
 
       if (tRecoil) {
         this.vx -= Math.cos(shotAngle) * tRecoil;
         this.vy -= Math.sin(shotAngle) * tRecoil;
       }
 
-      const bVx = Math.cos(shotAngle) * tSpeed;
-      const bVy = Math.sin(shotAngle) * tSpeed;
+      const bVx = Math.cos(shotAngle) * shotSpeed;
+      const bVy = Math.sin(shotAngle) * shotSpeed;
 
       const projOpts = { ...bulletOpts, owner: this };
+      if (turret.isHealing || wCfg.isHealing || this.config.isHealer) {
+        projOpts.isHealing = true;
+      }
       if (projOpts.isTrap && projOpts.trapAngle === undefined) {
         projOpts.trapAngle = shotAngle + (projOpts.angleOffset || 0);
       }
@@ -1863,7 +2042,7 @@ export class EnemyUnit {
   }
 
   takeDamage(amount) {
-    if (this.dead) return;
+    if (this.dead || (this.spawnIFrameTimer || 0) > 0) return;
     const resistance = this.config?.damageResistance ?? 0;
     const finalAmount = Math.max(0, amount * (1 - resistance));
     this.hp -= finalAmount;
@@ -1887,7 +2066,10 @@ export class EnemyUnit {
           : Math.max(0, 1.0 - (this.deathTimer / this.deathDuration)))
       : 1.0;
     const cloakAlpha = (this.cloakAlpha !== undefined) ? this.cloakAlpha : 1.0;
-    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha));
+    const iframeAlpha = (this.spawnIFrameTimer > 0 && !this.isDying)
+      ? (0.42 + 0.58 * (0.5 + 0.5 * Math.cos(this.spawnIFrameTimer * 32)))
+      : 1.0;
+    const unitAlpha = Math.max(0, Math.min(1.0, deathAlpha * cloakAlpha * iframeAlpha));
 
     if (unitAlpha <= 0.002) {
       return;
@@ -1921,21 +2103,32 @@ export class EnemyUnit {
     }
 
     if (this.config.outerArmor) {
-      const armorFill = burnCharRatio > 0.005
-        ? blendHexColors(this.config.outerArmor.color, '#252120', burnCharRatio)
-        : (detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.color, detailFlashTint) : this.config.outerArmor.color);
-      const armorStroke = burnCharRatio > 0.005
-        ? blendHexColors(this.config.outerArmor.stroke, '#161313', burnCharRatio)
-        : (detailFlashTint > 0.005 ? tintHexColor(this.config.outerArmor.stroke, detailFlashTint * 0.85) : this.config.outerArmor.stroke);
-      canvasMgr.drawPolygon(
-        this.x, this.y,
-        this.radius * this.config.outerArmor.radiusMultiplier,
-        this.config.outerArmor.sides,
-        this.outerArmorAngle,
-        armorFill,
-        armorStroke,
-        3
-      );
+      const armorLayers = Array.isArray(this.config.outerArmor)
+        ? this.config.outerArmor
+        : [this.config.outerArmor];
+      const isMultiLayer = Array.isArray(this.config.outerArmor);
+      for (let i = 0; i < armorLayers.length; i++) {
+        const layer = armorLayers[i];
+        if (!layer) continue;
+        const armorFill = burnCharRatio > 0.005
+          ? blendHexColors(layer.color, '#252120', burnCharRatio)
+          : (detailFlashTint > 0.005 ? tintHexColor(layer.color, detailFlashTint) : layer.color);
+        const armorStroke = burnCharRatio > 0.005
+          ? blendHexColors(layer.stroke, '#161313', burnCharRatio)
+          : (detailFlashTint > 0.005 ? tintHexColor(layer.stroke, detailFlashTint * 0.85) : layer.stroke);
+        const layerAngle = isMultiLayer
+          ? (layer.initialAngle || 0) + (this.outerArmorTime || 0) * (layer.spinSpeed || 0)
+          : this.outerArmorAngle;
+        canvasMgr.drawPolygon(
+          this.x, this.y,
+          this.radius * layer.radiusMultiplier,
+          layer.sides,
+          layerAngle,
+          armorFill,
+          armorStroke,
+          3
+        );
+      }
     }
 
     let barrelFill = detailFlashTint > 0.005 ? tintHexColor('#999999', detailFlashTint) : '#999999';
@@ -1989,22 +2182,27 @@ export class EnemyUnit {
     for (let pIdx = 0; pIdx < renderParts.length; pIdx++) {
       const part = renderParts[pIdx];
       if (part.type === 'body') {
+        const bodyDrawAngle = (this.visualSpinSpeed ? this.visualAngle : this.angle) + (this.config.bodyAngleOffset || 0);
         canvasMgr.drawPolygon(
           this.x,
           this.y,
           this.radius,
           this.sides,
-          this.angle + (this.config.bodyAngleOffset || 0),
+          bodyDrawAngle,
           bodyFill,
           bodyStroke,
-          3
+          3,
+          0,
+          this.config.bodyShape || null,
+          this.config.bodyStretchX || 1,
+          this.config.bodyStretchY || 1
         );
         if (this.config.bodyEmblem) {
           canvasMgr.drawBodyEmblem(
             this.x,
             this.y,
             this.radius,
-            this.angle + (this.config.bodyAngleOffset || 0),
+            bodyDrawAngle,
             detailFlashTint > 0.005
               ? {
                   ...this.config.bodyEmblem,

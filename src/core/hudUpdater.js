@@ -401,6 +401,11 @@ export class HUDUpdater {
     let nextWaveState = 'active';
     let nextWaveTimer = '';
 
+    const isEndlessMode = state.gameMode === 'endless';
+    const waveLabel = isEndlessMode
+      ? `ENDLESS · WAVE ${waveMgr.waveNumber}`
+      : `WAVE ${waveMgr.waveNumber}`;
+
     if (waveMgr.isPreWaveBriefing) {
       const isSquadStage = state.preWaveBriefingStage === 'squad';
       nextWaveStatus = isSquadStage ? 'SQUAD COMMS' : 'INCOMING TRANSMISSION';
@@ -409,7 +414,7 @@ export class HUDUpdater {
         ? '31ST ARMORED · STANDBY FOR WAVE 1'
         : 'OVERWATCH · STANDBY FOR WAVE 1';
     } else if (waveMgr.graceTimer > 0) {
-      nextWaveStatus = `WAVE ${waveMgr.waveNumber} · GRACE PERIOD`;
+      nextWaveStatus = `${waveLabel} · GRACE PERIOD`;
       nextWaveState = 'grace';
       nextWaveTimer = `ENEMIES SPAWN IN: ${Math.ceil(waveMgr.graceTimer)}s`;
       if (state.lastAnnouncedGraceWave !== waveMgr.waveNumber && !state.inMenu && !state.isGameOver) {
@@ -419,11 +424,18 @@ export class HUDUpdater {
         }
       }
     } else if (waveMgr.isBreak) {
-      nextWaveStatus = `WAVE ${waveMgr.waveNumber} CLEARED`;
-      nextWaveState = 'break';
-      nextWaveTimer = `NEXT WAVE IN ${Math.ceil(waveMgr.breakTimer)}s`;
+      const rem = waveMgr.getRemainingEnemyCount();
+      if (rem > 0) {
+        nextWaveStatus = `${waveLabel} SKIPPED`;
+        nextWaveState = 'break';
+        nextWaveTimer = `NEXT WAVE IN ${Math.ceil(waveMgr.breakTimer)}s • ${rem} LEFT`;
+      } else {
+        nextWaveStatus = `${waveLabel} CLEARED`;
+        nextWaveState = 'break';
+        nextWaveTimer = `NEXT WAVE IN ${Math.ceil(waveMgr.breakTimer)}s`;
+      }
     } else {
-      nextWaveStatus = `WAVE ${waveMgr.waveNumber}`;
+      nextWaveStatus = waveLabel;
       nextWaveState = 'active';
       nextWaveTimer = `ENEMIES REMAINING: ${waveMgr.getRemainingEnemyCount()}`;
     }

@@ -79,14 +79,23 @@ export function drawRotaryDrumSeams(ctx, bX, bY, length, halfBack, halfFront, ro
   ctx.closePath();
 }
 
-export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0, shapeStyle = null) {
+export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, strokeColor, strokeWidth = 3, innerRadius = 0, shapeStyle = null, stretchX = 1, stretchY = 1) {
   ctx.save();
   ctx.translate(x, y);
   const rot = angle || 0;
+  const isStretched = (stretchX !== 1 || stretchY !== 1);
+  const sx = isStretched ? stretchX : 1;
+  const sy = isStretched ? stretchY : 1;
+  const cosR = isStretched ? Math.cos(rot) : 1;
+  const sinR = isStretched ? Math.sin(rot) : 0;
   ctx.beginPath();
 
   if (sides === 0) {
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    if (isStretched) {
+      ctx.ellipse(0, 0, radius * sx, radius * sy, rot, 0, Math.PI * 2);
+    } else {
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    }
   } else if (shapeStyle === 'concaveStar' && innerRadius > 0) {
     const step = (2 * Math.PI) / sides;
     const cRad = 2 * innerRadius - radius * Math.cos(step * 0.5);
@@ -118,6 +127,74 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
       ctx.quadraticCurveTo(rValley * Math.cos(aValley), rValley * Math.sin(aValley), innerRadius * Math.cos(aBaseNext), innerRadius * Math.sin(aBaseNext));
     }
     ctx.closePath();
+  } else if (shapeStyle === 'tri_blade') {
+    const bladeTipR = radius;
+    const bladeCornerR = radius * 0.84;
+    const bladeCornerOffset = 0.53;
+    const bladeNotchR = radius * 0.495;
+    const step = (2 * Math.PI) / 3;
+    for (let i = 0; i < 3; i++) {
+      const midA = rot + i * step;
+      const aL = midA - bladeCornerOffset;
+      const aR = midA + bladeCornerOffset;
+      const aV = midA + step * 0.5;
+      const pLx = bladeCornerR * Math.cos(aL);
+      const pLy = bladeCornerR * Math.sin(aL);
+      const pTx = bladeTipR * Math.cos(midA);
+      const pTy = bladeTipR * Math.sin(midA);
+      const pRx = bladeCornerR * Math.cos(aR);
+      const pRy = bladeCornerR * Math.sin(aR);
+      const pVx = bladeNotchR * Math.cos(aV);
+      const pVy = bladeNotchR * Math.sin(aV);
+      if (i === 0) ctx.moveTo(pLx, pLy);
+      else ctx.lineTo(pLx, pLy);
+      ctx.lineTo(pTx, pTy);
+      ctx.lineTo(pRx, pRy);
+      ctx.lineTo(pVx, pVy);
+    }
+    ctx.closePath();
+  } else if (shapeStyle === 'crusher') {
+    const cA = Math.cos(rot);
+    const sA = Math.sin(rot);
+    const pts = [
+      [0.92, 0],
+      [0.56, -0.74],
+      [-0.38, -0.88],
+      [-0.10, -0.34],
+      [-0.98, 0],
+      [-0.10, 0.34],
+      [-0.38, 0.88],
+      [0.56, 0.74]
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      const lx = pts[i][0] * radius * sx;
+      const ly = pts[i][1] * radius * sy;
+      const px = lx * cA - ly * sA;
+      const py = lx * sA + ly * cA;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shapeStyle === 'semi_crusher') {
+    const cA = Math.cos(rot);
+    const sA = Math.sin(rot);
+    const pts = [
+      [0.98, 0],
+      [0.294, 0.903],
+      [-0.745, 0.605],
+      [-0.24, 0],
+      [-0.745, -0.605],
+      [0.294, -0.903]
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      const lx = pts[i][0] * radius * sx;
+      const ly = pts[i][1] * radius * sy;
+      const px = lx * cA - ly * sA;
+      const py = lx * sA + ly * cA;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
   } else if (innerRadius > 0) {
     const totalPoints = sides * 2;
     const step = (2 * Math.PI) / totalPoints;
@@ -132,9 +209,18 @@ export function drawPreviewPolygon(ctx, x, y, radius, sides, angle, fillColor, s
     ctx.closePath();
   } else {
     for (let i = 0; i < sides; i++) {
-      const a = rot + (i * 2 * Math.PI) / sides;
-      const px = radius * Math.cos(a);
-      const py = radius * Math.sin(a);
+      let px, py;
+      if (isStretched) {
+        const localA = (i * 2 * Math.PI) / sides;
+        const lx = radius * Math.cos(localA) * sx;
+        const ly = radius * Math.sin(localA) * sy;
+        px = lx * cosR - ly * sinR;
+        py = lx * sinR + ly * cosR;
+      } else {
+        const a = rot + (i * 2 * Math.PI) / sides;
+        px = radius * Math.cos(a);
+        py = radius * Math.sin(a);
+      }
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -1304,8 +1390,11 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   };
 
   const customPartsList = Array.isArray(chassis.customParts) ? chassis.customParts : [];
-  for (let i = 0; i < customPartsList.length; i++) {
-    if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartPreview(customPartsList[i]);
+  const underPreviewParts = customPartsList
+    .filter(cp => (cp.layer ?? 1) <= 0)
+    .sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+  for (let i = 0; i < underPreviewParts.length; i++) {
+    drawCustomPartPreview(underPreviewParts[i]);
   }
 
   const sides = chassis.sides || 0;
@@ -1335,7 +1424,7 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
       : { fill: rawFill, stroke: rawStroke };
     const tFill = shaded.fill;
     const tStroke = shaded.stroke;
-    const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.6, turret.strokeWidth * turretScale) : 2.5;
+    const tStrokeW = turret.strokeWidth !== undefined ? Math.max(1.2, turret.strokeWidth * previewScale) : 2.5;
     ctx.fillStyle = applyCanvasFill(ctx, tFill, bX + tLen * 0.5, bY, Math.max(tLen, backWidth) * 0.5);
     ctx.strokeStyle = applyCanvasStroke(ctx, tFill, tStroke, bX + tLen * 0.5, bY, Math.max(tLen, backWidth) * 0.5);
     ctx.lineWidth = tStrokeW;
@@ -1430,22 +1519,6 @@ export function drawTankPreview(ctx, chassisKey, spinAngle, playerFillColor = '#
   }
 
   ctx.restore();
-}
-
-export function renderTankIconCanvas(chassisKey, theme = { body: '#00b2e1', stroke: '#0083a8' }, size = 64) {
-  const canvas = document.createElement('canvas');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(size * dpr);
-  canvas.height = Math.round(size * dpr);
-  canvas.style.width = `${size}px`;
-  canvas.style.height = `${size}px`;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const fill = theme?.body || theme?.fillColor || '#00b2e1';
-    const stroke = theme?.stroke || theme?.strokeColor || computeStrokeColor(fill);
-    drawTankPreview(ctx, chassisKey, -Math.PI / 6, fill, stroke, { fillRatio: 0.88 });
-  }
-  return canvas;
 }
 
 const tankPreviewUrlCache = new Map();
@@ -2799,8 +2872,15 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   const sizeScale = cfg.radiusMultiplier || 1.0;
   const baseRadiusWorld = 25 * sizeScale;
 
-  const bodyExtent = Math.max(25, baseRadiusWorld);
-  let armorExtent = cfg.outerArmor ? baseRadiusWorld * (cfg.outerArmor.radiusMultiplier || 1.4) : 0;
+  const stretchX = cfg.bodyStretchX || 1;
+  const stretchY = cfg.bodyStretchY || 1;
+  const maxStretch = Math.max(stretchX, stretchY, 1);
+  const bodyExtent = Math.max(25, baseRadiusWorld * maxStretch);
+  const enemyArmorLayers = getOuterArmorLayers(cfg);
+  let armorExtent = 0;
+  for (let i = 0; i < enemyArmorLayers.length; i++) {
+    armorExtent = Math.max(armorExtent, baseRadiusWorld * (enemyArmorLayers[i].radiusMultiplier || 1.4));
+  }
   const enemyOrbitShields = getAllOrbitShields(cfg);
   for (let i = 0; i < enemyOrbitShields.length; i++) {
     const s = enemyOrbitShields[i];
@@ -2824,32 +2904,33 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
   const bodyRadius = baseRadiusWorld * scale;
   const color = silhouette ? '#252a34' : (cfg.color || '#f14e54');
   const stroke = silhouette ? '#10141b' : (cfg.stroke || '#b82a30');
-  const armorFill = silhouette ? '#181c24' : (cfg.outerArmor?.color || '#2b1e24');
-  const armorStroke = silhouette ? '#0d1016' : (cfg.outerArmor?.stroke || '#150a0e');
+  const armorFill = silhouette ? '#181c24' : (enemyArmorLayers[0]?.color || '#2b1e24');
+  const armorStroke = silhouette ? '#0d1016' : (enemyArmorLayers[0]?.stroke || '#150a0e');
   const turretFill = silhouette ? '#1d222b' : '#999999';
   const turretStroke = silhouette ? '#0e1118' : '#555555';
 
-  const enemyArmorLayers = getOuterArmorLayers(cfg);
   const armorSvg = enemyArmorLayers.map(layer => {
     const sides = layer.sides ?? 6;
     const r = bodyRadius * (layer.radiusMultiplier || 1.4);
     const innerR = layer.innerRadiusMultiplier ? bodyRadius * layer.innerRadiusMultiplier : 0;
+    const initA = layer.initialAngle || 0;
     const fill = silhouette ? '#181c24' : (layer.color || armorFill);
     const stk = silhouette ? '#0d1016' : (layer.stroke || armorStroke);
+    let poly;
     if (sides === 0) {
-      return `<circle cx="${center}" cy="${center}" r="${r}" fill="${fill}" stroke="${stk}" stroke-width="3"/>`;
+      poly = `<circle cx="${center}" cy="${center}" r="${r}" fill="${fill}" stroke="${stk}" stroke-width="3"/>`;
     } else if (layer.shape === 'concaveStar' && innerR > 0) {
       const step = (2 * Math.PI) / sides;
       const cRad = 2 * innerR - r * Math.cos(step * 0.5);
       const segs = [];
       for (let i = 0; i < sides; i++) {
-        const a0 = i * step;
+        const a0 = initA + i * step;
         const aMid = a0 + step * 0.5;
-        const a1 = ((i + 1) % sides) * step;
+        const a1 = initA + ((i + 1) % sides) * step;
         if (i === 0) segs.push(`M ${(center + r * Math.cos(a0)).toFixed(2)} ${(center + r * Math.sin(a0)).toFixed(2)}`);
         segs.push(`Q ${(center + cRad * Math.cos(aMid)).toFixed(2)} ${(center + cRad * Math.sin(aMid)).toFixed(2)} ${(center + r * Math.cos(a1)).toFixed(2)} ${(center + r * Math.sin(a1)).toFixed(2)}`);
       }
-      return `<path d="${segs.join(' ')} Z" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
+      poly = `<path d="${segs.join(' ')} Z" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
     } else if ((layer.shape === 'tire' || layer.shape === 'lobed') && innerR > 0) {
       const step = (2 * Math.PI) / sides;
       const rShoulder = r * 0.992;
@@ -2857,7 +2938,7 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
       const rValley = innerR * 0.995;
       const segs = [];
       for (let i = 0; i < sides; i++) {
-        const aMid = i * step;
+        const aMid = initA + i * step;
         const aBaseL = aMid - 0.34 * step;
         const aTopL = aMid - 0.24 * step;
         const aTopR = aMid + 0.24 * step;
@@ -2870,26 +2951,101 @@ export function generateEnemySvg(enemyKey, size = 72, options = {}) {
         segs.push(`L ${(center + innerR * Math.cos(aBaseR)).toFixed(2)} ${(center + innerR * Math.sin(aBaseR)).toFixed(2)}`);
         segs.push(`Q ${(center + rValley * Math.cos(aValley)).toFixed(2)} ${(center + rValley * Math.sin(aValley)).toFixed(2)} ${(center + innerR * Math.cos(aBaseNext)).toFixed(2)} ${(center + innerR * Math.sin(aBaseNext)).toFixed(2)}`);
       }
-      return `<path d="${segs.join(' ')} Z" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
+      poly = `<path d="${segs.join(' ')} Z" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
     } else {
       const pts = [];
-      for (let i = 0; i < sides; i++) {
-        const a = (i * 2 * Math.PI) / sides;
-        pts.push(`${center + r * Math.cos(a)},${center + r * Math.sin(a)}`);
+      if (innerR > 0) {
+        const totalPoints = sides * 2;
+        const step = (2 * Math.PI) / totalPoints;
+        for (let i = 0; i < totalPoints; i++) {
+          const a = initA + i * step;
+          const rad = i % 2 === 0 ? r : innerR;
+          pts.push(`${center + rad * Math.cos(a)},${center + rad * Math.sin(a)}`);
+        }
+      } else {
+        for (let i = 0; i < sides; i++) {
+          const a = initA + (i * 2 * Math.PI) / sides;
+          pts.push(`${center + r * Math.cos(a)},${center + r * Math.sin(a)}`);
+        }
       }
-      return `<polygon points="${pts.join(' ')}" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
+      poly = `<polygon points="${pts.join(' ')}" fill="${fill}" stroke="${stk}" stroke-width="3" stroke-linejoin="round"/>`;
     }
+    if (layer.spinSpeed && layer.spinSpeed < 0) {
+      return `<g><animateTransform attributeName="transform" type="rotate" from="0 ${center} ${center}" to="-540 ${center} ${center}" dur="14s" repeatCount="indefinite"/>${poly}</g>`;
+    }
+    return poly;
   }).join('');
 
   let bodySvg = '';
-  if (cfg.sides && cfg.sides > 0) {
+  if (cfg.bodyShape === 'tri_blade') {
     const pts = [];
     const baseAngle = -Math.PI / 2 + (cfg.bodyAngleOffset || 0);
-    for (let i = 0; i < cfg.sides; i++) {
-      const a = baseAngle + (i * 2 * Math.PI) / cfg.sides;
-      pts.push(`${center + bodyRadius * Math.cos(a)},${center + bodyRadius * Math.sin(a)}`);
+    const bladeTipR = bodyRadius;
+    const bladeCornerR = bodyRadius * 0.84;
+    const bladeCornerOffset = 0.53;
+    const bladeNotchR = bodyRadius * 0.495;
+    const step = (2 * Math.PI) / 3;
+    for (let i = 0; i < 3; i++) {
+      const midA = baseAngle + i * step;
+      const coords = [
+        [bladeCornerR * Math.cos(midA - bladeCornerOffset), bladeCornerR * Math.sin(midA - bladeCornerOffset)],
+        [bladeTipR * Math.cos(midA), bladeTipR * Math.sin(midA)],
+        [bladeCornerR * Math.cos(midA + bladeCornerOffset), bladeCornerR * Math.sin(midA + bladeCornerOffset)],
+        [bladeNotchR * Math.cos(midA + step * 0.5), bladeNotchR * Math.sin(midA + step * 0.5)]
+      ];
+      for (let k = 0; k < coords.length; k++) {
+        pts.push(`${(center + coords[k][0]).toFixed(2)},${(center + coords[k][1]).toFixed(2)}`);
+      }
     }
     bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round"/>`;
+  } else if (cfg.bodyShape === 'crusher' || cfg.bodyShape === 'semi_crusher') {
+    const pts = [];
+    const baseAngle = -Math.PI / 2 + (cfg.bodyAngleOffset || 0);
+    const cosB = Math.cos(baseAngle);
+    const sinB = Math.sin(baseAngle);
+    const rawPts = cfg.bodyShape === 'crusher'
+      ? [
+          [0.92, 0],
+          [0.56, -0.74],
+          [-0.38, -0.88],
+          [-0.10, -0.34],
+          [-0.98, 0],
+          [-0.10, 0.34],
+          [-0.38, 0.88],
+          [0.56, 0.74]
+        ]
+      : [
+          [0.98, 0],
+          [0.294, 0.903],
+          [-0.745, 0.605],
+          [-0.24, 0],
+          [-0.745, -0.605],
+          [0.294, -0.903]
+        ];
+    for (let i = 0; i < rawPts.length; i++) {
+      const lx = rawPts[i][0] * bodyRadius * stretchX;
+      const ly = rawPts[i][1] * bodyRadius * stretchY;
+      const px = center + (lx * cosB - ly * sinB);
+      const py = center + (lx * sinB + ly * cosB);
+      pts.push(`${px.toFixed(2)},${py.toFixed(2)}`);
+    }
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round"/>`;
+  } else if (cfg.sides && cfg.sides > 0) {
+    const pts = [];
+    const baseAngle = -Math.PI / 2 + (cfg.bodyAngleOffset || 0);
+    const cosB = Math.cos(baseAngle);
+    const sinB = Math.sin(baseAngle);
+    for (let i = 0; i < cfg.sides; i++) {
+      const localA = (i * 2 * Math.PI) / cfg.sides;
+      const lx = bodyRadius * Math.cos(localA) * stretchX;
+      const ly = bodyRadius * Math.sin(localA) * stretchY;
+      const px = center + (lx * cosB - ly * sinB);
+      const py = center + (lx * sinB + ly * cosB);
+      pts.push(`${px.toFixed(2)},${py.toFixed(2)}`);
+    }
+    bodySvg = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round"/>`;
+  } else if (stretchX !== 1 || stretchY !== 1) {
+    bodySvg = `<ellipse cx="${center}" cy="${center}" rx="${(bodyRadius * stretchY).toFixed(2)}" ry="${(bodyRadius * stretchX).toFixed(2)}" fill="${color}" stroke="${stroke}" stroke-width="3"/>`;
   } else {
     bodySvg = `<circle cx="${center}" cy="${center}" r="${bodyRadius}" fill="${color}" stroke="${stroke}" stroke-width="3"/>`;
   }

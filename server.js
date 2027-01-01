@@ -8,7 +8,7 @@ import zlib from 'zlib';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './server/roomManager.js';
 import { createSupabaseAdminRouter } from './server/supabaseAdmin.js';
-import { ensureClientBundle } from './build.js';
+import { ensureClientBundle, getClientBundlePaths } from './build.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -232,11 +232,49 @@ if (fs.existsSync(aistudioAssetsDir)) {
   }));
 }
 
-// Serve large core static assets gzip-compressed with ETag revalidation (cuts app.bundle.js from ~3.1MB to ~735KB)
-const gzipAssetCache = new Map();
-function registerGzipStaticAsset(routePath, relFilePath, contentType) {
-  app.get(routePath, (req, res, next) => {
-    const absPath = path.join(__dirname, relFilePath);
+// Serve large core static assets Brotli/gzip-compressed with ETag revalidation and warm cache
+const compressedAssetCache = new Map();
+function compressAssetBuffer(rawBuf, encoding, cb) {
+  if (encoding === 'br') {
+    zlib.brotliCompress(rawBuf, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }
+    }, cb);
+    return;
+  }
+  zlib.gzip(rawBuf, { level: 6 }, cb);
+}
+
+function resolveStaticFilePath(relOrAbsPath) {
+  return path.isAbsolute(relOrAbsPath) ? relOrAbsPath : path.join(__dirname, relOrAbsPath);
+}
+
+function prewarmCompressedAsset(relFilePath) {
+  const absPath = resolveStaticFilePath(relFilePath);
+  fs.stat(absPath, (err, stat) => {
+    if (err || !stat.isFile()) return;
+    fs.readFile(absPath, (readErr, rawBuf) => {
+      if (readErr) return;
+      for (const enc of ['br', 'gzip']) {
+        const cacheKey = `${absPath}:${stat.size}:${stat.mtimeMs}:${enc}`;
+        if (compressedAssetCache.has(cacheKey)) continue;
+        compressAssetBuffer(rawBuf, enc, (compErr, compBuf) => {
+          if (compErr) return;
+          for (const k of compressedAssetCache.keys()) {
+            if (k.startsWith(absPath + ':') && k.endsWith(':' + enc)) {
+              compressedAssetCache.delete(k);
+            }
+          }
+          compressedAssetCache.set(cacheKey, compBuf);
+        });
+      }
+    });
+  });
+}
+
+function registerCompressedStaticAsset(routePaths, relFilePath, contentType) {
+  const paths = Array.isArray(routePaths) ? routePaths : [routePaths];
+  app.get(paths, (req, res, next) => {
+    const absPath = resolveStaticFilePath(relFilePath);
     fs.stat(absPath, (err, stat) => {
       if (err || !stat.isFile()) return next();
       const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
@@ -251,16 +289,18 @@ function registerGzipStaticAsset(routePath, relFilePath, contentType) {
       }
 
       const acceptEnc = String(req.headers['accept-encoding'] || '');
-      const wantsGzip = /\bgzip\b/i.test(acceptEnc);
-      if (!wantsGzip) {
+      const encoding = /\bbr\b/i.test(acceptEnc)
+        ? 'br'
+        : (/\bgzip\b/i.test(acceptEnc) ? 'gzip' : '');
+      if (!encoding) {
         res.sendFile(absPath);
         return;
       }
 
-      const cacheKey = `${absPath}:${stat.size}:${stat.mtimeMs}`;
-      const cached = gzipAssetCache.get(cacheKey);
+      const cacheKey = `${absPath}:${stat.size}:${stat.mtimeMs}:${encoding}`;
+      const cached = compressedAssetCache.get(cacheKey);
       if (cached) {
-        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Encoding', encoding);
         res.setHeader('Content-Length', String(cached.length));
         res.status(200).end(req.method === 'HEAD' ? undefined : cached);
         return;
@@ -268,26 +308,123 @@ function registerGzipStaticAsset(routePath, relFilePath, contentType) {
 
       fs.readFile(absPath, (readErr, rawBuf) => {
         if (readErr) return next();
-        zlib.gzip(rawBuf, { level: 6 }, (gzErr, gzBuf) => {
-          if (gzErr) {
+        compressAssetBuffer(rawBuf, encoding, (compErr, compBuf) => {
+          if (compErr) {
             res.sendFile(absPath);
             return;
           }
-          // Keep only the latest compressed version per asset path
-          for (const k of gzipAssetCache.keys()) {
-            if (k.startsWith(absPath + ':')) gzipAssetCache.delete(k);
+          for (const k of compressedAssetCache.keys()) {
+            if (k.startsWith(absPath + ':') && k.endsWith(':' + encoding)) {
+              compressedAssetCache.delete(k);
+            }
           }
-          gzipAssetCache.set(cacheKey, gzBuf);
-          res.setHeader('Content-Encoding', 'gzip');
-          res.setHeader('Content-Length', String(gzBuf.length));
-          res.status(200).end(req.method === 'HEAD' ? undefined : gzBuf);
+          compressedAssetCache.set(cacheKey, compBuf);
+          res.setHeader('Content-Encoding', encoding);
+          res.setHeader('Content-Length', String(compBuf.length));
+          res.status(200).end(req.method === 'HEAD' ? undefined : compBuf);
         });
       });
     });
   });
 }
-registerGzipStaticAsset('/assets/app.bundle.js', path.join('assets', 'app.bundle.js'), 'application/javascript; charset=UTF-8');
-registerGzipStaticAsset('/assets/style.css', path.join('assets', 'style.css'), 'text/css; charset=UTF-8');
+const { bundleFile: BUNDLE_FILE, chunksDir: CHUNKS_DIR } = getClientBundlePaths();
+registerCompressedStaticAsset(['/', '/index.html'], 'index.html', 'text/html; charset=UTF-8');
+registerCompressedStaticAsset('/assets/app.bundle.js', BUNDLE_FILE, 'application/javascript; charset=UTF-8');
+registerCompressedStaticAsset('/assets/style.css', path.join('assets', 'style.css'), 'text/css; charset=UTF-8');
+
+const SAFE_CHUNK_NAME_RE = /^[A-Za-z0-9_.-]+\.js$/;
+app.get('/assets/chunks/:file', (req, res, next) => {
+  const fileName = String(req.params.file || '');
+  if (!SAFE_CHUNK_NAME_RE.test(fileName)) {
+    res.status(403).end();
+    return;
+  }
+  const absPath = path.join(CHUNKS_DIR, fileName);
+  fs.stat(absPath, (err, stat) => {
+    if (err || !stat.isFile()) return next();
+    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+    res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', etag);
+    res.setHeader('Vary', 'Accept-Encoding');
+
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    const encoding = /\bbr\b/i.test(acceptEnc)
+      ? 'br'
+      : (/\bgzip\b/i.test(acceptEnc) ? 'gzip' : '');
+    if (!encoding) {
+      res.sendFile(absPath);
+      return;
+    }
+
+    const cacheKey = `${absPath}:${stat.size}:${stat.mtimeMs}:${encoding}`;
+    const cached = compressedAssetCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Encoding', encoding);
+      res.setHeader('Content-Length', String(cached.length));
+      res.status(200).end(req.method === 'HEAD' ? undefined : cached);
+      return;
+    }
+
+    fs.readFile(absPath, (readErr, rawBuf) => {
+      if (readErr) return next();
+      compressAssetBuffer(rawBuf, encoding, (compErr, compBuf) => {
+        if (compErr) {
+          res.sendFile(absPath);
+          return;
+        }
+        compressedAssetCache.set(cacheKey, compBuf);
+        res.setHeader('Content-Encoding', encoding);
+        res.setHeader('Content-Length', String(compBuf.length));
+        res.status(200).end(req.method === 'HEAD' ? undefined : compBuf);
+      });
+    });
+  });
+});
+
+// Block direct browser access to raw source code, server code, configs, source maps, and dotfiles
+const BLOCKED_STATIC_PREFIXES = ['/src/', '/server/', '/dist/', '/public/', '/node_modules/'];
+const BLOCKED_STATIC_EXACT = new Set([
+  '/src',
+  '/server',
+  '/dist',
+  '/public',
+  '/node_modules',
+  '/build.js',
+  '/server.js',
+  '/package.json',
+  '/package-lock.json',
+  '/metadata.json',
+  '/.env',
+  '/.env.example'
+]);
+app.use((req, res, next) => {
+  const rawPath = String(req.path || '');
+  let decodedPath = rawPath;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    res.status(400).end();
+    return;
+  }
+  const normalized = decodedPath.replace(/\\/g, '/').toLowerCase();
+  const isDotfile = normalized.split('/').some((seg) => seg.startsWith('.') && seg.length > 1);
+  if (
+    isDotfile ||
+    normalized.endsWith('.map') ||
+    BLOCKED_STATIC_EXACT.has(normalized) ||
+    BLOCKED_STATIC_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+  ) {
+    res.status(403).end();
+    return;
+  }
+  next();
+});
 
 // Serve static assets from project root with ETag revalidation (avoids redundant 200 transfers while always serving updates)
 app.use(express.static(__dirname, {
@@ -311,6 +448,18 @@ try {
 } catch (err) {
   console.warn('[BUILD] Client bundle check failed, continuing with fallback:', err?.message || err);
 }
+prewarmCompressedAsset('index.html');
+prewarmCompressedAsset(path.join('assets', 'style.css'));
+prewarmCompressedAsset(BUNDLE_FILE);
+try {
+  if (fs.existsSync(CHUNKS_DIR)) {
+    for (const fileName of fs.readdirSync(CHUNKS_DIR)) {
+      if (SAFE_CHUNK_NAME_RE.test(fileName)) {
+        prewarmCompressedAsset(path.join(CHUNKS_DIR, fileName));
+      }
+    }
+  }
+} catch (_) {}
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({

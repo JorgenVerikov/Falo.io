@@ -248,6 +248,7 @@ export function convertDocToEditableOtherworldParts(doc, modelKey = null, { repl
   }
 
   // Snap top-level editable barrel geometry (never touching combat stats) to exact 1:1 blueprint specs
+  const specIndexToBarrel = new Map();
   if (targetModel !== 'gustav' && Array.isArray(decomposed.barrelSpecs) && decomposed.barrelSpecs.length > 0 && topEditableBarrels.length > 0) {
     const sortedBarrels = [...topEditableBarrels].sort((a, b) => (Number(b.length) || 0) - (Number(a.length) || 0));
     const pairCount = Math.min(sortedBarrels.length, decomposed.barrelSpecs.length);
@@ -255,6 +256,7 @@ export function convertDocToEditableOtherworldParts(doc, modelKey = null, { repl
       const b = sortedBarrels[i];
       const spec = decomposed.barrelSpecs[i];
       if (!spec) continue;
+      specIndexToBarrel.set(i, b);
       const wb = roundNum(clamp((Number(spec.width) || 20) / 40, 0.08, 4), 2);
       b.gap = roundNum(Number(spec.gap) || 0, 1);
       b.offset = roundNum(Number(spec.offset) || 0, 1);
@@ -273,23 +275,86 @@ export function convertDocToEditableOtherworldParts(doc, modelKey = null, { repl
   const extraPartsBehind = otherParts.filter(p => (Number(p.zOrder) || 0) <= 0);
   const extraPartsFront = otherParts.filter(p => (Number(p.zOrder) || 0) > 0);
   const nextTurretZStart = Math.max(10, bOrder + 1);
-  let nextTurretZ = nextTurretZStart;
-  const turretParentZ = new Map();
-  const turretChildCount = new Map();
-  const turretPartsAdjusted = decomposed.turretParts.map((p) => {
-    if (!p.parentId) {
-      const pz = nextTurretZ++;
-      turretParentZ.set(p.id, pz);
-      return { ...p, zOrder: pz };
+  const zShift = Math.max(0, nextTurretZStart - 10);
+  const hullRootId = decomposed.hullParts.find(p => !p.parentId)?.id || null;
+  const turretRootId = decomposed.turretParts.find(p => !p.parentId && p._barrelSpecIndex === undefined)?.id || null;
+  const barrelAttachCounts = new Map();
+  const barrelSubCounts = new Map();
+  const barrelDetailCounts = new Map();
+  const resolvedZById = new Map();
+  let maxUpperZ = nextTurretZStart;
+
+  const turretPartsAdjusted = decomposed.turretParts.map((rawPart) => {
+    const p = { ...rawPart };
+    const specIdx = p._barrelSpecIndex;
+    const drawnBeforeTurretRoot = Boolean(p._drawnBeforeTurretRoot);
+    const barrelSubParentId = p._barrelSubParentId || null;
+    const barrelChildOfId = p._barrelChildOfId || null;
+    delete p._barrelSpecIndex;
+    delete p._drawnBeforeTurretRoot;
+    delete p._barrelSubParentId;
+    delete p._barrelChildOfId;
+
+    if (specIdx !== undefined && specIdx !== null) {
+      const matchedBarrel = specIndexToBarrel.get(specIdx) || null;
+      if (matchedBarrel) {
+        if (!barrelSubParentId) {
+          p.parentId = matchedBarrel.id;
+          p.offsetX = roundNum((Number(p.offsetX) || 0) - (Number(matchedBarrel.gap) || 0), 1);
+          p.offsetY = roundNum((Number(p.offsetY) || 0) - (Number(matchedBarrel.offset) || 0), 1);
+        }
+        if (drawnBeforeTurretRoot) {
+          if (barrelSubParentId) {
+            const baseZ = resolvedZById.get(barrelSubParentId) ?? ((Number(matchedBarrel.zOrder) || 1) + 0.05);
+            const subIdx = (barrelSubCounts.get(barrelSubParentId) || 0) + 1;
+            barrelSubCounts.set(barrelSubParentId, subIdx);
+            p.zOrder = Number((baseZ + 0.002 * subIdx).toFixed(4));
+          } else {
+            const bCount = (barrelAttachCounts.get(matchedBarrel.id) || 0) + 1;
+            barrelAttachCounts.set(matchedBarrel.id, bCount);
+            p.zOrder = Number(((Number(matchedBarrel.zOrder) || 1) + 0.02 * bCount).toFixed(4));
+          }
+        } else {
+          p.zOrder = Number(((Number(p.zOrder) || 10) + zShift).toFixed(4));
+        }
+      } else {
+        // Fallback if barrel was removed before re-converting: attach cleanly to Turret or Hull Body
+        if (!barrelSubParentId) {
+          const fallbackRoot = turretRootId
+            ? decomposed.turretParts.find(x => x.id === turretRootId)
+            : decomposed.hullParts.find(x => x.id === hullRootId);
+          if (fallbackRoot) {
+            p.parentId = fallbackRoot.id;
+            p.offsetX = roundNum((Number(p.offsetX) || 0) - (Number(fallbackRoot.offsetX) || 0), 1);
+            p.offsetY = roundNum((Number(p.offsetY) || 0) - (Number(fallbackRoot.offsetY) || 0), 1);
+          }
+        }
+        p.zOrder = Number(((Number(p.zOrder) || 10) + zShift).toFixed(4));
+      }
+      resolvedZById.set(p.id, p.zOrder);
+      if (p.zOrder > maxUpperZ) maxUpperZ = p.zOrder;
+      return p;
     }
-    const pz = turretParentZ.get(p.parentId) ?? nextTurretZStart;
-    const ci = (turretChildCount.get(p.parentId) || 0) + 1;
-    turretChildCount.set(p.parentId, ci);
-    return { ...p, zOrder: Number((pz + 0.001 * ci).toFixed(4)) };
+
+    if (barrelChildOfId && resolvedZById.has(barrelChildOfId)) {
+      const parentZ = resolvedZById.get(barrelChildOfId);
+      const di = (barrelDetailCounts.get(barrelChildOfId) || 0) + 1;
+      barrelDetailCounts.set(barrelChildOfId, di);
+      p.zOrder = Number((parentZ + 0.001 * di).toFixed(4));
+      resolvedZById.set(p.id, p.zOrder);
+      if (p.zOrder > maxUpperZ) maxUpperZ = p.zOrder;
+      return p;
+    }
+
+    p.zOrder = Number(((Number(p.zOrder) || 10) + zShift).toFixed(4));
+    resolvedZById.set(p.id, p.zOrder);
+    if (p.zOrder > maxUpperZ) maxUpperZ = p.zOrder;
+    return p;
   });
+
   for (const l of barrelsAndTurrets) {
     if (l.kind === 'turret') {
-      l.zOrder = Math.max(nextTurretZ + 1, Number(l.zOrder) || 12);
+      l.zOrder = Math.max(Math.ceil(maxUpperZ) + 2, Number(l.zOrder) || 12);
     }
   }
 
@@ -1089,13 +1154,13 @@ function normalizeLayerList(rawLayers, projIdSet, defaultProjId, { bodyName = 'T
         parentId: typeof item.parentId === 'string' && item.parentId.trim() ? item.parentId.trim() : null,
         zOrder: (item.zOrder !== null && item.zOrder !== undefined && Number.isFinite(Number(item.zOrder))) ? Number(item.zOrder) : (hasBody ? barrelNum : -barrelNum),
         angle: roundNum(clamp(item.angle ?? 0, -360, 360), 1),
-        offset: roundNum(clamp(item.offset ?? 0, -300, 300), 1),
-        pivotX: roundNum(clamp(item.pivotX ?? 0, -300, 300), 1),
-        pivotY: roundNum(clamp(item.pivotY ?? 0, -300, 300), 1),
-        length: roundNum(clamp(item.length ?? 96, 8, 420), 1),
-        widthBase: roundNum(clamp(item.widthBase ?? 1, 0.08, 6), 2),
-        widthTip: roundNum(clamp(item.widthTip ?? 1, 0.08, 6), 2),
-        gap: roundNum(clamp(item.gap ?? 0, -250, 320), 1),
+        offset: roundNum(clamp(item.offset ?? 0, -400, 400), 1),
+        pivotX: roundNum(clamp(item.pivotX ?? 0, -400, 400), 1),
+        pivotY: roundNum(clamp(item.pivotY ?? 0, -400, 400), 1),
+        length: roundNum(clamp(item.length ?? 96, 8, 520), 1),
+        widthBase: roundNum(clamp(item.widthBase ?? 1, 0.08, 8), 2),
+        widthTip: roundNum(clamp(item.widthTip ?? 1, 0.08, 8), 2),
+        gap: roundNum(clamp(item.gap ?? 0, -400, 450), 1),
         ...(Number.isFinite(Number(item.strokeWidth)) && Number(item.strokeWidth) > 0
           ? { strokeWidth: roundNum(clamp(Number(item.strokeWidth), 0.5, 12), 2) }
           : {}),
@@ -1147,10 +1212,10 @@ function normalizeLayerList(rawLayers, projIdSet, defaultProjId, { bodyName = 'T
         isStar: Boolean(item.isStar),
         size: roundNum(clamp(item.size ?? 30, 0.8, 240), 1),
         angle: roundNum(clamp(item.angle ?? 0, -360, 360), 1),
-        pivotX: roundNum(clamp(item.pivotX ?? 0, -300, 300), 1),
-        pivotY: roundNum(clamp(item.pivotY ?? 0, -300, 300), 1),
-        offsetX: roundNum(clamp(item.offsetX ?? 0, -300, 300), 1),
-        offsetY: roundNum(clamp(item.offsetY ?? 0, -300, 300), 1),
+        pivotX: roundNum(clamp(item.pivotX ?? 0, -600, 600), 1),
+        pivotY: roundNum(clamp(item.pivotY ?? 0, -600, 600), 1),
+        offsetX: roundNum(clamp(item.offsetX ?? 0, -600, 600), 1),
+        offsetY: roundNum(clamp(item.offsetY ?? 0, -600, 600), 1),
         customVertices: partVerts,
         rotationMode: ['aim', 'hull', 'fixed', 'spin'].includes(item.rotationMode) ? item.rotationMode : 'aim',
         spinSpeed: roundNum(clamp(item.spinSpeed ?? 90, -360, 360), 1),
@@ -1216,11 +1281,11 @@ function normalizeLayerList(rawLayers, projIdSet, defaultProjId, { bodyName = 'T
         parentId: typeof item.parentId === 'string' && item.parentId.trim() ? item.parentId.trim() : null,
         zOrder: tZOrder,
         angle: roundNum(clamp(item.angle ?? 0, -360, 360), 1),
-        pivotX: roundNum(clamp(item.pivotX ?? 0, -300, 300), 1),
-        pivotY: roundNum(clamp(item.pivotY ?? 0, -300, 300), 1),
-        offsetX: roundNum(clamp(item.offsetX ?? 0, -300, 300), 1),
-        offsetY: roundNum(clamp(item.offsetY ?? 0, -300, 300), 1),
-        mountSize: roundNum(clamp(item.mountSize ?? 22, 6, 90), 1),
+        pivotX: roundNum(clamp(item.pivotX ?? 0, -600, 600), 1),
+        pivotY: roundNum(clamp(item.pivotY ?? 0, -600, 600), 1),
+        offsetX: roundNum(clamp(item.offsetX ?? 0, -600, 600), 1),
+        offsetY: roundNum(clamp(item.offsetY ?? 0, -600, 600), 1),
+        mountSize: roundNum(clamp(item.mountSize ?? 22, 6, 120), 1),
         sameColorAsBody: Boolean(item.sameColorAsBody),
         color: typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#999999',
         uncontrolled: item.uncontrolled !== false,
@@ -2108,6 +2173,11 @@ export function compileCustomTankToChassis(rawDoc) {
   const firepowerReloadPenalty = firepower.rateScale < 1 ? (1 / Math.max(0.12, firepower.rateScale)) : 1.0;
 
   const bodyIndex = doc.layers.findIndex(l => l.kind === 'body');
+  const radiusMultiplier = roundNum((doc.body.size || 50) / 50, 3);
+  const safeRadiusMult = Math.max(0.1, radiusMultiplier);
+  // Runtime renderers & weapons scale turrets by (radius / 25) = radiusMultiplier * levelScale,
+  // while customParts & editor coordinates are in actual (r = 25 * radiusMultiplier) units.
+  const editorToTurretScale = EDITOR_TO_GAME_SCALE / safeRadiusMult;
   const turrets = [];
   const customParts = [];
   const orbitShields = [];
@@ -2298,6 +2368,12 @@ export function compileCustomTankToChassis(rawDoc) {
     }
   };
 
+  const layerById = new Map();
+  for (let i = 0; i < doc.layers.length; i++) {
+    if (doc.layers[i] && doc.layers[i].id) layerById.set(doc.layers[i].id, doc.layers[i]);
+  }
+  const barrelLayerMeta = new Map();
+
   for (let i = 0; i < doc.layers.length; i++) {
     const l = doc.layers[i];
     if (l.kind === 'body') continue;
@@ -2322,19 +2398,19 @@ export function compileCustomTankToChassis(rawDoc) {
       const st = l.stats || {};
       if ((st.fireDelay || 0) > 0) hasDelay = true;
 
-      const baseWidthGame = roundNum(20 * (l.widthBase || 1), 2);
-      const tipWidthGame = roundNum(20 * (l.widthTip || 1), 2);
-      const lengthGame = roundNum((l.length || 96) * EDITOR_TO_GAME_SCALE, 2);
-      const gapGame = roundNum((l.gap || 0) * EDITOR_TO_GAME_SCALE, 2);
-      const offsetGame = roundNum((l.offset || 0) * EDITOR_TO_GAME_SCALE, 2);
-      const pivotXGame = roundNum(tf.pivotWorldX * EDITOR_TO_GAME_SCALE, 2);
-      const pivotYGame = roundNum(tf.pivotWorldY * EDITOR_TO_GAME_SCALE, 2);
+      const baseWidthGame = roundNum((20 * (l.widthBase || 1)) / safeRadiusMult, 2);
+      const tipWidthGame = roundNum((20 * (l.widthTip || 1)) / safeRadiusMult, 2);
+      const lengthGame = roundNum((l.length || 96) * editorToTurretScale, 2);
+      const gapGame = roundNum((l.gap || 0) * editorToTurretScale, 2);
+      const offsetGame = roundNum((l.offset || 0) * editorToTurretScale, 2);
+      const pivotXGame = roundNum(tf.pivotWorldX * editorToTurretScale, 2);
+      const pivotYGame = roundNum(tf.pivotWorldY * editorToTurretScale, 2);
 
       let verticesGame = undefined;
       if (Array.isArray(l.customVertices) && l.customVertices.length >= 3) {
         verticesGame = l.customVertices.map(([vx, vy]) => [
-          roundNum(vx * EDITOR_TO_GAME_SCALE, 2),
-          roundNum(vy * EDITOR_TO_GAME_SCALE, 2)
+          roundNum(vx * editorToTurretScale, 2),
+          roundNum(vy * editorToTurretScale, 2)
         ]);
       }
 
@@ -2415,15 +2491,22 @@ export function compileCustomTankToChassis(rawDoc) {
       if (l.isModelNativeBarrel && doc.customModel && doc.customModel !== 'otherworld_blank') {
         turret.isModelNativeBarrel = true;
       }
+      const barrelTurretIdx = turrets.length;
       turrets.push(turret);
+      barrelLayerMeta.set(l.id, {
+        index: barrelTurretIdx,
+        angleRad: roundNum(((tf.angleDeg || 0) * Math.PI) / 180, 4),
+        hasXOffset: gapGame > 0,
+        xOffset: gapGame,
+      });
       continue;
     }
 
     if (l.kind === 'turret') {
       // Auto Turret Group: mount body + 0, 1, or many separate child barrel layers sharing `autoGroup`
-      const mountTxGame = roundNum(tf.worldX * EDITOR_TO_GAME_SCALE, 2);
-      const mountTyGame = roundNum(tf.worldY * EDITOR_TO_GAME_SCALE, 2);
-      const mountRGame = roundNum((l.mountSize || 22) * EDITOR_TO_GAME_SCALE, 2);
+      const mountTxGame = roundNum(tf.worldX * editorToTurretScale, 2);
+      const mountTyGame = roundNum(tf.worldY * editorToTurretScale, 2);
+      const mountRGame = roundNum((l.mountSize || 22) * editorToTurretScale, 2);
       const mountFill = l.sameColorAsBody ? null : (l.color || '#999999');
       const mountStroke = mountFill ? computeStrokeColor(mountFill) : null;
       const children = turretChildren.get(l.id) || [];
@@ -2487,8 +2570,8 @@ export function compileCustomTankToChassis(rawDoc) {
         let verticesGame = undefined;
         if (Array.isArray(cb.customVertices) && cb.customVertices.length >= 3) {
           verticesGame = cb.customVertices.map(([vx, vy]) => [
-            roundNum(vx * EDITOR_TO_GAME_SCALE, 2),
-            roundNum(vy * EDITOR_TO_GAME_SCALE, 2)
+            roundNum(vx * editorToTurretScale, 2),
+            roundNum(vy * editorToTurretScale, 2)
           ]);
         }
 
@@ -2509,14 +2592,14 @@ export function compileCustomTankToChassis(rawDoc) {
         applyProjectileSpecToWeaponExtra(weaponExtra, proj, isNecro, isDrone, isTrap);
 
         const atGeom = {
-          width: roundNum(20 * (cb.widthBase || 0.65), 2),
-          frontWidth: roundNum(20 * (cb.widthTip || 0.65), 2),
-          length: roundNum((cb.length || 52) * EDITOR_TO_GAME_SCALE, 2),
+          width: roundNum((20 * (cb.widthBase || 0.65)) / safeRadiusMult, 2),
+          frontWidth: roundNum((20 * (cb.widthTip || 0.65)) / safeRadiusMult, 2),
+          length: roundNum((cb.length || 52) * editorToTurretScale, 2),
           angleOffset: childAngleDeg,
           xOffset: xOffRot,
           yOffset: yOffRot,
-          barrelXOffset: roundNum((cb.gap || 0) * EDITOR_TO_GAME_SCALE, 2),
-          barrelYOffset: roundNum((cb.offset || 0) * EDITOR_TO_GAME_SCALE, 2),
+          barrelXOffset: roundNum((cb.gap || 0) * editorToTurretScale, 2),
+          barrelYOffset: roundNum((cb.offset || 0) * editorToTurretScale, 2),
           isAutoTurret: true,
           uncontrolled: l.uncontrolled !== false,
           mountRadius: mountRGame,
@@ -2653,6 +2736,29 @@ export function compileCustomTankToChassis(rawDoc) {
     }
   }
 
+  // Link barrel-mounted custom parts (muzzle brakes, sleeves, recoil collars) to their parent barrel's recoil state
+  if (barrelLayerMeta.size > 0 && customParts.length > 0) {
+    for (let i = 0; i < customParts.length; i++) {
+      const cp = customParts[i];
+      if (!cp.parentId || (cp.layer ?? 1) >= 10) continue;
+      let curId = cp.parentId;
+      let guard = 0;
+      while (curId && guard < 8) {
+        guard++;
+        const meta = barrelLayerMeta.get(curId);
+        if (meta) {
+          cp.parentBarrelIndex = meta.index;
+          cp.parentBarrelAngle = meta.angleRad;
+          cp.parentBarrelHasXOffset = meta.hasXOffset;
+          cp.parentBarrelXOffset = meta.xOffset;
+          break;
+        }
+        const parentLayer = layerById.get(curId);
+        curId = parentLayer ? parentLayer.parentId : null;
+      }
+    }
+  }
+
   const necroShapes = Object.entries(doc.necromancy || {})
     .filter(([, enabled]) => Boolean(enabled))
     .map(([shapeKey]) => shapeKey);
@@ -2660,7 +2766,6 @@ export function compileCustomTankToChassis(rawDoc) {
   const defaultCamZoom = 0.85;
   const fovMult = Math.max(0.5, Number(doc.stats.fov) || 1);
   const cameraZoom = roundNum(defaultCamZoom / fovMult, 3);
-  const radiusMultiplier = roundNum((doc.body.size || 50) / 50, 3);
   const maxHpMultiplier = roundNum(doc.stats.baseHealth || 1, 3);
   const bodyDamageMultiplier = roundNum(doc.stats.bodyDamage ?? 1, 3);
   const kbMult = Number(doc.stats.knockback ?? 1);
@@ -2870,7 +2975,7 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
   base.body = {
     sides: cfg.sides || 0,
     isStar: Boolean(cfg.bodyIsStar),
-    size: roundNum((cfg.radiusMultiplier || 1) * 50, 1),
+    size: roundNum(clamp((cfg.radiusMultiplier || 1) * 50, 20, 150), 1),
     rotation: bodyRotDeg,
     angle: bodyRotDeg,
     useTeamColor: !cfg.customBodyColor,
@@ -3201,6 +3306,8 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
   let bIdx = 0;
   let tIdx = 0;
   const autoGroupMap = new Map();
+  const effectiveRadiusMult = Math.max(0.1, (base.body.size || 50) / 50);
+  const turretToEditorScale = GAME_TO_EDITOR_SCALE * effectiveRadiusMult;
 
   turrets.forEach((t) => {
     const w = t.weapon || {};
@@ -3222,9 +3329,9 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
         tIdx++;
         atGroup = createDefaultAutoTurret(null, tIdx);
         atGroup.angle = angDeg;
-        atGroup.offsetX = roundNum(mountTx * GAME_TO_EDITOR_SCALE, 1);
-        atGroup.offsetY = roundNum(mountTy * GAME_TO_EDITOR_SCALE, 1);
-        atGroup.mountSize = roundNum((t.mountRadius || 11) * GAME_TO_EDITOR_SCALE, 1);
+        atGroup.offsetX = roundNum(mountTx * turretToEditorScale, 1);
+        atGroup.offsetY = roundNum(mountTy * turretToEditorScale, 1);
+        atGroup.mountSize = roundNum((t.mountRadius || 11) * turretToEditorScale, 1);
         atGroup.sameColorAsBody = Boolean(t.mountSameColorAsBody ?? t.sameColorAsBody);
         atGroup.color = t.mountFillColor || t.fillColor || '#999999';
         atGroup.uncontrolled = t.uncontrolled !== false;
@@ -3260,11 +3367,11 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
         childB.parentId = atGroup.id;
         childB.name = `Turret Barrel ${bIdx}`;
         childB.angle = roundNum(angDeg - (atGroup.angle || 0), 1);
-        childB.gap = roundNum((t.barrelXOffset || 0) * GAME_TO_EDITOR_SCALE, 1);
-        childB.offset = roundNum((t.barrelYOffset || 0) * GAME_TO_EDITOR_SCALE, 1);
-        childB.length = roundNum((t.length || 26) * GAME_TO_EDITOR_SCALE, 1);
-        childB.widthBase = roundNum((t.width || 13) / 20, 2);
-        childB.widthTip = roundNum((t.frontWidth || t.width || 13) / 20, 2);
+        childB.gap = roundNum((t.barrelXOffset || 0) * turretToEditorScale, 1);
+        childB.offset = roundNum((t.barrelYOffset || 0) * turretToEditorScale, 1);
+        childB.length = roundNum((t.length || 26) * turretToEditorScale, 1);
+        childB.widthBase = roundNum(((t.width || 13) * effectiveRadiusMult) / 20, 2);
+        childB.widthTip = roundNum(((t.frontWidth || t.width || 13) * effectiveRadiusMult) / 20, 2);
         childB.sameColorAsBody = Boolean(t.sameColorAsBody);
         childB.color = t.fillColor || '#999999';
         childB.rightClickOnly = (t.fireTrigger || w.fireTrigger) === 'secondary';
@@ -3274,8 +3381,8 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
         childB.zOrder = atGroup.zOrder;
         if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
           childB.customVertices = t.vertices.map(v => [
-            roundNum((v[0] ?? v.x ?? 0) * GAME_TO_EDITOR_SCALE, 1),
-            roundNum((v[1] ?? v.y ?? 0) * GAME_TO_EDITOR_SCALE, 1)
+            roundNum((v[0] ?? v.x ?? 0) * turretToEditorScale, 1),
+            roundNum((v[1] ?? v.y ?? 0) * turretToEditorScale, 1)
           ]);
         }
         childB.stats = {
@@ -3298,14 +3405,17 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
     } else {
       bIdx++;
       const b = createDefaultBarrel(projRef, bIdx);
+      if (typeof t.customLayerId === 'string' && t.customLayerId.trim()) {
+        b.id = t.customLayerId.trim();
+      }
       b.angle = roundNum(((t.angleOffset || 0) * 180) / Math.PI, 1);
-      b.offset = roundNum((t.yOffset || 0) * GAME_TO_EDITOR_SCALE, 1);
-      b.gap = roundNum((t.xOffset || 0) * GAME_TO_EDITOR_SCALE, 1);
-      b.pivotX = roundNum((t.pivotX || 0) * GAME_TO_EDITOR_SCALE, 1);
-      b.pivotY = roundNum((t.pivotY || 0) * GAME_TO_EDITOR_SCALE, 1);
-      b.length = roundNum((t.length || 48) * GAME_TO_EDITOR_SCALE, 1);
-      b.widthBase = roundNum((t.width || 20) / 20, 2);
-      b.widthTip = roundNum((t.frontWidth || t.width || 20) / 20, 2);
+      b.offset = roundNum((t.yOffset || 0) * turretToEditorScale, 1);
+      b.gap = roundNum((t.xOffset || 0) * turretToEditorScale, 1);
+      b.pivotX = roundNum((t.pivotX || 0) * turretToEditorScale, 1);
+      b.pivotY = roundNum((t.pivotY || 0) * turretToEditorScale, 1);
+      b.length = roundNum((t.length || 48) * turretToEditorScale, 1);
+      b.widthBase = roundNum(((t.width || 20) * effectiveRadiusMult) / 20, 2);
+      b.widthTip = roundNum(((t.frontWidth || t.width || 20) * effectiveRadiusMult) / 20, 2);
       b.sameColorAsBody = Boolean(t.sameColorAsBody);
       b.color = t.fillColor || '#999999';
       if (Number.isFinite(Number(t.strokeWidth)) && Number(t.strokeWidth) > 0) {
@@ -3320,8 +3430,8 @@ export function decompileChassisConfigToDoc(chassisKey, cfg, sequenceNumber = 1,
       b.zOrder = layerOrder;
       if (Array.isArray(t.vertices) && t.vertices.length >= 3) {
         b.customVertices = t.vertices.map(v => [
-          roundNum((v[0] ?? v.x ?? 0) * GAME_TO_EDITOR_SCALE, 1),
-          roundNum((v[1] ?? v.y ?? 0) * GAME_TO_EDITOR_SCALE, 1)
+          roundNum((v[0] ?? v.x ?? 0) * turretToEditorScale, 1),
+          roundNum((v[1] ?? v.y ?? 0) * turretToEditorScale, 1)
         ]);
       }
       b.stats = {
@@ -3691,6 +3801,9 @@ function formatTankDocAsConfigEntry(rawDoc, baseIndent = '') {
     return { multipliers, weaponExtra };
   };
 
+  const safeRadiusMult = Math.max(0.1, compiled.radiusMultiplier || 1);
+  const editorToTurretScale = EDITOR_TO_GAME_SCALE / safeRadiusMult;
+
   for (let i = 0; i < doc.layers.length; i++) {
     const l = doc.layers[i];
     if (l.kind !== 'barrel' && l.kind !== 'turret') continue;
@@ -3701,9 +3814,9 @@ function formatTankDocAsConfigEntry(rawDoc, baseIndent = '') {
     const tf = resolveEditorLayerTransform(l, doc.layers);
 
     if (l.kind === 'turret') {
-      const mountTxGame = roundNum(tf.worldX * EDITOR_TO_GAME_SCALE, 2);
-      const mountTyGame = roundNum(tf.worldY * EDITOR_TO_GAME_SCALE, 2);
-      const mountRGame = roundNum((l.mountSize || 22) * EDITOR_TO_GAME_SCALE, 2);
+      const mountTxGame = roundNum(tf.worldX * editorToTurretScale, 2);
+      const mountTyGame = roundNum(tf.worldY * editorToTurretScale, 2);
+      const mountRGame = roundNum((l.mountSize || 22) * editorToTurretScale, 2);
       const children = turretChildren.get(l.id) || [];
 
       if (children.length === 0) {
@@ -3747,14 +3860,14 @@ function formatTankDocAsConfigEntry(rawDoc, baseIndent = '') {
         const yOffRot = roundNum(mountTxGame * Math.sin(-childAngleRad) + mountTyGame * Math.cos(-childAngleRad), 2);
 
         const geom = {
-          width: roundNum(20 * (cb.widthBase || 0.65), 2),
-          length: roundNum((cb.length || 52) * EDITOR_TO_GAME_SCALE, 2),
-          frontWidth: roundNum(20 * (cb.widthTip || 0.65), 2),
+          width: roundNum((20 * (cb.widthBase || 0.65)) / safeRadiusMult, 2),
+          length: roundNum((cb.length || 52) * editorToTurretScale, 2),
+          frontWidth: roundNum((20 * (cb.widthTip || 0.65)) / safeRadiusMult, 2),
           angleOffset: childAngleDeg,
           xOffset: xOffRot,
           yOffset: yOffRot,
-          barrelXOffset: roundNum((cb.gap || 0) * EDITOR_TO_GAME_SCALE, 2),
-          barrelYOffset: roundNum((cb.offset || 0) * EDITOR_TO_GAME_SCALE, 2),
+          barrelXOffset: roundNum((cb.gap || 0) * editorToTurretScale, 2),
+          barrelYOffset: roundNum((cb.offset || 0) * editorToTurretScale, 2),
           isAutoTurret: true,
           uncontrolled: l.uncontrolled !== false,
           mountRadius: mountRGame,
@@ -3765,8 +3878,8 @@ function formatTankDocAsConfigEntry(rawDoc, baseIndent = '') {
         };
         if (Array.isArray(cb.customVertices) && cb.customVertices.length >= 3) {
           geom.vertices = cb.customVertices.map(([vx, vy]) => [
-            roundNum(vx * EDITOR_TO_GAME_SCALE, 2),
-            roundNum(vy * EDITOR_TO_GAME_SCALE, 2)
+            roundNum(vx * editorToTurretScale, 2),
+            roundNum(vy * editorToTurretScale, 2)
           ]);
         }
         if (isNone) {
@@ -3797,21 +3910,21 @@ function formatTankDocAsConfigEntry(rawDoc, baseIndent = '') {
     const isTrap = Boolean(proj && proj.kind === 'trap');
 
     const geom = {
-      width: roundNum(20 * (l.widthBase || 1), 2),
-      length: roundNum((l.length || 96) * EDITOR_TO_GAME_SCALE, 2),
-      frontWidth: roundNum(20 * (l.widthTip || 1), 2),
+      width: roundNum((20 * (l.widthBase || 1)) / safeRadiusMult, 2),
+      length: roundNum((l.length || 96) * editorToTurretScale, 2),
+      frontWidth: roundNum((20 * (l.widthTip || 1)) / safeRadiusMult, 2),
       angleOffset: roundNum(tf.angleDeg, 1),
-      xOffset: roundNum((l.gap || 0) * EDITOR_TO_GAME_SCALE, 2),
-      yOffset: roundNum((l.offset || 0) * EDITOR_TO_GAME_SCALE, 2)
+      xOffset: roundNum((l.gap || 0) * editorToTurretScale, 2),
+      yOffset: roundNum((l.offset || 0) * editorToTurretScale, 2)
     };
-    const px = roundNum(tf.pivotWorldX * EDITOR_TO_GAME_SCALE, 2);
-    const py = roundNum(tf.pivotWorldY * EDITOR_TO_GAME_SCALE, 2);
+    const px = roundNum(tf.pivotWorldX * editorToTurretScale, 2);
+    const py = roundNum(tf.pivotWorldY * editorToTurretScale, 2);
     if (px !== 0) geom.pivotX = px;
     if (py !== 0) geom.pivotY = py;
     if (Array.isArray(l.customVertices) && l.customVertices.length >= 3) {
       geom.vertices = l.customVertices.map(([vx, vy]) => [
-        roundNum(vx * EDITOR_TO_GAME_SCALE, 2),
-        roundNum(vy * EDITOR_TO_GAME_SCALE, 2)
+        roundNum(vx * editorToTurretScale, 2),
+        roundNum(vy * editorToTurretScale, 2)
       ]);
     }
     if (isNone) {
@@ -4172,10 +4285,25 @@ export function estimateCustomTanksBytes(customTanks = []) {
 export function getCustomPartWorldPose(unit, part, spinTime = 0) {
   const unitAngle = unit.angle || 0;
   const baseR = CONFIG.PLAYER.radius || 25;
-  const sizeScale = (unit.radius || baseR) / (baseR * (CONFIG.CHASSIS[unit.activeChassis || 'basic']?.radiusMultiplier || 1));
+  const radiusMult = CONFIG.CHASSIS[unit.activeChassis || 'basic']?.radiusMultiplier || 1;
+  const sizeScale = (unit.radius || baseR) / (baseR * radiusMult);
 
-  const ox = (part.offsetX || 0) * sizeScale;
-  const oy = (part.offsetY || 0) * sizeScale;
+  let ox = (part.offsetX || 0) * sizeScale;
+  let oy = (part.offsetY || 0) * sizeScale;
+
+  // Apply parent barrel recoil slide for barrel-mounted hardware (muzzle brakes, recoil collars, barrel sleeves)
+  if (Number.isInteger(part.parentBarrelIndex) && unit.turretStates && unit.turretStates[part.parentBarrelIndex]) {
+    const recoil = Math.max(0, Number(unit.turretStates[part.parentBarrelIndex].recoilOffset) || 0);
+    if (recoil > 0.001) {
+      const shift = (part.parentBarrelHasXOffset && Number.isFinite(part.parentBarrelXOffset))
+        ? Math.min(Math.max(0, part.parentBarrelXOffset), recoil)
+        : recoil;
+      const bAng = Number(part.parentBarrelAngle) || 0;
+      const recoilScale = radiusMult * sizeScale;
+      ox -= Math.cos(bAng) * shift * recoilScale;
+      oy -= Math.sin(bAng) * shift * recoilScale;
+    }
+  }
 
   let wx, wy, worldAngle;
   if (part.rotationMode === 'fixed') {

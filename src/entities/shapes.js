@@ -500,9 +500,9 @@ export function drawOakTreeCanopy(ctx, x, y, trunkRadius, angle, cfg, opts = {})
 function renderBushCanopyGeometry(ctx, x, y, radius, angle, rawFills, rawStrokes, berryPalette, isDark, showShadows, alpha) {
   // Semi-transparent layered bush foliage
   const layers = [
-    { lobes: 10, radius: radius * 0.96, depth: 0.22, angleOffset: 0, ox: 0, oy: 0, seed: 1.4, alpha: 0.44, lineWidth: 3.4 },
-    { lobes: 8, radius: radius * 0.76, depth: 0.24, angleOffset: 0.62, ox: -radius * 0.03, oy: -radius * 0.03, seed: 3.1, alpha: 0.40, lineWidth: 2.9 },
-    { lobes: 6, radius: radius * 0.50, depth: 0.21, angleOffset: 1.35, ox: -radius * 0.06, oy: -radius * 0.06, seed: 5.2, alpha: 0.36, lineWidth: 2.4 }
+    { lobes: 10, radius: radius * 0.96, depth: 0.22, angleOffset: 0, ox: 0, oy: 0, seed: 1.4, alpha: 0.44, lineWidth: 2.6 },
+    { lobes: 8, radius: radius * 0.76, depth: 0.24, angleOffset: 0.62, ox: -radius * 0.03, oy: -radius * 0.03, seed: 3.1, alpha: 0.40, lineWidth: 2.2 },
+    { lobes: 6, radius: radius * 0.50, depth: 0.21, angleOffset: 1.35, ox: -radius * 0.06, oy: -radius * 0.06, seed: 5.2, alpha: 0.36, lineWidth: 1.9 }
   ];
 
   ctx.save();
@@ -577,7 +577,7 @@ function renderBushCanopyGeometry(ctx, x, y, radius, angle, rawFills, rawStrokes
       const bd = radius * (0.24 + ((b * 0.19 + berryRoll * 0.3) % 0.44));
       const bx = x + Math.cos(ba) * bd;
       const by = y + Math.sin(ba) * bd;
-      const br = Math.max(2.1, radius * 0.044);
+      const br = Math.max(1.5, radius * 0.048);
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
       ctx.fill();

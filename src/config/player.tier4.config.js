@@ -188,18 +188,18 @@ export const TIER4_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 10,
-          length: 28,
-          frontWidth: 10,
+          width: 8.8,
+          length: 21.12,
+          frontWidth: 8.8,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
-          barrelYOffset: -5.8,
+          barrelYOffset: -5.72,
           isAutoTurret: true,
           uncontrolled: false,
           hideMount: true,
           autoGroup: 'autosmasher_twin',
-          mountRadius: 15
+          mountRadius: 11
         },
 
         {
@@ -234,18 +234,18 @@ export const TIER4_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 10,
-          length: 28,
-          frontWidth: 10,
+          width: 8.8,
+          length: 21.12,
+          frontWidth: 8.8,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
-          barrelYOffset: 5.8,
+          barrelYOffset: 5.72,
           isAutoTurret: true,
           uncontrolled: false,
           hideMount: false,
           autoGroup: 'autosmasher_twin',
-          mountRadius: 15
+          mountRadius: 11
         },
 
         {
@@ -10108,7 +10108,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 6,
-          length: 48,
+          length: 52,
           frontWidth: 6,
           angleOffset: 0,
           xOffset: 0,
@@ -10149,7 +10149,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 6,
-          length: 48,
+          length: 52,
           frontWidth: 6,
           angleOffset: 0,
           xOffset: 0,
@@ -10190,7 +10190,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 6,
-          length: 48,
+          length: 52,
           frontWidth: 6,
           angleOffset: 0,
           xOffset: 0,
@@ -10231,7 +10231,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 6,
-          length: 48,
+          length: 52,
           frontWidth: 6,
           angleOffset: 0,
           xOffset: 0,
@@ -10272,7 +10272,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 42,
-          length: 20,
+          length: 23,
           frontWidth: 20,
           angleOffset: 0,
           xOffset: 10,
@@ -10288,7 +10288,7 @@ export const TIER4_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 28,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -10323,7 +10323,7 @@ export const TIER4_CHASSIS_CONFIG = {
         createBarrelTurret(
           {
             width: 9,
-            length: 54,
+            length: 58,
             frontWidth: 9,
             angleOffset: 0,
             xOffset: 0,
@@ -10361,7 +10361,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 46,
-          length: 20,
+          length: 23,
           frontWidth: 26,
           angleOffset: 0,
           xOffset: 10,
@@ -10377,7 +10377,7 @@ export const TIER4_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 34,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -10412,7 +10412,7 @@ export const TIER4_CHASSIS_CONFIG = {
         createBarrelTurret(
           {
             width: 20,
-            length: 51,
+            length: 55,
             frontWidth: 20,
             angleOffset: 0,
             xOffset: 0,
@@ -10452,7 +10452,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 46,
-          length: 20,
+          length: 23,
           frontWidth: 30,
           angleOffset: 0,
           xOffset: 10,
@@ -10468,7 +10468,7 @@ export const TIER4_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 36,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -10496,15 +10496,15 @@ export const TIER4_CHASSIS_CONFIG = {
       fireThreshold: 0.86,
       maxSpinSpeed: 16.0,
       spinningTurnSpeed: 2.45,
-      spreadRadius: 7.0
+      spreadRadius: 4.4
     },
     turrets: [
       ...[0, 1, 2, 3].map((idx) =>
         createBarrelTurret(
           {
-            width: 14,
-            length: 51,
-            frontWidth: 24,
+            width: 10,
+            length: 55,
+            frontWidth: 18,
             angleOffset: 0,
             xOffset: 0,
             yOffset: 0,
@@ -10542,8 +10542,8 @@ export const TIER4_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 46,
-          length: 20,
+          width: 38,
+          length: 23,
           frontWidth: 26,
           angleOffset: 0,
           xOffset: 10,
@@ -10555,11 +10555,11 @@ export const TIER4_CHASSIS_CONFIG = {
       ),
       createBarrelTurret(
         {
-          width: 34,
+          width: 30,
           length: 6,
-          frontWidth: 34,
+          frontWidth: 30,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -10594,7 +10594,7 @@ export const TIER4_CHASSIS_CONFIG = {
         createBarrelTurret(
           {
             width: 12,
-            length: 41,
+            length: 45,
             frontWidth: 12,
             angleOffset: 0,
             xOffset: 0,
@@ -10615,7 +10615,7 @@ export const TIER4_CHASSIS_CONFIG = {
             length: 11,
             frontWidth: 22,
             angleOffset: 0,
-            xOffset: 41,
+            xOffset: 45,
             yOffset: 0,
             layer: -1,
             rotaryIndex: idx,
@@ -10654,7 +10654,7 @@ export const TIER4_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 46,
-          length: 20,
+          length: 23,
           frontWidth: 26,
           angleOffset: 0,
           xOffset: 10,
@@ -10670,7 +10670,7 @@ export const TIER4_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 34,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -14768,14 +14768,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.55,
           bulletSpeed: 1.22,
           bulletSize: 0.45,
-          reload: 0.50,
-          spread: 0.5,
+          reload: 0.42,
+          spread: 1.4,
           recoil: 0.12,
           knockback: 0.45,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.667,
+          fireDelay: 0.72,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -14807,14 +14807,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.75,
           bulletSpeed: 1.14,
           bulletSize: 0.62,
-          reload: 0.50,
-          spread: 0.65,
+          reload: 0.49,
+          spread: 2.2,
           recoil: 0.20,
           knockback: 0.6,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.333,
+          fireDelay: 0.28,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -14845,8 +14845,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.95,
           bulletSpeed: 1.06,
           bulletSize: 0.85,
-          reload: 0.50,
-          spread: 0.85,
+          reload: 0.57,
+          spread: 3.4,
           recoil: 0.48,
           knockback: 0.9,
           launchSpeed: 1,
@@ -14899,14 +14899,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.55,
           bulletSpeed: 1.1,
           bulletSize: 0.55,
-          reload: 0.90,
-          spread: 1.2,
+          reload: 0.78,
+          spread: 3.2,
           recoil: 0.16,
           knockback: 0.45,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.34,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -14938,8 +14938,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.90,
           bulletSpeed: 1.0,
           bulletSize: 0.85,
-          reload: 0.48,
-          spread: 4.4,
+          reload: 0.46,
+          spread: 6.8,
           recoil: 0.72,
           knockback: 0.9,
           launchSpeed: 1,
@@ -15109,14 +15109,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.58,
           bulletSpeed: 1.05,
           bulletSize: 0.55,
-          reload: 0.36,
-          spread: 22.0,
+          reload: 0.35,
+          spread: 25.0,
           recoil: 0.16,
           knockback: 0.45,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.38,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -15148,7 +15148,7 @@ export const TIER4_CHASSIS_CONFIG = {
           bulletSpeed: 0.98,
           bulletSize: 0.85,
           reload: 0.26,
-          spread: 13.0,
+          spread: 16.5,
           recoil: 0.55,
           knockback: 0.85,
           launchSpeed: 1,
@@ -15200,14 +15200,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.75,
           bulletSpeed: 1.18,
           bulletSize: 0.55,
-          reload: 0.82,
-          spread: 0.75,
+          reload: 0.74,
+          spread: 1.6,
           recoil: 0.20,
           knockback: 0.55,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.33,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -15239,8 +15239,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.15,
           bulletSpeed: 1.08,
           bulletSize: 0.85,
-          reload: 0.44,
-          spread: 1.8,
+          reload: 0.43,
+          spread: 3.2,
           recoil: 0.85,
           knockback: 1.05,
           launchSpeed: 1,
@@ -15293,14 +15293,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1,
           bulletSpeed: 1,
           bulletSize: 1,
-          reload: 0.68,
-          spread: 2.0,
+          reload: 0.62,
+          spread: 4.2,
           recoil: 0,
           knockback: 1,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 11,
-          fireDelay: 0.5
+          fireDelay: 0.31
         }
       ),
 
@@ -15321,14 +15321,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 2.0,
           bulletSpeed: 2.65,
           bulletSize: 0.88,
-          reload: 0.68,
-          spread: 2.0,
+          reload: 0.62,
+          spread: 4.2,
           recoil: 0.16,
           knockback: 0.75,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 11,
-          fireDelay: 0.5,
+          fireDelay: 0.31,
           bulletShape: 'trap',
           bulletSides: 3,
           bulletInnerRadius: 0.40,
@@ -15361,8 +15361,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1,
           bulletSpeed: 1,
           bulletSize: 1,
-          reload: 0.42,
-          spread: 6.0,
+          reload: 0.41,
+          spread: 9.0,
           recoil: 0,
           knockback: 1,
           launchSpeed: 1,
@@ -15389,8 +15389,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 3.3,
           bulletSpeed: 2.35,
           bulletSize: 1.22,
-          reload: 0.42,
-          spread: 6.0,
+          reload: 0.41,
+          spread: 9.0,
           recoil: 0.38,
           knockback: 1.05,
           launchSpeed: 1,
@@ -15441,14 +15441,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.72,
           bulletSpeed: 1.12,
           bulletSize: 0.68,
-          reload: 0.56,
-          spread: 3.8,
+          reload: 0.51,
+          spread: 6.8,
           recoil: 0.22,
           knockback: 0.55,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.33,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -15480,7 +15480,7 @@ export const TIER4_CHASSIS_CONFIG = {
           bulletSpeed: 1.0,
           bulletSize: 1.05,
           reload: 0.28,
-          spread: 12.0,
+          spread: 15.5,
           recoil: 0.95,
           knockback: 1.15,
           launchSpeed: 1,
@@ -15533,14 +15533,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.60,
           bulletSpeed: 1.1,
           bulletSize: 0.55,
-          reload: 0.80,
-          spread: 1.2,
+          reload: 0.73,
+          spread: 3.0,
           recoil: 0.20,
           knockback: 0.5,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.31,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -15571,8 +15571,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.0,
           bulletSize: 0.85,
-          reload: 0.40,
-          spread: 4.4,
+          reload: 0.39,
+          spread: 6.8,
           recoil: 0.85,
           knockback: 1.0,
           launchSpeed: 1,
@@ -15655,14 +15655,14 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 0.60,
           bulletSpeed: 1.1,
           bulletSize: 0.55,
-          reload: 0.80,
-          spread: 1.2,
+          reload: 0.73,
+          spread: 3.0,
           recoil: 0.20,
           knockback: 0.5,
           launchSpeed: 1,
           bulletsPerShot: 1,
           lifetime: 3.0,
-          fireDelay: 0.5,
+          fireDelay: 0.31,
           bulletShape: 'circle',
           bulletSides: 0,
           bulletInnerRadius: 0.45,
@@ -15693,8 +15693,8 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.0,
           bulletSpeed: 1.0,
           bulletSize: 0.85,
-          reload: 0.40,
-          spread: 4.4,
+          reload: 0.39,
+          spread: 6.8,
           recoil: 0.85,
           knockback: 1.0,
           launchSpeed: 1,
@@ -15787,7 +15787,7 @@ export const TIER4_CHASSIS_CONFIG = {
           penetration: 1.12,
           bulletSpeed: 1.0,
           bulletSize: 1.08,
-          reload: 0.25,
+          reload: 0.16,
           spread: 16.5,
           recoil: 0.95,
           knockback: 1.15,
@@ -15804,7 +15804,7 @@ export const TIER4_CHASSIS_CONFIG = {
 
         {
           type: 'THERMAL',
-          heatPerShot: 2.2,
+          heatPerShot: 1.55,
           coolRate: 16,
           overheatLockoutTime: 2.3
         }
@@ -21887,8 +21887,8 @@ export const TIER4_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     firingMode: 'alternating',
     turrets: [
-      { angleOffset: -25, yOffset: -19, width: 10, length: 30, fireDelay: 0.333 },
-      { angleOffset: 25, yOffset: 19, width: 10, length: 30, fireDelay: 0.833 },
+      { angleOffset: -25, yOffset: -19, width: 10, length: 24, fireDelay: 0.333 },
+      { angleOffset: 25, yOffset: 19, width: 10, length: 24, fireDelay: 0.833 },
       { angleOffset: -25, yOffset: -9, width: 11, length: 33, fireDelay: 0.167 },
       { angleOffset: 25, yOffset: 9, width: 11, length: 33, fireDelay: 0.667 },
       { angleOffset: 0, yOffset: -9, width: 12, length: 36, fireDelay: 0 },
@@ -25079,7 +25079,7 @@ export const TIER4_CHASSIS_CONFIG = {
     desc: 'Destroyer and Minigun evolution stacking three massive Destroyer-bore cannons in front-to-back sequence to fire alternating heavy armor-piercing shells with Sniper vision.',
     reqLevel: 45,
     tier: 3,
-    upgradesFrom: ['minigun', 'destroyer'],
+    upgradesFrom: ['minigun', 'destroyer', 'pounder'],
     shopCost: 11000,
     cameraZoom: 0.74,
     sides: 0,
@@ -26727,18 +26727,20 @@ export const TIER4_CHASSIS_CONFIG = {
           }
         )
       ),
-      // Single wide shared base collar clearing chassis circle cleanly
-      createBarrelTurret(
-        {
-          width: 46,
-          length: 31,
-          frontWidth: 46,
-          angleOffset: 0,
-          xOffset: 0,
-          yOffset: 0,
-          shootsBullet: false,
-          layer: -1
-        }
+      // Twin side-by-side base collars clearing chassis circle cleanly
+      ...[-11.5, 11.5].map(yOffset =>
+        createBarrelTurret(
+          {
+            width: 23,
+            length: 31,
+            frontWidth: 23,
+            angleOffset: 0,
+            xOffset: 0,
+            yOffset,
+            shootsBullet: false,
+            layer: -1
+          }
+        )
       ),
       // Twin thin outer muzzle collars flush with wide base edges
       ...[-11.5, 11.5].map(yOffset =>

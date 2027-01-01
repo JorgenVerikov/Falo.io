@@ -15,6 +15,11 @@ import { getCustomPartWorldPose } from './customTanks.js';
 import { tintHexColor } from '../entities/shapes.js';
 import { AllyTank } from '../entities/allyTank.js';
 import {
+  getTerrainSeed,
+  sampleCachedRainSurface,
+  drawWorldRainPuddlesNoiseLayer
+} from './terrainRenderer.js';
+import {
   drawRealTankChassis,
   applyBodyShade,
   drawOtherworldBlankChassis,
@@ -398,7 +403,7 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
         const barrelXOff = (hasBarrelXOff ? Math.max(0, (turret.barrelXOffset || 0) - recoil) : (turret.barrelXOffset || 0)) * sizeScale;
         const barrelWidth = turret.width * sizeScale;
         const frontWidth = (turret.frontWidth || turret.width) * sizeScale;
-        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+        const barrelYOff = (rotaryYOffset !== null ? rotaryYOffset : (turret.barrelYOffset || 0)) * sizeScale;
         const barrelOptions = (turret.vertices || turret.lineJoin)
           ? { vertices: turret.vertices, lineJoin: turret.lineJoin, scale: sizeScale }
           : null;
@@ -516,8 +521,11 @@ export function drawTankChassis(canvasMgr, unit, opts = {}) {
         canvasMgr.drawOrbitShieldRing(x, y, radius, shieldCfg);
       }
     }
-    for (let i = 0; i < customPartsList.length; i++) {
-      if ((customPartsList[i].layer ?? 1) <= 0) drawCustomPartWorld(customPartsList[i]);
+    const underParts = customPartsList
+      .filter(cp => (cp.layer ?? 1) <= 0)
+      .sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+    for (let i = 0; i < underParts.length; i++) {
+      drawCustomPartWorld(underParts[i]);
     }
   }
 
@@ -1566,9 +1574,26 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
   canvasMgr.clear();
   canvasMgr.drawGrid(camera, CONFIG.ARENA.gridSize);
 
-  if (typeof callbacks.drawGroundDecals === 'function') {
+  const waveAtmo = Math.max(0, Math.min(1, Number(callbacks.waveAtmosphere) || 0));
+  const nowSec = Number.isFinite(callbacks.nowSec)
+    ? callbacks.nowSec
+    : (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  const paused = Boolean(callbacks.paused);
+  const puddleWetness = updateRainPuddleWetness(waveAtmo, nowSec, paused);
+  const hasGroundDecals = typeof callbacks.drawGroundDecals === 'function';
+  const hasPuddlePass = puddleWetness > 0.002 || waveAtmo > 0.14;
+
+  if (hasPuddlePass || hasGroundDecals) {
     canvasMgr.beginCamera(camera);
-    callbacks.drawGroundDecals(canvasMgr);
+    if (hasPuddlePass) {
+      drawWorldRainPuddles(canvasMgr, waveAtmo, nowSec, {
+        wetness: puddleWetness,
+        terrainSeed: getTerrainSeed()
+      });
+    }
+    if (hasGroundDecals) {
+      callbacks.drawGroundDecals(canvasMgr);
+    }
     canvasMgr.endCamera();
   }
 
@@ -1590,8 +1615,6 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
     callbacks.drawParticles(canvasMgr);
     canvasMgr.endCamera();
   }
-
-  const waveAtmo = Math.max(0, Math.min(1, Number(callbacks.waveAtmosphere) || 0));
 
   if (typeof canvasMgr.drawCloudShadows === 'function') {
     canvasMgr.drawCloudShadows(camera, undefined, waveAtmo);
@@ -1649,7 +1672,6 @@ export function renderArenaScene(canvasMgr, camera, callbacks) {
 
 let _waveGrainTile = null;
 let _rainSeeds = null;
-let _splashSeeds = null;
 let _stormState = {
   nextStrikeAtSec: 0,
   strikeStartSec: -999,
@@ -1658,6 +1680,339 @@ let _stormState = {
   strikeStrength: 1.0,
   hasSecondPulse: false
 };
+
+// Gradual rainwater puddle accumulation & reusable batch buffers (zero per-frame allocs).
+const GROUND_TICK_CELL_SIZE = 136;
+const MAX_BATCHED_TICKS = 160;
+const _rainSurfaceOut = { riverWater: 0, riverFlowAngle: 0, puddleWater: 0 };
+const _rainPuddleState = {
+  wetness: 0,
+  lastNowSec: 0,
+  hasTimestamp: false
+};
+const _tickX = new Float32Array(MAX_BATCHED_TICKS);
+const _tickY = new Float32Array(MAX_BATCHED_TICKS);
+const _tickR = new Float32Array(MAX_BATCHED_TICKS);
+const _tickInnerR = new Float32Array(MAX_BATCHED_TICKS);
+const _tickAngle = new Float32Array(MAX_BATCHED_TICKS);
+const _tickNorm = new Float32Array(MAX_BATCHED_TICKS);
+const _tickKind = new Uint8Array(MAX_BATCHED_TICKS); // 0 = ground, 1 = puddle, 2 = river
+const _tickBucket = new Uint8Array(MAX_BATCHED_TICKS); // 0 = fresh, 1 = mid, 2 = fading
+
+export function resetRainPuddles() {
+  _rainPuddleState.wetness = 0;
+  _rainPuddleState.lastNowSec = 0;
+  _rainPuddleState.hasTimestamp = false;
+}
+
+export function getRainPuddleWetness() {
+  return _rainPuddleState.wetness;
+}
+
+function clamp01(v) {
+  return v <= 0 ? 0 : (v >= 1 ? 1 : v);
+}
+
+function puddleHashInt(x, y, seed) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function puddleHash01(seed, a, b) {
+  return puddleHashInt(a, b, seed) / 4294967296;
+}
+
+export function updateRainPuddleWetness(waveAtmo, nowSec, paused = false) {
+  const safeNow = Number.isFinite(nowSec) ? nowSec : 0;
+  if (!_rainPuddleState.hasTimestamp) {
+    _rainPuddleState.lastNowSec = safeNow;
+    _rainPuddleState.hasTimestamp = true;
+    return _rainPuddleState.wetness;
+  }
+
+  const rawDt = safeNow - _rainPuddleState.lastNowSec;
+  _rainPuddleState.lastNowSec = safeNow;
+  if (paused || rawDt <= 0) {
+    return _rainPuddleState.wetness;
+  }
+
+  // Clamp dt so tab switches never cause puddles to pop in instantly.
+  const dt = Math.min(0.1, rawDt);
+  const atmo = clamp01(Number(waveAtmo) || 0);
+
+  if (atmo > 0.14) {
+    const rainIntensity = clamp01((atmo - 0.14) / 0.86);
+    const fillRate = 0.004 + rainIntensity * 0.0095; // ~74s storm soak, ~3m light drizzle
+    _rainPuddleState.wetness = Math.min(1, _rainPuddleState.wetness + fillRate * dt);
+  } else {
+    const dryRate = 0.008; // slow evaporation after rain stops
+    _rainPuddleState.wetness = Math.max(0, _rainPuddleState.wetness - dryRate * dt);
+  }
+
+  return _rainPuddleState.wetness;
+}
+
+function drawWorldGroundAndRiverRainTicks(ctx, bounds, rainIntensity, wetness, nowSec, terrainSeed, themeName, isLight, isMobile, isLowMobile) {
+  const minCX = Math.floor(bounds.minX / GROUND_TICK_CELL_SIZE);
+  const maxCX = Math.floor(bounds.maxX / GROUND_TICK_CELL_SIZE);
+  const minCY = Math.floor(bounds.minY / GROUND_TICK_CELL_SIZE);
+  const maxCY = Math.floor(bounds.maxY / GROUND_TICK_CELL_SIZE);
+  const slotsPerCell = isLowMobile ? 1 : (isMobile ? 1 : 2);
+  const densityThreshold = (isLowMobile ? 0.34 : (isMobile ? 0.56 : 0.76)) * (0.40 + rainIntensity * 0.60);
+  const baseRate = 0.85 + rainIntensity * 0.65;
+  const rainFactor = 0.44 + rainIntensity * 0.56;
+  const wetBoost = 0.80 + wetness * 0.30;
+
+  let count = 0;
+  for (let cy = minCY; cy <= maxCY && count < MAX_BATCHED_TICKS; cy++) {
+    for (let cx = minCX; cx <= maxCX && count < MAX_BATCHED_TICKS; cx++) {
+      for (let slot = 0; slot < slotsPerCell && count < MAX_BATCHED_TICKS; slot++) {
+        const cellHash = puddleHashInt(cx, cy, terrainSeed ^ (slot === 0 ? 0x41a7e1 : 0x7f3b59));
+        if ((cellHash & 1023) / 1024 > densityThreshold) continue;
+
+        const phase = ((cellHash >>> 10) & 1023) / 1024;
+        const speedMul = 0.76 + (((cellHash >>> 20) & 255) / 255) * 0.54;
+        const t = nowSec * baseRate * speedMul + phase;
+        const cycle = Math.floor(t);
+        const age = t - cycle;
+        // Early-out before any surface or trig work.
+        if (age > 0.74) continue;
+
+        const jx = puddleHash01(cellHash, cycle, 11);
+        const jy = puddleHash01(cellHash, cycle, 23);
+        const wx = (cx + 0.08 + jx * 0.84) * GROUND_TICK_CELL_SIZE;
+        const wy = (cy + 0.08 + jy * 0.84) * GROUND_TICK_CELL_SIZE;
+        const surf = sampleCachedRainSurface(wx, wy, wetness, themeName, terrainSeed, _rainSurfaceOut);
+
+        let kind = 0;
+        let norm = 0;
+        let x = wx;
+        let y = wy;
+        let r = 0;
+        let innerR = 0;
+
+        if (surf.riverWater > 0.14) {
+          kind = 2;
+          norm = age / 0.74;
+          const drift = norm * 6.5 * surf.riverWater;
+          x = wx + Math.cos(surf.riverFlowAngle) * drift;
+          y = wy + Math.sin(surf.riverFlowAngle) * drift;
+          const maxR = 13.0 + jx * 4.5;
+          r = 2.0 + norm * maxR;
+          if (!isLowMobile && norm > 0.24 && norm < 0.90) {
+            innerR = 1.6 + ((norm - 0.24) / 0.66) * maxR * 0.70;
+          }
+        } else if (surf.puddleWater > 0.14) {
+          if (age > 0.72) continue;
+          kind = 1;
+          norm = age / 0.72;
+          const maxR = 11.5 + jx * 4.5;
+          r = 1.8 + norm * maxR;
+          if (!isLowMobile && norm > 0.24 && norm < 0.90) {
+            innerR = 1.4 + ((norm - 0.24) / 0.66) * maxR * 0.70;
+          }
+        } else {
+          if (age > 0.52) continue;
+          kind = 0;
+          norm = age / 0.52;
+          r = 2.4 + norm * (6.6 + wetness * 2.2);
+        }
+
+        _tickX[count] = x;
+        _tickY[count] = y;
+        _tickR[count] = r;
+        _tickInnerR[count] = innerR;
+        _tickAngle[count] = puddleHash01(cellHash, cycle, 37) * Math.PI * 2;
+        _tickNorm[count] = norm;
+        _tickKind[count] = kind;
+        _tickBucket[count] = norm < 0.33 ? 0 : (norm < 0.67 ? 1 : 2);
+        count++;
+      }
+    }
+  }
+
+  if (count === 0) return;
+
+  ctx.lineCap = 'round';
+  const bucketFade = [0.85, 0.50, 0.20];
+
+  // 1. Batched outer circular rings (3 alpha buckets x 2 styles = max 6 stroke calls).
+  for (let b = 0; b < 3; b++) {
+    const fade = bucketFade[b] * rainFactor;
+    // Water rings (puddles + river)
+    ctx.strokeStyle = isLight
+      ? `rgba(232, 246, 255, ${(fade * 0.66).toFixed(3)})`
+      : `rgba(204, 230, 252, ${(fade * 0.62).toFixed(3)})`;
+    ctx.lineWidth = b === 0 ? 1.65 : (b === 1 ? 1.3 : 1.0);
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < count; i++) {
+      if (_tickBucket[i] !== b || _tickKind[i] === 0) continue;
+      const x = _tickX[i];
+      const y = _tickY[i];
+      const r = _tickR[i];
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      any = true;
+    }
+    if (any) ctx.stroke();
+
+    // Ground circular rings
+    ctx.strokeStyle = isLight
+      ? `rgba(38, 54, 70, ${(fade * wetBoost * 0.44).toFixed(3)})`
+      : `rgba(202, 224, 244, ${(fade * wetBoost * 0.46).toFixed(3)})`;
+    ctx.lineWidth = b === 0 ? 1.55 : (b === 1 ? 1.25 : 1.0);
+    ctx.beginPath();
+    any = false;
+    for (let i = 0; i < count; i++) {
+      if (_tickBucket[i] !== b || _tickKind[i] !== 0) continue;
+      const x = _tickX[i];
+      const y = _tickY[i];
+      const r = _tickR[i];
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      any = true;
+    }
+    if (any) ctx.stroke();
+  }
+
+  // 2. Batched trailing inner concentric circles on water (puddles + river).
+  if (!isLowMobile) {
+    ctx.strokeStyle = isLight
+      ? `rgba(224, 242, 252, ${(0.36 * rainFactor).toFixed(3)})`
+      : `rgba(186, 218, 244, ${(0.34 * rainFactor).toFixed(3)})`;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < count; i++) {
+      const ir = _tickInnerR[i];
+      if (ir <= 0) continue;
+      const x = _tickX[i];
+      const y = _tickY[i];
+      ctx.moveTo(x + ir, y);
+      ctx.arc(x, y, ir, 0, Math.PI * 2);
+      any = true;
+    }
+    if (any) ctx.stroke();
+  }
+
+  // 3. Batched pinpoint impact dots.
+  ctx.fillStyle = isLight
+    ? `rgba(238, 248, 255, ${(0.72 * rainFactor).toFixed(3)})`
+    : `rgba(224, 242, 255, ${(0.72 * rainFactor).toFixed(3)})`;
+  ctx.beginPath();
+  let anyDot = false;
+  for (let i = 0; i < count; i++) {
+    const norm = _tickNorm[i];
+    if (norm >= 0.18) continue;
+    const x = _tickX[i];
+    const y = _tickY[i];
+    const dr = (_tickKind[i] === 0 ? 1.45 : 1.85) - norm * 3.0;
+    if (dr <= 0.2) continue;
+    ctx.moveTo(x + dr, y);
+    ctx.arc(x, y, dr, 0, Math.PI * 2);
+    anyDot = true;
+  }
+  if (anyDot) ctx.fill();
+
+  // 4. Batched top-down radial splash burst ticks (4 short spokes per fresh impact).
+  ctx.strokeStyle = isLight
+    ? `rgba(232, 244, 255, ${(0.56 * rainFactor).toFixed(3)})`
+    : `rgba(230, 242, 255, ${(0.60 * rainFactor).toFixed(3)})`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  let anyTick = false;
+  for (let i = 0; i < count; i++) {
+    const norm = _tickNorm[i];
+    if (norm >= 0.28 || (_tickKind[i] === 1 && isLowMobile)) continue;
+    const x = _tickX[i];
+    const y = _tickY[i];
+    const baseA = _tickAngle[i];
+    const inner = 1.6 + norm * 4.6;
+    const outer = inner + 2.3 + (1 - norm) * 2.0;
+    for (let k = 0; k < 4; k++) {
+      const a = baseA + k * (Math.PI * 0.5);
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      ctx.moveTo(x + ca * inner, y + sa * inner);
+      ctx.lineTo(x + ca * outer, y + sa * outer);
+    }
+    anyTick = true;
+  }
+  if (anyTick) ctx.stroke();
+
+  if (isLight && anyTick) {
+    ctx.strokeStyle = `rgba(36, 52, 68, ${(0.24 * rainFactor).toFixed(3)})`;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const norm = _tickNorm[i];
+      if (norm >= 0.28 || _tickKind[i] !== 0) continue;
+      const x = _tickX[i] + 0.5;
+      const y = _tickY[i] + 0.5;
+      const baseA = _tickAngle[i];
+      const inner = 1.6 + norm * 4.6;
+      const outer = inner + 2.1 + (1 - norm) * 1.8;
+      for (let k = 0; k < 4; k++) {
+        const a = baseA + k * (Math.PI * 0.5);
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        ctx.moveTo(x + ca * inner, y + sa * inner);
+        ctx.lineTo(x + ca * outer, y + sa * outer);
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draws gradual Perlin-noise world-space rain puddles and batched circular top-down rain splashes/ripples.
+ * Caller must invoke inside canvasMgr.beginCamera(camera) / endCamera().
+ */
+export function drawWorldRainPuddles(canvasMgr, waveAtmo, nowSec, options = null) {
+  const ctx = canvasMgr?.ctx;
+  const bounds = canvasMgr?._camBounds;
+  if (!ctx || !bounds) return;
+
+  const atmo = clamp01(Number(waveAtmo) || 0);
+  const wetness = options?.wetness !== undefined
+    ? clamp01(Number(options.wetness) || 0)
+    : _rainPuddleState.wetness;
+  const rainIntensity = atmo > 0.14 ? clamp01((atmo - 0.14) / 0.86) : 0;
+
+  if (wetness <= 0.002 && rainIntensity <= 0.01) return;
+
+  const themeName = canvasMgr?.theme === 'dark' ? 'dark' : 'light';
+  const isLight = themeName === 'light';
+  const isMobile = Boolean(canvasMgr?.isMobile);
+  const isLowMobile = Boolean(isMobile && canvasMgr.mobileQualityTier >= 2);
+  const terrainSeed = options?.terrainSeed !== undefined ? options.terrainSeed : getTerrainSeed();
+  const stormP = atmo > 0.52 ? clamp01((atmo - 0.52) / 0.48) : 0;
+  const flash = peekThunderFlash(nowSec, stormP);
+
+  ctx.save();
+
+  // Warm cached puddle+river chunks first so tick rendering uses O(1) lookups.
+  drawWorldRainPuddlesNoiseLayer(
+    ctx,
+    themeName,
+    bounds.minX,
+    bounds.minY,
+    bounds.maxX,
+    bounds.maxY,
+    wetness,
+    terrainSeed,
+    flash
+  );
+
+  // World-space top-down circular rain splashes & concentric ripples across ground, puddles, and rivers.
+  if (rainIntensity > 0.01) {
+    drawWorldGroundAndRiverRainTicks(ctx, bounds, rainIntensity, wetness, nowSec, terrainSeed, themeName, isLight, isMobile, isLowMobile);
+  }
+
+  ctx.restore();
+}
 
 function getRainSeeds() {
   if (_rainSeeds) return _rainSeeds;
@@ -1684,26 +2039,28 @@ function getRainSeeds() {
   return seeds;
 }
 
-function getSplashSeeds() {
-  if (_splashSeeds) return _splashSeeds;
-  const count = 42;
-  const seeds = [];
-  let s = 0x9e3779b9;
-  const rand = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  for (let i = 0; i < count; i++) {
-    seeds.push({
-      x: rand(),
-      y: rand(),
-      phase: rand(),
-      rate: 0.7 + rand() * 0.75,
-      scale: 0.75 + rand() * 0.65
-    });
+function computeThunderPulse(elapsed, stormP) {
+  if (elapsed < 0 || elapsed > 0.72) return 0;
+
+  let pulse = 0;
+  if (elapsed < 0.08) {
+    pulse = Math.sin((elapsed / 0.08) * Math.PI * 0.5);
+  } else if (elapsed < 0.24) {
+    pulse = Math.max(0, 1 - (elapsed - 0.08) / 0.16) * 0.92;
   }
-  _splashSeeds = seeds;
-  return seeds;
+  if (_stormState.hasSecondPulse && elapsed >= 0.16 && elapsed < 0.56) {
+    const t2 = elapsed - 0.16;
+    const p2 = t2 < 0.06
+      ? (t2 / 0.06) * 0.78
+      : Math.max(0, 1 - (t2 - 0.06) / 0.34) * 0.78;
+    pulse = Math.max(pulse, p2);
+  }
+  return Math.max(0, Math.min(1, pulse * _stormState.strikeStrength * (0.45 + stormP * 0.55)));
+}
+
+function peekThunderFlash(nowSec, stormP) {
+  if (stormP <= 0.01) return 0;
+  return computeThunderPulse(nowSec - _stormState.strikeStartSec, stormP);
 }
 
 function evaluateThunderFlash(nowSec, stormP, onThunderStrike) {
@@ -1737,23 +2094,7 @@ function evaluateThunderFlash(nowSec, stormP, onThunderStrike) {
     }
   }
 
-  const elapsed = nowSec - _stormState.strikeStartSec;
-  if (elapsed < 0 || elapsed > 0.72) return 0;
-
-  let pulse = 0;
-  if (elapsed < 0.08) {
-    pulse = Math.sin((elapsed / 0.08) * Math.PI * 0.5);
-  } else if (elapsed < 0.24) {
-    pulse = Math.max(0, 1 - (elapsed - 0.08) / 0.16) * 0.92;
-  }
-  if (_stormState.hasSecondPulse && elapsed >= 0.16 && elapsed < 0.56) {
-    const t2 = elapsed - 0.16;
-    const p2 = t2 < 0.06
-      ? (t2 / 0.06) * 0.78
-      : Math.max(0, 1 - (t2 - 0.06) / 0.34) * 0.78;
-    pulse = Math.max(pulse, p2);
-  }
-  return Math.max(0, Math.min(1, pulse * _stormState.strikeStrength * (0.45 + stormP * 0.55)));
+  return computeThunderPulse(nowSec - _stormState.strikeStartSec, stormP);
 }
 
 function getWaveGrainTile() {
@@ -1964,33 +2305,6 @@ export function drawWaveAtmosphereOverlay(canvasMgr, progress, options = null) {
         ctx.lineTo(px + len * slantRatio, py + len);
       }
       ctx.stroke();
-    }
-
-    // Ground splash ripples (expanding faint rings in moderate-to-heavy rain)
-    if (!isMobile && p > 0.28) {
-      const splashP = Math.min(1, (p - 0.28) / 0.72);
-      const splashes = getSplashSeeds();
-      const activeSplashes = Math.max(8, Math.round(splashP * splashes.length));
-      ctx.lineWidth = Math.max(0.85, dpr * 0.85);
-      for (let i = 0; i < activeSplashes; i++) {
-        const sp = splashes[i];
-        const age = (nowSec * sp.rate * (0.9 + splashP * 0.45) + sp.phase) % 1;
-        if (age > 0.62) continue;
-        const norm = age / 0.62;
-        const alpha = (1 - norm) * (isLight ? 0.22 : 0.26) * (0.35 + splashP * 0.65);
-        if (alpha < 0.015) continue;
-        const rx = (2.5 + norm * 8.5 * sp.scale) * dpr;
-        const ry = rx * 0.48;
-        const cycle = Math.floor(nowSec * sp.rate * (0.9 + splashP * 0.45) + sp.phase);
-        const sx = (((sp.x + cycle * 0.317) % 1) + 1) % 1 * w;
-        const sy = (((sp.y + cycle * 0.541) % 1) + 1) % 1 * h;
-        ctx.strokeStyle = isLight
-          ? `rgba(62, 78, 94, ${alpha.toFixed(3)})`
-          : `rgba(196, 218, 238, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
     }
   }
 

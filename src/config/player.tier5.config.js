@@ -2013,8 +2013,8 @@ export const TIER5_CHASSIS_CONFIG = {
     firingMode: 'alternating',
     turrets: [0, 180].flatMap(baseAngle =>
       [
-        { angleOffset: baseAngle - 25, yOffset: -19, width: 10, length: 30, fireDelay: 0.333 },
-        { angleOffset: baseAngle + 25, yOffset: 19, width: 10, length: 30, fireDelay: 0.833 },
+        { angleOffset: baseAngle - 25, yOffset: -19, width: 10, length: 24, fireDelay: 0.333 },
+        { angleOffset: baseAngle + 25, yOffset: 19, width: 10, length: 24, fireDelay: 0.833 },
         { angleOffset: baseAngle - 25, yOffset: -9, width: 11, length: 33, fireDelay: 0.167 },
         { angleOffset: baseAngle + 25, yOffset: 9, width: 11, length: 33, fireDelay: 0.667 },
         { angleOffset: baseAngle, yOffset: -9, width: 12, length: 36, fireDelay: 0 },
@@ -2060,8 +2060,8 @@ export const TIER5_CHASSIS_CONFIG = {
   },
 
   bentdoubletrapper: {
-    name: 'Bent Double Trapper',
-    searchAliases: ['waarrkwaarrk', 'waarrk waarrk', 'double triple trapper', 'bent double trapper'],
+    name: 'Double Triple Trapper',
+    searchAliases: ['double triple trapper', 'bent double trapper'],
     desc: 'Bent Double and Triple Trapper Tier 5 evolution pairing opposing three-chute splayed trap fans fore and aft to deploy simultaneous six-lane crescent barriers with nullified recoil.',
     reqLevel: 60,
     tier: 4,
@@ -3011,7 +3011,7 @@ export const TIER5_CHASSIS_CONFIG = {
     radiusMultiplier: 1.0,
     firingMode: 'alternating',
     turrets: [0, 180].flatMap(baseAngle => [
-      // Trapper base shaft (layer -2 so Half Gunner barrels show along the shaft)
+      // Trapper base shaft (layer 0 so Half Gunner barrels sit cleanly inside the chute)
       createBarrelTurret(
         {
           width: 26,
@@ -3020,7 +3020,7 @@ export const TIER5_CHASSIS_CONFIG = {
           angleOffset: baseAngle,
           xOffset: 0,
           yOffset: 0,
-          layer: -2,
+          layer: 0,
           shootsBullet: false,
           playsRecoil: true
         },
@@ -3145,7 +3145,7 @@ export const TIER5_CHASSIS_CONFIG = {
         createBarrelTurret(
           {
             width: 6,
-            length: 48,
+            length: 52,
             frontWidth: 6,
             angleOffset: baseAngle,
             xOffset: 0,
@@ -3184,7 +3184,7 @@ export const TIER5_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 42,
-          length: 20,
+          length: 23,
           frontWidth: 20,
           angleOffset: baseAngle,
           xOffset: 10,
@@ -3201,7 +3201,7 @@ export const TIER5_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 28,
           angleOffset: baseAngle,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,
@@ -4678,7 +4678,7 @@ export const TIER5_CHASSIS_CONFIG = {
 
   pentatrapper: {
     name: 'Penta Trapper',
-    searchAliases: ['waarararrk', 'penta trapper', 'pentatrapper'],
+    searchAliases: ['penta trapper', 'pentatrapper'],
     desc: 'Penta Shot and Triple Trapper Tier 5 evolution mounting five tiered splayed trapper chutes across a 90-degree arc to project sweeping five-lane crescent trap curtains.',
     reqLevel: 60,
     tier: 4,
@@ -6364,8 +6364,8 @@ export const TIER5_CHASSIS_CONFIG = {
     firingMode: 'alternating',
     turrets: [
       ...[
-        { angleOffset: -25, yOffset: -19, width: 10, length: 30, fireDelay: 0.333 },
-        { angleOffset: 25, yOffset: 19, width: 10, length: 30, fireDelay: 0.833 },
+        { angleOffset: -25, yOffset: -19, width: 10, length: 24, fireDelay: 0.333 },
+        { angleOffset: 25, yOffset: 19, width: 10, length: 24, fireDelay: 0.833 },
         { angleOffset: -25, yOffset: -9, width: 11, length: 33, fireDelay: 0.167 },
         { angleOffset: 25, yOffset: 9, width: 11, length: 33, fireDelay: 0.667 },
         { angleOffset: 0, yOffset: -9, width: 12, length: 36, fireDelay: 0 },
@@ -6948,18 +6948,18 @@ export const TIER5_CHASSIS_CONFIG = {
     turrets: [
       createBarrelTurret(
         {
-          width: 10,
-          length: 28,
-          frontWidth: 10,
+          width: 8.8,
+          length: 21.12,
+          frontWidth: 8.8,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
-          barrelYOffset: -5.8,
+          barrelYOffset: -5.72,
           isAutoTurret: true,
           uncontrolled: false,
           hideMount: true,
           autoGroup: 'revolutioner_twin',
-          mountRadius: 15
+          mountRadius: 11
         },
 
         {
@@ -6994,18 +6994,18 @@ export const TIER5_CHASSIS_CONFIG = {
 
       createBarrelTurret(
         {
-          width: 10,
-          length: 28,
-          frontWidth: 10,
+          width: 8.8,
+          length: 21.12,
+          frontWidth: 8.8,
           angleOffset: 0,
           xOffset: 0,
           yOffset: 0,
-          barrelYOffset: 5.8,
+          barrelYOffset: 5.72,
           isAutoTurret: true,
           uncontrolled: false,
           hideMount: false,
           autoGroup: 'revolutioner_twin',
-          mountRadius: 15
+          mountRadius: 11
         },
 
         {
@@ -14879,10 +14879,10 @@ export const TIER5_CHASSIS_CONFIG = {
 
   toppler: {
     name: 'Toppler',
-    desc: 'Destroyer and Minigun Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with strong recoil.',
+    desc: 'Subverter Tier 5 evolution nesting three tightly stepped full-width Destroyer barrels to fire a rapid sequential three-shell heavy barrage with thermal heat management and strong recoil.',
     reqLevel: 60,
     tier: 4,
-    upgradesFrom: ['destroyer', 'minigun'],
+    upgradesFrom: ['subverter'],
     shopCost: 28000,
     cameraZoom: 0.76,
     sides: 0,
@@ -14890,8 +14890,8 @@ export const TIER5_CHASSIS_CONFIG = {
     firingMode: 'alternating',
     turrets: [
       { length: 50, layer: -3, fireDelay: 0, recoilAmt: 11 },
-      { length: 46.5, layer: -2, fireDelay: 0.08, recoilAmt: 11.5 },
-      { length: 43, layer: -1, fireDelay: 0.16, recoilAmt: 12 }
+      { length: 45, layer: -2, fireDelay: 0.333, recoilAmt: 11.5 },
+      { length: 40, layer: -1, fireDelay: 0.667, recoilAmt: 12 }
     ].map(spec =>
       createBarrelTurret(
         {
@@ -14910,7 +14910,7 @@ export const TIER5_CHASSIS_CONFIG = {
           penetration: 1.65,
           bulletSpeed: 0.78,
           bulletSize: 0.90,
-          reload: 2.3,
+          reload: 2.5,
           spread: 0.25,
           recoil: 2.0,
           knockback: 1.65,
@@ -14925,9 +14925,10 @@ export const TIER5_CHASSIS_CONFIG = {
           bulletSpinSpeed: 0
         },
         {
-          type: 'READY_RACK',
-          maxRack: 2,
-          refillSpeed: 1.15
+          type: 'THERMAL',
+          heatPerShot: 4.0,
+          coolRate: 16,
+          overheatLockoutTime: 2.0
         }
       )
     )

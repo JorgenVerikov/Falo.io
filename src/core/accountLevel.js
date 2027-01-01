@@ -78,6 +78,9 @@ export function getShapeAccountXp(shapeOrType = 'square', mutation = null, expli
     (typeof shapeOrType === 'object' && shapeOrType !== null ? shapeOrType.type : shapeOrType) || 'square'
   ).toLowerCase();
   const shapeCfg = SHAPES_CONFIG?.types?.[type];
+  if (shapeCfg && (shapeCfg.isTree || shapeCfg.isSolidWall || shapeCfg.isIndestructible || shapeCfg.xp === 0)) {
+    return 0;
+  }
   let baseXp = Number(shapeCfg?.xp || 0);
   if (!Number.isFinite(baseXp) || baseXp <= 0) {
     if (type === 'egg') baseXp = 1;

@@ -91,84 +91,96 @@ function _isOutsideBounds(bounds, x, y, pad) {
   return x + pad < bounds.minX || x - pad > bounds.maxX || y + pad < bounds.minY || y - pad > bounds.maxY;
 }
 
-function _hydrateShapeAdapter(s) {
-  const cfg = CONFIG.SHAPES.types?.[s.t] || CONFIG.SHAPES.types?.square || {};
-  _shapeAdapter.type = s.t;
-  _shapeAdapter.config = cfg;
-  _shapeAdapter.isTree = Boolean(cfg.isTree || s.t === 'oak_tree');
-  _shapeAdapter.isStone = Boolean(cfg.isStone || s.t === 'stone');
-  _shapeAdapter.isBush = Boolean(cfg.isBush || s.t === 'bush');
-  _shapeAdapter.isPassable = Boolean(cfg.isPassable);
-  _shapeAdapter.isSolidWall = Boolean(cfg.isSolidWall);
-  _shapeAdapter.isIndestructible = Boolean(cfg.isIndestructible);
-  _shapeAdapter.sides = cfg.sides ?? 0;
-  _shapeAdapter.mutation = s.mu || null;
-  _shapeAdapter.isCrasher = Boolean(s.cr);
-  _shapeAdapter.rainbowPhase = ((Number(s.id) || 0) * 1.37) % (Math.PI * 2);
-  _shapeAdapter.color = cfg.color || '#ffe869';
-  _shapeAdapter.stroke = cfg.stroke || '#caba4d';
+/**
+ * Maps compact co-op shape snapshot fields onto the reusable ResourceShape adapter:
+ *   t: type, mu: mutation, cr: isCrasher, a: angle, r: radius,
+ *   hp/mhp: health/maxHealth, ft: flashTimer, dy/da: dying flag & fade alpha.
+ */
+function _hydrateShapeAdapter(shapeSnap) {
+  const shapeConfig = CONFIG.SHAPES.types?.[shapeSnap.t] || CONFIG.SHAPES.types?.square || {};
+  _shapeAdapter.type = shapeSnap.t;
+  _shapeAdapter.config = shapeConfig;
+  _shapeAdapter.isTree = Boolean(shapeConfig.isTree || shapeSnap.t === 'oak_tree');
+  _shapeAdapter.isStone = Boolean(shapeConfig.isStone || shapeSnap.t === 'stone');
+  _shapeAdapter.isBush = Boolean(shapeConfig.isBush || shapeSnap.t === 'bush');
+  _shapeAdapter.isPassable = Boolean(shapeConfig.isPassable);
+  _shapeAdapter.isSolidWall = Boolean(shapeConfig.isSolidWall);
+  _shapeAdapter.isIndestructible = Boolean(shapeConfig.isIndestructible);
+  _shapeAdapter.sides = shapeConfig.sides ?? 0;
+  _shapeAdapter.mutation = shapeSnap.mu || null;
+  _shapeAdapter.isCrasher = Boolean(shapeSnap.cr);
+  _shapeAdapter.rainbowPhase = ((Number(shapeSnap.id) || 0) * 1.37) % (Math.PI * 2);
+  _shapeAdapter.color = shapeConfig.color || '#ffe869';
+  _shapeAdapter.stroke = shapeConfig.stroke || '#caba4d';
   _shapeAdapter.destroyed = false;
-  _shapeAdapter.x = s.x;
-  _shapeAdapter.y = s.y;
-  _shapeAdapter.angle = s.a || 0;
-  _shapeAdapter.radius = s.r || cfg.radius;
-  const maxHp = s.mhp ?? cfg.hp ?? 1;
+  _shapeAdapter.x = shapeSnap.x;
+  _shapeAdapter.y = shapeSnap.y;
+  _shapeAdapter.angle = shapeSnap.a || 0;
+  _shapeAdapter.radius = shapeSnap.r || shapeConfig.radius;
+  const maxHp = shapeSnap.mhp ?? shapeConfig.hp ?? 1;
   _shapeAdapter.maxHp = maxHp;
-  _shapeAdapter.hp = s.hp ?? maxHp;
-  _shapeAdapter.flashTimer = s.ft || 0;
-  _shapeAdapter.isDying = Boolean(s.dy);
+  _shapeAdapter.hp = shapeSnap.hp ?? maxHp;
+  _shapeAdapter.flashTimer = shapeSnap.ft || 0;
+  _shapeAdapter.isDying = Boolean(shapeSnap.dy);
   _shapeAdapter.deathDuration = 1.0;
-  _shapeAdapter.deathTimer = s.dy ? Math.max(0, Math.min(1, 1 - (s.da ?? 1))) : 0;
+  _shapeAdapter.deathTimer = shapeSnap.dy ? Math.max(0, Math.min(1, 1 - (shapeSnap.da ?? 1))) : 0;
   return _shapeAdapter;
 }
 
-function _hydrateProjectileAdapter(p) {
-  const r = p.r || 8;
-  _projAdapter.x = p.x;
-  _projAdapter.y = p.y;
-  _projAdapter.radius = r;
-  _projAdapter.baseRadius = r;
-  _projAdapter.baseMergeRadius = r;
+/**
+ * Maps compact co-op projectile snapshot fields onto the reusable Projectile adapter:
+ *   r: radius, ra: renderAngle, sh: shape, sd: sides, ir: innerRadiusRatio, v: vertices,
+ *   it: isTrap, lj: lineJoin, c/sc/sw: fill/stroke/strokeWidth, dy/da: dying state,
+ *   csp/csb/cst/ce: custom sub-parts/barrels/turrets/elapsed,
+ *   mt: missileTurrets, cp: centerProp, at: autoTurret.
+ */
+function _hydrateProjectileAdapter(projSnap) {
+  const radius = projSnap.r || 8;
+  _projAdapter.x = projSnap.x;
+  _projAdapter.y = projSnap.y;
+  _projAdapter.radius = radius;
+  _projAdapter.baseRadius = radius;
+  _projAdapter.baseMergeRadius = radius;
   _projAdapter.mergeLevel = 1;
-  _projAdapter.renderAngle = p.ra || 0;
-  _projAdapter.shape = p.sh || (p.it ? 'trap' : (p.sd > 0 ? 'polygon' : 'circle'));
-  _projAdapter.sides = p.sd ?? (p.it ? 3 : 0);
-  _projAdapter.innerRadiusRatio = p.ir ?? (_projAdapter.sides === 3 ? 0.28 : (_projAdapter.sides === 4 ? 0.36 : 0.45));
-  _projAdapter.vertices = p.v || null;
-  _projAdapter.isTrap = Boolean(p.it);
-  _projAdapter.lineJoin = p.lj || 'round';
-  _projAdapter.color = p.c || '#00b2e1';
-  _projAdapter.strokeColor = p.sc || '#0083a8';
-  _projAdapter.strokeWidth = p.sw ?? 3;
-  _projAdapter.isDying = Boolean(p.dy);
+  _projAdapter.renderAngle = projSnap.ra || 0;
+  _projAdapter.shape = projSnap.sh || (projSnap.it ? 'trap' : (projSnap.sd > 0 ? 'polygon' : 'circle'));
+  _projAdapter.sides = projSnap.sd ?? (projSnap.it ? 3 : 0);
+  _projAdapter.innerRadiusRatio = projSnap.ir ?? (_projAdapter.sides === 3 ? 0.28 : (_projAdapter.sides === 4 ? 0.36 : 0.45));
+  _projAdapter.vertices = projSnap.v || null;
+  _projAdapter.isTrap = Boolean(projSnap.it);
+  _projAdapter.lineJoin = projSnap.lj || 'round';
+  _projAdapter.color = projSnap.c || '#00b2e1';
+  _projAdapter.strokeColor = projSnap.sc || '#0083a8';
+  _projAdapter.strokeWidth = projSnap.sw ?? 3;
+  _projAdapter.isDying = Boolean(projSnap.dy);
   _projAdapter.deathDuration = 1.0;
-  _projAdapter.deathTimer = p.dy ? Math.max(0, Math.min(1, 1 - (p.da ?? 1))) : 0;
-  _projAdapter.customSubParts = Array.isArray(p.csp) ? p.csp : [];
-  _projAdapter.customSubBarrels = Array.isArray(p.csb) ? p.csb : [];
-  _projAdapter.customSubTurrets = Array.isArray(p.cst) ? p.cst : [];
-  _projAdapter.customElapsed = p.ce || 0;
+  _projAdapter.deathTimer = projSnap.dy ? Math.max(0, Math.min(1, 1 - (projSnap.da ?? 1))) : 0;
+  _projAdapter.customSubParts = Array.isArray(projSnap.csp) ? projSnap.csp : [];
+  _projAdapter.customSubBarrels = Array.isArray(projSnap.csb) ? projSnap.csb : [];
+  _projAdapter.customSubTurrets = Array.isArray(projSnap.cst) ? projSnap.cst : [];
+  _projAdapter.customElapsed = projSnap.ce || 0;
 
-  if (Array.isArray(p.mt) && p.mt.length > 0) {
+  if (Array.isArray(projSnap.mt) && projSnap.mt.length > 0) {
     _projAdapter.isMissile = true;
-    _missileTurretsScratch.length = p.mt.length;
-    for (let i = 0; i < p.mt.length; i++) {
-      const mt = p.mt[i];
+    _missileTurretsScratch.length = projSnap.mt.length;
+    for (let i = 0; i < projSnap.mt.length; i++) {
+      const missileTurret = projSnap.mt[i];
       let slot = _missileTurretsScratch[i];
       if (!slot) {
         slot = {};
         _missileTurretsScratch[i] = slot;
       }
-      slot.width = mt.w || 10;
-      slot.frontWidth = mt.fw ?? mt.w ?? 10;
-      slot.protrudeLength = (mt.len || (r + 4)) - r;
+      slot.width = missileTurret.w || 10;
+      slot.frontWidth = missileTurret.fw ?? missileTurret.w ?? 10;
+      slot.protrudeLength = (missileTurret.len || (radius + 4)) - radius;
       slot.recoilOffset = 0;
-      slot.angleOffset = mt.ao || 0;
-      slot.xOffset = mt.bx || 0;
-      slot.yOffset = mt.by || 0;
-      slot.fillColor = mt.c || '#999999';
-      slot.strokeColor = mt.sc || '#727272';
-      slot.strokeWidth = mt.sw || 3;
-      slot.lineJoin = mt.lj || 'round';
+      slot.angleOffset = missileTurret.ao || 0;
+      slot.xOffset = missileTurret.bx || 0;
+      slot.yOffset = missileTurret.by || 0;
+      slot.fillColor = missileTurret.c || '#999999';
+      slot.strokeColor = missileTurret.sc || '#727272';
+      slot.strokeWidth = missileTurret.sw || 3;
+      slot.lineJoin = missileTurret.lj || 'round';
     }
     _projAdapter.missileTurrets = _missileTurretsScratch;
   } else {
@@ -176,17 +188,17 @@ function _hydrateProjectileAdapter(p) {
     _projAdapter.missileTurrets = [];
   }
 
-  if (p.cp) {
-    const cp = p.cp;
-    _centerPropScratch.baseRadius = cp.r;
-    _centerPropScratch.angleOffset = cp.ao || 0;
-    _centerPropScratch.shape = cp.sh || 'polygon';
-    _centerPropScratch.sides = cp.sd ?? 4;
-    _centerPropScratch.innerRadiusRatio = cp.ir;
-    _centerPropScratch.lineJoin = cp.lj || 'round';
-    _centerPropScratch.fillColor = cp.c || '#737373';
-    _centerPropScratch.strokeColor = cp.sc || '#505050';
-    _centerPropScratch.strokeWidth = cp.sw ?? 2.6;
+  if (projSnap.cp) {
+    const centerProp = projSnap.cp;
+    _centerPropScratch.baseRadius = centerProp.r;
+    _centerPropScratch.angleOffset = centerProp.ao || 0;
+    _centerPropScratch.shape = centerProp.sh || 'polygon';
+    _centerPropScratch.sides = centerProp.sd ?? 4;
+    _centerPropScratch.innerRadiusRatio = centerProp.ir;
+    _centerPropScratch.lineJoin = centerProp.lj || 'round';
+    _centerPropScratch.fillColor = centerProp.c || '#737373';
+    _centerPropScratch.strokeColor = centerProp.sc || '#505050';
+    _centerPropScratch.strokeWidth = centerProp.sw ?? 2.6;
     _centerPropScratch.levelGrowth = 0;
     _centerPropScratch.strokeGrowth = 0;
     _projAdapter.centerProp = _centerPropScratch;
@@ -194,22 +206,22 @@ function _hydrateProjectileAdapter(p) {
     _projAdapter.centerProp = null;
   }
 
-  if (p.at) {
-    const t = p.at;
+  if (projSnap.at) {
+    const autoTurret = projSnap.at;
     _autoTurretScratch.sizeMultiplier = 1.0;
-    _autoTurretScratch.width = t.bw ?? 6;
-    _autoTurretScratch.frontWidth = t.fw ?? t.bw ?? 6;
-    _autoTurretScratch.length = t.len ?? r;
+    _autoTurretScratch.width = autoTurret.bw ?? 6;
+    _autoTurretScratch.frontWidth = autoTurret.fw ?? autoTurret.bw ?? 6;
+    _autoTurretScratch.length = autoTurret.len ?? radius;
     _autoTurretScratch.recoilOffset = 0;
-    _autoTurretScratch.xOffset = t.bx || 0;
-    _autoTurretScratch.yOffset = t.by || 0;
-    _autoTurretScratch.aimAngle = t.a || 0;
+    _autoTurretScratch.xOffset = autoTurret.bx || 0;
+    _autoTurretScratch.yOffset = autoTurret.by || 0;
+    _autoTurretScratch.aimAngle = autoTurret.a || 0;
     _autoTurretScratch.angleOffset = 0;
-    _autoTurretScratch.hideMount = !(t.mr > 0);
-    _autoTurretScratch.mountRadius = t.mr || 0;
-    _autoTurretScratch.fillColor = t.c || '#999999';
-    _autoTurretScratch.strokeColor = t.sc || '#727272';
-    _autoTurretScratch.strokeWidth = t.sw ?? 2.3;
+    _autoTurretScratch.hideMount = !(autoTurret.mr > 0);
+    _autoTurretScratch.mountRadius = autoTurret.mr || 0;
+    _autoTurretScratch.fillColor = autoTurret.c || '#999999';
+    _autoTurretScratch.strokeColor = autoTurret.sc || '#727272';
+    _autoTurretScratch.strokeWidth = autoTurret.sw ?? 2.3;
     _autoTurretScratch.lineJoin = 'round';
     _projAdapter.autoTurret = _autoTurretScratch;
   } else {
@@ -457,7 +469,7 @@ export function renderCoopEntities(canvasMgr, snap, opts = {}) {
   const bounds = canvasMgr._camBounds;
   const skipGustav = Boolean(opts.skipGustav);
 
-  // 1. Shapes (including oak tree trunks & stones; bushes render in overlay canopy pass)
+  // 1. Shapes (including oak tree trunks & stones; bushes draw right above infantry)
   const shapes = snap.shapes || [];
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
@@ -467,7 +479,26 @@ export function renderCoopEntities(canvasMgr, snap, opts = {}) {
     _hydrateShapeAdapter(s).draw(canvasMgr, false);
   }
 
-  // 2. AI Allies
+  // 2. Infantry (drawn under bushes so soldiers can take cover beneath foliage)
+  const enemies = snap.enemies || [];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || CONFIG.ENEMIES[e.k]?.enemyClass !== 'Infantry') continue;
+    const pad = (e.r || 30) * 3.0 + 40;
+    if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
+    _hydrateEnemyAdapter(e).draw(canvasMgr, false);
+  }
+
+  // 3. Bush Canopies (above infantry, below all tanks & bullets)
+  for (let i = 0; i < shapes.length; i++) {
+    const s = shapes[i];
+    if (s.t !== 'bush') continue;
+    const pad = (s.r || 30) + 32;
+    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
+    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
+  }
+
+  // 4. AI Allies
   const allies = snap.allies || [];
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
@@ -477,21 +508,34 @@ export function renderCoopEntities(canvasMgr, snap, opts = {}) {
     drawTankChassis(canvasMgr, _hydrateTankAdapter(a, false), { showOverlays: false });
   }
 
-  // 3. Enemy Bullets (drawn under enemies so shots emerge from cannon bases)
+  // 5. Enemy Bullets (under-tank shots emerge from cannon bases; top-turret shots draw after enemies)
   const enemyBullets = snap.enemyBullets || [];
+  let hasOverEnemyBullets = false;
   for (let i = 0; i < enemyBullets.length; i++) {
     const b = enemyBullets[i];
+    if (b.ov) {
+      hasOverEnemyBullets = true;
+      continue;
+    }
     if (_isOutsideBounds(bounds, b.x, b.y, (b.r || 10) * 2.5 + 20)) continue;
     _hydrateProjectileAdapter(b).draw(ctx);
   }
 
-  // 4. Enemies & Bosses
-  const enemies = snap.enemies || [];
+  // 6. Enemy Tanks & Bosses
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
+    if (!e || CONFIG.ENEMIES[e.k]?.enemyClass === 'Infantry') continue;
     const pad = (e.r || 30) * 3.0 + 40;
     if (_isOutsideBounds(bounds, e.x, e.y, pad)) continue;
     _hydrateEnemyAdapter(e).draw(canvasMgr, false);
+  }
+  if (hasOverEnemyBullets) {
+    for (let i = 0; i < enemyBullets.length; i++) {
+      const b = enemyBullets[i];
+      if (!b.ov) continue;
+      if (_isOutsideBounds(bounds, b.x, b.y, (b.r || 10) * 2.5 + 20)) continue;
+      _hydrateProjectileAdapter(b).draw(ctx);
+    }
   }
   if (_infantryFootStates.size > 0 && (++_infantryPruneTick % 120) === 0) {
     const cutoff = performance.now() - 3000;
@@ -571,13 +615,6 @@ export function renderCoopCanopies(canvasMgr, snap) {
   if (!snap) return;
   const bounds = canvasMgr._camBounds;
   const shapes = snap.shapes || [];
-  for (let i = 0; i < shapes.length; i++) {
-    const s = shapes[i];
-    if (s.t !== 'bush') continue;
-    const pad = (s.r || 66) + 32;
-    if (_isOutsideBounds(bounds, s.x, s.y, pad)) continue;
-    _hydrateShapeAdapter(s).drawCanopy(canvasMgr);
-  }
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
     if (s.t !== 'oak_tree') continue;
@@ -743,26 +780,6 @@ export function renderCoopOverlays(canvasMgr, snap, particles, selfId, opts = {}
     if (a && a.dn && !a.dy && !a.dead) {
       drawUnitDownedRing(ctx, _hydrateTankAdapter(a, false), String(a.name || 'ALLY').toUpperCase());
     }
-  }
-}
-
-// Backwards-compatible wrapper if anything calls renderCoopWorld directly
-export function renderCoopWorld(
-  canvasMgr,
-  snap,
-  particles,
-  selfId,
-  debugMode = false,
-  showEntities = true,
-  showOverlays = true,
-  selfWeaponHud = null,
-  mouseWorld = null
-) {
-  if (showEntities) {
-    renderCoopEntities(canvasMgr, snap);
-  }
-  if (showOverlays) {
-    renderCoopOverlays(canvasMgr, snap, particles, selfId, { debugMode, selfWeaponHud, mouseWorld });
   }
 }
 

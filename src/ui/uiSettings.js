@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
+import { CONFIG, resolveThemeFillAndStroke, getCustomColorInput } from '../core/config.js';
 import {
   normalizeRefreshRate,
   normalizeMusicVolume,

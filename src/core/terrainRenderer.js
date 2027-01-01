@@ -8,8 +8,9 @@
 const CHUNK_SIZE = 512;      // World units per chunk
 const NOISE_RES = 128;       // Noise grid samples per chunk (4 world units / sample)
 const NOISE_RES_MOBILE = 64; // 4x fewer noise samples per chunk on mobile (8 world units / sample, bilinear upscaled)
-const MAX_CACHED_CHUNKS = 56;
-const MAX_CACHED_CHUNKS_MOBILE = 28;
+const MAX_CACHED_CHUNKS = 72;
+const MAX_CACHED_CHUNKS_MOBILE = 40;
+const MAX_NEW_CHUNKS_PER_FRAME_DESKTOP = 3;
 const MAX_NEW_CHUNKS_PER_FRAME_MOBILE = 1;
 const DETAIL_CELL = 52;      // World-space cell size for grass tufts & dirt pebbles
 let isMobileTerrainMode = false;
@@ -100,6 +101,7 @@ let riverOverlayCtx = null;
 let riverMaskOverlayCanvas = null;
 let riverMaskOverlayCtx = null;
 let frameUseCounter = 0;
+let terrainDrawFrame = 0;
 const glareSpriteCache = new Map();
 const waterPatternCache = new Map();
 const cloudShadowCache = new Map();
@@ -177,6 +179,7 @@ function clearChunkCachesOnly() {
     cache.clear();
   }
   cloudShadowCache.clear();
+  rainPuddleChunkCache.clear();
 }
 
 function hash2D(ix, iy, seed = 0) {
@@ -707,6 +710,10 @@ function buildTerrainChunk(cx, cy, themeName, seed) {
 
   const chunkCanvas = acquireChunkCanvas();
   const ctx = chunkCanvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, CHUNK_SIZE, CHUNK_SIZE);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(
     noiseCanvas,
@@ -1588,27 +1595,30 @@ function getThemeChunkCache(themeName) {
   return cache;
 }
 
-function getOrCreateChunkEntry(cx, cy, themeName) {
+function getOrCreateChunkEntry(cx, cy, themeName, activeDrawFrame = terrainDrawFrame) {
   const cache = getThemeChunkCache(themeName);
   const key = `${cx},${cy}`;
   let entry = cache.get(key);
   if (entry && entry.seed === activeTerrainSeed) {
     entry.lastUsed = ++frameUseCounter;
+    entry.lastDrawFrame = activeDrawFrame;
     return entry;
   }
   if (entry) {
     cache.delete(key);
-    if (entry.canvas && chunkCanvasPool.length < MAX_CACHED_CHUNKS) {
+    if (entry.canvas && entry.lastDrawFrame !== activeDrawFrame && chunkCanvasPool.length < MAX_CACHED_CHUNKS) {
       chunkCanvasPool.push(entry.canvas);
     }
   }
 
-  // Evict least-recently-used chunk if cache is full
+  // Evict least-recently-used chunk that was NOT drawn during this frame to prevent
+  // mid-frame canvas backing-store overwrites (tile glitching/artifacting).
   const maxChunks = isMobileTerrainMode ? MAX_CACHED_CHUNKS_MOBILE : MAX_CACHED_CHUNKS;
   if (cache.size >= maxChunks) {
     let oldestKey = null;
     let oldestUse = Infinity;
     for (const [k, v] of cache.entries()) {
+      if (v.lastDrawFrame === activeDrawFrame) continue;
       if (v.lastUsed < oldestUse) {
         oldestUse = v.lastUsed;
         oldestKey = k;
@@ -1633,7 +1643,8 @@ function getOrCreateChunkEntry(cx, cy, themeName) {
     riverMaskCanvas: built.riverMaskCanvas,
     riverMaskRes: built.riverMaskRes,
     flowerBloomCanvas: built.flowerBloomCanvas,
-    lastUsed: ++frameUseCounter
+    lastUsed: ++frameUseCounter,
+    lastDrawFrame: activeDrawFrame
   };
   cache.set(key, entry);
   return entry;
@@ -1662,21 +1673,28 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
   const cy0 = Math.floor(minY / CHUNK_SIZE);
   const cy1 = Math.floor(maxY / CHUNK_SIZE);
 
-  // Guard against extreme zoom-out iterating too many chunks
-  if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 64) {
+  const maxVisibleChunks = isMobileTerrainMode ? MAX_CACHED_CHUNKS_MOBILE : MAX_CACHED_CHUNKS;
+  const visibleChunkCount = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
+  // Guard against extreme zoom-out iterating more chunks than the cache can hold
+  if (visibleChunkCount > maxVisibleChunks) {
     ctx.fillStyle = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
     ctx.fillRect(minX, minY, w, h);
     return;
   }
 
+  const activeDrawFrame = ++terrainDrawFrame;
   const visibleEntries = [];
   let hasAnimatedRiver = false;
   const cache = getThemeChunkCache(themeName);
   const maxNewChunksThisFrame = isMobileTerrainMode
     ? (cache.size < 9 ? 9 : MAX_NEW_CHUNKS_PER_FRAME_MOBILE)
-    : Infinity;
+    : (cache.size < 16 ? 16 : MAX_NEW_CHUNKS_PER_FRAME_DESKTOP);
   let newChunksBuilt = 0;
   const fallbackFill = `rgb(${palette.base[0]}, ${palette.base[1]}, ${palette.base[2]})`;
+  const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
+  const seamOverlap = Math.max(0.75, Math.min(2.5, 1.0 / Math.max(0.25, worldToPx)));
+  const drawSize = CHUNK_SIZE + seamOverlap;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -1688,17 +1706,18 @@ export function drawWorldTerrain(ctx, themeName, minX, minY, maxX, maxY, timeSec
       let entry = cache.get(key);
       if (entry && entry.seed === activeTerrainSeed) {
         entry.lastUsed = ++frameUseCounter;
+        entry.lastDrawFrame = activeDrawFrame;
       } else if (newChunksBuilt < maxNewChunksThisFrame) {
-        entry = getOrCreateChunkEntry(cx, cy, themeName);
+        entry = getOrCreateChunkEntry(cx, cy, themeName, activeDrawFrame);
         newChunksBuilt++;
       } else {
-        // Defer edge chunk generation to the next frame on mobile to prevent pan/dash hitches
+        // Defer edge chunk generation to the next frame to prevent pan/zoom hitches
         ctx.fillStyle = fallbackFill;
-        ctx.fillRect(wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+        ctx.fillRect(wx, wy, drawSize, drawSize);
         continue;
       }
-      // Slight 0.5px overlap prevents subpixel hairline gaps under fractional DPR/zoom
-      ctx.drawImage(entry.canvas, wx, wy, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+      // Zoom-aware overlap prevents subpixel hairline gaps under fractional DPR/zoom
+      ctx.drawImage(entry.canvas, wx, wy, drawSize, drawSize);
       if (entry.riverMaskCanvas || entry.riverData) {
         visibleEntries.push(entry);
         hasAnimatedRiver = true;
@@ -1793,23 +1812,396 @@ export function drawWorldCloudShadows(ctx, themeName, minX, minY, maxX, maxY, ti
   ctx.restore();
 }
 
-export function releaseTerrainCaches() {
-  for (const cache of themeChunkCaches.values()) {
-    cache.clear();
+// =============================================================================
+// Perlin / Domain-Warped fBm Rain Puddles (Chunk-Cached & Throttled)
+// =============================================================================
+
+const RAIN_PUDDLE_CHUNK_RES_DESKTOP = 96;
+const RAIN_PUDDLE_CHUNK_RES_MOBILE = 64;
+const RAIN_PUDDLE_MAX_STEPS = 120;
+const MAX_CACHED_PUDDLE_CHUNKS = 72;
+const MAX_CACHED_PUDDLE_CHUNKS_MOBILE = 40;
+const MAX_NEW_PUDDLE_CHUNKS_PER_FRAME = 1;
+const MAX_PUDDLE_UPDATES_PER_FRAME = 2;
+const rainPuddleChunkCache = new Map();
+let rainPuddleFrameUseCounter = 0;
+let rainPuddleDrawFrame = 0;
+
+const PUDDLE_PALETTES = {
+  light: {
+    dampRgb: [32, 42, 50],
+    dampMaxAlpha: 0.20,
+    waterRgb: [72, 134, 174],
+    waterMaxAlpha: 0.40,
+    sheenRgb: [220, 238, 250],
+    sheenMaxAlpha: 0.24,
+    rimRgb: [216, 234, 246],
+    rimMaxAlpha: 0.24
+  },
+  dark: {
+    dampRgb: [6, 10, 16],
+    dampMaxAlpha: 0.28,
+    waterRgb: [28, 68, 98],
+    waterMaxAlpha: 0.48,
+    sheenRgb: [158, 202, 234],
+    sheenMaxAlpha: 0.22,
+    rimRgb: [142, 188, 222],
+    rimMaxAlpha: 0.22
   }
-  themeChunkCaches.clear();
-  glareSpriteCache.clear();
-  waterPatternCache.clear();
-  cloudShadowCache.clear();
-  chunkCanvasPool.length = 0;
-  sharedNoiseCanvas = null;
-  sharedNoiseCtx = null;
-  sharedNoiseImg = null;
-  sharedMaskCanvas = null;
-  sharedMaskCtx = null;
-  sharedMaskImg = null;
-  riverOverlayCanvas = null;
-  riverOverlayCtx = null;
-  riverMaskOverlayCanvas = null;
-  riverMaskOverlayCtx = null;
+};
+
+function grad2D(ix, iy, dx, dy, seed) {
+  const angle = hash2D(ix, iy, seed) * Math.PI * 2;
+  return Math.cos(angle) * dx + Math.sin(angle) * dy;
+}
+
+function perlinNoise2D(x, y, seed) {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const u = fade(fx);
+  const v = fade(fy);
+
+  const n00 = grad2D(x0, y0, fx, fy, seed);
+  const n10 = grad2D(x0 + 1, y0, fx - 1, fy, seed);
+  const n01 = grad2D(x0, y0 + 1, fx, fy - 1, seed);
+  const n11 = grad2D(x0 + 1, y0 + 1, fx - 1, fy - 1, seed);
+
+  return 0.5 + 0.5 * lerp(lerp(n00, n10, u), lerp(n01, n11, u), v);
+}
+
+function computeRiverDryMask(river) {
+  // Wide soft fade before the sandbank begins so puddles never cut off sharply at the river.
+  return 1 - smoothstep(0.0, 0.62, Math.max(river.water * 1.4, river.bank));
+}
+
+function sampleRainPuddleHollow(wx, wy, s) {
+  const ps0 = (s ^ 0x517cc1b7) | 0;
+  const ps1 = (s ^ 0x2d5a9e33) | 0;
+  const ps2 = (s ^ 0x7a14f6c9) | 0;
+  const ps3 = (s ^ 0x3b8e2105) | 0;
+  const ps4 = (s ^ 0x6c91d4a7) | 0;
+
+  // Domain warp curves puddle basins organically with zero grid bias.
+  const warpX = (perlinNoise2D(wx * 0.0022, wy * 0.0022, ps0) - 0.5) * 160;
+  const warpY = (perlinNoise2D(wx * 0.0022 + 17.3, wy * 0.0022 - 29.1, ps1) - 0.5) * 160;
+  const qx = wx + warpX;
+  const qy = wy + warpY;
+
+  const macro = perlinNoise2D(qx * 0.0020, qy * 0.0020, ps2);
+  const mid = perlinNoise2D(qx * 0.0046, qy * 0.0046, ps3);
+  const edge = perlinNoise2D(qx * 0.0098, qy * 0.0098, ps4);
+  const fbm = macro * 0.56 + mid * 0.30 + edge * 0.14;
+
+  // Focus puddles into organic hollows (~35-42% max dry-ground coverage when fully soaked).
+  return clamp01((fbm - 0.490) / 0.145);
+}
+
+/**
+ * Evaluates a continuous domain-warped Perlin fBm rain puddle elevation field in [0, 1].
+ * Higher values correspond to low-lying ground hollows that flood first as rain builds up.
+ * Smoothly feathers to 0 approaching rivers and river banks.
+ */
+export function sampleRainPuddleField(wx, wy, seed = activeTerrainSeed) {
+  const s = resolveTerrainSeed(seed);
+  const river = sampleRiverField(wx, wy, s);
+  const dryMask = computeRiverDryMask(river);
+  if (dryMask <= 0.001) return 0;
+  return sampleRainPuddleHollow(wx, wy, s) * dryMask;
+}
+
+/**
+ * Returns local standing rainwater depth in [0, 1] at world position (wx, wy)
+ * for the given accumulated rain wetness in [0, 1].
+ */
+export function getRainPuddleWaterDepth(wx, wy, wetness, seed = activeTerrainSeed) {
+  const w = clamp01(Number(wetness) || 0);
+  if (w <= 0.002) return 0;
+  const s = resolveTerrainSeed(seed);
+  const dryMask = computeRiverDryMask(sampleRiverField(wx, wy, s));
+  if (dryMask <= 0.004) return 0;
+  const fieldVal = sampleRainPuddleHollow(wx, wy, s);
+  if (fieldVal <= 0.002) return 0;
+  const threshold = 1.02 - w * 0.72;
+  return smoothstep(threshold - 0.02, threshold + 0.24, fieldVal) * dryMask;
+}
+
+const _cachedSurfaceOut = { riverWater: 0, riverFlowAngle: 0, puddleWater: 0 };
+
+/**
+ * O(1) lookup of river and puddle water depth from already-cached rain puddle chunks.
+ * Falls back cleanly to river sampling only if a chunk has not been generated yet.
+ */
+export function sampleCachedRainSurface(wx, wy, wetness, themeName = 'light', seed = activeTerrainSeed, out = _cachedSurfaceOut) {
+  const s = resolveTerrainSeed(seed);
+  const cx = Math.floor(wx / CHUNK_SIZE);
+  const cy = Math.floor(wy / CHUNK_SIZE);
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  const entry = rainPuddleChunkCache.get(`${safeTheme}:${cx},${cy}`);
+  if (entry && entry.seed === s) {
+    const res = entry.res;
+    const lx = Math.max(0, Math.min(res - 1, Math.floor(((wx - entry.wx) / CHUNK_SIZE) * res)));
+    const ly = Math.max(0, Math.min(res - 1, Math.floor(((wy - entry.wy) / CHUNK_SIZE) * res)));
+    const idx = ly * res + lx;
+    out.riverWater = entry.riverWater[idx] * (1 / 255);
+    out.riverFlowAngle = (entry.riverFlow[idx] * (1 / 255)) * Math.PI * 2 - Math.PI;
+    if (wetness > 0.002 && out.riverWater <= 0.14) {
+      const dm = entry.dryMask[idx] * (1 / 255);
+      const f = entry.field[idx] * (1 / 255);
+      if (dm > 0.02 && f > 0.004) {
+        const threshold = 1.02 - wetness * 0.72;
+        out.puddleWater = smoothstep(threshold - 0.02, threshold + 0.24, f) * dm;
+      } else {
+        out.puddleWater = 0;
+      }
+    } else {
+      out.puddleWater = 0;
+    }
+    return out;
+  }
+
+  // Fallback for uncached edge chunks: check river directly, skip expensive Perlin eval.
+  const river = sampleRiverField(wx, wy, s);
+  out.riverWater = river.water;
+  out.riverFlowAngle = river.flowAngle;
+  out.puddleWater = 0;
+  return out;
+}
+
+function getOrCreateRainPuddleChunk(cx, cy, themeName, seed, activeDrawFrame = rainPuddleDrawFrame) {
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  const key = `${safeTheme}:${cx},${cy}`;
+  let entry = rainPuddleChunkCache.get(key);
+  if (entry && entry.seed === seed) {
+    entry.lastUsed = ++rainPuddleFrameUseCounter;
+    entry.lastDrawFrame = activeDrawFrame;
+    return entry;
+  }
+
+  const maxChunks = isMobileTerrainMode ? MAX_CACHED_PUDDLE_CHUNKS_MOBILE : MAX_CACHED_PUDDLE_CHUNKS;
+  if (rainPuddleChunkCache.size >= maxChunks) {
+    let oldestKey = null;
+    let oldestUse = Infinity;
+    for (const [k, v] of rainPuddleChunkCache.entries()) {
+      if (v.lastDrawFrame === activeDrawFrame) continue;
+      if (v.lastUsed < oldestUse) {
+        oldestUse = v.lastUsed;
+        oldestKey = k;
+      }
+    }
+    if (oldestKey !== null) rainPuddleChunkCache.delete(oldestKey);
+  }
+
+  const res = isMobileTerrainMode ? RAIN_PUDDLE_CHUNK_RES_MOBILE : RAIN_PUDDLE_CHUNK_RES_DESKTOP;
+  const count = res * res;
+  const field = new Uint8Array(count);
+  const dryMask = new Uint8Array(count);
+  const riverWater = new Uint8Array(count);
+  const riverFlow = new Uint8Array(count);
+  const wx0 = cx * CHUNK_SIZE;
+  const wy0 = cy * CHUNK_SIZE;
+  const step = CHUNK_SIZE / res;
+
+  for (let py = 0; py < res; py++) {
+    const wy = wy0 + (py + 0.5) * step;
+    const row = py * res;
+    for (let px = 0; px < res; px++) {
+      const wx = wx0 + (px + 0.5) * step;
+      const idx = row + px;
+      const river = sampleRiverField(wx, wy, seed);
+      const dm = computeRiverDryMask(river);
+      riverWater[idx] = (river.water * 255 + 0.5) | 0;
+      riverFlow[idx] = (clamp01((river.flowAngle + Math.PI) / (Math.PI * 2)) * 255 + 0.5) | 0;
+      dryMask[idx] = (dm * 255 + 0.5) | 0;
+      field[idx] = dm > 0.002 ? (sampleRainPuddleHollow(wx, wy, seed) * 255 + 0.5) | 0 : 0;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = res;
+  canvas.height = res;
+  const cCtx = canvas.getContext('2d');
+  const imgData = cCtx.createImageData(res, res);
+
+  entry = {
+    seed,
+    theme: safeTheme,
+    res,
+    wx: wx0,
+    wy: wy0,
+    field,
+    dryMask,
+    riverWater,
+    riverFlow,
+    canvas,
+    cCtx,
+    imgData,
+    renderedStep: -1,
+    lastUsed: ++rainPuddleFrameUseCounter,
+    lastDrawFrame: activeDrawFrame
+  };
+  rainPuddleChunkCache.set(key, entry);
+  return entry;
+}
+
+function updateRainPuddleChunkPixels(entry, wetnessStep, maxSteps) {
+  if (entry.renderedStep === wetnessStep) return;
+  entry.renderedStep = wetnessStep;
+
+  const w = wetnessStep / maxSteps;
+  const threshold = 1.02 - w * 0.72;
+  const palette = PUDDLE_PALETTES[entry.theme];
+  const { dampRgb, dampMaxAlpha, waterRgb, waterMaxAlpha, sheenRgb, sheenMaxAlpha, rimRgb, rimMaxAlpha } = palette;
+  const data = entry.imgData.data;
+  const field = entry.field;
+  const dryMask = entry.dryMask;
+  const len = field.length;
+
+  for (let i = 0; i < len; i++) {
+    const p = i * 4;
+    const dm = dryMask[i] * (1 / 255);
+    const f = field[i] * (1 / 255);
+    if (dm <= 0.004 || f <= 0.004) {
+      data[p] = 0;
+      data[p + 1] = 0;
+      data[p + 2] = 0;
+      data[p + 3] = 0;
+      continue;
+    }
+
+    const damp = smoothstep(threshold - 0.18, threshold + 0.08, f);
+    if (damp <= 0.004) {
+      data[p] = 0;
+      data[p + 1] = 0;
+      data[p + 2] = 0;
+      data[p + 3] = 0;
+      continue;
+    }
+
+    const water = smoothstep(threshold - 0.02, threshold + 0.24, f);
+    const sheen = smoothstep(threshold + 0.10, threshold + 0.36, f);
+    const rim = water > 0.02 && water < 0.72
+      ? smoothstep(0.02, 0.28, water) * (1 - smoothstep(0.32, 0.72, water))
+      : 0;
+
+    let r = dampRgb[0];
+    let g = dampRgb[1];
+    let b = dampRgb[2];
+    let a = damp * dampMaxAlpha;
+
+    if (water > 0.004) {
+      const wa = water * waterMaxAlpha;
+      const outA = wa + a * (1 - wa);
+      if (outA > 0.001) {
+        r = (waterRgb[0] * wa + r * a * (1 - wa)) / outA;
+        g = (waterRgb[1] * wa + g * a * (1 - wa)) / outA;
+        b = (waterRgb[2] * wa + b * a * (1 - wa)) / outA;
+        a = outA;
+      }
+    }
+
+    if (rim > 0.004) {
+      const ra = rim * rimMaxAlpha * 0.72;
+      const outA = ra + a * (1 - ra);
+      if (outA > 0.001) {
+        r = (rimRgb[0] * ra + r * a * (1 - ra)) / outA;
+        g = (rimRgb[1] * ra + g * a * (1 - ra)) / outA;
+        b = (rimRgb[2] * ra + b * a * (1 - ra)) / outA;
+        a = outA;
+      }
+    }
+
+    if (sheen > 0.004) {
+      const sa = sheen * sheenMaxAlpha;
+      const outA = sa + a * (1 - sa);
+      if (outA > 0.001) {
+        r = (sheenRgb[0] * sa + r * a * (1 - sa)) / outA;
+        g = (sheenRgb[1] * sa + g * a * (1 - sa)) / outA;
+        b = (sheenRgb[2] * sa + b * a * (1 - sa)) / outA;
+        a = outA;
+      }
+    }
+
+    // Feather final alpha softly toward the riverbank so puddles never clip sharply.
+    data[p] = (r + 0.5) | 0;
+    data[p + 1] = (g + 0.5) | 0;
+    data[p + 2] = (b + 0.5) | 0;
+    data[p + 3] = (a * dm * 255 + 0.5) | 0;
+  }
+
+  entry.cCtx.putImageData(entry.imgData, 0, 0);
+}
+
+/**
+ * Draws cached chunk-based Perlin fBm rain puddles across the visible camera bounds.
+ * Puddles smoothly spread out from low-lying hollows as wetness grows from 0 to 1.
+ */
+export function drawWorldRainPuddlesNoiseLayer(ctx, themeName, minX, minY, maxX, maxY, wetness, seed = activeTerrainSeed, thunderFlash = 0) {
+  if (!ctx || typeof document === 'undefined') return;
+  const w = clamp01(Number(wetness) || 0);
+  const safeTheme = themeName === 'dark' ? 'dark' : 'light';
+  const s = resolveTerrainSeed(seed);
+  const maxSteps = RAIN_PUDDLE_MAX_STEPS;
+  const wetnessStep = w > 0.002 ? Math.max(1, Math.min(maxSteps, Math.round(w * maxSteps))) : 0;
+  const cx0 = Math.floor(minX / CHUNK_SIZE);
+  const cx1 = Math.floor(maxX / CHUNK_SIZE);
+  const cy0 = Math.floor(minY / CHUNK_SIZE);
+  const cy1 = Math.floor(maxY / CHUNK_SIZE);
+  const maxVisiblePuddleChunks = isMobileTerrainMode ? MAX_CACHED_PUDDLE_CHUNKS_MOBILE : MAX_CACHED_PUDDLE_CHUNKS;
+  if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > maxVisiblePuddleChunks) return;
+
+  const activeDrawFrame = ++rainPuddleDrawFrame;
+  let newChunksBuilt = 0;
+  let updatesDone = 0;
+  const canDrawPuddles = w > 0.002;
+  const smoothFadeIn = smoothstep(0.0, 0.22, w);
+  const drawFlash = canDrawPuddles && thunderFlash > 0.02 && !isMobileTerrainMode;
+  const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const worldToPx = m ? Math.hypot(m.a, m.b) : 0.85;
+  const drawSize = CHUNK_SIZE + Math.max(0.75, Math.min(2.5, 1.0 / Math.max(0.25, worldToPx)));
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  if (canDrawPuddles) ctx.globalAlpha = smoothFadeIn;
+
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const key = `${safeTheme}:${cx},${cy}`;
+      let entry = rainPuddleChunkCache.get(key);
+      if (entry && entry.seed === s) {
+        entry.lastUsed = ++rainPuddleFrameUseCounter;
+        entry.lastDrawFrame = activeDrawFrame;
+      } else if (newChunksBuilt < MAX_NEW_PUDDLE_CHUNKS_PER_FRAME) {
+        entry = getOrCreateRainPuddleChunk(cx, cy, safeTheme, s, activeDrawFrame);
+        newChunksBuilt++;
+      } else {
+        continue;
+      }
+
+      if (!canDrawPuddles) continue;
+      if (entry.renderedStep !== wetnessStep && updatesDone < MAX_PUDDLE_UPDATES_PER_FRAME) {
+        updateRainPuddleChunkPixels(entry, wetnessStep, maxSteps);
+        updatesDone++;
+      }
+      if (entry.renderedStep > 0) {
+        ctx.drawImage(entry.canvas, entry.wx, entry.wy, drawSize, drawSize);
+      }
+    }
+  }
+
+  if (drawFlash) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(0.24, thunderFlash * 0.20) * smoothFadeIn;
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const entry = rainPuddleChunkCache.get(`${safeTheme}:${cx},${cy}`);
+        if (entry && entry.seed === s && entry.renderedStep > 0) {
+          ctx.drawImage(entry.canvas, entry.wx, entry.wy, drawSize, drawSize);
+        }
+      }
+    }
+  }
+
+  ctx.restore();
 }

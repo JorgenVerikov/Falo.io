@@ -27,6 +27,14 @@ export const ENEMY_MASTERY_REWARDS = {
     perkLabel: '+5% Bounty XP vs Drones',
     perkDesc: 'Grants 5% extra bounty XP when destroying Drones.'
   },
+  spear: {
+    masteryKills: 75,
+    damageBonus: 0,
+    xpBonus: 0.06,
+    perkSummary: '+6% Bounty XP',
+    perkLabel: '+6% Bounty XP vs Spears',
+    perkDesc: 'Grants 6% extra bounty XP when destroying Spears.'
+  },
   ranged: {
     masteryKills: 75,
     damageBonus: 0.03,
@@ -107,6 +115,118 @@ export const ENEMY_MASTERY_REWARDS = {
     perkLabel: '+4% Damage vs Taskmasters',
     perkDesc: 'Deals 4% extra damage against Taskmasters.'
   },
+  rusher: {
+    masteryKills: 50,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Rushers',
+    perkDesc: 'Deals 4% extra damage against Rushers.'
+  },
+  mender: {
+    masteryKills: 45,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Menders',
+    perkDesc: 'Deals 5% extra damage against Menders.'
+  },
+  lurker: {
+    masteryKills: 40,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Lurkers',
+    perkDesc: 'Deals 5% extra damage against Lurkers.'
+  },
+  hornet: {
+    masteryKills: 45,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Hornets',
+    perkDesc: 'Deals 4% extra damage against Hornets.'
+  },
+  basher: {
+    masteryKills: 70,
+    damageBonus: 0,
+    xpBonus: 0.05,
+    perkSummary: '+5% Bounty XP',
+    perkLabel: '+5% Bounty XP vs Bashers',
+    perkDesc: 'Grants 5% extra bounty XP when destroying Bashers.'
+  },
+  tri_blade: {
+    masteryKills: 80,
+    damageBonus: 0,
+    xpBonus: 0.05,
+    perkSummary: '+5% Bounty XP',
+    perkLabel: '+5% Bounty XP vs Tri-Blades',
+    perkDesc: 'Grants 5% extra bounty XP when destroying Tri-Blades.'
+  },
+  cluster: {
+    masteryKills: 55,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Clusters',
+    perkDesc: 'Deals 4% extra damage against Clusters.'
+  },
+  debris: {
+    masteryKills: 90,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Debris',
+    perkDesc: 'Deals 4% extra damage against Debris units.'
+  },
+  fragment: {
+    masteryKills: 160,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Fragments',
+    perkDesc: 'Deals 4% extra damage against Fragments.'
+  },
+  heavy_tank: {
+    masteryKills: 55,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Heavy Tanks',
+    perkDesc: 'Deals 4% extra damage against Heavy Tanks.'
+  },
+  flakker: {
+    masteryKills: 50,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Flakkers',
+    perkDesc: 'Deals 4% extra damage against Flakkers.'
+  },
+  demolisher: {
+    masteryKills: 45,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Demolishers',
+    perkDesc: 'Deals 4% extra damage against Demolishers.'
+  },
+  crossfire: {
+    masteryKills: 45,
+    damageBonus: 0.04,
+    xpBonus: 0,
+    perkSummary: '+4% Damage',
+    perkLabel: '+4% Damage vs Crossfires',
+    perkDesc: 'Deals 4% extra damage against Crossfires.'
+  },
+  bastion: {
+    masteryKills: 40,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Bastions',
+    perkDesc: 'Deals 5% extra damage against Bastions.'
+  },
   guardian: {
     masteryKills: 10,
     damageBonus: 0.05,
@@ -122,6 +242,30 @@ export const ENEMY_MASTERY_REWARDS = {
     perkSummary: '+5% Damage',
     perkLabel: '+5% Damage vs Summoners',
     perkDesc: 'Deals 5% extra damage against Summoner bosses.'
+  },
+  sorcerer: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Sorcerers',
+    perkDesc: 'Deals 5% extra damage against Sorcerer bosses.'
+  },
+  enchantress: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Enchantresses',
+    perkDesc: 'Deals 5% extra damage against Enchantress bosses.'
+  },
+  exorcistor: {
+    masteryKills: 10,
+    damageBonus: 0.05,
+    xpBonus: 0,
+    perkSummary: '+5% Damage',
+    perkLabel: '+5% Damage vs Exorcistors',
+    perkDesc: 'Deals 5% extra damage against Exorcistor bosses.'
   },
   defender: {
     masteryKills: 10,
@@ -192,8 +336,8 @@ export const ENEMY_MASTERY_REWARDS = {
     damageBonus: 0.05,
     xpBonus: 0,
     perkSummary: '+5% Damage',
-    perkLabel: '+5% Damage vs Ares',
-    perkDesc: 'Deals 5% extra damage against Ares bosses.'
+    perkLabel: '+5% Damage vs Sovereign',
+    perkDesc: 'Deals 5% extra damage against Sovereign bosses.'
   }
 };
 

@@ -13,7 +13,10 @@ import {
   SNIPER_LEAN_CHASSIS_SET,
   isSniperLeanChassis,
   BREECH_LOADER_CHASSIS_SET,
-  BREECH_LOADER_TURRET_CHASSIS_SET
+  BREECH_LOADER_TURRET_CHASSIS_SET,
+  PLAYER_TANK_LORE,
+  ensureTankLoreLoaded,
+  isTankLoreLoaded
 } from './player.config.js';
 import { ENEMY_CONFIG, ENEMY_UPGRADE_CONFIG, getEnemyUpgradesForWave, getEnemyGrowthScale } from './enemy.config.js';
 import {
@@ -114,7 +117,10 @@ export {
   SNIPER_LEAN_CHASSIS_SET,
   isSniperLeanChassis,
   BREECH_LOADER_CHASSIS_SET,
-  BREECH_LOADER_TURRET_CHASSIS_SET
+  BREECH_LOADER_TURRET_CHASSIS_SET,
+  PLAYER_TANK_LORE,
+  ensureTankLoreLoaded,
+  isTankLoreLoaded
 };
 
 export const CONFIG = {

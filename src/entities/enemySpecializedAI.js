@@ -212,6 +212,7 @@ export function computeSapperMovement(unit, dt, ctx, out) {
 
       const apDist = Math.hypot(player.x - ally.x, player.y - ally.y);
       const isRangedOrSquad = (
+        Boolean(ally.isRanged) ||
         ally.archetypeKey === 'howitzer' ||
         ally.archetypeKey === 'watcher' ||
         ally.archetypeKey === 'suppressor' ||
@@ -279,9 +280,145 @@ export function computeSapperMovement(unit, dt, ctx, out) {
   computeStandardRangedMovement(unit, dt, ctx, out);
 }
 
+/**
+ * Specialized Class: Lurker ('lurker') stealth stalker that sneaks toward the nearest player or ally and lunges at close range
+ */
+export function computeLurkerMovement(unit, dt, ctx, out) {
+  const {
+    player, dx, dy, dist, directAngle,
+    pVx, pVy, playerFacing, angleToMe, isInPlayerFiringCone, sepX, sepY
+  } = ctx;
+  const aiCfg = unit.config.ai || {};
+
+  if (unit.isRetreating) {
+    unit.isPhantomCharging = true;
+    out.targetWaypointX = unit.x - (dx / dist) * 500 + sepX * 20;
+    out.targetWaypointY = unit.y - (dy / dist) * 500 + sepY * 20;
+    return;
+  }
+
+  const triggerDist = aiCfg.ambushTriggerDist || 235;
+  const resetDist = aiCfg.ambushResetDist || 380;
+  const disturbed = (unit.stealthBumpAlpha || 0) > 0.2;
+
+  if (!unit.isPhantomCharging && (dist <= triggerDist || disturbed)) {
+    unit.isPhantomCharging = true;
+  } else if (unit.isPhantomCharging && dist > resetDist && !disturbed) {
+    unit.isPhantomCharging = false;
+  }
+
+  let wpX = player.x;
+  let wpY = player.y;
+
+  if (unit.isPhantomCharging) {
+    const leadSeconds = Math.min(dist / 340, 0.50) * 0.85;
+    wpX = player.x + pVx * leadSeconds;
+    wpY = player.y + pVy * leadSeconds;
+  } else if (isInPlayerFiringCone && dist > 180) {
+    const flankSign = (Math.sin(angleToMe - playerFacing) >= 0) ? 1 : -1;
+    const flankAngle = playerFacing + flankSign * (Math.PI * 0.54);
+    const arcRadius = Math.max(145, dist * 0.72);
+    wpX = player.x + Math.cos(flankAngle) * arcRadius + pVx * 0.35;
+    wpY = player.y + Math.sin(flankAngle) * arcRadius + pVy * 0.35;
+  } else {
+    const leadSeconds = Math.min(dist / 360, 0.55) * 0.7;
+    wpX = player.x + pVx * leadSeconds;
+    wpY = player.y + pVy * leadSeconds;
+  }
+
+  out.targetWaypointX = wpX + sepX * 20;
+  out.targetWaypointY = wpY + sepY * 20;
+  out.dirX = Math.cos(directAngle);
+  out.dirY = Math.sin(directAngle);
+}
+
+/**
+ * Specialized Class: Mender ('mender') support healer that stays behind the most injured nearby ally
+ */
+export function computeMenderMovement(unit, dt, ctx, out) {
+  const { player, allEnemies, dx, dy, dist, directAngle } = ctx;
+  const aiCfg = unit.config.ai || {};
+
+  if (unit.isRetreating) {
+    out.dirX = -dx / dist;
+    out.dirY = -dy / dist;
+    return;
+  }
+
+  const searchDist = aiCfg.healAllySearchDist || 720;
+  const searchDistSq = searchDist * searchDist;
+  let bestAlly = null;
+  let bestScore = -Infinity;
+
+  if (Array.isArray(allEnemies)) {
+    const candEnemies = (allEnemies._spatialGrid && allEnemies._spatialGridLen === allEnemies.length)
+      ? allEnemies._spatialGrid.query(unit.x, unit.y, searchDist, _sapperQueryScratch, 40)
+      : allEnemies;
+    for (let i = 0; i < candEnemies.length; i++) {
+      const ally = candEnemies[i];
+      if (!ally || ally === unit || ally.dead || ally.destroyed || ally.isDying || ally.isBossMinion) continue;
+      if (ally.archetypeKey === 'mender' || ally.config?.isHealer) continue;
+
+      const udx = ally.x - unit.x;
+      const udy = ally.y - unit.y;
+      const uDistSq = udx * udx + udy * udy;
+      if (uDistSq > searchDistSq) continue;
+
+      const hpRatio = Math.max(0, (ally.hp || 0) / Math.max(1, ally.maxHp || 1));
+      const missingBonus = (hpRatio < 0.999) ? (1.0 - hpRatio) * 320 : 0;
+      const bossBonus = ally.isBoss ? 120 : 0;
+      const distPenalty = Math.sqrt(uDistSq) * 0.25;
+      const score = missingBonus + bossBonus - distPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestAlly = ally;
+      }
+    }
+  }
+
+  const minPlayerDist = aiCfg.healMinPlayerDist || 340;
+  if (dist < minPlayerDist * 0.72) {
+    out.dirX = -dx / dist;
+    out.dirY = -dy / dist;
+    return;
+  }
+
+  if (bestAlly) {
+    const apX = bestAlly.x - player.x;
+    const apY = bestAlly.y - player.y;
+    const apDist = Math.hypot(apX, apY) || 1;
+    const awayDirX = apX / apDist;
+    const awayDirY = apY / apDist;
+    const followDist = aiCfg.healAllyFollowDist || 140;
+
+    const spotX = bestAlly.x + awayDirX * followDist;
+    const spotY = bestAlly.y + awayDirY * followDist;
+    const toSpotX = spotX - unit.x;
+    const toSpotY = spotY - unit.y;
+    const toSpotDist = Math.hypot(toSpotX, toSpotY) || 1;
+
+    if (toSpotDist > 36) {
+      out.dirX = toSpotX / toSpotDist;
+      out.dirY = toSpotY / toSpotDist;
+    } else {
+      const orbitSpeed = aiCfg.orbitSpeed || 0.72;
+      out.dirX = -Math.sin(directAngle) * unit.orbitDir * orbitSpeed;
+      out.dirY = Math.cos(directAngle) * unit.orbitDir * orbitSpeed;
+    }
+    return;
+  }
+
+  computeStandardRangedMovement(unit, dt, ctx, out);
+}
+
 export function updateSpecializedEnemyBehavior(unit, dt, ctx, out) {
   if (unit.archetypeKey === 'phantom') {
     computePhantomWaypoint(unit, dt, ctx, out);
+  } else if (unit.archetypeKey === 'lurker') {
+    computeLurkerMovement(unit, dt, ctx, out);
+  } else if (unit.archetypeKey === 'mender') {
+    computeMenderMovement(unit, dt, ctx, out);
   } else if (unit.archetypeKey === 'suppressor') {
     computeSuppressorMovement(unit, dt, ctx, out);
   } else if (unit.archetypeKey === 'auto_hex') {

@@ -2,7 +2,6 @@ import {
   CONFIG,
   getXPRequiredForLevel,
   getTotalXPForLevel,
-  computeStrokeColor,
   resolveThemeFillAndStroke,
   resolveSolidColor,
   normalizeCustomColorConfig,
@@ -443,8 +442,9 @@ export class CoopPlayer {
 }
 
 export class CoopWorld {
-  constructor({ hostProfile = {}, allowAI = true, onGameOver = null } = {}) {
+  constructor({ hostProfile = {}, allowAI = true, gameMode = 'story', onGameOver = null } = {}) {
     this.allowAI = Boolean(allowAI);
+    this.gameMode = gameMode === 'endless' ? 'endless' : 'story';
     this.hostProfile = sanitizeProfile(hostProfile);
     this.onGameOver = onGameOver;
 
@@ -509,6 +509,10 @@ export class CoopWorld {
 
     this.waveMgr.onPreWaveBriefingComplete = () => {
       this._pendingEvents.push({ kind: 'overwatch_intro_end' });
+    };
+
+    this.waveMgr.onStoryVictory = (clearedWave) => {
+      this.triggerStoryVictory(clearedWave);
     };
 
     this.waveMgr.onBossSpawned = (boss) => {
@@ -669,6 +673,7 @@ export class CoopWorld {
     this.allyGodMode = false;
     this.terrainSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0) || 1337;
     this.waveMgr.clearAll();
+    this.waveMgr.setGameMode(this.gameMode);
     this.waveMgr.score = 0;
 
     const total = initialMembers.length;
@@ -700,10 +705,15 @@ export class CoopWorld {
       this.syncAlliesColorToHost();
     }
 
-    const includeSquadBanter = (this.waveMgr.allies.length > 0) || (this.players.size > 1);
-    this._includeSquadBanter = includeSquadBanter;
-    this.waveMgr.beginPreWaveBriefing(includeSquadBanter ? 150.0 : 66.0);
-    this._pendingEvents.push({ kind: 'overwatch_intro', includeSquadBanter });
+    if (this.gameMode === 'story') {
+      const includeSquadBanter = (this.waveMgr.allies.length > 0) || (this.players.size > 1);
+      this._includeSquadBanter = includeSquadBanter;
+      this.waveMgr.beginPreWaveBriefing(includeSquadBanter ? 150.0 : 66.0);
+      this._pendingEvents.push({ kind: 'overwatch_intro', includeSquadBanter });
+    } else {
+      this._includeSquadBanter = false;
+      this.waveMgr.startWave(1);
+    }
   }
 
   syncAlliesColorToHost() {
@@ -1049,6 +1059,57 @@ export class CoopWorld {
     }
   }
 
+  _buildGameOverSummary({ isVictory = false, finalWaveOverride = null } = {}) {
+    const finalScore = Math.max(0, Math.floor(this.waveMgr.score || 0));
+    const finalWaveCap = this.waveMgr.storyFinalWave || 90;
+    const finalWave = finalWaveOverride ?? (this.waveMgr.waveNumber || 1);
+    return {
+      finalScore,
+      finalWave,
+      finalWaveCap,
+      isVictory: Boolean(isVictory),
+      gameMode: this.gameMode,
+      players: this.playersOrder.map(p => {
+        const commanderLvl = p.profile.crewLevels?.commander || 0;
+        const commanderBonus = (CONFIG.CREW && CONFIG.CREW.commanderBonus !== undefined) ? CONFIG.CREW.commanderBonus : 0.10;
+        const coinMultiplier = 1.0 + commanderLvl * commanderBonus;
+        const ratio = (CONFIG.META && CONFIG.META.scoreToCoinRatio !== undefined) ? CONFIG.META.scoreToCoinRatio : 0.10;
+        const coinsEarned = Math.max(0, Math.floor((finalScore * ratio) * coinMultiplier));
+        return {
+          id: p.id,
+          name: p.name,
+          level: p.level,
+          chassis: p.activeChassis,
+          kills: p.kills,
+          coinsEarned
+        };
+      })
+    };
+  }
+
+  triggerStoryVictory(clearedWave = null) {
+    if (this.isGameOver) return;
+    this.isGameOver = true;
+
+    for (let i = 0; i < this.playersOrder.length; i++) {
+      const p = this.playersOrder[i];
+      p.vx = 0;
+      p.vy = 0;
+      p.weaponSys.projectiles = [];
+      p.weaponSys.drones = [];
+      p.weaponSys.activeDroneCount = 0;
+    }
+
+    const summary = this._buildGameOverSummary({
+      isVictory: true,
+      finalWaveOverride: clearedWave || this.waveMgr.storyFinalWave || 90
+    });
+
+    if (this.onGameOver) {
+      this.onGameOver(summary);
+    }
+  }
+
   triggerSquadWipe() {
     if (this.isGameOver) return;
     this.isGameOver = true;
@@ -1076,27 +1137,7 @@ export class CoopWorld {
       }
     }
 
-    const finalScore = Math.max(0, Math.floor(this.waveMgr.score || 0));
-    const finalWave = this.waveMgr.waveNumber || 1;
-    const summary = {
-      finalScore,
-      finalWave,
-      players: this.playersOrder.map(p => {
-        const commanderLvl = p.profile.crewLevels?.commander || 0;
-        const commanderBonus = (CONFIG.CREW && CONFIG.CREW.commanderBonus !== undefined) ? CONFIG.CREW.commanderBonus : 0.10;
-        const coinMultiplier = 1.0 + commanderLvl * commanderBonus;
-        const ratio = (CONFIG.META && CONFIG.META.scoreToCoinRatio !== undefined) ? CONFIG.META.scoreToCoinRatio : 0.10;
-        const coinsEarned = Math.max(0, Math.floor((finalScore * ratio) * coinMultiplier));
-        return {
-          id: p.id,
-          name: p.name,
-          level: p.level,
-          chassis: p.activeChassis,
-          kills: p.kills,
-          coinsEarned
-        };
-      })
-    };
+    const summary = this._buildGameOverSummary({ isVictory: false });
 
     if (this.onGameOver) {
       this.onGameOver(summary);
@@ -3625,6 +3666,7 @@ export class CoopWorld {
       score: Math.floor(this.waveMgr.score || 0),
       squadStance: this.squadStance,
       allowAI: this.allowAI,
+      gameMode: this.gameMode,
       isPaused: Boolean(this.waveMgr.isPaused),
       allyGodMode: Boolean(this.allyGodMode),
       terrainSeed: this.terrainSeed,

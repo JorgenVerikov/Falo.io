@@ -2210,7 +2210,7 @@ export const TIER3_CHASSIS_CONFIG = {
           penetration: 1.08,
           bulletSpeed: 1.0,
           bulletSize: 1.0,
-          reload: 0.31,
+          reload: 0.22,
           spread: 11.5,
           recoil: 0.85,
           knockback: 1.08,
@@ -2227,7 +2227,7 @@ export const TIER3_CHASSIS_CONFIG = {
 
         {
           type: 'THERMAL',
-          heatPerShot: 2.7,
+          heatPerShot: 1.95,
           coolRate: 16,
           overheatLockoutTime: 2.3
         }
@@ -4772,7 +4772,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 9,
-          length: 48,
+          length: 52,
           frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
@@ -4810,7 +4810,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 9,
-          length: 48,
+          length: 52,
           frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
@@ -4848,7 +4848,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 9,
-          length: 48,
+          length: 52,
           frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
@@ -4886,7 +4886,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 9,
-          length: 48,
+          length: 52,
           frontWidth: 9,
           angleOffset: 0,
           xOffset: 0,
@@ -4924,7 +4924,7 @@ export const TIER3_CHASSIS_CONFIG = {
       createBarrelTurret(
         {
           width: 46,
-          length: 20,
+          length: 23,
           frontWidth: 26,
           angleOffset: 0,
           xOffset: 10,
@@ -4940,7 +4940,7 @@ export const TIER3_CHASSIS_CONFIG = {
           length: 6,
           frontWidth: 34,
           angleOffset: 0,
-          xOffset: 26,
+          xOffset: 30,
           yOffset: 0,
           layer: 0,
           shootsBullet: false,

@@ -4,8 +4,6 @@ import { generateEnemySvg, drawPreviewPolygon, drawPreviewBodyEmblem, getAllOrbi
 import { drawInfantryUnit } from '../core/infantryRenderer.js';
 import { enhanceCustomSelect } from './uiShop.js';
 
-export const ENEMY_GLOSSARY_KILL_THRESHOLD = GLOSSARY_MILESTONES.IDENTIFIED;
-
 const GLOSSARY_TAB_ORDER = ['all', 'standard', 'specialized', 'infantry', 'boss'];
 
 const CLASS_META = {
@@ -17,6 +15,7 @@ const CLASS_META = {
 
 const ENEMY_DESCRIPTIONS = {
   chaser: 'Mass-produced in automated Vastonian border foundries, these expendable interceptors were originally built to clear minefields ahead of armored columns. Once Vastonian forces reached Gestald\'s inner perimeter, commanders stopped sparing them for sweeps and sent them in loose packs to probe defensive gaps. To the exhausted crews on the last line, a wave of Drones usually meant larger Vastonian armor was only minutes behind.',
+  spear: 'Built on the same thin foundry frame as the standard Drone, the Spear was stretched into a narrow dart after Vastonian planners wanted a faster interceptor able to slip straight between defensive crossfires. It carries no extra armor plating and breaks just as easily under steady gunfire, yet its boosted drive lets packs dart across open ground and strike harder on impact. Defenders along the perimeter treat incoming Spears as priority targets before they close the gap.',
   ranged: 'The Light Tank makes up the backbone of Vastonia\'s expeditionary corps, issued to fresh crews shortly after crossing the Gestald frontier. Built around cheap chassis parts and reliable cannons, they rarely hold ground alone and instead linger behind heavier machines to trade fire from safety. Gestald veterans recognize them immediately as the rank-and-file regulars who kept pressure on every trench from the first day of the siege.',
   heavy: 'Early in the invasion, Vastonian shock regiments bolted salvaged plating onto battered assault frames just to survive Gestald\'s anti-tank crossfire. Those makeshift shells eventually became standard issue for the Armored Hex, turning reckless drivers into living battering rams built to crack reinforced bunkers. When one ignites its boosters across open ground, defenders know it intends to break the line even if the impact wrecks its own hull.',
   howitzer: 'Developed after Gestald\'s forward bunkers shrugged off conventional mortar barrages, the Howitzer gave Vastonian artillery batteries a way to clear trenches without advancing into range. Its crews stay tucked behind friendly armor, lobbing volatile cluster shells meant to burst right over entrenched gunners. Many of the outer Gestald watchposts fell not to direct hits, but to the shrapnel storms those airbursts rained down.',
@@ -28,6 +27,9 @@ const ENEMY_DESCRIPTIONS = {
   sapper: 'Originally tasked with repairing Vastonian river crossings under fire, Sapper engineers became essential once the advance stalled outside Gestald\'s main redoubts. Moving calmly alongside forward squads, they drop heavy anchor blocks straight into lanes of fire to shield wounded tanks and cut off counter-charges. Gestald gunners often target them first, knowing a single Sapper can turn an open field into a fortified corridor.',
   guardian: 'Long before the border war began, the Guardian served as a quiet caretaker over Vastonia\'s inner reserves, keeping scavengers away from the pentagonal fields. When Gestald\'s outer fortresses held longer than Vastonian planners expected, command stripped its peaceful patrols and marched it to the front. Survivors say it still sweeps the battlefield in wide circles, treating the ruins of Gestald\'s last line as just another field to clear.',
   summoner: 'Built during Vastonia\'s industrial push, the Summoner originally worked behind the lines converting raw geometric debris into repair drones for damaged convoys. As the campaign dragged into attrition, Vastonian engineers removed its limiters so it could forge combat swarms straight from battlefield wreckage. Gestald crews learned to dread the low hum of its reactors, knowing every fallen barricade only gave it more material to work with.',
+  sorcerer: 'Constructed alongside the earliest automated foundries, the Sorcerer began as a simple loader frame designed to process smooth Egg deposits inside quiet reserve zones. When frontline supply shortages forced Vastonia to repurpose old industrial hulls, technicians mounted two opposing launcher chutes and tuned its core for high-speed output. It now sweeps across contested ground releasing rapid streams of fragile cheeseball drones that overwhelm careless defenders through sheer speed and volume.',
+  enchantress: 'Commissioned after the Summoner struggled to push through heavier Gestald gun lines, the Enchantress traded raw production rate for tougher triangular drones capable of hitting harder on contact. Mounted with three chutes centered on each side of its hull, it keeps steady pressure across wide fronts while moving deliberately between cover lanes. Experienced squads thin its incoming waves early so the heavier drones never close in together.',
+  exorcistor: 'Developed from an oversized pentagonal carrier hull pulled out of deep salvage yards, the Exorcistor acts as the slowest and heaviest member of the geometric drone bosses. Five evenly spaced side chutes steadily assemble large pentagonal drones that drift forward slowly but carry far heavier armor and impact force than ordinary swarms. Clearing each drone takes sustained fire, giving the carrier room to advance while gunners stay busy.',
   defender: 'When Vastonian spearheads suffered heavy losses crossing open ground toward Gestald\'s inner ring, military planners commissioned the Defender as a mobile strongpoint. Rather than chasing retreating patrols, it advances steadily and lays down interlocking barriers so Vastonian squads behind it never fight exposed. Several Gestald counter-offensives stalled completely after running into a single Defender anchored across a supply road.',
   fallen_booster: 'Before the eastern outposts collapsed, this chassis belonged to a Gestald courier squad known for outrunning entire Vastonian encirclements. Its pilot vanished during the evacuation of Sector Four, and for months radio operators assumed the unit had burned out in the crossing. When it finally returned across the perimeter, its hull was repainted in cold grey and tuned to break through the checkpoints it once defended.',
   fallen_overlord: 'Built as one of Gestald\'s command carriers, this Overlord stayed behind to cover the civilian and garrison withdrawal when the outer provinces fell. Too damaged to follow the retreat, its hull drifted silent in no-man\'s-land until Vastonian salvage crews boarded it and wired new directives into its core. Its drones still fly old Gestald patrol routes out of habit, only now they treat the surviving garrison as trespassers.',
@@ -36,8 +38,22 @@ const ENEMY_DESCRIPTIONS = {
   beta: 'Commissioned after Alpha\'s early trials revealed how vulnerable heavy dreadnoughts were to flanking raids, Beta was built to turn recoil into momentum and lead rapid pursuits. Its crews gained a reputation among Vastonian regiments for charging straight into half-ruined Gestald trenches without waiting for artillery prep. Whenever Alpha commits to a breach, Beta is rarely far behind, sealing off every route of retreat.',
   mirage: 'Few Gestald scouts ever confirmed Mirage\'s existence until an entire watchpost fell silent without a single alarm being raised. Developed in secrecy by Vastonia\'s special reconnaissance wing, it relies on refractive plating and sudden bursts of speed to stay unseen between engagements. Most reports from the last line describe the same pattern: a sentry disappears from an open trench, followed seconds later by a faint exhaust trail fading into the fog.',
   dreadnought: 'Designed in Vastonia\'s inner foundries as a mobile command bunker after Alpha\'s escorts struggled to hold captured intersections, the Dreadnought carries both a twin shield ring and its own reserve bays for infantry and light armor. Rather than waiting on distant supply trains, it rolls straight up to stalled barricades, surges forward behind heavy plating, and deploys fresh squads directly into the breach. For Gestaldian defenders holding the perimeter, seeing a Dreadnought enter the sector means facing an entire self-contained garrison in one hull.',
-  ares: 'Named after an old Vastonian god of war, Ares was never built to hold captured ground—Vastonian command only dispatches it when an entire sector is marked for total erasure. Behind four gun-mounted shield bastions and thick hex plating, its siege bore reduces concrete bunkers to rubble while Armored Hexes and Light Tanks pour nonstop from its rear bays to hunt down anyone left moving. Even forward Vastonian patrols clear the avenue once Ares rolls in, because nothing standing ahead of its advance survives intact.',
-  taskmaster: 'Deployed by Vastonia to coordinate automated strike wings across contested sectors, the Taskmaster floats above the front lines commanding swarms of attack drones. Rather than engaging in direct duels, it keeps its distance while deploying relentless aerial escorts to wear down Gestald defenders. Gestald field commanders prioritize eliminating Taskmasters immediately to break the coordination of incoming drone waves.'
+  ares: 'Built as a command siege hull for total sector clearances, Sovereign is never deployed simply to hold captured ground—Vastonian command only dispatches it when an entire sector is marked to be cleared completely. Behind four gun-mounted shield bastions and thick hex plating, its siege bore reduces concrete bunkers while Armored Hexes and Light Tanks deploy steadily from its rear bays to push back anyone still holding the line. Forward Vastonian patrols clear the avenue once Sovereign rolls in, leaving it the entire sector to sweep.',
+  taskmaster: 'Deployed by Vastonia to coordinate automated strike wings across contested sectors, the Taskmaster floats above the front lines commanding swarms of attack drones. Rather than engaging in direct duels, it keeps its distance while deploying relentless aerial escorts to wear down Gestald defenders. Gestald field commanders prioritize eliminating Taskmasters immediately to break the coordination of incoming drone waves.',
+  rusher: 'Built on a light pursuit hull fitted with twin rear thruster barrels, the Rusher was developed after Vastonian scouts studied high-speed courier designs recovered along the eastern border. Its crew trades heavy armor for rapid recoil-driven passes, sweeping in at full thrust before pivoting wide to line up the next run. Defenders learn to track its rear exhaust trails rather than trying to match its turn radius head-on.',
+  mender: 'Originally built as a mobile field repair vehicle to keep stranded Vastonian armor moving along rural supply roads, the Mender was pushed into active skirmish lines when replacement shipments slowed. Its onboard projectors deliver steady, low-output patches to nearby damaged units rather than matching a full depot repair bay, forcing it to tuck carefully behind larger hulls. Taking out a Mender early keeps injured escorts from lingering long enough to regroup.',
+  lurker: 'Assembled from thick hexagonal plating over a stripped smasher frame, the Lurker serves as a stationary ambush trap along narrow crossings and contested approaches. While holding still, its matte coating blends into the terrain until a hostile tank rolls close enough or grazes the outer shell with stray fire. Once disturbed, it sheds its camouflage and lunges straight at the intruder with both counter-rotating armor rings spinning.',
+  hornet: 'Fitted with paired forward spawner chutes, the Hornet grew out of Vastonian tests aimed at packing fast, disposable screeners onto a compact hull. Each swarm drone lasts only a few seconds and carries light plating, yet steady launches keep enemy gunners busy swatting at incoming triangles instead of lining up clean shots. Squads usually focus the carrier itself before its short-lived swarm closes from multiple angles.',
+  basher: 'When standard border Drones proved too fragile to cross open terrain under light tank fire, Vastonian workshops reinforced a square utility frame into the Basher. It lacks long-range weapons and moves slower than triangular interceptors, relying instead on extra hull thickness to absorb early hits while closing distance. Forward gunners usually engage Bashers early before they reach ramming range.',
+  tri_blade: 'Forged in Vastonian border foundries as an offensive variant of the standard Drone, the Tri-Blade pairs three interlocking cutter arms onto the same lightweight core. It moves at standard interceptor speed and breaks just as easily under focused fire, yet its bladed hull deals far heavier impact damage on collision. Perimeter gunners try to clear incoming Tri-Blades before they slip past outer escort shields.',
+  cluster: 'Recovered from unstable crimson mineral veins outside Vastonia\'s outer provinces, Clusters are built with loosely bonded geometric plates held around a pressurized core. While traveling at the same pace as regular Drones, their thicker frames absorb heavier punishment and hit noticeably harder on contact. Breaking a Cluster shatters the casing into two autonomous Debris shards that continue advancing immediately.',
+  debris: 'Each Debris shard breaks loose when a Cluster casing ruptures, though small lone units occasionally drift alongside forward swarms on their own. Built with roughly the same hull strength and strike power as a standard Drone, it accelerates noticeably faster as its jagged notch catches the air. Destroying a Debris unit splits it once more into four rapid Fragments.',
+  fragment: 'Shattered free from ruined Debris frames, Fragments are compact diamond slivers stripped of armor and heavy mass. Individual shards carry low hull durability and go down quickly under stray shots, yet they streak across open ground much faster than ordinary interceptors and punch harder than expected on impact. Experienced crews sweep wide arcs with rapid fire whenever a Debris breaks apart nearby.',
+  heavy_tank: 'Designed to bridge the gap between regular Light Tanks and specialized siege units, the Heavy Tank pairs a thickened circular hull with a wide-bore standard cannon. Its turret traverses slowly and its drive leaves it trailing faster squads, yet each shell carries enough weight to punch through opposing light gunfire. Infantry and lighter escorts commonly shelter near its hull during forward pushes.',
+  flakker: 'Originally fitted for close-quarters urban clearing, the Flakker mounts a collared shotgun barrel onto a circular chassis to fire twelve tiered pellets across tight inner and wide outer bands. It advances steadily toward midrange before sweeping sideways to catch agile opponents trying to rush past its guard. Keeping outside its short pellet spread removes most of its threat.',
+  demolisher: 'Fielded when heavy cannons needed self-defense between reloads, the Demolisher pairs a circular hull and forward Destroyer gun with a rear drone bay modeled after the Hybrid layout. Its wide shell moves slowly enough to dodge in open ground while its two autonomous rear drones chase off close flankers trying to punish each shot. Stepping clear of its barrel line while clearing the escort drones breaks its pressure.',
+  crossfire: 'Built as a mobile area-denial platform, the Crossfire rotates its circular four-gun frame to cast alternating streams across surrounding lanes while a roof-mounted auto-turret tracks targets independently. Defenders pushing in close must watch both the rotating radial volleys and the automated top mount at the same time. Long-range fire stays effective from outside its main spread.',
+  bastion: 'Outfitted for convoy defense along contested highways, the Bastion surrounds its circular hull with a ring of two rotating hexagonal shield plates modeled on Pion armor and twin alternating forward cannons. Its orbiting hexagons intercept and deflect incoming rounds while shielding nearby support units behind it. Angled fire or rapid streams between shield passes bring its hull down reliably.'
 };
 
 const ROLE_LABELS = {
@@ -52,8 +68,25 @@ const ROLE_LABELS = {
   auto_hex: 'Auto-Turret Rammer',
   sapper: 'Barricade Engineer',
   taskmaster: 'Drone Commander',
+  rusher: 'Thruster Skirmisher',
+  mender: 'Field Repair',
+  lurker: 'Stealth Ambush',
+  hornet: 'Swarm Carrier',
+  basher: 'Frontline Rammer',
+  tri_blade: 'Heavy Swarmer',
+  cluster: 'Splitting Crusher',
+  debris: 'Splitting Shard',
+  fragment: 'High-Speed Fragment',
+  heavy_gunner: 'Heavy Gunner',
+  flakker: 'Close-Range Scatter',
+  demolisher: 'Hybrid Siege Tank',
+  crossfire: 'Auto-Quad Spinner',
+  bastion: 'Shielded Escort',
   boss_guardian: 'Boss · Drone Carrier',
   boss_summoner: 'Boss · Drone Carrier',
+  boss_sorcerer: 'Boss · Drone Carrier',
+  boss_enchantress: 'Boss · Drone Carrier',
+  boss_exorcistor: 'Boss · Heavy Drone Carrier',
   boss_defender: 'Boss · Trap Fortress',
   boss_fallen_booster: 'Boss · Thruster Rammer',
   boss_fallen_overlord: 'Boss · Heavy Drone Carrier',
@@ -1069,7 +1102,11 @@ export class EnemyGlossaryController {
           this.enemyAngle + (cfg.bodyAngleOffset || 0),
           fillColor,
           strokeColor,
-          strokeWidth
+          strokeWidth,
+          0,
+          cfg.bodyShape || null,
+          cfg.bodyStretchX || 1,
+          cfg.bodyStretchY || 1
         );
         if (cfg.bodyEmblem && !isSilhouette) {
           drawPreviewBodyEmblem(

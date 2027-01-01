@@ -1,6 +1,7 @@
 import { CONFIG, applyCanvasFill, applyCanvasStroke } from '../core/config.js';
 import { WEAPON_TYPE, resolveRotaryBarrelState } from '../config/weapons.config.js';
 import { getRiverSpeedMultiplier } from '../core/terrainRenderer.js';
+import { resolveOtherworldTurretSpread } from '../core/muzzleFlashes.js';
 
 export { WEAPON_TYPE };
 
@@ -723,6 +724,16 @@ export class Projectile {
     this.isSetTrap = Boolean(options.isSetTrap);
     this.isBoomerang = Boolean(options.isBoomerang);
     this.isHealing = Boolean(options.isHealing);
+    this.isAmmoRackExplosion = Boolean(options.isAmmoRackExplosion);
+    if (this.isAmmoRackExplosion) {
+      this.explosionStartRadius = options.explosionStartRadius ?? radius;
+      this.explosionMaxRadius = options.explosionMaxRadius ?? Math.max(135, radius * 5.2);
+      this.explosionExpandDuration = Math.max(0.08, options.explosionExpandDuration ?? 0.42);
+      this.explosionAge = 0;
+      this.explosionAlpha = 1.0;
+      this.explosionSource = options.explosionSource || null;
+      this._hitSet = new Set();
+    }
     this.drawAboveTank = Boolean(options.drawAboveTank);
     this.infectsShapes = Boolean(options.infectsShapes);
     this.isHoming = Boolean(options.isHoming);
@@ -1140,6 +1151,22 @@ export class Projectile {
       return;
     }
 
+    if (this.isAmmoRackExplosion) {
+      this.explosionAge += dt;
+      const progress = Math.min(1.0, this.explosionAge / this.explosionExpandDuration);
+      const expandEased = 1.0 - Math.pow(1.0 - progress, 3);
+      this.radius = this.explosionStartRadius + (this.explosionMaxRadius - this.explosionStartRadius) * expandEased;
+      this.explosionAlpha = progress < 0.22
+        ? 1.0
+        : Math.max(0, 1.0 - Math.pow((progress - 0.22) / 0.78, 1.3));
+      this.lifetime = Math.max(0, this.explosionExpandDuration - this.explosionAge);
+      if (this.explosionAge >= this.explosionExpandDuration) {
+        this.dead = true;
+        this.destroyed = true;
+      }
+      return;
+    }
+
     if (this.parryGraceTimer > 0) {
       this.parryGraceTimer = Math.max(0, this.parryGraceTimer - dt);
     }
@@ -1519,7 +1546,8 @@ export class Projectile {
       const tSpeed = t.shellSpeed !== null ? t.shellSpeed : (baseSpd * (t.bulletSpeedMult ?? 0.90));
       const tRad = (t.bulletRadius !== null ? t.bulletRadius : 4.8) * (t.bulletSizeMult ?? 1.0);
       const tLife = t.lifetime !== null ? t.lifetime : 1.3;
-      const tInterval = t.fireIntervalSec ?? Math.max(0.20, (((t.fireRateTicks || 75) / 60) / reloadRate) * loaderMult);
+      const minIntervalSec = CONFIG.WEAPONS.reloadScaling?.minFireIntervalSec ?? 0.10;
+      const tInterval = t.fireIntervalSec ?? Math.max(minIntervalSec, (((t.fireRateTicks || 75) / 60) / reloadRate) * loaderMult);
 
       const shapePenDrain = CONFIG.WEAPONS.shapePenetrationDrain || 3.0;
       const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
@@ -1757,7 +1785,7 @@ export class Projectile {
   }
 
   takePenetrationDamage(amount) {
-    if (this.dead) return;
+    if (this.dead || this.isAmmoRackExplosion) return;
     this.penetration -= amount;
     if (this.penetration <= 0) {
       this.kill();
@@ -1765,6 +1793,36 @@ export class Projectile {
   }
 
   draw(ctx) {
+    if (this.isAmmoRackExplosion) {
+      const alpha = Math.max(0, Math.min(1, this.explosionAlpha ?? 1));
+      if (alpha <= 0.005) return;
+      const progress = Math.min(1.0, (this.explosionAge || 0) / Math.max(0.05, this.explosionExpandDuration || 0.42));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Expanding outer blast body
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fillStyle = this.color || '#ff7b29';
+      ctx.globalAlpha = alpha * 0.62;
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = Math.max(2, (1.0 - progress * 0.72) * 8);
+      ctx.strokeStyle = this.strokeColor || '#c93818';
+      ctx.stroke();
+
+      // Hot inner flash core that dissipates earlier
+      if (progress < 0.65) {
+        const coreRatio = 1.0 - (progress / 0.65);
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, Math.max(2, this.radius * (0.58 - progress * 0.25)), 0, Math.PI * 2);
+        ctx.fillStyle = '#fff3b0';
+        ctx.globalAlpha = alpha * coreRatio * 0.9;
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
     if (this.isDying) {
       const alpha = Math.max(0, 1.0 - (this.deathTimer / this.deathDuration));
@@ -1942,6 +2000,34 @@ export class Projectile {
 
     ctx.restore();
   }
+}
+
+export function createAmmoRackExplosionBullet(x, y, sourceRadius = 25, damage = 65, sourceUnit = null) {
+  const safeR = Math.max(18, Number(sourceRadius) || 25);
+  const startR = Math.max(12, safeR * 0.55);
+  const maxR = Math.max(140, safeR * 5.2);
+  const duration = 0.44;
+  return new Projectile(
+    x,
+    y,
+    0,
+    0,
+    startR,
+    duration,
+    damage,
+    Infinity,
+    '#ff7b29',
+    '#c93818',
+    {
+      isAmmoRackExplosion: true,
+      explosionStartRadius: startR,
+      explosionMaxRadius: maxR,
+      explosionExpandDuration: duration,
+      explosionSource: sourceUnit,
+      shape: 'circle',
+      sides: 0
+    }
+  );
 }
 
 export class Drone {
@@ -2615,7 +2701,8 @@ export class Drone {
               const tRad = t.bulletRadius !== null ? (t.bulletRadius * (t.bulletSizeMult ?? 1.0)) : ((bStats?.radius || 4.5) * (t.bulletSizeMult ?? 1.0));
               const tDmg = t.bulletDamage !== null ? t.bulletDamage : ((bStats?.damage || 2.1) * (t.damageMult ?? 1.0));
               const tPen = t.bulletPenetration !== null ? t.bulletPenetration : ((bStats?.penetration || 0.7) * (t.penetrationMult ?? 1.0));
-              const tIntervalEst = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(0.20, t.fireRateTicks / 60) : Math.max(0.20, baseInterval * (t.reloadMult ?? 1.0)));
+              const minIntervalSec = CONFIG.WEAPONS.reloadScaling?.minFireIntervalSec ?? 0.10;
+              const tIntervalEst = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(minIntervalSec, t.fireRateTicks / 60) : Math.max(minIntervalSec, baseInterval * (t.reloadMult ?? 1.0)));
               const penHits = Math.max(1, Math.ceil(tPen / shapePenDrain));
               const pxPerFrame = Math.max(2.5, tSpeed / 60);
               const rateFactor = (tDmg * Math.max(1, t.bulletsPerShot || 1)) / Math.max(0.18, tIntervalEst);
@@ -2701,7 +2788,8 @@ export class Drone {
 
         if (!turretShouldShoot || !projectilesOut || !bStats || !t.shootsBullet || t.shootTimer > 0) continue;
 
-        const tInterval = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(0.20, t.fireRateTicks / 60) : Math.max(0.20, baseInterval * (t.reloadMult ?? 1.0)));
+        const minIntervalSec = CONFIG.WEAPONS.reloadScaling?.minFireIntervalSec ?? 0.10;
+        const tInterval = t.fireIntervalSec ?? (t.fireRateTicks ? Math.max(minIntervalSec, t.fireRateTicks / 60) : Math.max(minIntervalSec, baseInterval * (t.reloadMult ?? 1.0)));
         t.shootTimer = tInterval;
         t.recoilOffset = t.recoilDistance ?? (t.isAutoTurret ? 3 : 5);
         if (this.stealth && this.stealth.shotRevealBump) {
@@ -3000,7 +3088,7 @@ export class WeaponSystem {
         damage: baseCfg.damage * (effProfile.damage ?? 0.40),
         penetration: baseCfg.penetration * (effProfile.penetration ?? 0.40),
         speed: baseCfg.bulletSpeed * (effProfile.bulletSpeed ?? 0.80),
-        fireIntervalSec: Math.max(rCfg.minFireIntervalSec || 0.20, (effProfile.fireRateTicks || baseCfg.fireRateTicks || 80) / 60),
+        fireIntervalSec: Math.max(rCfg.minFireIntervalSec ?? 0.10, (effProfile.fireRateTicks || baseCfg.fireRateTicks || 80) / 60),
         radius: effProfile.radius ?? 5.0,
         lifetime: effProfile.lifetime ?? 1.35,
         bulletOptions: extractBulletOptions(effProfile)
@@ -3203,7 +3291,7 @@ export class WeaponSystem {
           * (CONFIG.WEAPONS.bulletSizeMultiplier !== undefined ? CONFIG.WEAPONS.bulletSizeMultiplier : 1.0)
           * 10
         ) / 10,
-        spread: w.spread || 0,
+        spread: resolveOtherworldTurretSpread(this.chassisKey, idx, t, w.spread || 0),
         maxRack: w.maxRack || 3,
         refillSpeed: turretRefillSpeed,
         refillSec: w.refillSec,
@@ -3224,7 +3312,7 @@ export class WeaponSystem {
         minChargeCostRatio: w.minChargeCostRatio ?? t.minChargeCostRatio ?? 0.10,
         chargeScale: (w.chargeScale || t.chargeScale) ? { ...(w.chargeScale || t.chargeScale) } : null,
         chainBounce: (w.chainBounce || t.chainBounce || chassis.chainBounce) ? { ...(w.chainBounce || t.chainBounce || chassis.chainBounce) } : null,
-        fireIntervalSec: Math.max(rCfg.minFireIntervalSec || 0.20, (w.fireRateTicks || 80) / 60),
+        fireIntervalSec: Math.max(rCfg.minFireIntervalSec ?? 0.10, (w.fireRateTicks || 80) / 60),
         reloadIntervalSec: Math.max(minInitialReloadSec, initialReloadSec)
       };
     });
@@ -3747,7 +3835,9 @@ export class WeaponSystem {
     // 2b. Rotary barrel wind-up & spin-down (Gatling Gun, rotary Nailgun)
     let rotaryReady = true;
     if (this.rotaryCfg) {
-      const wantsSpin = primaryFiring && !this.isOverheated;
+      const wantsSpin = this.rotaryCfg.autoTurretRotary
+        ? (!this.isOverheated && shootingTurrets.some(t => t.isAutoTurret && typeof t.rotaryIndex === 'number' && this.turretStates[t.index]?.autoShouldFire))
+        : (primaryFiring && !this.isOverheated);
       if (wantsSpin) {
         const spinUpTime = Math.max(0.1, this.rotaryCfg.spinUpTime ?? 0.85);
         this.rotarySpin = Math.min(1, this.rotarySpin + dt / spinUpTime);
@@ -3813,9 +3903,10 @@ export class WeaponSystem {
     const autoCycleCharge = Boolean(controlState && controlState.autoCycleCharge);
     shootingTurrets.forEach(turret => {
       const state = this.turretStates[turret.index];
-      const isRotaryPrimary = Boolean(this.rotaryCfg && !turret.isAutoTurret && turret.fireTrigger !== 'secondary');
+      const isRotaryPrimary = Boolean(this.rotaryCfg && !this.rotaryCfg.autoTurretRotary && !turret.isAutoTurret && turret.fireTrigger !== 'secondary');
+      const isRotaryAuto = Boolean(this.rotaryCfg?.autoTurretRotary && turret.isAutoTurret && typeof turret.rotaryIndex === 'number');
       const wantsToFire = turret.isAutoTurret
-        ? state.autoShouldFire
+        ? (state.autoShouldFire && (!isRotaryAuto || rotaryReady))
         : (isTurretManualFiring(turret) && (!isRotaryPrimary || rotaryReady));
 
       if (turret.type === WEAPON_TYPE.ENERGY && turret.chargeWeapon) {
@@ -4718,6 +4809,7 @@ export class WeaponSystem {
     let spawnX;
     let spawnY;
     let satelliteGroupIndex = 0;
+    let ejectAngle = barrelAngle;
     if (isSatTurret) {
       if (this.satelliteGroupStates && this.satelliteGroupStates.length > 0) {
         const grpCounts = new Array(this.satelliteGroupStates.length).fill(0);
@@ -4745,13 +4837,20 @@ export class WeaponSystem {
         const satCap = Math.max(1, chassis.satelliteConfig?.maxSatellites || this.maxSatellites || this.maxDrones || 6);
         barrelAngle = this.satelliteOrbitAngle + (livingSatCount / satCap) * Math.PI * 2;
       }
+      ejectAngle = barrelAngle;
       spawnX = player.x;
       spawnY = player.y;
     } else {
       const perpAngle = barrelAngle + Math.PI / 2;
       const barrelTipLen = ((turret.xOffset || 0) + turret.length) * sizeScale;
-      spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * (turret.yOffset * sizeScale);
-      spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * (turret.yOffset * sizeScale);
+      const mouthWidth = (turret.frontWidth ?? turret.width ?? 20) * sizeScale;
+      const lateralSpread = turret.spawnLateralSpread ?? (mouthWidth * 0.32);
+      const lateralOffset = lateralSpread > 0 ? (Math.random() * 2 - 1) * lateralSpread : 0;
+      const effectiveYOff = (turret.yOffset || 0) * sizeScale + lateralOffset;
+      const angleSpread = turret.spawnSpread ?? 0.22;
+      ejectAngle = barrelAngle + (angleSpread > 0 ? (Math.random() - 0.5) * angleSpread : 0);
+      spawnX = player.x + Math.cos(barrelAngle) * barrelTipLen + Math.cos(perpAngle) * effectiveYOff;
+      spawnY = player.y + Math.sin(barrelAngle) * barrelTipLen + Math.sin(perpAngle) * effectiveYOff;
     }
 
     const droneOpts = extractDroneOptions(chassis, turret, {
@@ -4770,8 +4869,8 @@ export class WeaponSystem {
       : 520;
     const maxSpeed = Math.min(droneHardCap, turret.shellSpeed * (droneOpts.speedMultiplier ?? 1.0));
     const ejectSpeed = maxSpeed * (droneOpts.ejectSpeedMultiplier ?? (isSatTurret ? 1.15 : 0.9));
-    const vx = Math.cos(barrelAngle) * ejectSpeed;
-    const vy = Math.sin(barrelAngle) * ejectSpeed;
+    const vx = Math.cos(ejectAngle) * ejectSpeed;
+    const vy = Math.sin(ejectAngle) * ejectSpeed;
 
     const resolvedDroneLife = (droneOpts.droneStyle === 'swarm')
       ? (turret.lifetime || droneOpts.lifetime || 4.2)
@@ -4822,14 +4921,6 @@ export class WeaponSystem {
     let count = 0;
     for (let i = 0; i < this.drones.length; i++) {
       if (!this.drones[i].dead && this.drones[i].isSatellite) count++;
-    }
-    return count;
-  }
-
-  getLivingNonSatelliteDroneCount() {
-    let count = 0;
-    for (let i = 0; i < this.drones.length; i++) {
-      if (!this.drones[i].dead && !this.drones[i].isSatellite) count++;
     }
     return count;
   }
@@ -4980,7 +5071,10 @@ export class WeaponSystem {
         const tipLen = baseOff + (turret.length || 0) * sizeScale;
         const frontLen = Math.max(baseOff, tipLen - bulletRadius);
         const perpAngle = fireAngle + Math.PI / 2;
-        const barrelYOff = (turret.barrelYOffset || 0) * sizeScale;
+        const rawBarrelYOff = (this.rotaryCfg && typeof turret.rotaryIndex === 'number')
+          ? resolveRotaryBarrelState(this.rotaryCfg, turret.rotaryIndex, this.rotaryPhase).yOffset
+          : (turret.barrelYOffset || 0);
+        const barrelYOff = rawBarrelYOff * sizeScale;
         spawnX = mx + Math.cos(fireAngle) * frontLen + Math.cos(perpAngle) * barrelYOff;
         spawnY = my + Math.sin(fireAngle) * frontLen + Math.sin(perpAngle) * barrelYOff;
       } else {
@@ -5074,7 +5168,7 @@ export class WeaponSystem {
         if (turret.isHealing) {
           baseProjOpts.isHealing = true;
         }
-        if (turret.drawAboveTank) {
+        if (turret.drawAboveTank || (turret.layer ?? 0) > 0) {
           baseProjOpts.drawAboveTank = true;
         }
         if (turret.isSetTrap) {

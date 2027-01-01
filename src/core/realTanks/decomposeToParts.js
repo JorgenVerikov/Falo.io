@@ -568,28 +568,42 @@ function autoNamePart(shape, bounds, isCircle, counters) {
     return bump(rotTag === 'turret' ? 'Turret Vent' : 'Hull Vent');
   }
   if (cls.role === 'gun' || cls.role === 'metal') {
+    if (rotTag === 'turret') {
+      if (isCircle) {
+        if (bounds.cx < -18) return bump('Turret Cap');
+        if (bounds.w >= 12) return bump('Cupola Hatch');
+        return bump('Turret Sight');
+      }
+      if (Math.abs(bounds.cy) > 20 && bounds.cx > 5 && bounds.w <= 25) return bump('Smoke Launcher');
+      if (bounds.cx < -15 && bounds.w > bounds.h * 1.4) return bump('Turret Stowage');
+      return bump('Turret Detail');
+    }
     if (isCircle) {
-      if (rotTag === 'turret') return bump('Cupola Hatch');
-      if (bounds.cx > 15) return bump('Headlight');
+      if (bounds.cx > 15) {
+        if (bounds.w >= 12 && Math.abs(bounds.cy) >= 7 && Math.abs(bounds.cy) <= 32) return bump('Bow MG Mount');
+        return bump('Headlight');
+      }
       if (bounds.cx < -15) return bump('Fuel Cap');
       return bump('Rivet');
     }
-    if (bounds.cx < -20 && bounds.h < 14) return bump('Exhaust');
-    if (rotTag === 'turret') {
-      if (bounds.cx > 12) return bump('Recoil Collar');
-      return bump('Turret Detail');
+    if (bounds.cx < -20 && bounds.h < 14) {
+      if (bounds.w < 11 && bounds.h < 7 && Math.abs(bounds.cy) > 18) return bump('Rear Shackle');
+      return bump('Exhaust');
     }
-    if (bounds.cx > 25 && bounds.h < 16) return bump('Front Shackle');
+    if (bounds.cx > 25 && bounds.h < 16) {
+      if (String(cls.color || '').toLowerCase() === '#999999' && bounds.w > bounds.h * 2.0 && bounds.w >= 14) {
+        return bump('Bow MG');
+      }
+      return bump('Front Shackle');
+    }
     if (Math.abs(bounds.cy) > 22 && bounds.w > 20) return bump('Tool Rail');
     return bump('Hull Detail');
   }
   if (rotTag === 'turret') {
     if (cls.role === 'roof') return bump('Turret Roof');
-    if (isCircle && bounds.w >= 26) return bump('Turret');
-    if (isCircle && bounds.w < 26) return bump('Cupola');
+    if (isCircle) return bump('Cupola');
     if (bounds.cx < -14) return bump('Turret Bustle');
     if (bounds.cx > 12 && bounds.h > bounds.w * 1.4) return bump('Mantlet');
-    if (cls.role === 'hullDark' && bounds.w >= 24) return bump('Turret');
     return bump('Turret Plate');
   }
   if (cls.role === 'body') return bump(bounds.w > 50 ? 'Hull Body' : 'Hull Plate');
@@ -606,13 +620,14 @@ function autoNamePart(shape, bounds, isCircle, counters) {
 
 function autoNameDetailLine(parentName, index) {
   const n = String(parentName || '').toLowerCase();
-  if (n.includes('track')) return `Track Cleat ${index + 1}`;
+  if (n.includes('track') || n.includes('bogie')) return `Track Cleat ${index + 1}`;
   if (n.includes('vent')) return `Vent Slat ${index + 1}`;
   if (n.includes('fender')) return `Fender Seam ${index + 1}`;
   if (n.includes('hatch') || n.includes('cupola')) return `Hatch Seam ${index + 1}`;
   if (n.includes('glacis')) return `Glacis Seam ${index + 1}`;
   if (n.includes('bustle')) return `Bustle Seam ${index + 1}`;
   if (n.includes('mantlet')) return `Mantlet Seam ${index + 1}`;
+  if (n.includes('muzzle')) return `Muzzle Slot ${index + 1}`;
   if (n.includes('deck')) return `Deck Seam ${index + 1}`;
   return `Detail Line ${index + 1}`;
 }
@@ -716,10 +731,10 @@ function buildDetailLinePart(ld, di, parentPart, parentBounds, parentStrokeW, mo
 /**
  * Translates any historical Otherworld tank blueprint into a 1:1 set of real,
  * editable `part` layers — capturing exact rounded vertices, native circles,
- * per-part stroke widths/colors, and grouped editable child parts for interior
- * line details (track cleats, engine louver slats, fender seams, hatch hinges,
- * visor slits) plus exact `barrelSpecs` so editable barrels match the original
- * proportions cleanly.
+ * per-part stroke widths/colors, hierarchical parent-child grouping (Hull Body,
+ * Turret, Cupolas, Barrel hardware like muzzle brakes & recoil collars, and
+ * interior line details), plus exact `barrelSpecs` so editable barrels match
+ * the original proportions cleanly.
  */
 export function decomposeOtherworldModelToParts(modelKey, bodySize = 50, { maxParts = 64 } = {}) {
   const drawer = MODEL_DRAWERS[modelKey];
@@ -781,6 +796,9 @@ export function decomposeOtherworldModelToParts(modelKey, bodySize = 50, { maxPa
     if (cls.role !== 'track' && (area < minArea || minDim < minDimFloor)) continue;
     candidates.push(enriched);
   }
+
+  // Sort barrel specs longest-first so index 0 matches main cannon (Barrel 1), index 1 matches coax MG (Barrel 2)
+  barrelSpecs.sort((a, b) => b.length - a.length);
 
   // Attach every stroke()-only detail line (track cleats, louver slats, fender ribs,
   // hatch hinges, visor slits) to its owning shape in exact painter's order!
@@ -907,31 +925,350 @@ export function decomposeOtherworldModelToParts(modelKey, bodySize = 50, { maxPa
       }
     }
 
-    const group = { part, children };
+    const group = {
+      part,
+      children,
+      shape: s,
+      bounds: s.bounds,
+      area: s.area,
+      isCircle,
+      circle,
+      worldX: offsetX,
+      worldY: offsetY,
+      barrelSpecIndex: null,
+      barrelSubParent: null,
+      drawnBeforeTurretRoot: false,
+    };
     if (s.rotTag === 'turret') turretGroups.push(group);
     else hullGroups.push(group);
   });
 
+  // -------------------------------------------------------------------------
+  // 1. Identify barrel hardware (muzzle brakes, muzzle collars, baffles,
+  //    barrel sleeves, recoil collars, coax collars) and bind them to their
+  //    exact barrelSpec so convertDocToEditableOtherworldParts parents them
+  //    directly to the editable Barrel layer!
+  // -------------------------------------------------------------------------
+  const allGroups = [...hullGroups, ...turretGroups];
+  if (modelKey !== 'gustav' && barrelSpecs.length > 0) {
+    const canAttachToSpec = (g, spec) => {
+      if (g.isCircle) return false;
+      if (g.shape.rotTag !== spec.rotTag) return false;
+      if (g.shape.cls.role !== 'gun' && g.shape.cls.role !== 'metal') return false;
+      const halfH = Math.max(2, (Number(spec.width) || 4) * 0.5);
+      const b = g.bounds;
+      if (Math.abs(b.cy - spec.offset) > Math.max(3.5, halfH * 1.15)) return false;
+      if (b.h > Math.max(24, halfH * 5.2)) return false;
+      return true;
+    };
+
+    // Direct match: muzzle tip hardware or base/tube recoil collars
+    for (const g of allGroups) {
+      let bestSpecIdx = -1;
+      let bestDistY = Infinity;
+      const b = g.bounds;
+      for (let si = 0; si < barrelSpecs.length; si++) {
+        const spec = barrelSpecs[si];
+        if (!canAttachToSpec(g, spec)) continue;
+        const halfH = Math.max(2, (Number(spec.width) || 4) * 0.5);
+        const bMinX = spec.gap;
+        const bMaxX = spec.gap + spec.length;
+        const nearTip = b.minX >= bMaxX - Math.max(14, spec.length * 0.25)
+          && b.minX <= bMaxX + Math.max(18, halfH * 3.5);
+        const onTubeOrBase = b.maxX >= bMinX - Math.max(6, halfH * 1.5)
+          && b.minX <= bMaxX + 2;
+        if (!nearTip && !onTubeOrBase) continue;
+        const distY = Math.abs(b.cy - spec.offset);
+        if (distY < bestDistY) {
+          bestDistY = distY;
+          bestSpecIdx = si;
+        }
+      }
+      if (bestSpecIdx >= 0) {
+        g.barrelSpecIndex = bestSpecIdx;
+      }
+    }
+
+    // Chained rear sleeve pass (e.g., Herrscher dual recoil sleeve, Chi-Nu/Chi-Ri breech collar)
+    let chained = true;
+    let chainGuard = 0;
+    while (chained && chainGuard < 4) {
+      chained = false;
+      chainGuard++;
+      for (const g of allGroups) {
+        if (g.barrelSpecIndex !== null) continue;
+        const b = g.bounds;
+        if (b.minX < 15) continue;
+        let bestSpecIdx = -1;
+        let bestDistY = Infinity;
+        for (let si = 0; si < barrelSpecs.length; si++) {
+          const spec = barrelSpecs[si];
+          if (g.isCircle || g.shape.rotTag !== spec.rotTag) continue;
+          if (g.shape.cls.role !== 'gun' && g.shape.cls.role !== 'metal') continue;
+          const halfH = Math.max(2, (Number(spec.width) || 4) * 0.5);
+          if (Math.abs(b.cy - spec.offset) > Math.max(3.5, halfH * 1.15)) continue;
+          if (b.h > Math.max(30, halfH * 5.5)) continue;
+          const touchesMatched = allGroups.some(m =>
+            m.barrelSpecIndex === si
+            && b.maxX >= m.bounds.minX - 3
+            && b.minX <= m.bounds.maxX + 3
+          );
+          if (!touchesMatched) continue;
+          const distY = Math.abs(b.cy - spec.offset);
+          if (distY < bestDistY) {
+            bestDistY = distY;
+            bestSpecIdx = si;
+          }
+        }
+        if (bestSpecIdx >= 0) {
+          g.barrelSpecIndex = bestSpecIdx;
+          chained = true;
+        }
+      }
+    }
+
+    // Nest muzzle baffles inside their enclosing muzzle brake & assign clear hardware names
+    const hwCounters = {};
+    const bumpHw = (label) => {
+      hwCounters[label] = (hwCounters[label] || 0) + 1;
+      return hwCounters[label] === 1 ? label : `${label} ${hwCounters[label]}`;
+    };
+
+    for (let si = 0; si < barrelSpecs.length; si++) {
+      const spec = barrelSpecs[si];
+      const halfH = Math.max(2, (Number(spec.width) || 4) * 0.5);
+      const bMaxX = spec.gap + spec.length;
+      const attached = allGroups.filter(g => g.barrelSpecIndex === si);
+      const tipParts = attached.filter(g => g.bounds.cx >= bMaxX - Math.max(10, spec.length * 0.14));
+
+      // Identify main muzzle brake/collar at barrel tip and nest narrower baffle slots under it
+      let mainMuzzle = null;
+      if (tipParts.length > 0) {
+        mainMuzzle = [...tipParts].sort((a, b) => b.bounds.w - a.bounds.w || b.area - a.area)[0];
+        for (const tp of tipParts) {
+          if (tp === mainMuzzle) continue;
+          const insideX = tp.bounds.minX >= mainMuzzle.bounds.minX - 2.5
+            && tp.bounds.maxX <= mainMuzzle.bounds.maxX + 2.5;
+          if (insideX && tp.bounds.w < mainMuzzle.bounds.w * 0.65 && tp.children.length === 0) {
+            tp.barrelSubParent = mainMuzzle;
+          }
+        }
+      }
+
+      const hasBaffles = mainMuzzle && tipParts.some(tp => tp.barrelSubParent === mainMuzzle);
+      for (const g of attached) {
+        if (g.barrelSubParent) {
+          g.part.name = bumpHw('Muzzle Baffle').slice(0, 32);
+        } else if (g === mainMuzzle) {
+          const isBrake = hasBaffles
+            || g.bounds.maxX > bMaxX + 2.5
+            || g.bounds.h > halfH * 2.25;
+          g.part.name = bumpHw(isBrake ? 'Muzzle Brake' : 'Muzzle Collar').slice(0, 32);
+        } else if (tipParts.includes(g)) {
+          g.part.name = bumpHw('Muzzle Collar').slice(0, 32);
+        } else if (si > 0) {
+          g.part.name = bumpHw('Coax Collar').slice(0, 32);
+        } else if (g.bounds.w > g.bounds.h * 1.6) {
+          g.part.name = bumpHw('Barrel Sleeve').slice(0, 32);
+        } else {
+          g.part.name = bumpHw('Recoil Collar').slice(0, 32);
+        }
+        // Keep detail line names synced with updated parent name (e.g. Muzzle Slot 1)
+        g.children.forEach((ch, ci) => {
+          ch.name = autoNameDetailLine(g.part.name, ci).slice(0, 32);
+        });
+      }
+    }
+  }
+
+  // Helper to parent group `child` under group `parent` while preserving exact world coords
+  const parentGroupTo = (child, parent) => {
+    child.part.parentId = parent.part.id;
+    child.part.offsetX = round1(child.worldX - parent.worldX);
+    child.part.offsetY = round1(child.worldY - parent.worldY);
+  };
+
+  // -------------------------------------------------------------------------
+  // 2. Group Hull Parts under Hull Body (plus bogie/cannon sub-groups on Gustav)
+  // -------------------------------------------------------------------------
+  const hullNonBarrel = hullGroups.filter(g => g.barrelSpecIndex === null);
+  let hullRoot = null;
+  if (hullNonBarrel.length > 0) {
+    const bodyRoleParts = hullNonBarrel.filter(g => g.shape.cls.role === 'body');
+    if (bodyRoleParts.length > 0) {
+      hullRoot = [...bodyRoleParts].sort((a, b) => b.area - a.area)[0];
+    } else {
+      const centralBodyColored = hullNonBarrel.filter(g =>
+        g.part.sameColorAsBody && g.bounds.minY < -4 && g.bounds.maxY > 4
+      );
+      hullRoot = (centralBodyColored.length > 0 ? centralBodyColored : hullNonBarrel)
+        .slice()
+        .sort((a, b) => b.area - a.area)[0];
+    }
+  }
+
+  if (hullRoot) {
+    hullRoot.part.name = 'Hull Body';
+    hullRoot.part.parentId = null;
+
+    if (modelKey === 'gustav') {
+      // Group Gustav's bogie wheel axles under their respective bogie frames, and cannon collars under barrel tubes
+      const bogieFrames = hullNonBarrel.filter(g =>
+        g.shape.cls.role === 'track' && g.bounds.w >= 40 && g.bounds.h >= 50
+      );
+      const bogieWheelCounters = new Map();
+      for (const bf of bogieFrames) {
+        const fb = bf.bounds;
+        const posLabel = `${fb.cx >= 0 ? 'Front' : 'Rear'} ${fb.cy < 0 ? 'Left' : 'Right'} Bogie`;
+        bf.part.name = posLabel;
+      }
+      for (const g of hullNonBarrel) {
+        if (g === hullRoot || bogieFrames.includes(g)) continue;
+        if (g.shape.cls.role === 'track' && g.bounds.w < 20 && g.bounds.h > 35 && g.children.length === 0) {
+          let bestBogie = null;
+          let bestDist = Infinity;
+          for (const bf of bogieFrames) {
+            if (Math.sign(bf.bounds.cy) !== Math.sign(g.bounds.cy)) continue;
+            if (Math.sign(bf.bounds.cx) !== Math.sign(g.bounds.cx)) continue;
+            const d = Math.hypot(bf.bounds.cx - g.bounds.cx, bf.bounds.cy - g.bounds.cy);
+            if (d < bestDist) {
+              bestDist = d;
+              bestBogie = bf;
+            }
+          }
+          if (bestBogie) {
+            const wc = (bogieWheelCounters.get(bestBogie.part.id) || 0) + 1;
+            bogieWheelCounters.set(bestBogie.part.id, wc);
+            g.part.name = `Bogie Axle ${wc}`;
+            parentGroupTo(g, bestBogie);
+          }
+        }
+      }
+      // Group Gustav's 800mm railway cannon collar & muzzle ring under their cannon tube segments
+      const gustavGunParts = hullNonBarrel.filter(g =>
+        g !== hullRoot
+        && !g.part.parentId
+        && (g.shape.cls.role === 'gun' || g.shape.cls.role === 'metal')
+        && Math.abs(g.bounds.cy) < 12
+        && g.bounds.maxX > 200
+      );
+      const frontTube = gustavGunParts.find(g => g.bounds.w > 180 && g.bounds.minX > 200);
+      const muzzleRing = gustavGunParts.find(g => g !== frontTube && g.bounds.w < 50 && g.bounds.maxX >= 490);
+      if (frontTube && muzzleRing && muzzleRing.children.length === 0) {
+        frontTube.part.name = '800mm Cannon Barrel';
+        muzzleRing.part.name = '800mm Muzzle Ring';
+        parentGroupTo(muzzleRing, frontTube);
+      }
+      const midJacket = gustavGunParts.find(g => g !== frontTube && g.bounds.w > 150 && g.bounds.minX < 100 && g.bounds.maxX > 200);
+      const midCollar = gustavGunParts.find(g => g !== frontTube && g !== midJacket && g !== muzzleRing && g.bounds.w < 50 && g.bounds.minX > 200 && g.bounds.maxX < 280);
+      if (midJacket && midCollar && midCollar.children.length === 0) {
+        midJacket.part.name = 'Barrel Jacket';
+        midCollar.part.name = 'Barrel Collar';
+        parentGroupTo(midCollar, midJacket);
+      }
+    }
+
+    // Parent every remaining top-level hull part directly to Hull Body
+    for (const g of hullNonBarrel) {
+      if (g === hullRoot || g.part.parentId) continue;
+      parentGroupTo(g, hullRoot);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Group Turret Parts under Turret (and nest concentric Cupola rings/hatches)
+  // -------------------------------------------------------------------------
+  const turretNonBarrel = turretGroups.filter(g => g.barrelSpecIndex === null);
+  let turretRoot = null;
+  if (turretNonBarrel.length > 0) {
+    const bodyColoredTurret = turretNonBarrel.filter(g => g.part.sameColorAsBody);
+    turretRoot = (bodyColoredTurret.length > 0 ? bodyColoredTurret : turretNonBarrel)
+      .slice()
+      .sort((a, b) => b.area - a.area)[0];
+  }
+
+  const turretRootOrder = turretRoot ? turretRoot.shape.order : Infinity;
+  for (const g of allGroups) {
+    if (g.barrelSpecIndex !== null) {
+      g.drawnBeforeTurretRoot = isFixedCasemate || g.shape.order < turretRootOrder;
+    }
+  }
+
+  if (turretRoot) {
+    turretRoot.part.name = 'Turret';
+    turretRoot.part.parentId = null;
+
+    // Nest concentric smaller cupola rings/hatches inside their enclosing outer Cupola
+    const outerCupolas = turretNonBarrel
+      .filter(g => g !== turretRoot && g.isCircle && g.part.sameColorAsBody && g.circle && g.circle.r >= 7)
+      .sort((a, b) => b.circle.r - a.circle.r);
+
+    for (const g of turretNonBarrel) {
+      if (g === turretRoot || !g.isCircle || !g.circle) continue;
+      let bestCupola = null;
+      for (const oc of outerCupolas) {
+        if (oc === g || oc.part.parentId) continue;
+        if (g.circle.r >= oc.circle.r * 0.92) continue;
+        const d = Math.hypot(g.circle.cx - oc.circle.cx, g.circle.cy - oc.circle.cy);
+        if (d <= oc.circle.r * 0.45) {
+          bestCupola = oc;
+          break;
+        }
+      }
+      if (bestCupola) {
+        parentGroupTo(g, bestCupola);
+      }
+    }
+
+    // Parent every remaining top-level turret part directly to Turret
+    for (const g of turretNonBarrel) {
+      if (g === turretRoot || g.part.parentId) continue;
+      parentGroupTo(g, turretRoot);
+    }
+  }
+
+  // Apply muzzle baffle sub-parenting (keeps exact world offset relative to its Muzzle Brake)
+  for (const g of allGroups) {
+    if (g.barrelSpecIndex !== null && g.barrelSubParent) {
+      parentGroupTo(g, g.barrelSubParent);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Emit ordered arrays preserving 1:1 original painter's order (zOrder)
+  // -------------------------------------------------------------------------
   const hullOut = [];
-  hullGroups.forEach((g, idx) => {
-    const parentZ = -(hullGroups.length - idx);
+  hullNonBarrel.forEach((g, idx) => {
+    const parentZ = -(hullNonBarrel.length - idx);
     hullOut.push({ ...g.part, zOrder: parentZ });
     g.children.forEach((c, ci) => {
       hullOut.push({ ...c, zOrder: Number((parentZ + 0.001 * (ci + 1)).toFixed(4)) });
     });
   });
 
+  // Collect fixed-casemate barrel hardware (e.g., T28 Muzzle Brake & Recoil Collar)
+  const hullBarrelGroups = hullGroups.filter(g => g.barrelSpecIndex !== null);
   const turretOut = [];
-  turretGroups.forEach((g, idx) => {
+  const orderedUpperGroups = [...hullBarrelGroups, ...turretGroups];
+  orderedUpperGroups.forEach((g, idx) => {
     const parentZ = 10 + idx;
-    turretOut.push({ ...g.part, zOrder: parentZ });
+    const outPart = { ...g.part, zOrder: parentZ };
+    if (g.barrelSpecIndex !== null) {
+      outPart._barrelSpecIndex = g.barrelSpecIndex;
+      outPart._drawnBeforeTurretRoot = g.drawnBeforeTurretRoot;
+      if (g.barrelSubParent) {
+        outPart._barrelSubParentId = g.barrelSubParent.part.id;
+      }
+    }
+    turretOut.push(outPart);
     g.children.forEach((c, ci) => {
-      turretOut.push({ ...c, zOrder: Number((parentZ + 0.001 * (ci + 1)).toFixed(4)) });
+      turretOut.push({
+        ...c,
+        zOrder: Number((parentZ + 0.001 * (ci + 1)).toFixed(4)),
+        ...(g.barrelSpecIndex !== null ? { _barrelChildOfId: g.part.id } : {}),
+      });
     });
   });
-
-  // Sort barrel specs longest-first so main cannon matches Barrel 1, coax MG matches Barrel 2
-  barrelSpecs.sort((a, b) => b.length - a.length);
 
   return {
     hullParts: hullOut,

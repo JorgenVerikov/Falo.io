@@ -10,6 +10,10 @@ function sanitizeRoomName(raw) {
   return cleaned || 'Squad Room';
 }
 
+function sanitizeGameMode(raw) {
+  return raw === 'endless' ? 'endless' : 'story';
+}
+
 function generateRoomCode(existingRooms) {
   for (let attempt = 0; attempt < 64; attempt++) {
     let code = '';
@@ -214,6 +218,7 @@ export class RoomManager {
         hostFillColor: host ? host.fillColor : '#00b2e1',
         hostStrokeColor: host ? host.strokeColor : '#0083a8',
         allowAI: room.allowAI,
+        gameMode: room.gameMode || 'story',
         maxPlayers: room.maxPlayers,
         playerCount: room.members.length,
         state: room.state,
@@ -238,6 +243,7 @@ export class RoomManager {
       code: room.code,
       name: room.name,
       visibility: room.visibility,
+      gameMode: room.gameMode || 'story',
       maxPlayers: room.maxPlayers,
       allowAI: room.allowAI,
       hostId: room.hostClientId,
@@ -349,12 +355,14 @@ export class RoomManager {
       client.profile = sanitizeProfile(msg.profile || client.profile);
       const code = generateRoomCode(this.rooms);
       const maxPlayers = Math.max(1, Math.min(8, Math.floor(Number(msg.maxPlayers) || 4)));
+      const gameMode = sanitizeGameMode(msg.gameMode);
       const visibility = msg.visibility === 'private' ? 'private' : 'public';
       const allowAI = msg.allowAI !== false;
       const room = {
         code,
         name: sanitizeRoomName(msg.name),
         visibility,
+        gameMode,
         maxPlayers,
         allowAI,
         hostClientId: client.id,
@@ -534,6 +542,7 @@ export class RoomManager {
     if (type === 'update_room_settings') {
       if (room.state !== 'staging' || room.hostClientId !== client.id) return;
       if ('allowAI' in msg) room.allowAI = Boolean(msg.allowAI);
+      if ('gameMode' in msg) room.gameMode = sanitizeGameMode(msg.gameMode);
       if ('visibility' in msg) room.visibility = msg.visibility === 'private' ? 'private' : 'public';
       if ('maxPlayers' in msg) {
         const requested = Math.max(room.members.length, Math.min(8, Math.floor(Number(msg.maxPlayers) || room.maxPlayers)));
@@ -653,6 +662,7 @@ export class RoomManager {
     const world = new CoopWorld({
       hostProfile: hostMember ? hostMember.profile : {},
       allowAI: room.allowAI,
+      gameMode: room.gameMode || 'story',
       onGameOver: (summary) => this._handleRoomGameOver(room, summary)
     });
 
@@ -839,6 +849,9 @@ export class RoomManager {
         summary: {
           finalScore: summary.finalScore,
           finalWave: summary.finalWave,
+          finalWaveCap: summary.finalWaveCap || 90,
+          isVictory: Boolean(summary.isVictory),
+          gameMode: summary.gameMode || room.gameMode || 'story',
           coinsEarned: playerSummary.coinsEarned,
           players: summary.players
         },

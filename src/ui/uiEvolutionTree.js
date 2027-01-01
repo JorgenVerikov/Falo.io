@@ -1,4 +1,4 @@
-import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers } from '../core/config.js';
+import { CONFIG, computeStrokeColor, resolveThemeFillAndStroke, getCustomColorInput, serializeFillKey, getTankRenderParts, getDynamicTankRenderParts, getRotaryBarrelColors, getOuterArmorLayers, ensureTankLoreLoaded, isTankLoreLoaded } from '../core/config.js';
 import { getResponsiveCanvasDpr } from '../core/mobileControls.js';
 import { generateTankPreviewDataUrl, drawPreviewPolygon, drawPreviewBodyEmblem, drawPreviewOrbitShieldRing, drawPreviewOrbitShieldNodes, drawRotaryDrumSeams, getAllOrbitShields, drawPreviewCustomPart } from './uiPreviews.js';
 import { drawRealTankChassis, drawGustavChassis, drawVickersChassis, drawPanzer3Chassis, drawPz38tChassis, drawBt7Chassis, drawM3StuartChassis, drawCrusaderChassis, drawCromwellChassis, drawChurchillChassis, drawBlackPrinceChassis, drawHaGoChassis, drawChiHaChassis, drawChiNuChassis, drawChiRiChassis, drawShermanChassis, drawT34Chassis, drawKv1Chassis, drawPershingChassis, drawHerrscherChassis, drawT28Chassis, drawIs2Chassis, getCustomChassisModel } from '../core/realTankRenderer.js';
@@ -103,6 +103,12 @@ export const TREE_ASSIGNMENTS = [
   ['tripleshot', 'twin', 'twin'],
   ['triplet', 'twin', 'tripleshot'],
   ['doubletriplet', 'twin', 'triplet'],
+  ['fissure', 'twin', 'triplet'],
+  ['autotriplet', 'twin', 'triplet'],
+  ['minilet', 'twin', 'triplet'],
+  ['nitwit', 'twin', 'triplet'],
+  ['warklet', 'twin', 'triplet'],
+  ['lasher', 'twin', 'triplet'],
   ['pentashot', 'twin', 'tripleshot'],
   ['heptashot', 'twin', 'pentashot'],
   ['flexedhybrid', 'twin', 'pentashot'],
@@ -135,7 +141,20 @@ export const TREE_ASSIGNMENTS = [
   ['junker', 'twin', 'benthybrid'],
   ['bentcatcher', 'twin', 'benthybrid'],
   ['autotripleshot', 'twin', 'tripleshot'],
+  ['megaautotripleshot', 'twin', 'autotripleshot'],
+  ['tripleautotripleshot', 'twin', 'autotripleshot'],
+  ['autobentdouble', 'twin', 'autotripleshot'],
+  ['autobentgunner', 'twin', 'autotripleshot'],
+  ['autobentminigun', 'twin', 'autotripleshot'],
+  ['autodefect', 'twin', 'autotripleshot'],
+  ['autowaarrk', 'twin', 'autotripleshot'],
   ['splitshot', 'twin', 'tripleshot'],
+  ['slitshot', 'twin', 'splitshot'],
+  ['autosplitshot', 'twin', 'splitshot'],
+  ['hackshot', 'twin', 'splitshot'],
+  ['dork', 'twin', 'splitshot'],
+  ['splintershot', 'twin', 'splitshot'],
+  ['krod', 'twin', 'splitshot'],
   ['bentdouble', 'twin', 'tripleshot'],
   ['benttriple', 'twin', 'bentdouble'],
   ['bentflankdouble', 'twin', 'bentdouble'],
@@ -201,6 +220,12 @@ export const TREE_ASSIGNMENTS = [
   ['eagle', 'flank', 'triangle'],
   ['condor', 'flank', 'eagle'],
   ['defect', 'flank', 'triangle'],
+  ['fault', 'flank', 'defect'],
+  ['mangle', 'flank', 'defect'],
+  ['loon', 'flank', 'defect'],
+  ['lapse', 'flank', 'defect'],
+  ['klutz', 'flank', 'defect'],
+  ['struggler', 'flank', 'defect'],
   ['cockatiel', 'flank', 'triangle'],
   ['integrator', 'flank', 'triangle'],
   ['quadangle', 'flank', 'triangle'],
@@ -319,6 +344,10 @@ export const TREE_ASSIGNMENTS = [
   ['sealer', 'trapper', 'twintrapperflank'],
   ['setup', 'trapper', 'twintrapperflank'],
   ['waarrk', 'trapper', 'twintrapper'],
+  ['brig', 'trapper', 'waarrk'],
+  ['yard', 'trapper', 'waarrk'],
+  ['spitter', 'trapper', 'waarrk'],
+  ['bentbulwark', 'trapper', 'waarrk'],
   ['pen', 'trapper', 'trapper'],
   ['hutch', 'trapper', 'pen'],
   ['operator', 'trapper', 'pen'],
@@ -387,7 +416,14 @@ export const TREE_ASSIGNMENTS = [
   ['streamliner', 'sniper', 'minigun'],
   ['autominigun', 'sniper', 'minigun'],
   ['bentminigun', 'sniper', 'minigun'],
+  ['besra', 'sniper', 'bentminigun'],
+  ['bentbarricade', 'sniper', 'bentminigun'],
+  ['bentstreamliner', 'sniper', 'bentminigun'],
+  ['bentsubverter', 'sniper', 'bentminigun'],
+  ['sizzler', 'sniper', 'bentminigun'],
+  ['bentwidget', 'sniper', 'bentminigun'],
   ['subverter', 'sniper', 'minigun'],
+  ['toppler', 'sniper', 'subverter'],
   ['zipper', 'sniper', 'minigun'],
   ['widget', 'sniper', 'minigun'],
   ['hunter', 'sniper', 'sniper'],
@@ -485,9 +521,44 @@ export const TREE_ASSIGNMENTS = [
   ['doublevolley', 'machinegun', 'doublegunner'],
   ['doublecorvette', 'machinegun', 'doublegunner'],
   ['bentgunner', 'machinegun', 'gunner'],
+  ['donkey', 'machinegun', 'bentgunner'],
+  ['dagger', 'machinegun', 'bentgunner'],
+  ['thumbtack', 'machinegun', 'bentgunner'],
+  ['bentvolley', 'machinegun', 'bentgunner'],
+  ['bentcorvette', 'machinegun', 'bentgunner'],
+  ['bentbattery', 'machinegun', 'bentgunner'],
   ['autogunner', 'machinegun', 'gunner'],
+  ['megaautogunner', 'machinegun', 'autogunner'],
+  ['autoequalizer', 'machinegun', 'autogunner'],
+  ['tripleautogunner', 'machinegun', 'autogunner'],
+  ['autonailgun', 'machinegun', 'autogunner'],
+  ['autoauto4', 'machinegun', 'autogunner'],
+  ['automachinegunner', 'machinegun', 'autogunner'],
+  ['autogunnertrapper', 'machinegun', 'autogunner'],
+  ['autocyclone', 'machinegun', 'autogunner'],
+  ['autoovergunner', 'machinegun', 'autogunner'],
+  ['autobattery', 'machinegun', 'autogunner'],
+  ['autobuttbuttin', 'machinegun', 'autogunner'],
+  ['autoblower', 'machinegun', 'autogunner'],
+  ['autorimfire', 'machinegun', 'autogunner'],
+  ['autovolley', 'machinegun', 'autogunner'],
+  ['autodoublegunner', 'machinegun', 'autogunner'],
+  ['autocorvette', 'machinegun', 'autogunner'],
   ['machinegunner', 'machinegun', 'gunner'],
   ['nailgun', 'machinegun', 'gunner'],
+  ['vulcan', 'machinegun', 'nailgun'],
+  ['overnailer', 'machinegun', 'nailgun'],
+  ['tacker', 'machinegun', 'nailgun'],
+  ['stapler', 'machinegun', 'nailgun'],
+  ['pincer', 'machinegun', 'nailgun'],
+  ['riveter', 'machinegun', 'nailgun'],
+  ['pinner', 'machinegun', 'nailgun'],
+  ['fang', 'machinegun', 'nailgun'],
+  ['licker', 'machinegun', 'nailgun'],
+  ['nailgunkestrel', 'machinegun', 'nailgun'],
+  ['bracer', 'machinegun', 'nailgun'],
+  ['binder', 'machinegun', 'nailgun'],
+  ['hammer', 'machinegun', 'nailgun'],
   ['battery', 'machinegun', 'gunner'],
   ['buttbuttin', 'machinegun', 'gunner'],
   ['blower', 'machinegun', 'gunner'],
@@ -526,7 +597,6 @@ export const TREE_ASSIGNMENTS = [
   ['hurler', 'pounder', 'destroyer'],
   ['slinker', 'pounder', 'destroyer'],
   ['harrier', 'pounder', 'destroyer'],
-  ['toppler', 'pounder', 'destroyer'],
   ['deathstar', 'pounder', 'pounder'],
   ['orbitalstrike', 'pounder', 'deathstar'],
   ['boomstick', 'pounder', 'destroyer'],
@@ -2678,24 +2748,6 @@ export class EvolutionTreeController {
     this.hybridToggleBtn.textContent = this.showAllHybrids ? 'HYBRIDS: ON' : 'HYBRIDS: OFF';
   }
 
-  syncSidebarVisibility() {
-    if (!this.body) return;
-    this.body.classList.toggle('is-sidebar-collapsed', this.sidebarCollapsed);
-    if (this.sidebarToggleBtn) {
-      this.sidebarToggleBtn.setAttribute('aria-expanded', this.sidebarCollapsed ? 'false' : 'true');
-      this.sidebarToggleBtn.classList.toggle('is-active', !this.sidebarCollapsed);
-    }
-    requestAnimationFrame(() => {
-      if (this.viewport) {
-        this.viewportRect = this.viewport.getBoundingClientRect();
-      }
-      this.clampCamera();
-      this.updateVisibleDom();
-      this.drawTreeCanvas();
-      this.drawMinimap();
-    });
-  }
-
   syncHomeJumpButton() {
     if (!this.jumpHomeBtn) return;
     if (this.currentTankKey && this.currentTankKey !== 'basic' && CONFIG.CHASSIS[this.currentTankKey]) {
@@ -4206,6 +4258,14 @@ export class EvolutionTreeController {
       } else {
         this.previewDesc.textContent = cfg.desc || 'Combat tank chassis.';
       }
+      if (!isTankLoreLoaded()) {
+        const keyAtRequest = this.selectedKey;
+        ensureTankLoreLoaded().then(() => {
+          if (this.modalOpen && this.selectedKey === keyAtRequest) {
+            this.updatePreviewWindow(false);
+          }
+        });
+      }
     }
     if (isNewSelection && this.previewScroll) {
       this.previewScroll.scrollTop = 0;
@@ -5200,6 +5260,11 @@ export class EvolutionTreeController {
     this.targetNx = 0;
     this.targetNy = 0;
     this.modalOpen = true;
+    ensureTankLoreLoaded().then(() => {
+      if (this.modalOpen && this.selectedKey) {
+        this.updatePreviewWindow(false);
+      }
+    });
 
     // If opened mid-run on an evolved tank, focus straight into its branch for instant navigation
     let initialClade = 'all';

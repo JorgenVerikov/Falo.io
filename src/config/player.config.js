@@ -103,19 +103,20 @@ import { TIER3_CHASSIS_CONFIG } from './player.tier3.config.js';
 import { TIER4_CHASSIS_CONFIG } from './player.tier4.config.js';
 import { TIER5_CHASSIS_CONFIG } from './player.tier5.config.js';
 import { TIER6_CHASSIS_CONFIG } from './player.tier6.config.js';
-import { PLAYER_TANK_LORE } from './player.lore.config.js';
-
+import { buildCombinedChassisMap } from './player.combiner.js';
+import { HYBRID_TANK_SPECS } from './player.hybrid.config.js';
 export {
   TIER1_CHASSIS_CONFIG,
   TIER2_CHASSIS_CONFIG,
   TIER3_CHASSIS_CONFIG,
   TIER4_CHASSIS_CONFIG,
   TIER5_CHASSIS_CONFIG,
-  TIER6_CHASSIS_CONFIG,
-  PLAYER_TANK_LORE
+  TIER6_CHASSIS_CONFIG
 };
 
-const RAW_CHASSIS_CONFIG = {
+export const PLAYER_TANK_LORE = {};
+
+const BASE_CHASSIS_CONFIG = {
   ...TIER1_CHASSIS_CONFIG,
   ...TIER2_CHASSIS_CONFIG,
   ...TIER3_CHASSIS_CONFIG,
@@ -123,6 +124,15 @@ const RAW_CHASSIS_CONFIG = {
   ...TIER5_CHASSIS_CONFIG,
   ...TIER6_CHASSIS_CONFIG
 };
+
+export const HYBRID_CHASSIS_CONFIG = buildCombinedChassisMap(BASE_CHASSIS_CONFIG, HYBRID_TANK_SPECS);
+
+const RAW_CHASSIS_CONFIG = { ...BASE_CHASSIS_CONFIG };
+for (const [k, cfg] of Object.entries(HYBRID_CHASSIS_CONFIG)) {
+  if (!RAW_CHASSIS_CONFIG[k]) {
+    RAW_CHASSIS_CONFIG[k] = cfg;
+  }
+}
 
 function buildTankDossier(rawDesc, loreText) {
   const mechanics = (rawDesc || '').trim();
@@ -168,18 +178,55 @@ function buildTankDossier(rawDesc, loreText) {
 
 export const CHASSIS_CONFIG = Object.fromEntries(
   Object.entries(RAW_CHASSIS_CONFIG).map(([key, chassis]) => {
-    const built = buildTankDossier(chassis.desc, PLAYER_TANK_LORE[key]);
+    const mechanics = (chassis.desc || '').trim();
     return [
       key,
       {
         ...chassis,
-        shortDesc: built.shortDesc,
-        dossier: built.dossier,
-        desc: built.desc
+        shortDesc: mechanics,
+        dossier: {
+          creation: '',
+          howItWorks: mechanics,
+          fieldUse: ''
+        },
+        desc: mechanics
       }
     ];
   })
 );
+
+let _tankLoreLoaded = false;
+let _tankLorePromise = null;
+
+export function isTankLoreLoaded() {
+  return _tankLoreLoaded;
+}
+
+export function ensureTankLoreLoaded() {
+  if (_tankLoreLoaded) return Promise.resolve(PLAYER_TANK_LORE);
+  if (_tankLorePromise) return _tankLorePromise;
+  _tankLorePromise = import('./player.lore.config.js')
+    .then((mod) => {
+      const loreMap = mod?.PLAYER_TANK_LORE || {};
+      Object.assign(PLAYER_TANK_LORE, loreMap);
+      for (const [key, rawChassis] of Object.entries(RAW_CHASSIS_CONFIG)) {
+        const target = CHASSIS_CONFIG[key];
+        if (!target) continue;
+        const built = buildTankDossier(rawChassis.desc, loreMap[key]);
+        target.shortDesc = built.shortDesc;
+        target.dossier = built.dossier;
+        target.desc = built.desc;
+      }
+      _tankLoreLoaded = true;
+      return PLAYER_TANK_LORE;
+    })
+    .catch((err) => {
+      _tankLorePromise = null;
+      console.warn('[LORE] Failed to load tank dossiers:', err);
+      return PLAYER_TANK_LORE;
+    });
+  return _tankLorePromise;
+}
 
 // Official Falo.io leveling formula:
 // At level n (from 1 to 44), the score increment required to reach level n + 1 increases as:

@@ -1,10 +1,13 @@
 import { CONFIG } from '../core/config.js';
 import { ResourceShape, EnemyUnit, Particle } from '../entities/enemy.js';
+import { createAmmoRackExplosionBullet } from '../entities/weapons.js';
 import { AllyTank } from '../entities/allyTank.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
 import { PhysicsSystem } from './physics.js';
 import { SpatialHashGrid } from './spatialGrid.js';
 import { sampleRiverField } from '../core/terrainRenderer.js';
+
+export const STORY_FINAL_WAVE = 90;
 
 let _cachedShapeTypesRef = null;
 let _cachedShapeKeys = [];
@@ -61,12 +64,19 @@ export class WaveManager {
     this.onRareShapeDestroyed = null;
     this.onPlayerAccountXp = null;
     this.onEnemyBurningDeath = null;
+    this.onAmmoRackExplosion = null;
+    this.onStoryVictory = null;
     this._lastPlayer = null;
     this._lastChassisKey = 'basic';
     this._lastExtraCtx = {};
 
+    this.gameMode = 'story';
+    this.storyFinalWave = STORY_FINAL_WAVE;
+    this.storyVictoryTriggered = false;
+
     this.enemyQueue = [];
     this.pendingBossQueue = [];
+    this._carryoverFromSkip = false;
     this.waveElapsed = 0;
     this.isCurrentWaveBoss = false;
     this.waveSkipDelaySec = 30;
@@ -187,7 +197,7 @@ export class WaveManager {
         hasLivingHeavy = true;
         heavyList.push(e);
       }
-      if ((key === 'chaser' || isHeavy) && !e.isRetreating) {
+      if ((key === 'chaser' || key === 'spear' || key === 'basher' || key === 'tri_blade' || key === 'cluster' || key === 'debris' || key === 'fragment' || isHeavy) && !e.isRetreating) {
         advancingList.push(e);
       }
       if (key === 'operative') {
@@ -195,7 +205,7 @@ export class WaveManager {
       }
       if (
         !e.isRetreating &&
-        (isHeavy || key === 'howitzer' || key === 'ranged' || key === 'suppressor' || key === 'sapper')
+        (isHeavy || key === 'bastion' || key === 'demolisher' || key === 'heavy_tank' || key === 'howitzer' || key === 'ranged' || key === 'suppressor' || key === 'crossfire' || key === 'sapper')
       ) {
         coverTankList.push(e);
       }
@@ -260,6 +270,7 @@ export class WaveManager {
     this.enemyBullets = [];
     this.enemyQueue = [];
     this.pendingBossQueue = [];
+    this._carryoverFromSkip = false;
     this.waveElapsed = 0;
     this.isCurrentWaveBoss = false;
     this.graceTimer = 0;
@@ -268,7 +279,13 @@ export class WaveManager {
     this.isBreak = false;
     this.isPreWaveBriefing = false;
     this.preWaveBriefingTimer = 0;
+    this.storyVictoryTriggered = false;
     this.score = 0;
+  }
+
+  setGameMode(mode = 'story') {
+    this.gameMode = mode === 'endless' ? 'endless' : 'story';
+    this.storyVictoryTriggered = false;
   }
 
   beginPreWaveBriefing(maxWaitSec = 64.0) {
@@ -279,8 +296,10 @@ export class WaveManager {
     this.spawnTimer = 0;
     this.waveElapsed = 0;
     this.isCurrentWaveBoss = false;
+    this.storyVictoryTriggered = false;
     this.enemyQueue = [];
     this.pendingBossQueue = [];
+    this._carryoverFromSkip = false;
     this.isPreWaveBriefing = true;
     this.preWaveBriefingTimer = 0;
     this.preWaveBriefingMaxWaitSec = Math.max(1, Number(maxWaitSec) || 64.0);
@@ -468,9 +487,13 @@ export class WaveManager {
     this.isBreak = false;
     this.waveElapsed = 0;
     this.isCurrentWaveBoss = false;
-    this.enemyQueue = [];
-    this.pendingBossQueue = [];
-    this.spawnTimer = 0;
+    const keepCarryover = Boolean(this._carryoverFromSkip);
+    this._carryoverFromSkip = false;
+    if (!keepCarryover) {
+      this.enemyQueue = [];
+      this.pendingBossQueue = [];
+      this.spawnTimer = 0;
+    }
     this.respawnEligibleAllies(waveNum);
 
     const graceInterval = (CONFIG.WAVE && CONFIG.WAVE.graceInterval) ? CONFIG.WAVE.graceInterval : 5;
@@ -505,6 +528,16 @@ export class WaveManager {
       this.isCurrentWaveBoss = true;
       const chosenBoss = eligibleBosses[Math.floor(Math.random() * eligibleBosses.length)];
       this.pendingBossQueue.push(chosenBoss);
+    } else if (this.gameMode === 'endless' && this.waveNumber > 80 && this.waveNumber % 15 === 0) {
+      const allBosses = Object.keys(CONFIG.ENEMIES).filter(key => {
+        const cfg = CONFIG.ENEMIES[key];
+        return Boolean(cfg && cfg.isBoss);
+      });
+      if (allBosses.length > 0) {
+        this.isCurrentWaveBoss = true;
+        const chosenBoss = allBosses[Math.floor(Math.random() * allBosses.length)];
+        this.pendingBossQueue.push(chosenBoss);
+      }
     }
 
     // Dynamic weighted selection for enemies using spawnWeight (matching shape spawn structure)
@@ -585,23 +618,43 @@ export class WaveManager {
   }
 
   canSkipWave() {
+    if (this.storyVictoryTriggered) return false;
     if (this.isPreWaveBriefing || this.isBreak || this.aresIntroState) return false;
     if (this.graceTimer > 0) return false;
     if (this.isCurrentWaveBoss || this.hasActiveBoss()) return false;
+    if (this.gameMode === 'story' && this.waveNumber >= this.storyFinalWave) return false;
     return this.waveElapsed >= (this.waveSkipDelaySec || 30);
+  }
+
+  _handleWaveCleared(primaryTarget) {
+    if (this.storyVictoryTriggered) return;
+    if (this.gameMode === 'story' && this.waveNumber >= this.storyFinalWave) {
+      this.storyVictoryTriggered = true;
+      this.waveElapsed = 0;
+      this.isBreak = false;
+      this.breakTimer = 0;
+      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+      this.onStoryVictory?.(this.waveNumber);
+      return;
+    }
+    this.isBreak = true;
+    this.breakTimer = CONFIG.WAVE.breakDuration;
+    this.waveElapsed = 0;
+    AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
+    this.onWaveBreakStarted?.(this.waveNumber);
   }
 
   skipWave(player = null) {
     if (!this.canSkipWave()) return false;
     const skippedWave = this.waveNumber;
-    this.enemyQueue = [];
-    this.pendingBossQueue = [];
-    this.spawnTimer = 0;
+    this._carryoverFromSkip = true;
     this.waveElapsed = 0;
     this.isBreak = true;
     this.breakTimer = CONFIG.WAVE.breakDuration;
-    const notifyTarget = player || this._lastPlayer || null;
-    AllyCommunicationSystem.onWaveCleared(skippedWave, this.allies, notifyTarget);
+    if (this.getRemainingEnemyCount() === 0) {
+      const notifyTarget = player || this._lastPlayer || null;
+      AllyCommunicationSystem.onWaveCleared(skippedWave, this.allies, notifyTarget);
+    }
     this.onWaveSkipped?.(skippedWave);
     this.onWaveBreakStarted?.(skippedWave);
     return true;
@@ -670,15 +723,17 @@ export class WaveManager {
     if (!this.isPreWaveBriefing) {
       if (this.graceTimer > 0) {
         this.graceTimer -= dt;
-      } else if (!this.isBreak && !this.aresIntroState) {
-        this.waveElapsed += dt;
-        while (this.pendingBossQueue.length > 0) {
-          const bossKey = this.pendingBossQueue.shift();
-          const anchor = spawnRefUnits.length > 0
-            ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
-            : (player || this._fallbackAnchor);
-          this.spawnSingleEnemy(anchor, bossKey);
-          if (this.aresIntroState) break;
+      } else if (!this.aresIntroState) {
+        if (!this.isBreak) {
+          this.waveElapsed += dt;
+          while (this.pendingBossQueue.length > 0) {
+            const bossKey = this.pendingBossQueue.shift();
+            const anchor = spawnRefUnits.length > 0
+              ? spawnRefUnits[Math.floor(Math.random() * spawnRefUnits.length)]
+              : (player || this._fallbackAnchor);
+            this.spawnSingleEnemy(anchor, bossKey);
+            if (this.aresIntroState) break;
+          }
         }
         if (!this.aresIntroState && this.enemyQueue.length > 0) {
           const spawnInterval = this.getSpawnInterval();
@@ -704,12 +759,8 @@ export class WaveManager {
         }
       }
 
-      if (!this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
-        this.isBreak = true;
-        this.breakTimer = CONFIG.WAVE.breakDuration;
-        this.waveElapsed = 0;
-        AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
-        this.onWaveBreakStarted?.(this.waveNumber);
+      if (!this.storyVictoryTriggered && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && activeEnemyCount === 0) {
+        this._handleWaveCleared(primaryTarget);
       } else if (this.autoSkipWave && this.canSkipWave()) {
         this.skipWave(primaryTarget);
       } else if (this.isBreak && !this.aresIntroState) {
@@ -889,12 +940,8 @@ export class WaveManager {
     this.refreshEnemyGrid();
 
     // Immediate check if wave cleared after despawns and collisions
-    if (!this.isPreWaveBriefing && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
-      this.isBreak = true;
-      this.breakTimer = CONFIG.WAVE.breakDuration;
-      this.waveElapsed = 0;
-      AllyCommunicationSystem.onWaveCleared(this.waveNumber, this.allies, primaryTarget);
-      this.onWaveBreakStarted?.(this.waveNumber);
+    if (!this.storyVictoryTriggered && !this.isPreWaveBriefing && !this.isBreak && !this.aresIntroState && this.graceTimer <= 0 && this.enemyQueue.length === 0 && this.pendingBossQueue.length === 0 && this.countActiveNonMinionEnemies() === 0) {
+      this._handleWaveCleared(primaryTarget);
     }
   }
 
@@ -1130,7 +1177,7 @@ export class WaveManager {
       else if (existing.isBush || existing.config?.isBush) activeBushCount++;
       spawnGrid.insert(existing, existing.x, existing.y, existing.radius || 30, false);
     }
-    const maxTreeCount = Math.max(26, Math.min(54, Math.floor(targetCount * 0.18)));
+    const maxTreeCount = Math.max(48, Math.min(92, Math.floor(targetCount * 0.30)));
     const maxStoneCount = Math.max(12, Math.min(26, Math.floor(targetCount * 0.09)));
     const maxBushCount = Math.max(22, Math.min(48, Math.floor(targetCount * 0.16)));
     let failedTreeAttempts = 0;
@@ -1168,10 +1215,10 @@ export class WaveManager {
       const isSpawningObstacle = isSpawningTree || isSpawningStone || isSpawningBush;
       const maxCfgRadius = typeCfg.radiusMax || typeCfg.radius || 44;
       const sameTypeSpacing = isSpawningTree
-        ? (typeCfg.minTreeSpacing || 220)
-        : (isSpawningBush ? (typeCfg.minBushSpacing || 195) : (typeCfg.minObstacleSpacing || 290));
+        ? (typeCfg.minTreeSpacing || 150)
+        : (isSpawningBush ? (typeCfg.minBushSpacing || 120) : (typeCfg.minObstacleSpacing || 290));
       const sameTypeSpacingSq = sameTypeSpacing * sameTypeSpacing;
-      const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 155 : 190);
+      const crossObstacleSpacing = isSpawningStone ? 205 : (isSpawningBush ? 115 : 145);
       const crossObstacleSpacingSq = crossObstacleSpacing * crossObstacleSpacing;
       const spawnRadiusPad = isSpawningObstacle ? maxCfgRadius + (isSpawningBush ? 18 : 34) : Math.max(30, maxCfgRadius + 10);
       const obstacleVisualPad = isSpawningObstacle
@@ -1340,7 +1387,7 @@ export class WaveManager {
             const baseAngle = Math.random() * Math.PI * 2;
             for (let tTry = 0; tTry < 8; tTry++) {
               const candAngle = baseAngle + tTry * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.35;
-              const candDist = isSpawningBush ? (105 + Math.random() * 55) : (115 + Math.random() * 115);
+              const candDist = isSpawningBush ? (60 + Math.random() * 40) : (85 + Math.random() * 85);
               const candX = x + Math.cos(candAngle) * candDist;
               const candY = y + Math.sin(candAngle) * candDist;
 
@@ -1377,7 +1424,7 @@ export class WaveManager {
                   if (existing.dead || existing.destroyed) continue;
                   const gap = isSpawningBush
                     ? (existing.isBush ? 12 : 20)
-                    : ((existing.isTree || existing.isStone || existing.isBush) ? 28 : 22);
+                    : ((existing.isTree || existing.isStone || existing.isBush) ? 22 : 18);
                   const minSep = existing.radius + newBotanical.radius + gap;
                   const edx = existing.x - candX;
                   const edy = existing.y - candY;
@@ -1700,7 +1747,7 @@ export class WaveManager {
     if (!archetype) return false;
     if (archetype === 'ares') return true;
     const cfg = CONFIG.ENEMIES?.[archetype];
-    return Boolean(cfg && (cfg.name === 'Ares' || cfg.fullName === 'Ares'));
+    return Boolean(cfg && (cfg.name === 'Sovereign' || cfg.fullName === 'Sovereign'));
   }
 
   isMirageArchetype(archetype) {
@@ -1717,8 +1764,8 @@ export class WaveManager {
       if (
         e.archetypeKey === 'ares' ||
         e.config?.key === 'ares' ||
-        e.config?.name === 'Ares' ||
-        e.config?.fullName === 'Ares'
+        e.config?.name === 'Sovereign' ||
+        e.config?.fullName === 'Sovereign'
       ) {
         return true;
       }
@@ -1743,6 +1790,7 @@ export class WaveManager {
   }
 
   getBossIntroProfile(archetype) {
+    if (this.gameMode === 'endless') return null;
     if (this.isAresArchetype(archetype) && !this.hasLivingAres()) return 'ares';
     if (this.isMirageArchetype(archetype) && !this.hasLivingMirage()) return 'mirage';
     return null;
@@ -1833,6 +1881,39 @@ export class WaveManager {
     enemy.onBurningDeath = (e, clipIndex, duration) => {
       this.onEnemyBurningDeath?.(e, clipIndex, duration);
     };
+    enemy.onAmmoRackExplosion = (e, spawnBullet = false) => {
+      if (spawnBullet && Array.isArray(this.enemyBullets)) {
+        const blastDamage = Math.max(45, Math.min(160, (e.maxHp || 100) * 0.45));
+        this.enemyBullets.push(createAmmoRackExplosionBullet(e.x, e.y, e.radius || 25, blastDamage, e));
+      }
+      this.spawnShatterParticles(e.x, e.y, '#ff7b29', 16);
+      this.spawnShatterParticles(e.x, e.y, '#3a3a3a', 10);
+      this.onAmmoRackExplosion?.(e);
+    };
+    enemy.onSplitDeath = (e, splitSpec) => {
+      if (!splitSpec || !splitSpec.key || !(splitSpec.count > 0)) return;
+      const childCfg = CONFIG.ENEMIES?.[splitSpec.key];
+      if (!childCfg) return;
+      const count = Math.max(1, Math.floor(splitSpec.count));
+      const baseAngle = Number.isFinite(e.angle) ? e.angle : Math.random() * Math.PI * 2;
+      const spreadOffset = Math.max(14, (e.radius || 22) * 0.65);
+      const burstSpeed = splitSpec.burstSpeed ?? 185;
+      for (let i = 0; i < count; i++) {
+        const ang = baseAngle + (i * (Math.PI * 2)) / count + (Math.random() - 0.5) * 0.35;
+        const cx = e.x + Math.cos(ang) * spreadOffset;
+        const cy = e.y + Math.sin(ang) * spreadOffset;
+        const child = this.spawnSingleEnemy(e.currentTarget || player, splitSpec.key, cx, cy, {
+          skipAresIntro: true,
+          squadId: e.squadId,
+          spawnIFrames: splitSpec.spawnIFrames ?? 0.45
+        });
+        if (child) {
+          child.angle = ang;
+          child.vx += Math.cos(ang) * burstSpeed;
+          child.vy += Math.sin(ang) * burstSpeed;
+        }
+      }
+    };
     if (enemy.isBoss && player) {
       enemy.angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
     }
@@ -1841,13 +1922,6 @@ export class WaveManager {
       this.onBossSpawned?.(enemy);
     }
     return enemy;
-  }
-
-  getEnemyUpgradePoints() {
-    const cfg = CONFIG.ENEMY_UPGRADES;
-    if (!cfg || this.waveNumber < cfg.startWave) return 0;
-    const rawPoints = Math.floor((this.waveNumber - cfg.startWave + 1) * cfg.pointsPerWave);
-    return Math.min(cfg.maxTotalPoints, Math.max(0, rawPoints));
   }
 
   getRemainingEnemyCount() {
@@ -1960,6 +2034,19 @@ export class WaveManager {
       }
       s.draw(canvasMgr, showOverlays);
     }
+    // Draw infantry under bushes so soldiers can take cover beneath foliage while tanks stay on top.
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e || e.config?.enemyClass !== 'Infantry') continue;
+      if (bounds) {
+        const pad = (e.radius || 40) * 3.5 + 180;
+        if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
+          continue;
+        }
+      }
+      e.draw(canvasMgr, showOverlays);
+    }
+    this.drawBushCanopies(canvasMgr);
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
       if (opts.skipGustav && a && a.activeChassis === 'gustav') continue;
@@ -1971,8 +2058,13 @@ export class WaveManager {
       }
       a.draw(canvasMgr, showOverlays);
     }
+    let hasOverEnemyBullets = false;
     for (let i = 0; i < this.enemyBullets.length; i++) {
       const b = this.enemyBullets[i];
+      if (b.drawAboveTank) {
+        hasOverEnemyBullets = true;
+        continue;
+      }
       if (bounds) {
         const pad = (b.radius || 14) * 2.2 + 48;
         if (b.x + pad < bounds.minX || b.x - pad > bounds.maxX || b.y + pad < bounds.minY || b.y - pad > bounds.maxY) {
@@ -1983,6 +2075,7 @@ export class WaveManager {
     }
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
+      if (!e || e.config?.enemyClass === 'Infantry') continue;
       if (bounds) {
         const pad = (e.radius || 40) * 3.5 + 180;
         if (e.x + pad < bounds.minX || e.x - pad > bounds.maxX || e.y + pad < bounds.minY || e.y - pad > bounds.maxY) {
@@ -1990,6 +2083,19 @@ export class WaveManager {
         }
       }
       e.draw(canvasMgr, showOverlays);
+    }
+    if (hasOverEnemyBullets) {
+      for (let i = 0; i < this.enemyBullets.length; i++) {
+        const b = this.enemyBullets[i];
+        if (!b.drawAboveTank) continue;
+        if (bounds) {
+          const pad = (b.radius || 14) * 2.2 + 48;
+          if (b.x + pad < bounds.minX || b.x - pad > bounds.maxX || b.y + pad < bounds.minY || b.y - pad > bounds.maxY) {
+            continue;
+          }
+        }
+        b.draw(canvasMgr.ctx);
+      }
     }
     if (!opts.skipParticles) {
       for (let i = 0; i < this.particles.length; i++) {
@@ -2037,19 +2143,23 @@ export class WaveManager {
     }
   }
 
-  drawTreeCanopies(canvasMgr) {
+  drawBushCanopies(canvasMgr) {
     const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
       if (!s || s.destroyed || (!s.isBush && !s.config?.isBush)) continue;
       if (bounds) {
-        const pad = (s.radius || 66) + 32;
+        const pad = (s.radius || 30) + 32;
         if (s.x + pad < bounds.minX || s.x - pad > bounds.maxX || s.y + pad < bounds.minY || s.y - pad > bounds.maxY) {
           continue;
         }
       }
       s.drawCanopy(canvasMgr);
     }
+  }
+
+  drawTreeCanopies(canvasMgr) {
+    const bounds = canvasMgr._camBounds;
     for (let i = 0; i < this.shapes.length; i++) {
       const s = this.shapes[i];
       if (!s || s.destroyed || (!s.isTree && !s.config?.isTree)) continue;

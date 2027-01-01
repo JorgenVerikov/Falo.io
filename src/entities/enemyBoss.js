@@ -211,7 +211,7 @@ export class BossDrone {
     this.maxHp = spawnerCfg.droneHp ?? 25;
     this.hp = this.maxHp;
     this.damage = spawnerCfg.droneDamage ?? 4.5;
-    this.xp = 0;
+    this.xp = spawnerCfg.droneXp ?? 0;
 
     const pAccel = (CONFIG.PLAYER && CONFIG.PLAYER.acceleration) ? CONFIG.PLAYER.acceleration : 500;
     const speedMult = spawnerCfg.droneSpeedMultiplier ?? 1.5;
@@ -1181,7 +1181,7 @@ export function updateBossBehavior(unit, dt, ctx, out) {
 /**
  * Updates independent boss turrets (including trap launchers and corner-mounted auto turrets).
  */
-export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies = []) {
+export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies = [], options = null) {
   if (!unit || unit.dead || unit.isDying || unit.destroyed) return;
   const turrets = unit.config?.turrets || [];
   const shieldTurret = unit.config?.orbitShield?.turret || null;
@@ -1231,7 +1231,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
-    if (!t) continue;
+    if (!t || (options?.autoOnly && !t.isAutoTurret)) continue;
     const state = unit.turretStates[tIdx];
     const mountAngle = unit.angle + (t.angleOffset || 0);
     const isSpawner = t.type === WEAPON_TYPE.DRONE_SPAWNER;
@@ -1338,7 +1338,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
     const state = unit.turretStates[tIdx];
-    if (!t || !state?._mount || !t.fireDelay || state.wasFiring || !state.shouldFire) continue;
+    if (!t || (options?.autoOnly && !t.isAutoTurret) || !state?._mount || !t.fireDelay || state.wasFiring || !state.shouldFire) continue;
     const { fireRateSec } = state._mount;
     if (state.fireTimer < fireRateSec) continue;
 
@@ -1363,7 +1363,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
 
   for (let tIdx = 0; tIdx < turrets.length; tIdx++) {
     const t = turrets[tIdx];
-    if (!t || t.type === WEAPON_TYPE.DRONE_SPAWNER || t.shootsBullet === false) continue;
+    if (!t || (options?.autoOnly && !t.isAutoTurret) || t.type === WEAPON_TYPE.DRONE_SPAWNER || t.shootsBullet === false) continue;
 
     const state = unit.turretStates[tIdx];
     const { mountAngle, xOff, yOff, cosM, sinM, mx, my, bSpeed, fireRateSec } = state._mount;
@@ -1452,6 +1452,9 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       }
 
       const opts = { ...(bulletOpts || {}), owner: unit };
+      if (t.drawAboveTank || (t.layer ?? 0) > 0) {
+        opts.drawAboveTank = true;
+      }
       if (opts.isTrap) {
         opts.trapAngle = shotAngle + (opts.angleOffset || 0);
       }
@@ -1501,7 +1504,7 @@ export function updateBossWeapons(unit, dt, playerArg, enemyBullets = [], allies
       : (0.9 * (sWidth / 20));
     const sRad = sBaseRad * (shieldTurret.bulletSize ?? 1.0) * globalSizeMult * sizeScale;
     const sTipLen = Math.max(0, (shieldTurret.length || 12.5) * sizeScale - sRad);
-    const sOpts = { ...(extractBulletOptions(wCfg, shieldTurret) || {}), owner: unit };
+    const sOpts = { ...(extractBulletOptions(wCfg, shieldTurret) || {}), owner: unit, drawAboveTank: true };
 
     for (let i = 0; i < shieldNodes.length; i++) {
       const node = shieldNodes[i];
@@ -1646,13 +1649,21 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
     const spawnerAngle = (turret.isAutoTurret && turretState && turretState.worldAngle !== null && turretState.worldAngle !== undefined)
       ? turretState.worldAngle
       : baseSpawnerAngle;
-    const spread = (Math.random() - 0.5) * 0.34;
+    const spreadRange = cfg.spawnSpread ?? 0.34;
+    const spread = (Math.random() - 0.5) * spreadRange;
     const ejectAngle = spawnerAngle + spread;
     const xOff = (turret.xOffset || 0) * sizeScale;
     const yOff = (turret.yOffset || 0) * sizeScale;
     const mouthLen = (turret.length || 16) * sizeScale + 4;
-    const sx = unit.x + Math.cos(spawnerAngle) * (xOff + mouthLen) - Math.sin(spawnerAngle) * yOff;
-    const sy = unit.y + Math.sin(spawnerAngle) * (xOff + mouthLen) + Math.cos(spawnerAngle) * yOff;
+    const mouthWidth = (turret.frontWidth ?? turret.width ?? 20) * sizeScale;
+    const defaultLateral = cfg.spawnArchetype
+      ? mouthWidth * 0.22
+      : Math.max(0, mouthWidth * 0.42 - baseRadius * (cfg.droneRadiusMultiplier ?? 0.7) * 0.25);
+    const lateralSpread = cfg.spawnLateralSpread ?? defaultLateral;
+    const lateralOffset = lateralSpread > 0 ? (Math.random() * 2 - 1) * lateralSpread : 0;
+    const effectiveYOff = yOff + lateralOffset;
+    const sx = unit.x + Math.cos(spawnerAngle) * (xOff + mouthLen) - Math.sin(spawnerAngle) * effectiveYOff;
+    const sy = unit.y + Math.sin(spawnerAngle) * (xOff + mouthLen) + Math.cos(spawnerAngle) * effectiveYOff;
 
     const launchSpeed = 210 + Math.random() * 45;
     const dvx = Math.cos(ejectAngle) * launchSpeed;
@@ -1717,10 +1728,19 @@ export function updateBossSpawner(unit, dt, allEnemies = []) {
   for (let e = 0; e < spawnerEntries.length; e++) {
     const entry = spawnerEntries[e];
     const interval = entry.cfg.spawnInterval ?? 0.26;
+    const spawnCount = Math.max(1, entry.cfg.spawnCount ?? 1);
+    const recoilScale = 1 / spawnCount;
     unit.bossSpawnTimers[e] = (unit.bossSpawnTimers[e] || 0) + dt;
     while (unit.bossSpawnTimers[e] >= interval) {
       unit.bossSpawnTimers[e] -= interval;
-      if (!spawnFromEntry(entry, 1.0)) {
+      let spawnedAny = false;
+      for (let s = 0; s < spawnCount; s++) {
+        if (!spawnFromEntry(entry, recoilScale)) {
+          break;
+        }
+        spawnedAny = true;
+      }
+      if (!spawnedAny) {
         unit.bossSpawnTimers[e] = 0;
         break;
       }

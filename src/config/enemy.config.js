@@ -66,6 +66,8 @@ export function getEnemyGrowthScale(archetypeKey, level = 1) {
 
   if (
     archetypeKey === 'chaser' ||
+    archetypeKey === 'spear' ||
+    archetypeKey === 'basher' ||
     archetypeKey === 'phantom' ||
     enemyCfg.isDrone ||
     archetypeKey === 'heavy' ||
@@ -109,6 +111,12 @@ export const ENEMY_UPGRADE_CONFIG = {
       maxStatLevel: 10,
       blockBulletStats: true,
       stats: { regenRate: 5, maxHp: 9, bodyDamage: 9, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
+      priority: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate']
+    },
+    spear: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 5, maxHp: 9, bodyDamage: 10, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
       priority: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate']
     },
     ranged: {
@@ -161,11 +169,88 @@ export const ENEMY_UPGRADE_CONFIG = {
       maxStatLevel: 7,
       stats: { regenRate: 1, maxHp: 5, bodyDamage: 2, bulletSpeed: 4, bulletPenetration: 6, bulletDamage: 6, reloadSpeed: 6, moveSpeed: 4 },
       priority: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate']
+    },
+    rusher: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 4, bodyDamage: 7, bulletSpeed: 4, bulletPenetration: 5, bulletDamage: 7, reloadSpeed: 7, moveSpeed: 4 },
+      priority: ['bodyDamage', 'bulletDamage', 'reloadSpeed', 'bulletPenetration', 'moveSpeed', 'maxHp', 'bulletSpeed', 'regenRate']
+    },
+    mender: {
+      maxStatLevel: 7,
+      stats: { regenRate: 3, maxHp: 6, bodyDamage: 0, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 5, moveSpeed: 5 },
+      priority: ['maxHp', 'moveSpeed', 'reloadSpeed', 'regenRate']
+    },
+    lurker: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 4, maxHp: 9, bodyDamage: 10, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 8 },
+      priority: ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate']
+    },
+    hornet: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 4, bodyDamage: 2, bulletSpeed: 5, bulletPenetration: 5, bulletDamage: 5, reloadSpeed: 7, moveSpeed: 5 },
+      priority: ['reloadSpeed', 'bulletSpeed', 'bulletDamage', 'bulletPenetration', 'moveSpeed', 'maxHp', 'regenRate']
+    },
+    basher: {
+      maxStatLevel: 9,
+      blockBulletStats: true,
+      stats: { regenRate: 5, maxHp: 9, bodyDamage: 9, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 8 },
+      priority: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate']
+    },
+    tri_blade: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 5, maxHp: 9, bodyDamage: 10, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
+      priority: ['bodyDamage', 'moveSpeed', 'maxHp', 'regenRate']
+    },
+    cluster: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 5, maxHp: 10, bodyDamage: 9, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 9 },
+      priority: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate']
+    },
+    debris: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 4, maxHp: 8, bodyDamage: 9, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
+      priority: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate']
+    },
+    fragment: {
+      maxStatLevel: 10,
+      blockBulletStats: true,
+      stats: { regenRate: 2, maxHp: 6, bodyDamage: 10, bulletSpeed: 0, bulletPenetration: 0, bulletDamage: 0, reloadSpeed: 0, moveSpeed: 10 },
+      priority: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate']
+    },
+    heavy_tank: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 6, bodyDamage: 1, bulletSpeed: 4, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 4, moveSpeed: 3 },
+      priority: ['bulletDamage', 'bulletPenetration', 'maxHp', 'reloadSpeed', 'bulletSpeed', 'moveSpeed', 'regenRate', 'bodyDamage']
+    },
+    flakker: {
+      maxStatLevel: 7,
+      stats: { regenRate: 0, maxHp: 4, bodyDamage: 1, bulletSpeed: 5, bulletPenetration: 6, bulletDamage: 7, reloadSpeed: 6, moveSpeed: 5 },
+      priority: ['bulletDamage', 'reloadSpeed', 'bulletPenetration', 'bulletSpeed', 'moveSpeed', 'maxHp', 'bodyDamage']
+    },
+    demolisher: {
+      maxStatLevel: 7,
+      stats: { regenRate: 2, maxHp: 6, bodyDamage: 1, bulletSpeed: 5, bulletPenetration: 7, bulletDamage: 7, reloadSpeed: 5, moveSpeed: 2 },
+      priority: ['bulletDamage', 'bulletPenetration', 'maxHp', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed', 'bodyDamage']
+    },
+    crossfire: {
+      maxStatLevel: 7,
+      stats: { regenRate: 1, maxHp: 5, bodyDamage: 0, bulletSpeed: 5, bulletPenetration: 6, bulletDamage: 6, reloadSpeed: 7, moveSpeed: 4 },
+      priority: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'bulletSpeed', 'maxHp', 'moveSpeed', 'regenRate']
+    },
+    bastion: {
+      maxStatLevel: 7,
+      stats: { regenRate: 2, maxHp: 6, bodyDamage: 3, bulletSpeed: 5, bulletPenetration: 6, bulletDamage: 6, reloadSpeed: 5, moveSpeed: 3 },
+      priority: ['maxHp', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'bodyDamage', 'regenRate', 'moveSpeed']
     }
   },
 
   archetypeStatPriority: {
     chaser: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate'],
+    spear: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate'],
     ranged: ['bulletPenetration', 'bulletDamage', 'bulletSpeed', 'reloadSpeed', 'moveSpeed', 'maxHp'],
     heavy: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate'],
     howitzer: ['bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'maxHp', 'moveSpeed', 'regenRate'],
@@ -175,7 +260,21 @@ export const ENEMY_UPGRADE_CONFIG = {
     auto_hex: ['maxHp', 'bodyDamage', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed'],
     sapper: ['bulletPenetration', 'bulletDamage', 'reloadSpeed', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate'],
     operative: ['reloadSpeed', 'bulletSpeed', 'moveSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp'],
-    taskmaster: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate']
+    taskmaster: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'maxHp', 'bulletSpeed', 'moveSpeed', 'regenRate'],
+    rusher: ['bodyDamage', 'bulletDamage', 'reloadSpeed', 'bulletPenetration', 'moveSpeed', 'maxHp', 'bulletSpeed', 'regenRate'],
+    mender: ['maxHp', 'moveSpeed', 'reloadSpeed', 'regenRate'],
+    lurker: ['bodyDamage', 'maxHp', 'moveSpeed', 'regenRate'],
+    hornet: ['reloadSpeed', 'bulletSpeed', 'bulletDamage', 'bulletPenetration', 'moveSpeed', 'maxHp', 'regenRate'],
+    basher: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate'],
+    tri_blade: ['bodyDamage', 'moveSpeed', 'maxHp', 'regenRate'],
+    cluster: ['maxHp', 'bodyDamage', 'moveSpeed', 'regenRate'],
+    debris: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate'],
+    fragment: ['moveSpeed', 'bodyDamage', 'maxHp', 'regenRate'],
+    heavy_tank: ['bulletDamage', 'bulletPenetration', 'maxHp', 'reloadSpeed', 'bulletSpeed', 'moveSpeed', 'regenRate', 'bodyDamage'],
+    flakker: ['bulletDamage', 'reloadSpeed', 'bulletPenetration', 'bulletSpeed', 'moveSpeed', 'maxHp', 'bodyDamage'],
+    demolisher: ['bulletDamage', 'bulletPenetration', 'maxHp', 'reloadSpeed', 'bulletSpeed', 'regenRate', 'moveSpeed', 'bodyDamage'],
+    crossfire: ['reloadSpeed', 'bulletDamage', 'bulletPenetration', 'bulletSpeed', 'maxHp', 'moveSpeed', 'regenRate'],
+    bastion: ['maxHp', 'bulletDamage', 'bulletPenetration', 'reloadSpeed', 'bulletSpeed', 'bodyDamage', 'regenRate', 'moveSpeed']
   }
 };
 

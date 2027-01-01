@@ -54,6 +54,7 @@
   <meta property="og:description" content="The last stand of a falling nation." />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <link rel="stylesheet" href="/assets/style.css"/>
+  <link rel="modulepreload" href="/assets/app.bundle.js" fetchpriority="high"/>
   <link rel="icon" type="image/png" href="/assets/Falo.png"/>
 </head>
 <body>
@@ -79,7 +80,7 @@
   <div id="site-loading-screen" class="site-loading-screen" role="status" aria-live="polite" aria-label="Loading Falo.io">
     <div class="site-loading-card">
       <div class="site-loading-brand">
-        <img class="site-loading-logo-img" src="/assets/aistudio/image_d421536e.png" alt="Falo.io" draggable="false" />
+        <img class="site-loading-logo-img" src="/assets/aistudio/falo_logo.webp" alt="Falo.io" draggable="false" />
       </div>
 
       <div class="site-loading-bar-stage">
@@ -211,7 +212,7 @@
   <div id="ares-speech-vignette" class="ares-speech-vignette hidden" aria-hidden="true"></div>
   <div id="ares-subtitle-overlay" class="ares-subtitle-overlay hidden" role="status" aria-live="polite">
     <div class="ares-subtitle-header">
-      <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">ARES</span>
+      <span id="ares-subtitle-speaker" class="ares-subtitle-speaker">SOVEREIGN</span>
     </div>
     <span id="ares-subtitle-text" class="ares-subtitle-text"></span>
   </div>
@@ -456,7 +457,7 @@
       <div id="main-menu-right-panel" class="main-menu-right-panel">
         <div class="main-menu-brand">
           <h1 class="main-menu-title">
-            <img class="main-menu-logo-img" src="/assets/aistudio/image_d421536e.png" alt="Falo.io" draggable="false" />
+            <img class="main-menu-logo-img" src="/assets/aistudio/falo_logo.webp" alt="Falo.io" draggable="false" decoding="async" />
           </h1>
           <p class="main-menu-sub">This is the last stand of...</p>
         </div>
@@ -586,6 +587,40 @@
               <span class="tile-content">
                 <span class="tile-title">BACK</span>
                 <span class="tile-sub">RETURN TO MENU</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+                <path d="M38 16L20 32l18 16M22 32h26" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="main-menu-single-actions" class="main-menu-action-layer is-single-layer" aria-hidden="true">
+            <button id="deploy-story-btn" class="main-menu-tile tile-deploy tile-deploy-story" type="button">
+              <span class="tile-content">
+                <span class="tile-title">STORY MODE</span>
+                <span class="tile-sub">31ST LAST STAND</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+                <path d="M12 10h28l12 12v32H12z" />
+                <path d="M40 10v12h12" />
+                <path d="M20 30h24M20 40h18" />
+              </svg>
+            </button>
+
+            <button id="deploy-endless-btn" class="main-menu-tile tile-deploy-endless" type="button">
+              <span class="tile-content">
+                <span class="tile-title">ENDLESS</span>
+                <span class="tile-sub">SURVIVE AS LONG AS POSSIBLE</span>
+              </span>
+              <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+                <path d="M20 22c-6 0-10 4.5-10 10s4 10 10 10c7 0 10-7 12-10 2-3 5-10 12-10 6 0 10 4.5 10 10s-4 10-10 10c-7 0-10-7-12-10-2-3-5-10-12-10z" />
+              </svg>
+            </button>
+
+            <button id="deploy-single-back-btn" class="main-menu-tile tile-deploy-back" type="button">
+              <span class="tile-content">
+                <span class="tile-title">BACK</span>
+                <span class="tile-sub">DEPLOY OPTIONS</span>
               </span>
               <svg class="tile-watermark" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
                 <path d="M38 16L20 32l18 16M22 32h26" />
@@ -735,7 +770,8 @@
   <!-- Game Over Modal -->
   <div id="game-over-modal" class="modal-overlay hidden">
     <div class="modal-box">
-      <h1 class="modal-title alert">VEHICLE DESTROYED</h1>
+      <h1 id="game-over-title" class="modal-title alert">VEHICLE DESTROYED</h1>
+      <p id="game-over-subtitle" class="game-over-subtitle hidden"></p>
       <div class="modal-stats">
         <div class="stat-box"><span class="lbl">FINAL SCORE</span><span id="final-score" class="val">0</span></div>
         <div class="stat-box"><span class="lbl">WAVE REACHED</span><span id="final-wave" class="val">1</span></div>
@@ -2572,7 +2608,7 @@
                 <div class="falo-section-header coop-panel-header">
                   <div>
                     <div id="coop-staging-title" class="falo-section-title">SQUAD ROOM</div>
-                    <div id="coop-staging-meta" class="coop-panel-sub">PUBLIC · MAX 4 · AI SQUADMATES ON</div>
+                    <div id="coop-staging-meta" class="coop-panel-sub">STORY · PUBLIC · MAX 4 · AI SQUADMATES ON</div>
                   </div>
                   <div class="falo-coins-chip coop-room-code-box">
                     <span class="coop-code-label">JOIN CODE</span>
@@ -2603,13 +2639,21 @@
           <div id="coop-create-pane" class="shop-preview-info coop-preview-info">
             <div class="shop-preview-header-block">
               <div class="shop-preview-name">Create Room</div>
-              <div class="shop-preview-meta">Configure squad slots, visibility, and AI squadmates</div>
+              <div class="shop-preview-meta">Configure mode, squad slots, visibility, and AI squadmates</div>
             </div>
 
             <div class="shop-preview-scroll coop-preview-scroll">
               <div class="coop-form-group">
                 <label class="coop-field-label" for="coop-room-name-input">ROOM NAME</label>
                 <input id="coop-room-name-input" class="coop-input" type="text" maxlength="28" placeholder="Alpha Squad" autocomplete="off" spellcheck="false" />
+              </div>
+
+              <div class="coop-form-group">
+                <label class="coop-field-label" for="coop-room-mode-select">GAME MODE</label>
+                <select id="coop-room-mode-select" class="coop-select">
+                  <option value="story" selected>Story Mode (31st Last Stand)</option>
+                  <option value="endless">Endless Mode</option>
+                </select>
               </div>
 
               <div class="coop-form-row">
@@ -2663,6 +2707,13 @@
                   <input id="coop-staging-ai-toggle" type="checkbox" checked />
                   <span>AI Squadmates Enabled</span>
                 </label>
+                <div class="coop-form-group" style="margin-top: 8px;">
+                  <label class="coop-field-label" for="coop-staging-mode-select">GAME MODE</label>
+                  <select id="coop-staging-mode-select" class="coop-select">
+                    <option value="story">Story Mode (31st Last Stand)</option>
+                    <option value="endless">Endless Mode</option>
+                  </select>
+                </div>
                 <div class="coop-form-group" style="margin-top: 8px;">
                   <label class="coop-field-label" for="coop-staging-visibility-select">ROOM VISIBILITY</label>
                   <select id="coop-staging-visibility-select" class="coop-select">
@@ -2984,7 +3035,7 @@
   <script>
   (function() {
     var BUNDLE_URL = '/assets/app.bundle.js';
-    var FALLBACK_URL = '/src/core/main.js';
+    var FALLBACK_URL = '/assets/app.bundle.js';
     var BACKOFF_MS = [800, 2500, 5000, 9000];
     var retryIndex = 0;
     var usingFallback = false;
@@ -3041,7 +3092,7 @@
             scheduleRetry(lastErr);
             return;
           }
-          // First retry tries a cache-busted single bundle request; subsequent retries fall back to /src/core/main.js
+          // Retry with a cache-busted minified bundle request
           if (attempt >= 1 && !usingFallback) {
             usingFallback = true;
           }
@@ -3060,7 +3111,7 @@
           if (!window.__faloBooted && !window.__faloBootStarting) {
             scheduleRetry(new Error('Main module did not initialize'));
           }
-        }, 3500);
+        }, 10000);
       }).catch(function(err) {
         console.warn('[BOOT] Module load interrupted:', err && err.message ? err.message : err);
         scheduleRetry(err);

@@ -1,5 +1,325 @@
 import { CONFIG } from '../core/config.js';
 import { WEAPON_TYPE, extractBulletOptions } from './weapons.js';
+import { resolveOtherworldTurretSpread } from '../core/muzzleFlashes.js';
+
+const FALLBACK_BARREL_BASE = {
+  damage: 7.0,
+  penetration: 2.0,
+  bulletSpeed: 160,
+  bulletSize: 9,
+  baseReloadTicks: 120,
+  fireRateTicks: 80,
+  spread: 0.04,
+  recoil: 45,
+  lifetime: 3.0
+};
+
+/**
+ * Updates a tank's physical size, max health, current health ratio, and movement multipliers
+ * based on its level, chassis, stat points, and crew levels.
+ */
+function updateUnitSizeAndHealth(unit, chassisConfig, level, stats, crewLevels, godMode) {
+  const statIncrements = CONFIG.PLAYER.statIncrements;
+  const growthConfig = CONFIG.PLAYER.growthScaling;
+  const clampedGrowthLevel = Math.min(growthConfig.maxGrowthLevel, Math.max(1, level));
+  const baseDiameter = growthConfig.baseDiameter || 50;
+  const growthExponent = growthConfig.growthExponent || 1.01;
+  const scaledDiameter = baseDiameter * Math.pow(growthExponent, clampedGrowthLevel - 1);
+
+  unit.radius = (scaledDiameter / 2) * (chassisConfig.radiusMultiplier || 1.0);
+
+  const previousMaxHp = unit.maxHp;
+  const maxHpPoints = stats.maxHp || 0;
+  const hpFromLevel = (level - 1) * CONFIG.PLAYER.hpPerLevel;
+  const hpFromStatPoints = maxHpPoints * CONFIG.PLAYER.hpPerStatPoint;
+  const nextMaxHp = Math.round(
+    (CONFIG.PLAYER.baseMaxHp + hpFromLevel + hpFromStatPoints) * (chassisConfig.maxHpMultiplier || 1.0)
+  );
+
+  if (godMode) {
+    unit.maxHp = Infinity;
+    unit.hp = Infinity;
+  } else {
+    if (previousMaxHp && Number.isFinite(previousMaxHp) && previousMaxHp > 0 && nextMaxHp > 0) {
+      if (unit.hp >= previousMaxHp - 0.01) {
+        unit.hp = nextMaxHp;
+      } else if (!unit.isDowned) {
+        const currentHealthRatio = Math.max(0, unit.hp / previousMaxHp);
+        unit.hp = Math.min(nextMaxHp, currentHealthRatio * nextMaxHp);
+      }
+    } else {
+      unit.hp = nextMaxHp;
+    }
+    unit.maxHp = nextMaxHp;
+  }
+
+  const moveSpeedMultiplier = 1.0
+    + ((crewLevels.driver || 0) * CONFIG.CREW.driverBonus)
+    + ((stats.moveSpeed || 0) * statIncrements.moveSpeedMult);
+
+  unit.accel = CONFIG.PLAYER.acceleration * moveSpeedMultiplier * (chassisConfig.speedMultiplier || 1.0);
+  unit.dragMult = chassisConfig.dragMultiplier || 1.0;
+  unit.regenMult = chassisConfig.regenMultiplier || 1.0;
+}
+
+/**
+ * Recomputes damage, penetration, shell speed, size, reload timing, thermal cooling,
+ * and energy recharge values for a single turret.
+ */
+function updateSingleTurretStats(turret, turretConfig, chassisConfig, modifiers) {
+  const {
+    chassisKey,
+    turretIndex,
+    barrelBase,
+    reloadConfig,
+    statIncrements,
+    reloadPoints,
+    damagePoints,
+    penetrationPoints,
+    speedPoints,
+    loaderCrewMultiplier,
+    gunnerCrewLevel,
+    gunnerCrewMultiplier
+  } = modifiers;
+
+  const weaponDef = turretConfig.weapon || chassisConfig.weapon || {};
+
+  const damageScale = turretConfig.damage !== undefined ? turretConfig.damage : 1.0;
+  const penetrationScale = turretConfig.penetration !== undefined ? turretConfig.penetration : 1.0;
+  const speedScale = turretConfig.bulletSpeed !== undefined ? turretConfig.bulletSpeed : 1.0;
+  const sizeScale = turretConfig.bulletSize !== undefined ? turretConfig.bulletSize : 1.0;
+  const reloadScale = turretConfig.reload !== undefined ? turretConfig.reload : 1.0;
+  const spreadScale = turretConfig.spread !== undefined ? turretConfig.spread : 1.0;
+  const recoilScale = turretConfig.recoil !== undefined ? turretConfig.recoil : 1.0;
+  const launchScale = turretConfig.launchSpeed !== undefined ? turretConfig.launchSpeed : 1.0;
+
+  turret.damageMult = damageScale;
+  turret.penetrationMult = penetrationScale;
+  turret.bulletSpeedMult = speedScale;
+  turret.bulletSizeMult = sizeScale;
+  turret.reloadMult = reloadScale;
+  turret.spreadMult = spreadScale;
+  turret.recoilMult = recoilScale;
+  turret.launchSpeedMult = launchScale;
+  turret.bulletsPerShot = weaponDef.bulletsPerShot ?? turretConfig.bulletsPerShot ?? 1;
+
+  // Projectile lifetime (drones scale with penetration; boomerangs adjust with shell speed)
+  const baseLifetime = weaponDef.lifetime ?? turretConfig.lifetime ?? barrelBase.lifetime ?? 3.0;
+  const droneLifetimePenScale = weaponDef.droneLifetimePenScale ?? turretConfig.droneLifetimePenScale ?? 0;
+  const boomerangLifeDecay = turret.isBoomerang
+    ? (turret.boomerangSpeedLifeDecay ?? weaponDef.boomerangSpeedLifeDecay ?? 0)
+    : 0;
+  const speedStatRatio = Math.max(0, Math.min(1, speedPoints / 7));
+
+  if (droneLifetimePenScale > 0) {
+    turret.lifetime = baseLifetime * (1 + penetrationPoints * droneLifetimePenScale);
+  } else if (boomerangLifeDecay > 0) {
+    turret.lifetime = baseLifetime * Math.max(0.35, 1 - boomerangLifeDecay * speedStatRatio);
+  } else {
+    turret.lifetime = baseLifetime;
+  }
+
+  if (turret.isBoomerang) {
+    const baseMaxRange = turret.boomerangMaxRange ?? weaponDef.boomerangMaxRange ?? 820;
+    turret.boomerangMaxReach = baseMaxRange * (0.58 + 0.42 * speedStatRatio);
+  }
+
+  // Fire rate interval
+  const baseFireRateTicks = weaponDef.fireRateTicks !== undefined
+    ? weaponDef.fireRateTicks
+    : Math.round(barrelBase.fireRateTicks * reloadScale);
+  const reloadFireRateMult = 1.0 + (reloadPoints * (reloadConfig.fireRateScalePerPoint || 0.08));
+  const baseFireIntervalSec = baseFireRateTicks / 60;
+  turret.fireIntervalSec = Math.max(
+    reloadConfig.minFireIntervalSec ?? 0.10,
+    (baseFireIntervalSec / reloadFireRateMult) * loaderCrewMultiplier
+  );
+
+  if (!turret.shootsBullet) return;
+
+  // Core projectile ballistics
+  const rawDamage = (barrelBase.damage + (damagePoints * statIncrements.shellDmgMult)) * damageScale;
+  turret.damage = rawDamage * gunnerCrewMultiplier;
+
+  const rawPenetration = (barrelBase.penetration + (penetrationPoints * statIncrements.shellPenMult)) * penetrationScale;
+  turret.penetration = rawPenetration * gunnerCrewMultiplier;
+
+  const isDroneSpawner = turret.type === WEAPON_TYPE.DRONE_SPAWNER;
+  const speedCrewBonus = isDroneSpawner
+    ? Math.min(1.35, 1.0 + (gunnerCrewLevel * 0.015))
+    : gunnerCrewMultiplier;
+  const droneSpeedMult = CONFIG.WEAPONS?.playerDroneSpeedMultiplier ?? 1.2;
+  const droneMaxSpeed = CONFIG.WEAPONS?.playerDroneMaxSpeed ?? 500;
+  const rawShellSpeed = barrelBase.bulletSpeed * (1.0 + (speedPoints * statIncrements.shellSpeedMult)) * speedScale * launchScale;
+
+  turret.shellSpeed = isDroneSpawner
+    ? Math.min(droneMaxSpeed, rawShellSpeed * speedCrewBonus * droneSpeedMult)
+    : (rawShellSpeed * speedCrewBonus);
+
+  // Shell radius
+  const barrelWidth = turretConfig.width ?? turret.width ?? 20;
+  const customBulletRadius = weaponDef.bulletRadius
+    ?? turretConfig.bulletRadius
+    ?? turretConfig.bullet?.radius
+    ?? turretConfig.bulletOptions?.radius;
+  const baseBulletRadius = customBulletRadius !== undefined
+    ? customBulletRadius
+    : ((barrelWidth / 20) * (barrelBase.bulletSize || 9));
+  const globalSizeMult = CONFIG.WEAPONS?.bulletSizeMultiplier ?? 1.0;
+  const chassisSizeMult = chassisConfig.bulletSizeMultiplier ?? 1.0;
+
+  if (weaponDef.shellRadius !== undefined && weaponDef.bulletRadius === undefined && turretConfig.bulletRadius === undefined) {
+    turret.shellRadius = Math.round(weaponDef.shellRadius * chassisSizeMult * globalSizeMult * 10) / 10;
+  } else {
+    turret.shellRadius = Math.round(baseBulletRadius * sizeScale * chassisSizeMult * globalSizeMult * 10) / 10;
+  }
+
+  turret.recoil = (barrelBase.recoil || 45) * recoilScale;
+  turret.spread = resolveOtherworldTurretSpread(
+    chassisKey,
+    turretIndex,
+    turretConfig,
+    (barrelBase.spread || 0.04) * spreadScale
+  );
+
+  // Ready-rack / magazine reload timing
+  const isReadyRack = turret.type === WEAPON_TYPE.READY_RACK;
+  const readyRackConfig = CONFIG.PLAYER?.readyRack || {};
+  const rackReloadFactor = isReadyRack ? (reloadConfig.rackReloadFactor || 1.50) : 1.0;
+  const baseReloadTicks = weaponDef.baseReloadTicks !== undefined
+    ? weaponDef.baseReloadTicks
+    : Math.round(barrelBase.baseReloadTicks * reloadScale);
+
+  const combinedRefillSpeed = Math.max(
+    0.05,
+    (readyRackConfig.refillSpeedMultiplier ?? 1.0)
+      * (chassisConfig.readyRackRefillSpeed ?? 1.0)
+      * (weaponDef.refillSpeed ?? 1.0)
+  );
+
+  let baseReloadSec;
+  if (isReadyRack && weaponDef.refillSec !== undefined) {
+    baseReloadSec = weaponDef.refillSec;
+  } else if (isReadyRack && readyRackConfig.baseRefillSec !== undefined) {
+    baseReloadSec = readyRackConfig.baseRefillSec * reloadScale;
+  } else {
+    baseReloadSec = (baseReloadTicks / 60) * rackReloadFactor;
+  }
+  if (isReadyRack) {
+    baseReloadSec /= combinedRefillSpeed;
+  }
+
+  const minReloadSec = (isReadyRack && weaponDef.minRefillSec !== undefined)
+    ? weaponDef.minRefillSec
+    : ((isReadyRack && readyRackConfig.minRefillSec !== undefined)
+      ? readyRackConfig.minRefillSec
+      : (reloadConfig.minReloadIntervalSec || 0.75));
+  const reloadSpeedScale = 1.0 + (reloadPoints * (reloadConfig.reloadSpeedScalePerPoint || 0.06));
+  turret.reloadIntervalSec = Math.max(minReloadSec, (baseReloadSec / reloadSpeedScale) * loaderCrewMultiplier);
+
+  // Thermal, energy, and charge weapon rates
+  turret.coolRate = (weaponDef.coolRate || 22)
+    * (1.0 + (reloadPoints * (reloadConfig.thermalCoolRateStatScaling || 0.12)))
+    / loaderCrewMultiplier;
+  turret.heatPerShot = (weaponDef.heatPerShot || 6)
+    / (1.0 + (reloadPoints * (reloadConfig.thermalHeatReductionStatScaling || 0.05)));
+  turret.rechargeRate = (weaponDef.rechargeRate || 20)
+    * (1.0 + (reloadPoints * (reloadConfig.energyRechargeStatScaling || 0.10)))
+    / loaderCrewMultiplier;
+
+  const baseRechargeDelay = turret.baseRechargeDelaySec ?? weaponDef.rechargeDelaySec ?? 0;
+  if (baseRechargeDelay > 0) {
+    const minRechargeDelay = turret.minRechargeDelaySec ?? weaponDef.minRechargeDelaySec ?? (baseRechargeDelay * 0.55);
+    const delayScale = 1.0 + (reloadPoints * (reloadConfig.energyRechargeStatScaling || 0.10) * 0.5);
+    turret.rechargeDelaySec = Math.max(minRechargeDelay, (baseRechargeDelay / delayScale) * loaderCrewMultiplier);
+  } else {
+    turret.rechargeDelaySec = 0;
+  }
+
+  if (turret.chargeWeapon) {
+    const baseChargeSec = turret.baseChargeDurationSec ?? weaponDef.chargeDurationSec ?? 1.7;
+    const minChargeSec = weaponDef.minChargeDurationSec ?? Math.max(0.7, baseChargeSec * 0.5);
+    const chargeSpeedScale = 1.0 + (reloadPoints * (reloadConfig.energyRechargeStatScaling || 0.10) * 0.7);
+    turret.chargeDurationSec = Math.max(minChargeSec, (baseChargeSec / chargeSpeedScale) * loaderCrewMultiplier);
+  }
+
+  // Sub-weapon stat blocks for missiles and armed traps
+  const sharedBaseDamage = (barrelBase.damage + (damagePoints * statIncrements.shellDmgMult)) * gunnerCrewMultiplier;
+  const sharedBasePenetration = (barrelBase.penetration + (penetrationPoints * statIncrements.shellPenMult)) * gunnerCrewMultiplier;
+  const sharedBaseSpeed = barrelBase.bulletSpeed * (1.0 + (speedPoints * statIncrements.shellSpeedMult)) * gunnerCrewMultiplier;
+
+  if (turret.missileProfile) {
+    turret.missileStats = {
+      baseDamage: sharedBaseDamage,
+      basePenetration: sharedBasePenetration,
+      baseSpeed: sharedBaseSpeed,
+      reloadFireRateMult,
+      loaderCrewMult: loaderCrewMultiplier,
+      maxSpeed: sharedBaseSpeed * (turret.missileProfile.maxSpeedMultiplier || 1.0)
+    };
+  }
+
+  if (turret.trapAutoTurret) {
+    turret.trapAutoTurretStats = {
+      baseDamage: sharedBaseDamage,
+      basePenetration: sharedBasePenetration,
+      baseSpeed: sharedBaseSpeed,
+      reloadFireRateMult,
+      loaderCrewMult: loaderCrewMultiplier
+    };
+  }
+}
+
+/**
+ * Syncs stats and team colors onto any drones or factory minions currently active in the world.
+ */
+function updateLiveDrones(unit, weaponSys) {
+  if (!weaponSys.drones || weaponSys.drones.length === 0) return;
+
+  const useNecroStats = Boolean(weaponSys.infectSquares && weaponSys.necromancerStats);
+  const useTurretStats = Boolean(weaponSys.isFactoryClass || weaponSys.isSatelliteClass || weaponSys.turrets.length > 0);
+  if (!useNecroStats && !useTurretStats) return;
+
+  const necroStats = weaponSys.necromancerStats;
+  const fallbackDroneTurret = weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || weaponSys.turrets[0];
+  const droneHardSpeedCap = CONFIG.WEAPONS?.playerDroneHardCap ?? 520;
+
+  for (let i = 0; i < weaponSys.drones.length; i++) {
+    const drone = weaponSys.drones[i];
+    const isNecroDrone = useNecroStats && !drone.isSatellite && (drone.isNecromancerDrone || !weaponSys._hasNonSatDroneSpawners);
+
+    if (isNecroDrone) {
+      drone.speed = Math.min(droneHardSpeedCap, necroStats.speed * (drone.speedMultiplier ?? 1.0));
+      drone.damage = necroStats.damage;
+      if (necroStats.penetration > drone.maxPenetration) {
+        drone.penetration += (necroStats.penetration - drone.maxPenetration);
+        drone.maxPenetration = necroStats.penetration;
+      }
+      if (weaponSys.minionBulletStats) {
+        drone.minionBulletStats = weaponSys.minionBulletStats;
+      }
+    } else if (useTurretStats) {
+      const sourceTurret = (drone.turretIndex !== null && drone.turretIndex !== undefined && weaponSys.turrets[drone.turretIndex])
+        ? weaponSys.turrets[drone.turretIndex]
+        : fallbackDroneTurret;
+
+      if (sourceTurret) {
+        drone.speed = Math.min(droneHardSpeedCap, sourceTurret.shellSpeed * (drone.speedMultiplier ?? 1.0));
+        drone.damage = sourceTurret.damage;
+        if (sourceTurret.penetration > drone.maxPenetration) {
+          drone.penetration += (sourceTurret.penetration - drone.maxPenetration);
+          drone.maxPenetration = sourceTurret.penetration;
+        }
+      }
+      if ((drone.isMinion || !weaponSys.isFactoryClass || (drone.turrets && drone.turrets.length > 0)) && weaponSys.minionBulletStats) {
+        drone.minionBulletStats = weaponSys.minionBulletStats;
+      }
+    }
+
+    drone.color = drone.customColor || unit.fillColor;
+    drone.strokeColor = drone.customStrokeColor || unit.strokeColor;
+  }
+}
 
 /**
  * Shared modifier calculation for both player and allied AI tanks.
@@ -16,274 +336,103 @@ export function syncUnitChassisAndStats({
   godMode = false
 }) {
   const chassisConfig = CONFIG.CHASSIS[chassisKey] || CONFIG.CHASSIS.basic;
-  const inc = CONFIG.PLAYER.statIncrements;
-  const crew = crewLevels || {};
+  const safeCrewLevels = crewLevels || {};
 
-  const growthCfg = CONFIG.PLAYER.growthScaling;
-  const growthLevel = Math.min(growthCfg.maxGrowthLevel, Math.max(1, level));
-  const baseDiameter = growthCfg.baseDiameter || 50;
-  const growthExponent = growthCfg.growthExponent || 1.01;
-  const tankDiameter = baseDiameter * Math.pow(growthExponent, growthLevel - 1);
-  unit.radius = (tankDiameter / 2) * (chassisConfig.radiusMultiplier || 1.0);
-
-  const previousMaxHp = unit.maxHp;
-  const maxHpStat = stats.maxHp || 0;
-  const hpFromLevel = (level - 1) * CONFIG.PLAYER.hpPerLevel;
-  const hpFromStat = maxHpStat * CONFIG.PLAYER.hpPerStatPoint;
-  const calculatedMaxHp = Math.round((CONFIG.PLAYER.baseMaxHp + hpFromLevel + hpFromStat) * (chassisConfig.maxHpMultiplier || 1.0));
-
-  if (godMode) {
-    unit.maxHp = Infinity;
-    unit.hp = Infinity;
-  } else {
-    if (previousMaxHp && Number.isFinite(previousMaxHp) && previousMaxHp > 0 && calculatedMaxHp > 0) {
-      if (unit.hp >= previousMaxHp - 0.01) {
-        unit.hp = calculatedMaxHp;
-      } else if (!unit.isDowned) {
-        const healthRatio = Math.max(0, unit.hp / previousMaxHp);
-        unit.hp = Math.min(calculatedMaxHp, healthRatio * calculatedMaxHp);
-      }
-    } else {
-      unit.hp = calculatedMaxHp;
-    }
-    unit.maxHp = calculatedMaxHp;
-  }
-
-  const driverMult = 1.0 + ((crew.driver || 0) * CONFIG.CREW.driverBonus) + ((stats.moveSpeed || 0) * inc.moveSpeedMult);
-  unit.accel = CONFIG.PLAYER.acceleration * driverMult * (chassisConfig.speedMultiplier || 1.0);
-  unit.dragMult = chassisConfig.dragMultiplier || 1.0;
-  unit.regenMult = chassisConfig.regenMultiplier || 1.0;
-
+  updateUnitSizeAndHealth(unit, chassisConfig, level, stats, safeCrewLevels, godMode);
   if (!weaponSys) return chassisConfig;
 
-  const reloadStat = stats.reloadSpeed || 0;
-  const loaderCrewLvl = crew.loader || 0;
-  const loaderCrewMult = Math.max(0.2, 1.0 - (loaderCrewLvl * CONFIG.CREW.loaderBonus));
+  const statIncrements = CONFIG.PLAYER.statIncrements;
+  const reloadConfig = CONFIG.WEAPONS.reloadScaling;
+  const barrelBase = CONFIG.WEAPONS.basicBarrelBase || FALLBACK_BARREL_BASE;
 
-  const gunnerCrewLvl = crew.gunner || 0;
-  const gunnerCrewMult = 1.0 + (gunnerCrewLvl * CONFIG.CREW.gunnerBonus);
+  const reloadPoints = stats.reloadSpeed || 0;
+  const damagePoints = stats.shellDamage || 0;
+  const penetrationPoints = stats.shellPenetration || 0;
+  const speedPoints = stats.shellSpeed || 0;
 
-  const dmgStat = stats.shellDamage || 0;
-  const penStat = stats.shellPenetration || 0;
-  const speedStat = stats.shellSpeed || 0;
+  const loaderCrewLevel = safeCrewLevels.loader || 0;
+  const loaderCrewMultiplier = Math.max(0.2, 1.0 - (loaderCrewLevel * CONFIG.CREW.loaderBonus));
+  const gunnerCrewLevel = safeCrewLevels.gunner || 0;
+  const gunnerCrewMultiplier = 1.0 + (gunnerCrewLevel * CONFIG.CREW.gunnerBonus);
 
-  const rCfg = CONFIG.WEAPONS.reloadScaling;
-  const baseCfg = CONFIG.WEAPONS.basicBarrelBase || {
-    damage: 7.0,
-    penetration: 2.0,
-    bulletSpeed: 160,
-    bulletSize: 9,
-    baseReloadTicks: 120,
-    fireRateTicks: 80,
-    spread: 0.04,
-    recoil: 45,
-    lifetime: 3.0
+  const modifiers = {
+    barrelBase,
+    reloadConfig,
+    statIncrements,
+    reloadPoints,
+    damagePoints,
+    penetrationPoints,
+    speedPoints,
+    loaderCrewMultiplier,
+    gunnerCrewLevel,
+    gunnerCrewMultiplier
   };
 
+  // Update every turret on the chassis
   const chassisTurrets = chassisConfig.turrets || [];
-  const turretCount = weaponSys.turrets.length;
-  for (let index = 0; index < turretCount; index++) {
-    const turret = weaponSys.turrets[index];
-    const turretConfig = chassisTurrets[index] || {};
-    const baseW = turretConfig.weapon || chassisConfig.weapon || {};
-
-    const mDamage = (turretConfig.damage !== undefined) ? turretConfig.damage : 1.0;
-    const mPen = (turretConfig.penetration !== undefined) ? turretConfig.penetration : 1.0;
-    const mSpeed = (turretConfig.bulletSpeed !== undefined) ? turretConfig.bulletSpeed : 1.0;
-    const mSize = (turretConfig.bulletSize !== undefined) ? turretConfig.bulletSize : 1.0;
-    const mReload = (turretConfig.reload !== undefined) ? turretConfig.reload : 1.0;
-    const mSpread = (turretConfig.spread !== undefined) ? turretConfig.spread : 1.0;
-    const mRecoil = (turretConfig.recoil !== undefined) ? turretConfig.recoil : 1.0;
-    const mLaunch = (turretConfig.launchSpeed !== undefined) ? turretConfig.launchSpeed : 1.0;
-
-    turret.damageMult = mDamage;
-    turret.penetrationMult = mPen;
-    turret.bulletSpeedMult = mSpeed;
-    turret.bulletSizeMult = mSize;
-    turret.reloadMult = mReload;
-    turret.spreadMult = mSpread;
-    turret.recoilMult = mRecoil;
-    turret.launchSpeedMult = mLaunch;
-    turret.bulletsPerShot = baseW.bulletsPerShot ?? turretConfig.bulletsPerShot ?? 1;
-    const baseLifetime = baseW.lifetime ?? turretConfig.lifetime ?? baseCfg.lifetime ?? 3.0;
-    const lifePenScale = baseW.droneLifetimePenScale ?? turretConfig.droneLifetimePenScale ?? 0;
-    const boomerLifeDecay = turret.isBoomerang ? (turret.boomerangSpeedLifeDecay ?? baseW.boomerangSpeedLifeDecay ?? 0) : 0;
-    const speedRatio = Math.max(0, Math.min(1, speedStat / 7));
-    if (lifePenScale > 0) {
-      turret.lifetime = baseLifetime * (1 + penStat * lifePenScale);
-    } else if (boomerLifeDecay > 0) {
-      turret.lifetime = baseLifetime * Math.max(0.35, 1 - boomerLifeDecay * speedRatio);
-    } else {
-      turret.lifetime = baseLifetime;
-    }
-    if (turret.isBoomerang) {
-      const baseMaxRange = turret.boomerangMaxRange ?? baseW.boomerangMaxRange ?? 820;
-      turret.boomerangMaxReach = baseMaxRange * (0.58 + 0.42 * speedRatio);
-    }
-
-    const baseFireRateTicks = (baseW.fireRateTicks !== undefined) ? baseW.fireRateTicks : Math.round(baseCfg.fireRateTicks * mReload);
-    const reloadFireRateMult = 1.0 + (reloadStat * (rCfg.fireRateScalePerPoint || 0.08));
-    const baseFireSec = baseFireRateTicks / 60;
-    turret.fireIntervalSec = Math.max(rCfg.minFireIntervalSec || 0.20, (baseFireSec / reloadFireRateMult) * loaderCrewMult);
-
-    if (!turret.shootsBullet) continue;
-
-    const baseDmgVal = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * mDamage;
-    turret.damage = baseDmgVal * gunnerCrewMult;
-
-    const basePenVal = (baseCfg.penetration + (penStat * inc.shellPenMult)) * mPen;
-    turret.penetration = basePenVal * gunnerCrewMult;
-
-    const isDroneTurret = turret.type === WEAPON_TYPE.DRONE_SPAWNER;
-    const speedCrewMult = isDroneTurret
-      ? Math.min(1.35, 1.0 + (gunnerCrewLvl * 0.015))
-      : gunnerCrewMult;
-    const playerDroneSpdMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneSpeedMultiplier !== undefined)
-      ? CONFIG.WEAPONS.playerDroneSpeedMultiplier
-      : 1.2;
-    const playerDroneMaxSpd = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneMaxSpeed !== undefined)
-      ? CONFIG.WEAPONS.playerDroneMaxSpeed
-      : 500;
-    const baseSpeedVal = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * mSpeed * mLaunch;
-    turret.shellSpeed = isDroneTurret
-      ? Math.min(playerDroneMaxSpd, baseSpeedVal * speedCrewMult * playerDroneSpdMult)
-      : (baseSpeedVal * speedCrewMult);
-
-    const cannonBaseWidth = (turretConfig.width !== undefined) ? turretConfig.width : (turret.width !== undefined ? turret.width : 20);
-    const customRadius = baseW.bulletRadius ?? turretConfig.bulletRadius ?? turretConfig.bullet?.radius ?? turretConfig.bulletOptions?.radius;
-    const baseBulletRadius = (customRadius !== undefined) ? customRadius : ((cannonBaseWidth / 20) * (baseCfg.bulletSize || 9));
-    const globalBulletSizeMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.bulletSizeMultiplier !== undefined) ? CONFIG.WEAPONS.bulletSizeMultiplier : 1.0;
-    const chassisBulletSizeMult = (chassisConfig.bulletSizeMultiplier !== undefined) ? chassisConfig.bulletSizeMultiplier : 1.0;
-    turret.shellRadius = (baseW.shellRadius !== undefined && baseW.bulletRadius === undefined && turretConfig.bulletRadius === undefined)
-      ? Math.round(baseW.shellRadius * chassisBulletSizeMult * globalBulletSizeMult * 10) / 10
-      : Math.round(baseBulletRadius * mSize * chassisBulletSizeMult * globalBulletSizeMult * 10) / 10;
-
-    turret.recoil = (baseCfg.recoil || 45) * mRecoil;
-    turret.spread = (baseCfg.spread || 0.04) * mSpread;
-
-    const rackFactor = (turret.type === WEAPON_TYPE.READY_RACK) ? (rCfg.rackReloadFactor || 1.50) : 1.0;
-    const baseReloadTicks = (baseW.baseReloadTicks !== undefined) ? baseW.baseReloadTicks : Math.round(baseCfg.baseReloadTicks * mReload);
-    const rrCfg = (CONFIG.PLAYER && CONFIG.PLAYER.readyRack) || {};
-    const globalRefillMult = (rrCfg.refillSpeedMultiplier !== undefined) ? rrCfg.refillSpeedMultiplier : 1.0;
-    const chassisRefillMult = (chassisConfig.readyRackRefillSpeed !== undefined) ? chassisConfig.readyRackRefillSpeed : 1.0;
-    const turretRefillSpeed = (baseW.refillSpeed !== undefined) ? baseW.refillSpeed : 1.0;
-    const combinedRefillSpeed = Math.max(0.05, globalRefillMult * chassisRefillMult * turretRefillSpeed);
-
-    let baseReloadSec;
-    if (turret.type === WEAPON_TYPE.READY_RACK && baseW.refillSec !== undefined) {
-      baseReloadSec = baseW.refillSec;
-    } else if (turret.type === WEAPON_TYPE.READY_RACK && rrCfg.baseRefillSec !== undefined) {
-      baseReloadSec = rrCfg.baseRefillSec * mReload;
-    } else {
-      baseReloadSec = (baseReloadTicks / 60) * rackFactor;
-    }
-    if (turret.type === WEAPON_TYPE.READY_RACK) {
-      baseReloadSec /= combinedRefillSpeed;
-    }
-
-    const minReloadSec = (turret.type === WEAPON_TYPE.READY_RACK && baseW.minRefillSec !== undefined)
-      ? baseW.minRefillSec
-      : ((turret.type === WEAPON_TYPE.READY_RACK && rrCfg.minRefillSec !== undefined)
-          ? rrCfg.minRefillSec
-          : (rCfg.minReloadIntervalSec || 0.75));
-    const reloadSpeedMult = 1.0 + (reloadStat * (rCfg.reloadSpeedScalePerPoint || 0.06));
-    turret.reloadIntervalSec = Math.max(minReloadSec, (baseReloadSec / reloadSpeedMult) * loaderCrewMult);
-
-    turret.coolRate = (baseW.coolRate || 22) * (1.0 + (reloadStat * (rCfg.thermalCoolRateStatScaling || 0.12))) / loaderCrewMult;
-    turret.heatPerShot = (baseW.heatPerShot || 6) / (1.0 + (reloadStat * (rCfg.thermalHeatReductionStatScaling || 0.05)));
-    turret.rechargeRate = (baseW.rechargeRate || 20) * (1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10))) / loaderCrewMult;
-    const baseDelaySec = turret.baseRechargeDelaySec ?? baseW.rechargeDelaySec ?? 0;
-    if (baseDelaySec > 0) {
-      const minDelaySec = turret.minRechargeDelaySec ?? baseW.minRechargeDelaySec ?? (baseDelaySec * 0.55);
-      const delaySpeedScale = 1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10) * 0.5);
-      turret.rechargeDelaySec = Math.max(minDelaySec, (baseDelaySec / delaySpeedScale) * loaderCrewMult);
-    } else {
-      turret.rechargeDelaySec = 0;
-    }
-    if (turret.chargeWeapon) {
-      const baseChargeDur = turret.baseChargeDurationSec ?? baseW.chargeDurationSec ?? 1.7;
-      const minChargeDur = baseW.minChargeDurationSec ?? Math.max(0.7, baseChargeDur * 0.5);
-      const chargeSpeedScale = 1.0 + (reloadStat * (rCfg.energyRechargeStatScaling || 0.10) * 0.7);
-      turret.chargeDurationSec = Math.max(minChargeDur, (baseChargeDur / chargeSpeedScale) * loaderCrewMult);
-    }
-
-    if (turret.missileProfile) {
-      const mDmgBase = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * gunnerCrewMult;
-      const mPenBase = (baseCfg.penetration + (penStat * inc.shellPenMult)) * gunnerCrewMult;
-      const mSpdBase = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * gunnerCrewMult;
-      turret.missileStats = {
-        baseDamage: mDmgBase,
-        basePenetration: mPenBase,
-        baseSpeed: mSpdBase,
-        reloadFireRateMult,
-        loaderCrewMult,
-        maxSpeed: mSpdBase * (turret.missileProfile.maxSpeedMultiplier || 1.0)
-      };
-    }
-
-    if (turret.trapAutoTurret) {
-      const tDmgBase = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * gunnerCrewMult;
-      const tPenBase = (baseCfg.penetration + (penStat * inc.shellPenMult)) * gunnerCrewMult;
-      const tSpdBase = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * gunnerCrewMult;
-      turret.trapAutoTurretStats = {
-        baseDamage: tDmgBase,
-        basePenetration: tPenBase,
-        baseSpeed: tSpdBase,
-        reloadFireRateMult,
-        loaderCrewMult
-      };
-    }
+  for (let i = 0; i < weaponSys.turrets.length; i++) {
+    updateSingleTurretStats(weaponSys.turrets[i], chassisTurrets[i] || {}, chassisConfig, {
+      ...modifiers,
+      chassisKey,
+      turretIndex: i
+    });
   }
 
-  if (weaponSys.hasDashAbility || (weaponSys.turrets.length === 0 && (weaponSys.type === WEAPON_TYPE.COOLDOWN || weaponSys.type === WEAPON_TYPE.ENERGY))) {
-    const baseW = chassisConfig.weapon || {};
-    const dashSec = chassisConfig.dashCooldownSec ?? baseW.cooldownSec;
-    const cooldownTicks = baseW.cooldownTicks || baseW.baseReloadTicks || 100;
-    const baseCooldownSec = (dashSec !== undefined) ? dashSec : (cooldownTicks / 60);
-    weaponSys.cooldownDurationSec = Math.max(0.4, baseCooldownSec * loaderCrewMult);
+  // Dash / ability cooldowns
+  const hasPureAbilityWeapon = weaponSys.turrets.length === 0
+    && (weaponSys.type === WEAPON_TYPE.COOLDOWN || weaponSys.type === WEAPON_TYPE.ENERGY);
+  if (weaponSys.hasDashAbility || hasPureAbilityWeapon) {
+    const chassisWeapon = chassisConfig.weapon || {};
+    const explicitCooldownSec = chassisConfig.dashCooldownSec ?? chassisWeapon.cooldownSec;
+    const cooldownTicks = chassisWeapon.cooldownTicks || chassisWeapon.baseReloadTicks || 100;
+    const baseCooldownSec = explicitCooldownSec !== undefined ? explicitCooldownSec : (cooldownTicks / 60);
+    weaponSys.cooldownDurationSec = Math.max(0.4, baseCooldownSec * loaderCrewMultiplier);
     if (weaponSys.turrets.length === 0) {
       weaponSys.fireIntervalSec = weaponSys.cooldownDurationSec;
     }
   }
-  weaponSys.universalDashCooldownDurationSec = Math.max(1.2, (CONFIG.WEAPONS.universalDashCooldownSec || 5.5) * loaderCrewMult);
+  weaponSys.universalDashCooldownDurationSec = Math.max(
+    1.2,
+    (CONFIG.WEAPONS.universalDashCooldownSec || 5.5) * loaderCrewMultiplier
+  );
 
+  // Max drone count scaling
   if (Array.isArray(chassisConfig.maxDronesByReloadPoint) && chassisConfig.maxDronesByReloadPoint.length > 0) {
-    const tbl = chassisConfig.maxDronesByReloadPoint;
-    const idx = Math.max(0, Math.floor(reloadStat));
-    if (idx < tbl.length) {
-      weaponSys.maxDrones = tbl[idx];
+    const droneCapTable = chassisConfig.maxDronesByReloadPoint;
+    const reloadIndex = Math.max(0, Math.floor(reloadPoints));
+    if (reloadIndex < droneCapTable.length) {
+      weaponSys.maxDrones = droneCapTable[reloadIndex];
     } else {
-      const perReload = chassisConfig.dronesPerReloadPoint || 1;
-      weaponSys.maxDrones = tbl[tbl.length - 1] + (idx - (tbl.length - 1)) * perReload;
+      const extraPerPoint = chassisConfig.dronesPerReloadPoint || 1;
+      weaponSys.maxDrones = droneCapTable[droneCapTable.length - 1] + (reloadIndex - (droneCapTable.length - 1)) * extraPerPoint;
     }
   } else if (chassisConfig.baseMaxDrones !== undefined) {
-    const perReload = chassisConfig.dronesPerReloadPoint || 0;
-    weaponSys.maxDrones = chassisConfig.baseMaxDrones + (reloadStat * perReload);
+    const extraPerPoint = chassisConfig.dronesPerReloadPoint || 0;
+    weaponSys.maxDrones = chassisConfig.baseMaxDrones + (reloadPoints * extraPerPoint);
   }
 
+  // Necromancer infected-shape drone stats
   if (weaponSys.infectSquares) {
-    const profile = chassisConfig.droneProfile || { damage: 1.68, penetration: 1.45, bulletSpeed: 0.76, radius: 15 };
-    const nDmg = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * (profile.damage ?? 1.68) * gunnerCrewMult;
-    const nPen = (baseCfg.penetration + (penStat * inc.shellPenMult)) * (profile.penetration ?? 1.45) * gunnerCrewMult;
-    const droneSpeedCrewMult = Math.min(1.35, 1.0 + (gunnerCrewLvl * 0.015));
-    const playerDroneSpdMult = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneSpeedMultiplier !== undefined)
-      ? CONFIG.WEAPONS.playerDroneSpeedMultiplier
-      : 1.2;
-    const playerDroneMaxSpd = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneMaxSpeed !== undefined)
-      ? CONFIG.WEAPONS.playerDroneMaxSpeed
-      : 500;
-    const nSpd = Math.min(playerDroneMaxSpd, baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * (profile.bulletSpeed ?? 0.76) * droneSpeedCrewMult * playerDroneSpdMult);
+    const droneProfile = chassisConfig.droneProfile || { damage: 1.68, penetration: 1.45, bulletSpeed: 0.76, radius: 15 };
+    const droneSpeedCrewMult = Math.min(1.35, 1.0 + (gunnerCrewLevel * 0.015));
+    const droneSpeedMult = CONFIG.WEAPONS?.playerDroneSpeedMultiplier ?? 1.2;
+    const droneMaxSpeed = CONFIG.WEAPONS?.playerDroneMaxSpeed ?? 500;
+
     weaponSys.necromancerStats = {
-      damage: nDmg,
-      penetration: nPen,
-      speed: nSpd,
-      radius: profile.radius ?? 15
+      damage: (barrelBase.damage + (damagePoints * statIncrements.shellDmgMult)) * (droneProfile.damage ?? 1.68) * gunnerCrewMultiplier,
+      penetration: (barrelBase.penetration + (penetrationPoints * statIncrements.shellPenMult)) * (droneProfile.penetration ?? 1.45) * gunnerCrewMultiplier,
+      speed: Math.min(
+        droneMaxSpeed,
+        barrelBase.bulletSpeed * (1.0 + (speedPoints * statIncrements.shellSpeedMult)) * (droneProfile.bulletSpeed ?? 0.76) * droneSpeedCrewMult * droneSpeedMult
+      ),
+      radius: droneProfile.radius ?? 15
     };
   }
 
-  const mProfile = chassisConfig.minionBulletProfile || chassisConfig.droneBulletProfile || null;
-  if (weaponSys.isFactoryClass || (weaponSys.isDroneClass && mProfile)) {
-    const effProfile = mProfile || {
+  // Factory minion / armed-drone bullet stats
+  const minionProfile = chassisConfig.minionBulletProfile || chassisConfig.droneBulletProfile || null;
+  if (weaponSys.isFactoryClass || (weaponSys.isDroneClass && minionProfile)) {
+    const effectiveProfile = minionProfile || {
       damage: 0.40,
       penetration: 0.40,
       bulletSpeed: 0.80,
@@ -291,68 +440,26 @@ export function syncUnitChassisAndStats({
       radius: 5.0,
       lifetime: 1.35
     };
-    const mDmg = (baseCfg.damage + (dmgStat * inc.shellDmgMult)) * (effProfile.damage ?? 0.40) * gunnerCrewMult;
-    const mPen = (baseCfg.penetration + (penStat * inc.shellPenMult)) * (effProfile.penetration ?? 0.40) * gunnerCrewMult;
-    const mSpd = baseCfg.bulletSpeed * (1.0 + (speedStat * inc.shellSpeedMult)) * (effProfile.bulletSpeed ?? 0.80) * gunnerCrewMult;
-    const baseFireRateTicks = effProfile.fireRateTicks || baseCfg.fireRateTicks || 80;
-    const reloadFireRateMult = 1.0 + (reloadStat * (rCfg.fireRateScalePerPoint || 0.08));
-    const baseFireSec = baseFireRateTicks / 60;
-    const mFireIntervalSec = Math.max(rCfg.minFireIntervalSec || 0.20, (baseFireSec / reloadFireRateMult) * loaderCrewMult);
-    const sizeScale = (unit && unit.radius) ? (unit.radius / CONFIG.PLAYER.radius) : 1.0;
-    const minionSizeRatio = sizeScale / (chassisConfig.radiusMultiplier || 1.25);
+    const baseFireRateTicks = effectiveProfile.fireRateTicks || barrelBase.fireRateTicks || 80;
+    const reloadFireRateMult = 1.0 + (reloadPoints * (reloadConfig.fireRateScalePerPoint || 0.08));
+    const minionFireIntervalSec = Math.max(
+      reloadConfig.minFireIntervalSec ?? 0.10,
+      ((baseFireRateTicks / 60) / reloadFireRateMult) * loaderCrewMultiplier
+    );
+    const tankSizeScale = (unit && unit.radius) ? (unit.radius / CONFIG.PLAYER.radius) : 1.0;
+    const minionSizeRatio = tankSizeScale / (chassisConfig.radiusMultiplier || 1.25);
+
     weaponSys.minionBulletStats = {
-      damage: mDmg,
-      penetration: mPen,
-      speed: mSpd,
-      fireIntervalSec: mFireIntervalSec,
-      radius: (effProfile.radius ?? 5.0) * minionSizeRatio,
-      lifetime: effProfile.lifetime ?? 1.35,
-      bulletOptions: extractBulletOptions(effProfile)
+      damage: (barrelBase.damage + (damagePoints * statIncrements.shellDmgMult)) * (effectiveProfile.damage ?? 0.40) * gunnerCrewMultiplier,
+      penetration: (barrelBase.penetration + (penetrationPoints * statIncrements.shellPenMult)) * (effectiveProfile.penetration ?? 0.40) * gunnerCrewMultiplier,
+      speed: barrelBase.bulletSpeed * (1.0 + (speedPoints * statIncrements.shellSpeedMult)) * (effectiveProfile.bulletSpeed ?? 0.80) * gunnerCrewMultiplier,
+      fireIntervalSec: minionFireIntervalSec,
+      radius: (effectiveProfile.radius ?? 5.0) * minionSizeRatio,
+      lifetime: effectiveProfile.lifetime ?? 1.35,
+      bulletOptions: extractBulletOptions(effectiveProfile)
     };
   }
 
-  if (weaponSys.drones && weaponSys.drones.length > 0) {
-    const useNecroStats = Boolean(weaponSys.infectSquares && weaponSys.necromancerStats);
-    const useTurretStats = Boolean(weaponSys.isFactoryClass || weaponSys.isSatelliteClass || weaponSys.turrets.length > 0);
-    if (useNecroStats || useTurretStats) {
-      const nStats = weaponSys.necromancerStats;
-      const fallbackTurret = weaponSys.turrets.find(t => t.type === WEAPON_TYPE.DRONE_SPAWNER) || weaponSys.turrets[0];
-      const playerDroneHardCap = (CONFIG.WEAPONS && CONFIG.WEAPONS.playerDroneHardCap !== undefined)
-        ? CONFIG.WEAPONS.playerDroneHardCap
-        : 520;
-      for (let i = 0; i < weaponSys.drones.length; i++) {
-        const d = weaponSys.drones[i];
-        if (useNecroStats && !d.isSatellite && (d.isNecromancerDrone || !weaponSys._hasNonSatDroneSpawners)) {
-          d.speed = Math.min(playerDroneHardCap, nStats.speed * (d.speedMultiplier ?? 1.0));
-          d.damage = nStats.damage;
-          if (nStats.penetration > d.maxPenetration) {
-            d.penetration += (nStats.penetration - d.maxPenetration);
-            d.maxPenetration = nStats.penetration;
-          }
-          if (weaponSys.minionBulletStats) {
-            d.minionBulletStats = weaponSys.minionBulletStats;
-          }
-        } else if (useTurretStats) {
-          const droneTurret = (d.turretIndex !== null && d.turretIndex !== undefined && weaponSys.turrets[d.turretIndex])
-            ? weaponSys.turrets[d.turretIndex]
-            : fallbackTurret;
-          if (droneTurret) {
-            d.speed = Math.min(playerDroneHardCap, droneTurret.shellSpeed * (d.speedMultiplier ?? 1.0));
-            d.damage = droneTurret.damage;
-            if (droneTurret.penetration > d.maxPenetration) {
-              d.penetration += (droneTurret.penetration - d.maxPenetration);
-              d.maxPenetration = droneTurret.penetration;
-            }
-          }
-          if ((d.isMinion || !weaponSys.isFactoryClass || (d.turrets && d.turrets.length > 0)) && weaponSys.minionBulletStats) {
-            d.minionBulletStats = weaponSys.minionBulletStats;
-          }
-        }
-        d.color = d.customColor || unit.fillColor;
-        d.strokeColor = d.customStrokeColor || unit.strokeColor;
-      }
-    }
-  }
-
+  updateLiveDrones(unit, weaponSys);
   return chassisConfig;
 }

@@ -30,6 +30,7 @@ import {
   syncCustomTanksIntoRegistry,
   estimateCustomTanksBytes
 } from './customTanks.js';
+import { signSavePayload, verifySavePayload } from './devGuard.js';
 
 const GUEST_STORAGE_KEY = 'FALO_GUEST_SAVE_DATA_V1';
 const LEGACY_STORAGE_KEY = 'FALO_SURVIVAL_SAVE_DATA_V6';
@@ -166,7 +167,35 @@ const DEFAULT_DATA = {
     enemiesDestroyed: 0,
     shapesDestroyed: 0,
     squaresDestroyed: 0,
+    eggsDestroyed: 0,
+    trianglesDestroyed: 0,
+    pentagonsDestroyed: 0,
+    hexagonsDestroyed: 0,
+    heptagonsDestroyed: 0,
+    octagonsDestroyed: 0,
+    alphaShapesDestroyed: 0,
+    omegaShapesDestroyed: 0,
+    propsDestroyed: 0,
+    crashersDestroyed: 0,
+    shinyShapesDestroyed: 0,
+    legendaryShapesDestroyed: 0,
+    rainbowShapesDestroyed: 0,
+    uniqueEnemiesKilled: 0,
     bossesKilled: 0,
+    aresDefeated: 0,
+    storyCompletions: 0,
+    maxWave: 1,
+    wavesSkipped: 0,
+    alliesRevived: 0,
+    ammoRacksWitnessed: 0,
+    totalRuns: 0,
+    totalDeaths: 0,
+    unlockedTanksCount: 1,
+    unlockedColorsCount: 1,
+    gachaSpins: 0,
+    dailyRewardsClaimed: 0,
+    totalCoinsEarned: 0,
+    accountLevel: 1,
     maxPoints: 0,
     maxLatencyMs: 0,
     basicMaxLevel: 0,
@@ -512,6 +541,7 @@ export class StorageManager {
     this.enemyKillsSaveTimer = null;
     this.onDataChanged = null;
     this.onAdminAccessChanged = null;
+    this.onAchievementsUnlocked = null;
     this._adminAccessPromise = null;
 
     this.localRevision = 0;
@@ -574,10 +604,21 @@ export class StorageManager {
         raw = localStorage.getItem(LEGACY_STORAGE_KEY);
         if (raw) {
           localStorage.setItem(GUEST_STORAGE_KEY, raw);
+          signSavePayload(GUEST_STORAGE_KEY, raw);
         }
       }
       if (!raw) return { ...DEFAULT_DATA };
+      const status = verifySavePayload(GUEST_STORAGE_KEY, raw);
+      if (status === 'tampered') {
+        console.warn('[STORAGE] Guest save integrity mismatch; resetting to defaults.');
+        const clean = { ...DEFAULT_DATA };
+        this.saveGuestData(clean);
+        return clean;
+      }
       const parsed = JSON.parse(raw);
+      if (status === 'unsigned') {
+        signSavePayload(GUEST_STORAGE_KEY, raw);
+      }
       return this.mergeWithDefaults(parsed);
     } catch (e) {
       console.warn('[STORAGE] Failed to load guest save data, fallback to defaults:', e);
@@ -590,7 +631,9 @@ export class StorageManager {
    */
   saveGuestData(data) {
     try {
-      localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(data));
+      const serialized = JSON.stringify(data);
+      localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+      signSavePayload(GUEST_STORAGE_KEY, serialized);
     } catch (e) {
       console.error('[STORAGE] Failed to save guest data:', e);
     }
@@ -636,15 +679,74 @@ export class StorageManager {
 
     const hasExplicitAchStats = Boolean(data.achievementStats && typeof data.achievementStats === 'object' && !Array.isArray(data.achievementStats));
     const rawAchStats = hasExplicitAchStats ? data.achievementStats : {};
+    const rawUnlockedChassisLen = Array.isArray(data.unlockedChassis) ? data.unlockedChassis.length : 1;
+    const rawUnlockedColorsLen = Array.isArray(data.unlockedColors) ? data.unlockedColors.length : 1;
+    const rawUniqueEnemiesLen = Object.values(normalizedEnemyKills).filter((v) => Math.max(0, Math.floor(Number(v) || 0)) > 0).length;
+    const rawDailyClaims = Math.max(0, Math.floor(Number(data.dailyRewards?.totalClaims) || 0));
+    const rawCoins = Math.max(0, Math.floor(Number(data.coins) || 0));
+    const derivedAccountState = computeAccountLevelState(Math.max(0, Math.floor(Number(data.accountXp) || 0)));
     const achievementStats = {
       enemiesDestroyed: hasExplicitAchStats
         ? Math.max(0, Math.floor(Number(rawAchStats.enemiesDestroyed) || 0))
         : totalGlossaryKills,
       shapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.shapesDestroyed) || 0)),
       squaresDestroyed: Math.max(0, Math.floor(Number(rawAchStats.squaresDestroyed) || 0)),
+      eggsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.eggsDestroyed) || 0)),
+      trianglesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.trianglesDestroyed) || 0)),
+      pentagonsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.pentagonsDestroyed) || 0)),
+      hexagonsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.hexagonsDestroyed) || 0)),
+      heptagonsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.heptagonsDestroyed) || 0)),
+      octagonsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.octagonsDestroyed) || 0)),
+      alphaShapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.alphaShapesDestroyed) || 0)),
+      omegaShapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.omegaShapesDestroyed) || 0)),
+      propsDestroyed: Math.max(0, Math.floor(Number(rawAchStats.propsDestroyed) || 0)),
+      crashersDestroyed: Math.max(0, Math.floor(Number(rawAchStats.crashersDestroyed) || 0)),
+      shinyShapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.shinyShapesDestroyed) || 0)),
+      legendaryShapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.legendaryShapesDestroyed) || 0)),
+      rainbowShapesDestroyed: Math.max(0, Math.floor(Number(rawAchStats.rainbowShapesDestroyed) || 0)),
+      uniqueEnemiesKilled: Math.max(
+        Math.max(0, Math.floor(Number(rawAchStats.uniqueEnemiesKilled) || 0)),
+        rawUniqueEnemiesLen
+      ),
       bossesKilled: ('bossesKilled' in rawAchStats)
         ? Math.max(0, Math.floor(Number(rawAchStats.bossesKilled) || 0))
         : legacyBossKills,
+      aresDefeated: Math.max(
+        Math.max(0, Math.floor(Number(rawAchStats.aresDefeated) || 0)),
+        (data.enemyKills?.ares > 0 ? 1 : 0)
+      ),
+      storyCompletions: Math.max(0, Math.floor(Number(rawAchStats.storyCompletions) || 0)),
+      maxWave: Math.max(
+        1,
+        Math.floor(Number(rawAchStats.maxWave) || 1),
+        Math.floor(Number(data.maxWave) || 1)
+      ),
+      wavesSkipped: Math.max(0, Math.floor(Number(rawAchStats.wavesSkipped) || 0)),
+      alliesRevived: Math.max(0, Math.floor(Number(rawAchStats.alliesRevived) || 0)),
+      ammoRacksWitnessed: Math.max(0, Math.floor(Number(rawAchStats.ammoRacksWitnessed) || 0)),
+      totalRuns: Math.max(0, Math.floor(Number(rawAchStats.totalRuns) || 0)),
+      totalDeaths: Math.max(0, Math.floor(Number(rawAchStats.totalDeaths) || 0)),
+      unlockedTanksCount: Math.max(
+        Math.max(1, Math.floor(Number(rawAchStats.unlockedTanksCount) || 1)),
+        rawUnlockedChassisLen
+      ),
+      unlockedColorsCount: Math.max(
+        Math.max(1, Math.floor(Number(rawAchStats.unlockedColorsCount) || 1)),
+        rawUnlockedColorsLen
+      ),
+      gachaSpins: Math.max(0, Math.floor(Number(rawAchStats.gachaSpins) || 0)),
+      dailyRewardsClaimed: Math.max(
+        Math.max(0, Math.floor(Number(rawAchStats.dailyRewardsClaimed) || 0)),
+        rawDailyClaims
+      ),
+      totalCoinsEarned: Math.max(
+        Math.max(0, Math.floor(Number(rawAchStats.totalCoinsEarned) || 0)),
+        rawCoins
+      ),
+      accountLevel: Math.max(
+        Math.max(1, Math.floor(Number(rawAchStats.accountLevel) || 1)),
+        derivedAccountState.level
+      ),
       maxPoints: ('maxPoints' in rawAchStats)
         ? Math.max(legacyMaxPoints, Math.floor(Number(rawAchStats.maxPoints) || 0))
         : legacyMaxPoints,
@@ -668,13 +770,12 @@ export class StorageManager {
     );
     for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
       const ach = ACHIEVEMENTS_CONFIG[i];
-      if (!unlockedAchSet.has(ach.id) && getAchievementStatValue(achievementStats, ach.statKey) >= ach.target) {
+      if (!unlockedAchSet.has(ach.id) && getAchievementStatValue(achievementStats, ach.statKey, data) >= ach.target) {
         unlockedAchSet.add(ach.id);
       }
     }
 
     const safeAccountXp = Math.max(0, Math.floor(Number(data.accountXp) || 0));
-    const derivedAccountState = computeAccountLevelState(safeAccountXp);
 
     return {
       ...DEFAULT_DATA,
@@ -873,9 +974,19 @@ export class StorageManager {
 
     // Check local cache for this user
     try {
-      const cached = localStorage.getItem(USER_CACHE_PREFIX + this.currentUser.id);
+      const userCacheKey = USER_CACHE_PREFIX + this.currentUser.id;
+      const cached = localStorage.getItem(userCacheKey);
       if (cached) {
-        userSave = JSON.parse(cached);
+        const cacheStatus = verifySavePayload(userCacheKey, cached);
+        if (cacheStatus === 'tampered') {
+          console.warn('[STORAGE] Cached user save integrity mismatch; discarding local cache.');
+          localStorage.removeItem(userCacheKey);
+        } else {
+          userSave = JSON.parse(cached);
+          if (cacheStatus === 'unsigned') {
+            signSavePayload(userCacheKey, cached);
+          }
+        }
       }
       const cachedMeta = localStorage.getItem(USER_META_CACHE_PREFIX + this.currentUser.id);
       if (cachedMeta) {
@@ -968,7 +1079,10 @@ export class StorageManager {
       this.lastSyncedRevision = this.localRevision;
     }
     try {
-      localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
+      const userCacheKey = USER_CACHE_PREFIX + this.currentUser.id;
+      const serialized = JSON.stringify(this.data);
+      localStorage.setItem(userCacheKey, serialized);
+      signSavePayload(userCacheKey, serialized);
     } catch (e) {
       console.error('[STORAGE] Failed to cache user save:', e);
     }
@@ -1323,7 +1437,10 @@ export class StorageManager {
       return;
     }
     try {
-      localStorage.setItem(USER_CACHE_PREFIX + this.currentUser.id, JSON.stringify(this.data));
+      const userCacheKey = USER_CACHE_PREFIX + this.currentUser.id;
+      const serialized = JSON.stringify(this.data);
+      localStorage.setItem(userCacheKey, serialized);
+      signSavePayload(userCacheKey, serialized);
     } catch (e) {
       console.error('[STORAGE] Failed to write user cache:', e);
     }
@@ -1637,24 +1754,6 @@ export class StorageManager {
     };
   }
 
-  setProfileUsername(username) {
-    if (typeof username !== 'string') return { changed: false, blocked: false, remainingMs: 0 };
-    const cleaned = username.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
-    if (!cleaned) return { changed: false, blocked: false, remainingMs: 0 };
-    const currentStored = this.getProfileUsername();
-    if (cleaned === currentStored) {
-      return { changed: false, blocked: false, remainingMs: 0 };
-    }
-    const cd = this.getUsernameCooldownInfo();
-    if (!cd.canChange) {
-      return { changed: false, blocked: true, remainingMs: cd.remainingMs };
-    }
-    this.data.profileUsername = cleaned;
-    this.data.profileUsernameChangedAt = Date.now();
-    this.save();
-    return { changed: true, blocked: false, remainingMs: USERNAME_CHANGE_COOLDOWN_MS };
-  }
-
   setPlayerName(name) {
     if (typeof name === 'string') {
       const cleaned = name.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
@@ -1663,11 +1762,6 @@ export class StorageManager {
         this.save();
       }
     }
-  }
-
-  setPlayerBio(bio) {
-    this.data.playerBio = sanitizePlayerBio(bio);
-    this.save();
   }
 
   setProfileShowcaseChassis(chassisKey) {
@@ -1779,7 +1873,12 @@ export class StorageManager {
     this.data.accountXp = after.totalXp;
     this.data.accountLevel = after.level;
     const leveledUp = after.level > before.level;
-    if (leveledUp) {
+    this._ensureAchievementData();
+    if (after.level > (this.data.achievementStats.accountLevel || 0)) {
+      this.data.achievementStats.accountLevel = after.level;
+    }
+    const newlyUnlockedAchievements = leveledUp ? this._evaluateAchievements() : [];
+    if (leveledUp || newlyUnlockedAchievements.length > 0) {
       this.save({ background: true });
     } else {
       this._scheduleBackgroundStatSave();
@@ -1789,6 +1888,7 @@ export class StorageManager {
       oldLevel: before.level,
       newLevel: after.level,
       leveledUp,
+      newlyUnlockedAchievements,
       state: after
     };
   }
@@ -1803,20 +1903,42 @@ export class StorageManager {
   }
 
   addCoins(amount) {
-    this.data.coins += Math.max(0, amount);
+    const clean = Math.max(0, Math.floor(Number(amount) || 0));
+    this.data.coins += clean;
+    this._ensureAchievementData();
+    if (clean > 0) {
+      this.data.achievementStats.totalCoinsEarned = Math.max(
+        this.data.coins,
+        Math.floor(Number(this.data.achievementStats.totalCoinsEarned) || 0) + clean
+      );
+    }
+    const newlyUnlocked = this._evaluateAchievements();
     this.save();
+    if (newlyUnlocked.length > 0 && typeof this.onAchievementsUnlocked === 'function') {
+      this.onAchievementsUnlocked(newlyUnlocked);
+    }
+    return newlyUnlocked;
   }
 
-  recordRun(score, wave) {
+  recordRun(score, wave, options = {}) {
     const cleanScore = Math.max(0, Math.floor(Number(score) || 0));
+    const cleanWave = Math.max(1, Math.floor(Number(wave) || 1));
     if (cleanScore > this.data.highScore) this.data.highScore = cleanScore;
-    if (wave > this.data.maxWave) this.data.maxWave = wave;
+    if (cleanWave > this.data.maxWave) this.data.maxWave = cleanWave;
     this._ensureAchievementData();
+    this.data.achievementStats.totalRuns = (this.data.achievementStats.totalRuns || 0) + 1;
+    if (!options?.isVictory) {
+      this.data.achievementStats.totalDeaths = (this.data.achievementStats.totalDeaths || 0) + 1;
+    }
     if (cleanScore > (this.data.achievementStats.maxPoints || 0)) {
       this.data.achievementStats.maxPoints = cleanScore;
-      this._evaluateAchievements();
     }
+    if (cleanWave > (this.data.achievementStats.maxWave || 1)) {
+      this.data.achievementStats.maxWave = cleanWave;
+    }
+    const newlyUnlocked = this._evaluateAchievements();
     this.save();
+    return newlyUnlocked;
   }
 
   _scheduleBackgroundStatSave() {
@@ -1835,42 +1957,58 @@ export class StorageManager {
   _ensureAchievementData() {
     if (!this.data.achievementStats || typeof this.data.achievementStats !== 'object' || Array.isArray(this.data.achievementStats)) {
       this.data.achievementStats = {
-        enemiesDestroyed: 0,
-        shapesDestroyed: 0,
-        squaresDestroyed: 0,
-        bossesKilled: 0,
-        maxPoints: 0,
-        maxLatencyMs: 0,
-        basicMaxLevel: 0,
-        ramThingsDestroyed: 0,
-        maxStatMoveSpeed: 0,
-        maxStatReloadSpeed: 0,
-        maxStatShellDamage: 0,
-        maxStatShellPenetration: 0,
-        maxStatShellSpeed: 0,
-        maxStatBodyDamage: 0,
-        maxStatMaxHp: 0,
-        maxStatRegenRate: 0,
-        totalPlayTimeSec: 0
+        ...DEFAULT_DATA.achievementStats
       };
     } else {
-      if (!Number.isFinite(Number(this.data.achievementStats.bossesKilled))) {
-        this.data.achievementStats.bossesKilled = 0;
+      const zeroFields = [
+        'eggsDestroyed',
+        'trianglesDestroyed',
+        'pentagonsDestroyed',
+        'hexagonsDestroyed',
+        'heptagonsDestroyed',
+        'octagonsDestroyed',
+        'alphaShapesDestroyed',
+        'omegaShapesDestroyed',
+        'propsDestroyed',
+        'crashersDestroyed',
+        'shinyShapesDestroyed',
+        'legendaryShapesDestroyed',
+        'rainbowShapesDestroyed',
+        'uniqueEnemiesKilled',
+        'bossesKilled',
+        'aresDefeated',
+        'storyCompletions',
+        'wavesSkipped',
+        'alliesRevived',
+        'ammoRacksWitnessed',
+        'totalRuns',
+        'totalDeaths',
+        'gachaSpins',
+        'dailyRewardsClaimed',
+        'totalCoinsEarned',
+        'maxPoints',
+        'maxLatencyMs',
+        'basicMaxLevel',
+        'ramThingsDestroyed',
+        'totalPlayTimeSec'
+      ];
+      for (let i = 0; i < zeroFields.length; i++) {
+        const k = zeroFields[i];
+        if (!Number.isFinite(Number(this.data.achievementStats[k]))) {
+          this.data.achievementStats[k] = 0;
+        }
       }
-      if (!Number.isFinite(Number(this.data.achievementStats.maxPoints))) {
-        this.data.achievementStats.maxPoints = 0;
+      if (!Number.isFinite(Number(this.data.achievementStats.maxWave))) {
+        this.data.achievementStats.maxWave = Math.max(1, Math.floor(Number(this.data.maxWave) || 1));
       }
-      if (!Number.isFinite(Number(this.data.achievementStats.maxLatencyMs))) {
-        this.data.achievementStats.maxLatencyMs = 0;
+      if (!Number.isFinite(Number(this.data.achievementStats.unlockedTanksCount))) {
+        this.data.achievementStats.unlockedTanksCount = Array.isArray(this.data.unlockedChassis) ? this.data.unlockedChassis.length : 1;
       }
-      if (!Number.isFinite(Number(this.data.achievementStats.basicMaxLevel))) {
-        this.data.achievementStats.basicMaxLevel = 0;
+      if (!Number.isFinite(Number(this.data.achievementStats.unlockedColorsCount))) {
+        this.data.achievementStats.unlockedColorsCount = Array.isArray(this.data.unlockedColors) ? this.data.unlockedColors.length : 1;
       }
-      if (!Number.isFinite(Number(this.data.achievementStats.ramThingsDestroyed))) {
-        this.data.achievementStats.ramThingsDestroyed = 0;
-      }
-      if (!Number.isFinite(Number(this.data.achievementStats.totalPlayTimeSec))) {
-        this.data.achievementStats.totalPlayTimeSec = 0;
+      if (!Number.isFinite(Number(this.data.achievementStats.accountLevel))) {
+        this.data.achievementStats.accountLevel = Math.max(1, Math.floor(Number(this.data.accountLevel) || 1));
       }
       for (let i = 0; i < ACHIEVEMENT_STAT_UPGRADE_DEFS.length; i++) {
         const achStatKey = ACHIEVEMENT_STAT_UPGRADE_DEFS[i].achStatKey;
@@ -1886,9 +2024,9 @@ export class StorageManager {
 
   recordPlayTime(deltaSec) {
     const dt = Number(deltaSec);
-    if (!Number.isFinite(dt) || dt <= 0) return;
+    if (!Number.isFinite(dt) || dt <= 0) return [];
     this._pendingPlayTimeSec += Math.min(dt, 1.0);
-    if (this._pendingPlayTimeSec < 1) return;
+    if (this._pendingPlayTimeSec < 1) return [];
     const wholeSec = Math.floor(this._pendingPlayTimeSec);
     this._pendingPlayTimeSec -= wholeSec;
     this._ensureAchievementData();
@@ -1896,11 +2034,16 @@ export class StorageManager {
       0,
       Math.floor(Number(this.data.achievementStats.totalPlayTimeSec) || 0) + wholeSec
     );
+    const newlyUnlocked = this._evaluateAchievements();
     this._unsavedPlayTimeSec += wholeSec;
-    if (this._unsavedPlayTimeSec >= 10) {
+    if (newlyUnlocked.length > 0) {
+      this._unsavedPlayTimeSec = 0;
+      this.save({ background: true });
+    } else if (this._unsavedPlayTimeSec >= 10) {
       this._unsavedPlayTimeSec = 0;
       this._scheduleBackgroundStatSave();
     }
+    return newlyUnlocked;
   }
 
   flushPlayTime() {
@@ -1916,7 +2059,7 @@ export class StorageManager {
     for (let i = 0; i < ACHIEVEMENTS_CONFIG.length; i++) {
       const ach = ACHIEVEMENTS_CONFIG[i];
       if (unlockedSet.has(ach.id)) continue;
-      if (getAchievementStatValue(this.data.achievementStats, ach.statKey) >= ach.target) {
+      if (getAchievementStatValue(this.data.achievementStats, ach.statKey, this.data) >= ach.target) {
         unlockedSet.add(ach.id);
         this.data.unlockedAchievements.push(ach.id);
         newlyUnlocked.push(ach);
@@ -1939,8 +2082,17 @@ export class StorageManager {
   recordAchievementEnemyKill(enemyKey = '', isBoss = false, isRam = false) {
     this._ensureAchievementData();
     this.data.achievementStats.enemiesDestroyed = (this.data.achievementStats.enemiesDestroyed || 0) + 1;
+    if (this.data.enemyKills && typeof this.data.enemyKills === 'object') {
+      const uniqueCount = Object.values(this.data.enemyKills).filter((v) => Number(v) > 0).length;
+      if (uniqueCount > (this.data.achievementStats.uniqueEnemiesKilled || 0)) {
+        this.data.achievementStats.uniqueEnemiesKilled = uniqueCount;
+      }
+    }
     if (isBoss || (typeof enemyKey === 'string' && Boolean(BOSS_ENEMIES_CONFIG[enemyKey]?.isBoss))) {
       this.data.achievementStats.bossesKilled = (this.data.achievementStats.bossesKilled || 0) + 1;
+    }
+    if (enemyKey === 'ares') {
+      this.data.achievementStats.aresDefeated = Math.max(1, this.data.achievementStats.aresDefeated || 0);
     }
     if (isRam) {
       this.data.achievementStats.ramThingsDestroyed = (this.data.achievementStats.ramThingsDestroyed || 0) + 1;
@@ -1954,15 +2106,122 @@ export class StorageManager {
     return newlyUnlocked;
   }
 
-  recordShapeKill(shapeType = 'square', isRam = false) {
+  recordShapeKill(shapeType = 'square', isRam = false, meta = null) {
     this._ensureAchievementData();
+    const rawType = String(shapeType || 'square');
     this.data.achievementStats.shapesDestroyed = (this.data.achievementStats.shapesDestroyed || 0) + 1;
-    if (shapeType === 'square') {
+    if (rawType === 'square' || rawType.endsWith('_square')) {
       this.data.achievementStats.squaresDestroyed = (this.data.achievementStats.squaresDestroyed || 0) + 1;
+    } else if (rawType === 'egg' || rawType.endsWith('_egg')) {
+      this.data.achievementStats.eggsDestroyed = (this.data.achievementStats.eggsDestroyed || 0) + 1;
+    } else if (rawType === 'triangle' || rawType.endsWith('_triangle')) {
+      this.data.achievementStats.trianglesDestroyed = (this.data.achievementStats.trianglesDestroyed || 0) + 1;
+    } else if (rawType === 'pentagon' || rawType.endsWith('_pentagon') || rawType === 'alphaPentagon' || rawType === 'omegaPentagon') {
+      this.data.achievementStats.pentagonsDestroyed = (this.data.achievementStats.pentagonsDestroyed || 0) + 1;
+    } else if (rawType === 'hexagon' || rawType.endsWith('_hexagon')) {
+      this.data.achievementStats.hexagonsDestroyed = (this.data.achievementStats.hexagonsDestroyed || 0) + 1;
+    } else if (rawType === 'heptagon' || rawType.endsWith('_heptagon')) {
+      this.data.achievementStats.heptagonsDestroyed = (this.data.achievementStats.heptagonsDestroyed || 0) + 1;
+    } else if (rawType === 'octagon' || rawType.endsWith('_octagon')) {
+      this.data.achievementStats.octagonsDestroyed = (this.data.achievementStats.octagonsDestroyed || 0) + 1;
+    } else if (rawType === 'oak_tree') {
+      this.data.achievementStats.propsDestroyed = (this.data.achievementStats.propsDestroyed || 0) + 1;
+    }
+    if (rawType.startsWith('alpha_') || rawType === 'alphaPentagon') {
+      this.data.achievementStats.alphaShapesDestroyed = (this.data.achievementStats.alphaShapesDestroyed || 0) + 1;
+    } else if (rawType.startsWith('omega_') || rawType === 'omegaPentagon') {
+      this.data.achievementStats.omegaShapesDestroyed = (this.data.achievementStats.omegaShapesDestroyed || 0) + 1;
+    }
+    if (meta?.isCrasher) {
+      this.data.achievementStats.crashersDestroyed = (this.data.achievementStats.crashersDestroyed || 0) + 1;
+    }
+    if (meta?.mutation === 'shiny') {
+      this.data.achievementStats.shinyShapesDestroyed = (this.data.achievementStats.shinyShapesDestroyed || 0) + 1;
+    } else if (meta?.mutation === 'rainbow') {
+      this.data.achievementStats.rainbowShapesDestroyed = (this.data.achievementStats.rainbowShapesDestroyed || 0) + 1;
+      this.data.achievementStats.legendaryShapesDestroyed = (this.data.achievementStats.legendaryShapesDestroyed || 0) + 1;
+    } else if (meta?.mutation === 'legendary') {
+      this.data.achievementStats.legendaryShapesDestroyed = (this.data.achievementStats.legendaryShapesDestroyed || 0) + 1;
     }
     if (isRam) {
       this.data.achievementStats.ramThingsDestroyed = (this.data.achievementStats.ramThingsDestroyed || 0) + 1;
     }
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementWave(waveNumber) {
+    const cleanWave = Math.max(1, Math.floor(Number(waveNumber) || 1));
+    this._ensureAchievementData();
+    const prev = Math.max(1, Math.floor(Number(this.data.achievementStats.maxWave) || 1));
+    if (cleanWave <= prev && cleanWave <= (this.data.maxWave || 1)) return [];
+    if (cleanWave > (this.data.maxWave || 1)) this.data.maxWave = cleanWave;
+    if (cleanWave > prev) this.data.achievementStats.maxWave = cleanWave;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementWaveSkipped() {
+    this._ensureAchievementData();
+    this.data.achievementStats.wavesSkipped = (this.data.achievementStats.wavesSkipped || 0) + 1;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementAresDefeat() {
+    this._ensureAchievementData();
+    this.data.achievementStats.aresDefeated = (this.data.achievementStats.aresDefeated || 0) + 1;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementStoryVictory() {
+    this._ensureAchievementData();
+    this.data.achievementStats.storyCompletions = (this.data.achievementStats.storyCompletions || 0) + 1;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementRevive() {
+    this._ensureAchievementData();
+    this.data.achievementStats.alliesRevived = (this.data.achievementStats.alliesRevived || 0) + 1;
+    const newlyUnlocked = this._evaluateAchievements();
+    if (newlyUnlocked.length > 0) {
+      this.save({ background: true });
+    } else {
+      this._scheduleBackgroundStatSave();
+    }
+    return newlyUnlocked;
+  }
+
+  recordAchievementAmmoRack() {
+    this._ensureAchievementData();
+    this.data.achievementStats.ammoRacksWitnessed = (this.data.achievementStats.ammoRacksWitnessed || 0) + 1;
     const newlyUnlocked = this._evaluateAchievements();
     if (newlyUnlocked.length > 0) {
       this.save({ background: true });
@@ -2140,12 +2399,41 @@ export class StorageManager {
       lastReward: granted
     };
 
+    this._ensureAchievementData();
+    this.data.achievementStats.dailyRewardsClaimed = Math.max(
+      this.data.achievementStats.dailyRewardsClaimed || 0,
+      this.data.dailyRewards.totalClaims
+    );
+    const coinsGranted = Math.max(0, Math.floor(Number(granted.amount) || 0));
+    if (coinsGranted > 0) {
+      this.data.achievementStats.totalCoinsEarned = Math.max(
+        this.data.coins,
+        Math.floor(Number(this.data.achievementStats.totalCoinsEarned) || 0) + coinsGranted
+      );
+    }
+    if (Array.isArray(this.data.unlockedChassis)) {
+      this.data.achievementStats.unlockedTanksCount = Math.max(
+        this.data.achievementStats.unlockedTanksCount || 1,
+        this.data.unlockedChassis.length
+      );
+    }
+    if (Array.isArray(this.data.unlockedColors)) {
+      this.data.achievementStats.unlockedColorsCount = Math.max(
+        this.data.achievementStats.unlockedColorsCount || 1,
+        this.data.unlockedColors.length
+      );
+    }
+    const newlyUnlocked = this._evaluateAchievements();
     this.save();
+    if (newlyUnlocked.length > 0 && typeof this.onAchievementsUnlocked === 'function') {
+      this.onAchievementsUnlocked(newlyUnlocked);
+    }
 
     return {
       claimed: true,
       reward: granted,
-      status: getDailyRewardsStatus(this.data.dailyRewards, now)
+      status: getDailyRewardsStatus(this.data.dailyRewards, now),
+      newlyUnlockedAchievements: newlyUnlocked
     };
   }
 
@@ -2156,7 +2444,16 @@ export class StorageManager {
       this.data.coins -= cost;
       this.data.unlockedChassis.push(chassisKey);
       this.data.activeChassis = chassisKey;
+      this._ensureAchievementData();
+      this.data.achievementStats.unlockedTanksCount = Math.max(
+        this.data.achievementStats.unlockedTanksCount || 1,
+        this.data.unlockedChassis.length
+      );
+      const newlyUnlocked = this._evaluateAchievements();
       this.save();
+      if (newlyUnlocked.length > 0 && typeof this.onAchievementsUnlocked === 'function') {
+        this.onAchievementsUnlocked(newlyUnlocked);
+      }
       return true;
     }
     return false;
@@ -2165,20 +2462,6 @@ export class StorageManager {
   setActiveChassis(chassisKey) {
     if (this.data.unlockedChassis.includes(chassisKey)) {
       this.data.activeChassis = chassisKey;
-      this.save();
-      return true;
-    }
-    return false;
-  }
-
-  unlockColorWheel(cost = 25000, reqAccountLevel = 1) {
-    if (!isUserAdmin(this.currentUser, this._cloudVerifiedAccountDisplayId)) return false;
-    const requiredLevel = Math.max(1, Math.floor(Number(reqAccountLevel) || 1));
-    if (this.getAccountLevel() < requiredLevel) return false;
-    if (this.data.coins >= cost && !this.data.unlockedColorWheel) {
-      this.data.coins -= cost;
-      this.data.unlockedColorWheel = true;
-      this.data.activeColor = 'custom';
       this.save();
       return true;
     }
@@ -2208,7 +2491,16 @@ export class StorageManager {
       this.data.coins -= cost;
       this.data.unlockedColors.push(colorKey);
       this.data.activeColor = colorKey;
+      this._ensureAchievementData();
+      this.data.achievementStats.unlockedColorsCount = Math.max(
+        this.data.achievementStats.unlockedColorsCount || 1,
+        this.data.unlockedColors.length
+      );
+      const newlyUnlocked = this._evaluateAchievements();
       this.save();
+      if (newlyUnlocked.length > 0 && typeof this.onAchievementsUnlocked === 'function') {
+        this.onAchievementsUnlocked(newlyUnlocked);
+      }
       return true;
     }
     return false;
@@ -2229,8 +2521,10 @@ export class StorageManager {
       rng
     );
 
+    let coinsWon = 0;
     if (reward.type === 'coins') {
-      this.data.coins += Math.max(0, Math.floor(Number(reward.amount) || 0));
+      coinsWon = Math.max(0, Math.floor(Number(reward.amount) || 0));
+      this.data.coins += coinsWon;
     } else if (reward.type === 'tank' && reward.key) {
       if (!Array.isArray(this.data.unlockedChassis)) {
         this.data.unlockedChassis = ['basic'];
@@ -2247,14 +2541,39 @@ export class StorageManager {
       }
     }
 
+    this._ensureAchievementData();
+    this.data.achievementStats.gachaSpins = (this.data.achievementStats.gachaSpins || 0) + 1;
+    if (coinsWon > 0) {
+      this.data.achievementStats.totalCoinsEarned = Math.max(
+        this.data.coins,
+        Math.floor(Number(this.data.achievementStats.totalCoinsEarned) || 0) + coinsWon
+      );
+    }
+    if (Array.isArray(this.data.unlockedChassis)) {
+      this.data.achievementStats.unlockedTanksCount = Math.max(
+        this.data.achievementStats.unlockedTanksCount || 1,
+        this.data.unlockedChassis.length
+      );
+    }
+    if (Array.isArray(this.data.unlockedColors)) {
+      this.data.achievementStats.unlockedColorsCount = Math.max(
+        this.data.achievementStats.unlockedColorsCount || 1,
+        this.data.unlockedColors.length
+      );
+    }
+    const newlyUnlocked = this._evaluateAchievements();
     this.save();
+    if (newlyUnlocked.length > 0 && typeof this.onAchievementsUnlocked === 'function') {
+      this.onAchievementsUnlocked(newlyUnlocked);
+    }
 
     return {
       ok: true,
       cost: spinCost,
       reward,
       coinsAfterSpend,
-      coinsAfterReward: this.data.coins
+      coinsAfterReward: this.data.coins,
+      newlyUnlockedAchievements: newlyUnlocked
     };
   }
 
@@ -2372,22 +2691,6 @@ export class StorageManager {
     return true;
   }
 
-  dismissAlly(slotIndex) {
-    if (!Array.isArray(this.data.hiredAllies)) return false;
-    if (slotIndex < 0 || slotIndex >= this.data.hiredAllies.length) return false;
-    this.data.hiredAllies.splice(slotIndex, 1);
-    const slots = this.getSquadEvoSlots();
-    this.data.hiredAllies = this.data.hiredAllies.map((ally, idx) => ({
-      ...ally,
-      name: ALLY_CONFIG.roster?.[idx]?.name || ALLY_CONFIG.callsigns?.[idx] || `Ally ${idx + 1}`,
-      colorIdx: idx % 3,
-      enabled: ally?.enabled !== false,
-      evolutionOrder: slots[idx] || null
-    }));
-    this.save();
-    return true;
-  }
-
   setAllyEnabled(slotIndex, enabled) {
     if (!Array.isArray(this.data.hiredAllies)) return null;
     const ally = this.data.hiredAllies[slotIndex];
@@ -2402,15 +2705,6 @@ export class StorageManager {
     const ally = this.data.hiredAllies[slotIndex];
     if (!ally) return null;
     return this.setAllyEnabled(slotIndex, ally.enabled === false);
-  }
-
-  setAllyBuildPreference(slotIndex, buildPref) {
-    if (!Array.isArray(this.data.hiredAllies)) return false;
-    const ally = this.data.hiredAllies[slotIndex];
-    if (!ally) return false;
-    ally.buildPref = buildPref || 'auto';
-    this.save();
-    return true;
   }
 
   _syncHiredAlliesEvolutionOrders() {
@@ -2627,10 +2921,6 @@ export class StorageManager {
     tank.updatedAt = Date.now();
     this.save();
     return true;
-  }
-
-  getCustomTanksByteSize() {
-    return estimateCustomTanksBytes(this.getCustomTanks());
   }
 
   syncCustomTanksRegistry() {

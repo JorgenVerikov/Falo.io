@@ -1,8 +1,8 @@
 import { CONFIG, GLOSSARY_MILESTONES, getEnemyMasteryReward, getEnemyMasteryBonuses, fillOrbitShieldNodes } from '../core/config.js';
 import { getCustomPartWorldPose } from '../core/customTanks.js';
-import { EnemyCommunicationSystem } from '../entities/enemy.js';
+import { EnemyCommunicationSystem, AMMO_RACK_CHANCE } from '../entities/enemy.js';
 import { AllyCommunicationSystem } from '../entities/allyComms.js';
-import { Projectile, WEAPON_TYPE } from '../entities/weapons.js';
+import { Projectile, WEAPON_TYPE, createAmmoRackExplosionBullet } from '../entities/weapons.js';
 import { SpatialHashGrid } from './spatialGrid.js';
 
 function matchesInfectShape(shapeType, infectShapeType) {
@@ -28,7 +28,6 @@ const _bossParryOptsScratch = {
   fillColor: null,
   strokeColor: null
 };
-const _singleHumanArr = [null];
 const _singleHumanEntry = {
   id: 'local',
   name: 'Player',
@@ -55,53 +54,70 @@ const _shapeGrid = new SpatialHashGrid(200);
 const _enemyGrid = new SpatialHashGrid(200);
 const _enemyBulletGrid = new SpatialHashGrid(200);
 
-function getProjectileShapeImpactPoint(shape, proj, out = _impactOut) {
-  const r = shape.radius || 0;
-  const dx = proj.x - shape.x;
-  const dy = proj.y - shape.y;
-  const vx = proj.vx || 0;
-  const vy = proj.vy || 0;
-  const vMag = Math.hypot(vx, vy);
-  if (r > 0 && vMag > 1 && (dx * vx + dy * vy > 0) && (dx * dx + dy * dy < r * r)) {
-    out.x = shape.x - (vx / vMag) * r;
-    out.y = shape.y - (vy / vMag) * r;
+function getProjectileShapeImpactPoint(shape, projectile, out = _impactOut) {
+  const shapeRadius = shape.radius || 0;
+  const offsetX = projectile.x - shape.x;
+  const offsetY = projectile.y - shape.y;
+  const velX = projectile.vx || 0;
+  const velY = projectile.vy || 0;
+  const speed = Math.hypot(velX, velY);
+
+  // If a fast projectile already penetrated past the center, snap the spark back to its entry side.
+  if (
+    shapeRadius > 0 &&
+    speed > 1 &&
+    (offsetX * velX + offsetY * velY > 0) &&
+    (offsetX * offsetX + offsetY * offsetY < shapeRadius * shapeRadius)
+  ) {
+    out.x = shape.x - (velX / speed) * shapeRadius;
+    out.y = shape.y - (velY / speed) * shapeRadius;
     return out;
   }
-  const dist = Math.hypot(dx, dy);
-  if (dist > 0.0001 && r > 0) {
-    out.x = shape.x + (dx / dist) * r;
-    out.y = shape.y + (dy / dist) * r;
+
+  const dist = Math.hypot(offsetX, offsetY);
+  if (dist > 0.0001 && shapeRadius > 0) {
+    out.x = shape.x + (offsetX / dist) * shapeRadius;
+    out.y = shape.y + (offsetY / dist) * shapeRadius;
   } else {
-    out.x = proj.x;
-    out.y = proj.y;
+    out.x = projectile.x;
+    out.y = projectile.y;
   }
   return out;
 }
 
-function getProjectileEnemyImpactPoint(enemy, proj, col, out = _impactOut) {
-  const r = enemy.radius || 0;
-  const dx = proj.x - enemy.x;
-  const dy = proj.y - enemy.y;
-  const vx = proj.vx || 0;
-  const vy = proj.vy || 0;
-  const vMag = Math.hypot(vx, vy);
-  if (!isPolygonBoss(enemy) && r > 0 && vMag > 1 && (dx * vx + dy * vy > 0) && (dx * dx + dy * dy < r * r)) {
-    out.x = enemy.x - (vx / vMag) * r;
-    out.y = enemy.y - (vy / vMag) * r;
+function getProjectileEnemyImpactPoint(enemy, projectile, collision, out = _impactOut) {
+  const enemyRadius = enemy.radius || 0;
+  const offsetX = projectile.x - enemy.x;
+  const offsetY = projectile.y - enemy.y;
+  const velX = projectile.vx || 0;
+  const velY = projectile.vy || 0;
+  const speed = Math.hypot(velX, velY);
+
+  if (
+    !isPolygonBoss(enemy) &&
+    enemyRadius > 0 &&
+    speed > 1 &&
+    (offsetX * velX + offsetY * velY > 0) &&
+    (offsetX * offsetX + offsetY * offsetY < enemyRadius * enemyRadius)
+  ) {
+    out.x = enemy.x - (velX / speed) * enemyRadius;
+    out.y = enemy.y - (velY / speed) * enemyRadius;
     return out;
   }
-  if (Number.isFinite(col?.contactX) && Number.isFinite(col?.contactY)) {
-    out.x = col.contactX;
-    out.y = col.contactY;
+
+  if (Number.isFinite(collision?.contactX) && Number.isFinite(collision?.contactY)) {
+    out.x = collision.contactX;
+    out.y = collision.contactY;
     return out;
   }
-  const dist = Math.hypot(dx, dy);
-  if (dist > 0.0001 && r > 0) {
-    out.x = enemy.x + (dx / dist) * r;
-    out.y = enemy.y + (dy / dist) * r;
+
+  const dist = Math.hypot(offsetX, offsetY);
+  if (dist > 0.0001 && enemyRadius > 0) {
+    out.x = enemy.x + (offsetX / dist) * enemyRadius;
+    out.y = enemy.y + (offsetY / dist) * enemyRadius;
   } else {
-    out.x = proj.x;
-    out.y = proj.y;
+    out.x = projectile.x;
+    out.y = projectile.y;
   }
   return out;
 }
@@ -168,199 +184,227 @@ function fillWorldPolygonVertices(boss, outVerts) {
 }
 
 /**
- * Tests overlap between a circle (cx, cy, cr) and a rotated regular convex polygon
- * centered at (px, py) with circumradius pr, `sides` vertices, and rotation `polyAngle`.
- * On collision, writes outward normal (nx, ny) pointing FROM polygon TOWARD circle.
+ * Tests overlap between a circle and a rotated regular convex polygon.
+ * On collision, writes the outward normal (nx, ny) pointing from the polygon toward the circle.
  */
-function testCircleVsRegularPolygon(cx, cy, cr, px, py, pr, sides, polyAngle, out) {
-  const dx = cx - px;
-  const dy = cy - py;
-  const maxDist = cr + pr;
+function testCircleVsRegularPolygon(
+  circleX,
+  circleY,
+  circleRadius,
+  polyX,
+  polyY,
+  polyRadius,
+  sides,
+  polyAngle,
+  out
+) {
+  const deltaX = circleX - polyX;
+  const deltaY = circleY - polyY;
+  const maxReach = circleRadius + polyRadius;
 
-  if (Math.abs(dx) >= maxDist || Math.abs(dy) >= maxDist) {
+  if (Math.abs(deltaX) >= maxReach || Math.abs(deltaY) >= maxReach) {
     out.collided = false;
     return false;
   }
-  if (dx * dx + dy * dy >= maxDist * maxDist) {
+  if (deltaX * deltaX + deltaY * deltaY >= maxReach * maxReach) {
     out.collided = false;
     return false;
   }
 
-  const cosA = Math.cos(polyAngle);
-  const sinA = Math.sin(polyAngle);
-  const lx = dx * cosA + dy * sinA;
-  const ly = -dx * sinA + dy * cosA;
+  // Transform the circle center into the polygon's unrotated local space.
+  const cosAngle = Math.cos(polyAngle);
+  const sinAngle = Math.sin(polyAngle);
+  const localX = deltaX * cosAngle + deltaY * sinAngle;
+  const localY = -deltaX * sinAngle + deltaY * cosAngle;
 
-  const step = (Math.PI * 2) / sides;
-  const cosS = Math.cos(step);
-  const sinS = Math.sin(step);
+  const angleStep = (Math.PI * 2) / sides;
+  const cosStep = Math.cos(angleStep);
+  const sinStep = Math.sin(angleStep);
 
-  let ax = pr;
-  let ay = 0;
-  let inside = true;
-  let maxSignedDist = -Infinity;
-  let deepestNx = 1;
-  let deepestNy = 0;
-  let minDistSq = Infinity;
-  let bestQx = pr;
-  let bestQy = 0;
-  let bestVx = 0;
-  let bestVy = 0;
-  let bestEnx = 1;
-  let bestEny = 0;
+  let vertAx = polyRadius;
+  let vertAy = 0;
+  let centerInsidePoly = true;
+  let shallowestInsideDist = -Infinity;
+  let shallowestNormalX = 1;
+  let shallowestNormalY = 0;
+
+  let closestDistSq = Infinity;
+  let closestPointX = polyRadius;
+  let closestPointY = 0;
+  let closestDeltaX = 0;
+  let closestDeltaY = 0;
+  let closestEdgeNormalX = 1;
+  let closestEdgeNormalY = 0;
 
   for (let i = 0; i < sides; i++) {
-    let bx, by;
+    let vertBx;
+    let vertBy;
     if (i === sides - 1) {
-      bx = pr;
-      by = 0;
+      vertBx = polyRadius;
+      vertBy = 0;
     } else {
-      bx = ax * cosS - ay * sinS;
-      by = ax * sinS + ay * cosS;
+      vertBx = vertAx * cosStep - vertAy * sinStep;
+      vertBy = vertAx * sinStep + vertAy * cosStep;
     }
 
-    const ex = bx - ax;
-    const ey = by - ay;
-    const edgeLenSq = ex * ex + ey * ey;
-    const edgeLen = Math.sqrt(edgeLenSq) || 1;
-    const enx = ey / edgeLen;
-    const eny = -ex / edgeLen;
+    const edgeX = vertBx - vertAx;
+    const edgeY = vertBy - vertAy;
+    const edgeLengthSq = edgeX * edgeX + edgeY * edgeY;
+    const edgeLength = Math.sqrt(edgeLengthSq) || 1;
+    const edgeNormalX = edgeY / edgeLength;
+    const edgeNormalY = -edgeX / edgeLength;
 
-    const signedDist = (lx - ax) * enx + (ly - ay) * eny;
-    if (signedDist > 0) {
-      inside = false;
+    const signedEdgeDist = (localX - vertAx) * edgeNormalX + (localY - vertAy) * edgeNormalY;
+    if (signedEdgeDist > 0) {
+      centerInsidePoly = false;
     }
-    if (signedDist > maxSignedDist) {
-      maxSignedDist = signedDist;
-      deepestNx = enx;
-      deepestNy = eny;
-    }
-
-    let t = edgeLenSq > 0 ? ((lx - ax) * ex + (ly - ay) * ey) / edgeLenSq : 0;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-
-    const qx = ax + t * ex;
-    const qy = ay + t * ey;
-    const vx = lx - qx;
-    const vy = ly - qy;
-    const dSq = vx * vx + vy * vy;
-
-    if (dSq < minDistSq) {
-      minDistSq = dSq;
-      bestQx = qx;
-      bestQy = qy;
-      bestVx = vx;
-      bestVy = vy;
-      bestEnx = enx;
-      bestEny = eny;
+    if (signedEdgeDist > shallowestInsideDist) {
+      shallowestInsideDist = signedEdgeDist;
+      shallowestNormalX = edgeNormalX;
+      shallowestNormalY = edgeNormalY;
     }
 
-    ax = bx;
-    ay = by;
+    let edgeFraction = edgeLengthSq > 0
+      ? ((localX - vertAx) * edgeX + (localY - vertAy) * edgeY) / edgeLengthSq
+      : 0;
+    if (edgeFraction < 0) edgeFraction = 0;
+    else if (edgeFraction > 1) edgeFraction = 1;
+
+    const pointOnEdgeX = vertAx + edgeFraction * edgeX;
+    const pointOnEdgeY = vertAy + edgeFraction * edgeY;
+    const fromEdgeX = localX - pointOnEdgeX;
+    const fromEdgeY = localY - pointOnEdgeY;
+    const distSq = fromEdgeX * fromEdgeX + fromEdgeY * fromEdgeY;
+
+    if (distSq < closestDistSq) {
+      closestDistSq = distSq;
+      closestPointX = pointOnEdgeX;
+      closestPointY = pointOnEdgeY;
+      closestDeltaX = fromEdgeX;
+      closestDeltaY = fromEdgeY;
+      closestEdgeNormalX = edgeNormalX;
+      closestEdgeNormalY = edgeNormalY;
+    }
+
+    vertAx = vertBx;
+    vertAy = vertBy;
   }
 
-  let lnx, lny, overlap, cLocalX, cLocalY;
-  if (inside) {
-    overlap = cr - maxSignedDist;
-    lnx = deepestNx;
-    lny = deepestNy;
-    cLocalX = lx - maxSignedDist * deepestNx;
-    cLocalY = ly - maxSignedDist * deepestNy;
+  let localNormalX;
+  let localNormalY;
+  let overlap;
+  let contactLocalX;
+  let contactLocalY;
+
+  if (centerInsidePoly) {
+    overlap = circleRadius - shallowestInsideDist;
+    localNormalX = shallowestNormalX;
+    localNormalY = shallowestNormalY;
+    contactLocalX = localX - shallowestInsideDist * shallowestNormalX;
+    contactLocalY = localY - shallowestInsideDist * shallowestNormalY;
   } else {
-    if (minDistSq >= cr * cr) {
+    if (closestDistSq >= circleRadius * circleRadius) {
       out.collided = false;
       return false;
     }
-    const dist = Math.sqrt(minDistSq);
-    overlap = cr - dist;
+    const dist = Math.sqrt(closestDistSq);
+    overlap = circleRadius - dist;
     if (dist > 0.000001) {
-      lnx = bestVx / dist;
-      lny = bestVy / dist;
+      localNormalX = closestDeltaX / dist;
+      localNormalY = closestDeltaY / dist;
     } else {
-      lnx = bestEnx;
-      lny = bestEny;
+      localNormalX = closestEdgeNormalX;
+      localNormalY = closestEdgeNormalY;
     }
-    cLocalX = bestQx;
-    cLocalY = bestQy;
+    contactLocalX = closestPointX;
+    contactLocalY = closestPointY;
   }
 
+  // Rotate the normal and contact point back into world space.
   out.collided = true;
   out.overlap = overlap;
-  out.nx = lnx * cosA - lny * sinA;
-  out.ny = lnx * sinA + lny * cosA;
-  out.contactX = px + cLocalX * cosA - cLocalY * sinA;
-  out.contactY = py + cLocalX * sinA + cLocalY * cosA;
+  out.nx = localNormalX * cosAngle - localNormalY * sinAngle;
+  out.ny = localNormalX * sinAngle + localNormalY * cosAngle;
+  out.contactX = polyX + contactLocalX * cosAngle - contactLocalY * sinAngle;
+  out.contactY = polyY + contactLocalX * sinAngle + contactLocalY * cosAngle;
   return true;
 }
 
+/**
+ * Separating Axis Theorem (SAT) overlap test for two convex regular polygons.
+ */
 function testRegularPolygonVsPolygon(polyA, polyB, out) {
-  const dx = polyB.x - polyA.x;
-  const dy = polyB.y - polyA.y;
-  const maxDist = (polyA.radius || 0) + (polyB.radius || 0);
-  if (Math.abs(dx) >= maxDist || Math.abs(dy) >= maxDist || (dx * dx + dy * dy >= maxDist * maxDist)) {
+  const deltaX = polyB.x - polyA.x;
+  const deltaY = polyB.y - polyA.y;
+  const maxReach = (polyA.radius || 0) + (polyB.radius || 0);
+  if (
+    Math.abs(deltaX) >= maxReach ||
+    Math.abs(deltaY) >= maxReach ||
+    (deltaX * deltaX + deltaY * deltaY >= maxReach * maxReach)
+  ) {
     out.collided = false;
     return false;
   }
 
   const countA = fillWorldPolygonVertices(polyA, _vertsA);
   const countB = fillWorldPolygonVertices(polyB, _vertsB);
-  let minOverlap = Infinity;
-  let bestNx = 1;
-  let bestNy = 0;
+  let smallestOverlap = Infinity;
+  let bestNormalX = 1;
+  let bestNormalY = 0;
 
-  const checkAxes = (verts, count) => {
-    for (let i = 0; i < count; i++) {
-      const p1 = verts[i];
-      const p2 = verts[(i + 1) % count];
-      const ex = p2.x - p1.x;
-      const ey = p2.y - p1.y;
-      const len = Math.hypot(ex, ey);
-      if (len < 0.000001) continue;
-      const ax = ey / len;
-      const ay = -ex / len;
+  const testPolygonAxes = (vertices, vertexCount) => {
+    for (let i = 0; i < vertexCount; i++) {
+      const start = vertices[i];
+      const end = vertices[(i + 1) % vertexCount];
+      const edgeX = end.x - start.x;
+      const edgeY = end.y - start.y;
+      const edgeLength = Math.hypot(edgeX, edgeY);
+      if (edgeLength < 0.000001) continue;
+
+      const axisX = edgeY / edgeLength;
+      const axisY = -edgeX / edgeLength;
 
       let minA = Infinity;
       let maxA = -Infinity;
       for (let k = 0; k < countA; k++) {
-        const proj = _vertsA[k].x * ax + _vertsA[k].y * ay;
-        if (proj < minA) minA = proj;
-        if (proj > maxA) maxA = proj;
+        const projection = _vertsA[k].x * axisX + _vertsA[k].y * axisY;
+        if (projection < minA) minA = projection;
+        if (projection > maxA) maxA = projection;
       }
 
       let minB = Infinity;
       let maxB = -Infinity;
       for (let k = 0; k < countB; k++) {
-        const proj = _vertsB[k].x * ax + _vertsB[k].y * ay;
-        if (proj < minB) minB = proj;
-        if (proj > maxB) maxB = proj;
+        const projection = _vertsB[k].x * axisX + _vertsB[k].y * axisY;
+        if (projection < minB) minB = projection;
+        if (projection > maxB) maxB = projection;
       }
 
-      const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
-      if (overlap <= 0) return false;
-      if (overlap < minOverlap) {
-        minOverlap = overlap;
-        bestNx = ax;
-        bestNy = ay;
+      const axisOverlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+      if (axisOverlap <= 0) return false;
+      if (axisOverlap < smallestOverlap) {
+        smallestOverlap = axisOverlap;
+        bestNormalX = axisX;
+        bestNormalY = axisY;
       }
     }
     return true;
   };
 
-  if (!checkAxes(_vertsA, countA) || !checkAxes(_vertsB, countB)) {
+  if (!testPolygonAxes(_vertsA, countA) || !testPolygonAxes(_vertsB, countB)) {
     out.collided = false;
     return false;
   }
 
-  if (dx * bestNx + dy * bestNy < 0) {
-    bestNx = -bestNx;
-    bestNy = -bestNy;
+  if (deltaX * bestNormalX + deltaY * bestNormalY < 0) {
+    bestNormalX = -bestNormalX;
+    bestNormalY = -bestNormalY;
   }
 
   out.collided = true;
-  out.overlap = minOverlap;
-  out.nx = bestNx;
-  out.ny = bestNy;
+  out.overlap = smallestOverlap;
+  out.nx = bestNormalX;
+  out.ny = bestNormalY;
   out.contactX = (polyA.x + polyB.x) * 0.5;
   out.contactY = (polyA.y + polyB.y) * 0.5;
   return true;
@@ -569,12 +613,17 @@ export class PhysicsSystem {
 
   static recordShapeKill(waveMgr, shape, killerEntry = null, isRam = false) {
     if (!shape || shape.achievementKillRecorded) return;
-    if (shape.isSolidWall || shape.config?.isSolidWall) return;
+    const isWall = Boolean(shape.isSolidWall || shape.config?.isSolidWall);
+    if (isWall && !isBreakableTree(shape)) return;
     shape.achievementKillRecorded = true;
-    const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam));
+    const unlocked = waveMgr?.storage?.recordShapeKill?.(shape.type || 'square', Boolean(isRam), {
+      mutation: (shape.mutation && shape.mutation !== 'crasher') ? shape.mutation : null,
+      isCrasher: Boolean(shape.isCrasher || shape.mutation === 'crasher')
+    });
     if (unlocked?.length) {
       waveMgr.onAchievementsUnlocked?.(unlocked);
     }
+    if (isWall) return;
     const killerUnit = killerEntry?.unit || killerEntry?.player || null;
     const isAlive = killerUnit
       ? (!killerUnit.dead && !killerUnit.destroyed && !killerUnit.isDying && !killerUnit.isDowned && !killerUnit.isSpectating && killerUnit.hp > 0)
@@ -1138,6 +1187,7 @@ export class PhysicsSystem {
           const hCfg = CONFIG.CHASSIS[hChassisKey] || CONFIG.CHASSIS.basic;
           if (hCfg?.breaksTreesOnContact && isBreakableTree(shape)) {
             if (breakTreeOnContact(waveMgr, shape)) {
+              this.recordShapeKill(waveMgr, shape, hp.entry, true);
               waveMgr.onHumanKilledShape?.(hp.entry, shape, false, true);
             }
             continue;
@@ -1234,7 +1284,7 @@ export class PhysicsSystem {
 
         const skipDamageComms = (hUnit.dashTimer || 0) > 0 || (hUnit.iFrameTimer || 0) > 0 || Boolean(hUnit.godMode);
         hUnit.takeDamage(enemy.damage, hChassisKey, enemy);
-        if (enemy.config && enemy.config.dieOnPlayerHit) {
+        if (enemy.config && enemy.config.dieOnPlayerHit && (enemy.spawnIFrameTimer || 0) <= 0) {
           enemy.kill();
         } else {
           const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
@@ -1535,7 +1585,98 @@ export class PhysicsSystem {
     // 7. ENEMY PROJECTILES vs HUMANS, ALLIES & SHAPES
     for (let i = 0; i < enemyBullets.length; i++) {
       const bullet = enemyBullets[i];
-      if (bullet.dead || bullet.damage <= 0) continue;
+      if (bullet.dead) continue;
+      if (bullet.isHealing) {
+        this.applyHealingBulletContacts(waveMgr, bullet, enemies, null, 0, null, bullet.owner || null, null);
+        continue;
+      }
+      if (bullet.damage <= 0) continue;
+
+      if (bullet.isAmmoRackExplosion) {
+        const hitSet = bullet._hitSet || (bullet._hitSet = new Set());
+        const expR = bullet.radius || 20;
+        const bx = bullet.x;
+        const by = bullet.y;
+        const src = bullet.explosionSource || null;
+
+        // Damage standing humans
+        for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
+          const hp = standingHumans[hIdx];
+          const hu = hp.unit;
+          if (!hu || hu === src || hitSet.has(hu)) continue;
+          const dx = hu.x - bx;
+          const dy = hu.y - by;
+          const minDist = expR + (hu.radius || 25);
+          if (dx * dx + dy * dy <= minDist * minDist) {
+            hitSet.add(hu);
+            hu.takeDamage(bullet.damage, hp.chassisKey, src);
+            const d = Math.hypot(dx, dy) || 1;
+            hu.vx = (hu.vx || 0) + (dx / d) * 260;
+            hu.vy = (hu.vy || 0) + (dy / d) * 260;
+            waveMgr.spawnShatterParticles(hu.x, hu.y, '#ff7b29', 6);
+            AllyCommunicationSystem.onPlayerDamaged(hu, allies, false);
+          }
+        }
+
+        // Damage standing allies
+        for (let aIdx = 0; aIdx < allies.length; aIdx++) {
+          const ally = allies[aIdx];
+          if (!ally || ally === src || ally.dead || ally.destroyed || ally.isDying || ally.isDowned || hitSet.has(ally)) continue;
+          const dx = ally.x - bx;
+          const dy = ally.y - by;
+          const minDist = expR + (ally.radius || 25);
+          if (dx * dx + dy * dy <= minDist * minDist) {
+            hitSet.add(ally);
+            ally.takeDamage(bullet.damage, src, waveMgr, allies);
+            const d = Math.hypot(dx, dy) || 1;
+            ally.vx = (ally.vx || 0) + (dx / d) * 260;
+            ally.vy = (ally.vy || 0) + (dy / d) * 260;
+            waveMgr.spawnShatterParticles(ally.x, ally.y, '#ff7b29', 6);
+          }
+        }
+
+        // Damage living enemies
+        for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+          const en = enemies[eIdx];
+          if (!en || en === src || en.dead || en.destroyed || en.isDying || hitSet.has(en)) continue;
+          const dx = en.x - bx;
+          const dy = en.y - by;
+          const minDist = expR + (en.radius || 24);
+          if (dx * dx + dy * dy <= minDist * minDist) {
+            hitSet.add(en);
+            en.takeDamage(bullet.damage);
+            const d = Math.hypot(dx, dy) || 1;
+            en.vx = (en.vx || 0) + (dx / d) * 240;
+            en.vy = (en.vy || 0) + (dy / d) * 240;
+            waveMgr.spawnShatterParticles(en.x, en.y, '#ff7b29', 6);
+            if (en.dead) {
+              waveMgr.spawnShatterParticles(en.x, en.y, en.color, CONFIG.VFX.enemyShatterCount);
+            }
+          }
+        }
+
+        // Damage nearby shapes
+        const expShapes = _shapeGrid.query(bx, by, expR, _queryBufShapes);
+        for (let sIdx = 0; sIdx < expShapes.length; sIdx++) {
+          const shape = expShapes[sIdx];
+          if (!shape || shape.dead || shape.isPassable || shape.config?.isPassable || shape.isIndestructible || shape.config?.isIndestructible || hitSet.has(shape)) continue;
+          const dx = shape.x - bx;
+          const dy = shape.y - by;
+          const minDist = expR + (shape.radius || 20);
+          if (dx * dx + dy * dy <= minDist * minDist) {
+            hitSet.add(shape);
+            shape.takeDamage(bullet.damage);
+            if (!shape.isSolidWall && !shape.config?.isSolidWall) {
+              const d = Math.hypot(dx, dy) || 1;
+              const weight = shape.config?.weight || 1.0;
+              shape.vx = (shape.vx || 0) + ((dx / d) * 180) / weight;
+              shape.vy = (shape.vy || 0) + ((dy / d) * 180) / weight;
+            }
+            waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, 3);
+          }
+        }
+        continue;
+      }
 
       let hitHuman = false;
       for (let hIdx = 0; hIdx < standingHumans.length; hIdx++) {
@@ -1761,7 +1902,7 @@ export class PhysicsSystem {
           enemy.vy += ny * enemyRep * enemyPush * dt;
 
           ally.takeDamage(enemy.damage, enemy, waveMgr, allies);
-          if (enemy.config && enemy.config.dieOnPlayerHit) {
+          if (enemy.config && enemy.config.dieOnPlayerHit && (enemy.spawnIFrameTimer || 0) <= 0) {
             enemy.kill();
           } else {
             const masteryDmgMult = this.getEnemyDamageMultiplier(waveMgr, enemy);
@@ -1893,6 +2034,9 @@ export class PhysicsSystem {
       }
     }
 
+    const prevHp = unit.hp;
+    const wasDowned = Boolean(unit.isDowned || unit.dead || unit.isDying);
+
     if (bullet.isTrap) {
       bullet.applyCenterRepulsion(unit.x, unit.y, dt, repelStrength + 10);
       if ((unit.iFrameTimer || 0) <= 0 && (unit.dashTimer || 0) <= 0) {
@@ -1919,6 +2063,20 @@ export class PhysicsSystem {
         unit.takeDamage(bullet.damage, bullet.owner || null, waveMgr, allies);
       }
       waveMgr.spawnShatterParticles(unit.x, unit.y, '#f14e54', CONFIG.VFX.playerDamageParticleCount);
+    }
+
+    // 1 in 15 chance for ammo-rack explosion only when HP reaches 0 (normal death/down)
+    if (
+      prevHp > 0 &&
+      !wasDowned &&
+      (unit.hp <= 0 || unit.isDowned || unit.dead || unit.isDying) &&
+      Math.random() < AMMO_RACK_CHANCE
+    ) {
+      const blastDamage = Math.max(45, Math.min(180, (unit.maxHp || 100) * 0.45));
+      waveMgr.enemyBullets.push(createAmmoRackExplosionBullet(unit.x, unit.y, unit.radius || 25, blastDamage, unit));
+      waveMgr.spawnShatterParticles(unit.x, unit.y, '#ff7b29', 16);
+      waveMgr.spawnShatterParticles(unit.x, unit.y, '#3a3a3a', 10);
+      waveMgr.onAmmoRackExplosion?.(unit);
     }
     return true;
   }
@@ -2035,10 +2193,11 @@ export class PhysicsSystem {
 
             let wasInfected = false;
             if (shape.dead) {
-              if (!isSolidWall) {
+              if (!isSolidWall || isBreakableTree(shape)) {
                 if (isHuman) this.recordShapeKill(waveMgr, shape, humanEntry);
-                else this.notifyRareShapeDestroyed(waveMgr, shape, ownerUnit, true);
+                else if (!isSolidWall) this.notifyRareShapeDestroyed(waveMgr, shape, ownerUnit, true);
                 wasInfected = Boolean(
+                  !isSolidWall &&
                   isNecroInfectHit &&
                   weaponSys.spawnNecromancerDrone(ownerUnit, shape.x, shape.y, shape.angle, null, 0, shape.radius)
                 );
@@ -2084,7 +2243,7 @@ export class PhysicsSystem {
         const nearbyEnemies = _enemyGrid.query(proj.x, proj.y, proj.radius || 10, _queryBufEnemies);
         for (let j = 0; j < nearbyEnemies.length; j++) {
           const enemy = nearbyEnemies[j];
-          if (enemy.dead || proj.dead) continue;
+          if (enemy.dead || proj.dead || (enemy.spawnIFrameTimer || 0) > 0) continue;
           if (proj.isChainBounce && (proj._lastChainTarget === enemy || (proj._chainHitSet && proj._chainHitSet.has(enemy) && proj.chainTarget !== enemy))) continue;
 
           const isProjectileInst = proj instanceof Projectile;
@@ -2183,7 +2342,7 @@ export class PhysicsSystem {
           const nearbyEB = _enemyBulletGrid.query(friendlyProj.x, friendlyProj.y, friendlyProj.radius || 10, _queryBufEnemyBullets);
           for (let j = 0; j < nearbyEB.length; j++) {
             const enemyProj = nearbyEB[j];
-            if (enemyProj.dead || friendlyProj.dead || enemyProj.damage <= 0) continue;
+            if (enemyProj.dead || friendlyProj.dead || enemyProj.damage <= 0 || enemyProj.isAmmoRackExplosion) continue;
 
             const dx = friendlyProj.x - enemyProj.x;
             const dy = friendlyProj.y - enemyProj.y;
@@ -2224,6 +2383,7 @@ export class PhysicsSystem {
       for (let i = 0; i < targetUnits.length; i++) {
         const unit = targetUnits[i];
         if (!unit || unit === excludeOwnerUnit || unit.dead || unit.destroyed || unit.isDying || unit.isDowned || proj.dead) continue;
+        if (excludeOwnerUnit?.config?.isHealer && (unit.config?.isHealer || unit.archetypeKey === 'mender')) continue;
         if (!Number.isFinite(unit.maxHp) || unit.hp >= unit.maxHp - 0.01) continue;
         if (healedSet.has(unit)) continue;
 
@@ -2234,7 +2394,8 @@ export class PhysicsSystem {
         if (dx * dx + dy * dy >= minDist * minDist) continue;
 
         healedSet.add(unit);
-        const potentialHeal = Math.max(2, (proj.damage || 7) * 1.6 + (proj.penetration || 2) * 1.8);
+        const rawHeal = Math.max(2, (proj.damage || 7) * 1.6 + (proj.penetration || 2) * 1.8);
+        const potentialHeal = excludeOwnerUnit?.config?.isHealer ? Math.min(16, rawHeal) : rawHeal;
         const missingHp = unit.maxHp - unit.hp;
         const actualHealed = Math.min(missingHp, potentialHeal);
         unit.hp = Math.min(unit.maxHp, unit.hp + actualHealed);
@@ -2447,7 +2608,7 @@ export class PhysicsSystem {
             const nearEnemies = _enemyGrid.query(px, py, pr + 20, _queryBufEnemies);
             for (let eIdx = 0; eIdx < nearEnemies.length; eIdx++) {
               const enemy = nearEnemies[eIdx];
-              if (!enemy || enemy.dead) continue;
+              if (!enemy || enemy.dead || (enemy.spawnIFrameTimer || 0) > 0) continue;
               const minD = pr + (enemy.radius || 25);
               const dx = enemy.x - px;
               const dy = enemy.y - py;
@@ -2472,7 +2633,7 @@ export class PhysicsSystem {
             const nearShapes = _shapeGrid.query(px, py, pr + 20, _queryBufShapes);
             for (let sIdx = 0; sIdx < nearShapes.length; sIdx++) {
               const shape = nearShapes[sIdx];
-              if (!shape || shape.dead || shape.isSolidWall || shape.config?.isSolidWall) continue;
+              if (!shape || shape.dead || ((shape.isSolidWall || shape.config?.isSolidWall) && !isBreakableTree(shape))) continue;
               const minD = pr + (shape.radius || 20);
               const dx = shape.x - px;
               const dy = shape.y - py;
@@ -2483,6 +2644,9 @@ export class PhysicsSystem {
                   if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(hp.entry, shape, false, false);
                   else waveMgr.score += shape.xp;
                   waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+                  if (shape.config?.leafParticleColor) {
+                    waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+                  }
                 }
               }
             }
@@ -2517,18 +2681,21 @@ export class PhysicsSystem {
         const nearShapes = _shapeGrid.query(px, py, pr + 20, _queryBufShapes);
         for (let sIdx = 0; sIdx < nearShapes.length; sIdx++) {
           const shape = nearShapes[sIdx];
-          if (!shape || shape.dead || shape.isSolidWall || shape.config?.isSolidWall) continue;
+          const isWall = Boolean(shape && (shape.isSolidWall || shape.config?.isSolidWall));
+          if (!shape || shape.dead || (isWall && !isBreakableTree(shape))) continue;
           const minD = pr + (shape.radius || 20);
           const dx = shape.x - px;
           const dy = shape.y - py;
           const distSq = dx * dx + dy * dy;
           if (distSq > minD * minD) continue;
-          const dist = Math.sqrt(distSq) || 1;
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const shapeWeight = shape.config?.weight || 1.0;
-          shape.vx += (nx * partKb * dt) / shapeWeight;
-          shape.vy += (ny * partKb * dt) / shapeWeight;
+          if (!isWall) {
+            const dist = Math.sqrt(distSq) || 1;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const shapeWeight = shape.config?.weight || 1.0;
+            shape.vx += (nx * partKb * dt) / shapeWeight;
+            shape.vy += (ny * partKb * dt) / shapeWeight;
+          }
           if (partDamageDps > 0) shape.takeDamage(partDamageDps * dt);
           if (shape.ramDamage > 0) applyIncomingToPart(shape.ramDamage * dt * 2.0, shape);
           if (shape.dead) {
@@ -2536,6 +2703,9 @@ export class PhysicsSystem {
             if (waveMgr.onHumanKilledShape) waveMgr.onHumanKilledShape(hp.entry, shape, false, true);
             else waveMgr.score += shape.xp;
             waveMgr.spawnShatterParticles(shape.x, shape.y, shape.color, CONFIG.VFX.shapeShatterCount);
+            if (shape.config?.leafParticleColor) {
+              waveMgr.spawnShatterParticles(shape.x, shape.y, shape.config.leafParticleColor, Math.max(8, CONFIG.VFX.shapeShatterCount));
+            }
           }
           if (pState && pState.broken) break;
         }
@@ -2545,7 +2715,7 @@ export class PhysicsSystem {
         const nearEnemies = _enemyGrid.query(px, py, pr + 20, _queryBufEnemies);
         for (let eIdx = 0; eIdx < nearEnemies.length; eIdx++) {
           const enemy = nearEnemies[eIdx];
-          if (!enemy || enemy.dead) continue;
+          if (!enemy || enemy.dead || (enemy.spawnIFrameTimer || 0) > 0) continue;
           const minD = pr + (enemy.radius || 25);
           const dx = enemy.x - px;
           const dy = enemy.y - py;
